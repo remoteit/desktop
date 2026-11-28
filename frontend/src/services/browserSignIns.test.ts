@@ -92,6 +92,15 @@ describe('syncBrowserSignIns', () => {
     expect(client.signIns.map(s => s.person)).toEqual([LABS.id.toUpperCase(), ME])
   })
 
+  it('ends a pending sign-in of an account signed out before the client confirmed it', async () => {
+    await syncBrowserSignIns([WORK, LABS], ME)
+    Object.assign(client.signIns[1], { person: LABS.id.toUpperCase(), email: 'labs@x.test', state: 'active' })
+    // Work's still pending: graphql has its key, and would confirm it after Work left.
+    await syncBrowserSignIns([LABS], ME)
+    expect(client.signIns.map(s => s.person)).toEqual([LABS.id.toUpperCase()])
+    expect(client.ended).toEqual([await hex('key-1')])
+  })
+
   it('ends a key graphql did not take, so none is left waiting', async () => {
     graphql.mockResolvedValue('ERROR')
     await syncBrowserSignIns([WORK], ME)

@@ -89,10 +89,15 @@ export function syncBrowserSignIns(others: { sub: string; id: string }[], primar
   return inTurn(async () => {
     const on = (await ask<ClientSignIn[] | null>('list')) || []
     for (const other of others) if (!signedIn(on, other.id)) await signInOnClient(other.sub, other.id)
-    for (const signIn of on.filter(each => each.state === 'active')) {
-      if (!same(signIn.person, primary) && !others.some(other => same(signIn.person, other.id))) {
-        await ask('end', signIn.key)
-      }
+    const kept = (person?: string) => same(person, primary) || others.some(other => same(person, other.id))
+    // Whose a sign-in is: the person the client says, or — still pending — the one this page made it for. One of an
+    // account that left is ended, pending too: graphql has its key, and would confirm it.
+    const madeFor = (key: string) => [...made].find(([, hash]) => hash === key)?.[0]
+    for (const signIn of on) {
+      const person = signIn.state === 'active' ? signIn.person : madeFor(signIn.key)
+      if (!person || kept(person)) continue
+      await ask('end', signIn.key)
+      if (made.get(person.toUpperCase()) === signIn.key) made.delete(person.toUpperCase())
     }
   }).catch(error => console.warn('[browser client] sign-ins not brought in line', error?.message ?? error))
 }
