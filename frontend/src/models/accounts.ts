@@ -302,20 +302,33 @@ export default createModel<RootModel>()({
         pendingOrganizationClosures: pending,
       })
     },
+    /** An organization created and owned by `owner` (the sub of a sign-in in use, '' the page's own person): it
+     *  joins that sign-in's rows, and is looked at through them. */
     async createOrganization({
       name,
       submissionId,
+      owner = '',
     }: {
       name: string
       submissionId: string
+      owner?: string
     }): Promise<string | undefined> {
-      const result = await graphQLCreateOrganization(name, submissionId)
+      const result = await graphQLCreateOrganization(name, submissionId, owner)
       if (result === 'ERROR' || 'reason' in result) return refusalOf(result) ?? ''
       const data = result.data?.data?.createOrganization
       if (!data) return ''
       const member = membershipFrom(data)
-      await dispatch.organization.setActive({ id: member.account.id, name: member.name })
-      dispatch.accounts.addMembership(member)
+      if (owner) {
+        dispatch.accounts.addSignInMembership({ sub: owner, member })
+        await dispatch.organization.setActive({
+          id: member.account.id,
+          name: member.name,
+          row: rowKey(member.account.id, owner),
+        })
+      } else {
+        await dispatch.organization.setActive({ id: member.account.id, name: member.name })
+        dispatch.accounts.addMembership(member)
+      }
       void dispatch.organization.fetch()
     },
     async organizationClosed(id: string, state) {
@@ -520,6 +533,15 @@ export default createModel<RootModel>()({
   reducers: {
     addMembership(state: IAccountsState, member: IMembership) {
       state.membership = [...state.membership.filter(existing => existing.account.id !== member.account.id), member]
+      return state
+    },
+    /** A sign-in in use joined an organization: the page's own person's are addMembership's. A sign-in that has left
+     *  meanwhile is not put back. */
+    addSignInMembership(state: IAccountsState, { sub, member }: { sub: string; member: IMembership }) {
+      const signIn = state.signIns?.[sub]
+      if (!signIn) return state
+      const membership = [...signIn.membership.filter(existing => existing.account.id !== member.account.id), member]
+      state.signIns = { ...state.signIns, [sub]: { ...signIn, membership } }
       return state
     },
     removeMembership(state: IAccountsState, id: string) {
