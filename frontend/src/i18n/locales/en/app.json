@@ -1005,6 +1005,8 @@
   "createOrganization": {
     "error": "Could not create the organization. Try again.",
     "name": "Organization name",
+    "owner": "Owner",
+    "ownerIs": "Owner: {{email}}",
     "submit": "Create organization",
     "title": "Create organization"
   },

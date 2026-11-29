@@ -1005,6 +1005,8 @@
   "createOrganization": {
     "error": "",
     "name": "",
+    "owner": "",
+    "ownerIs": "",
     "submit": "",
     "title": ""
   },
