@@ -5,10 +5,10 @@ import { BROWSER_PLATFORM } from './browserClients'
    docs/browser-client-plan.md §5a): a one-time code and where to sign in, given to the client when it asks for them
    (services/browserClient). A client already registered ignores any code handed to it after.
 
-   ONE CLIENT, ONE PERSON. The browser has one client, registered once as one person — the page's own. So with several
-   sign-ins in use it reaches what the page's own person reaches, and nothing else: its code is always asked as them,
-   and a service only another sign-in reaches is not opened through it at all (helpers/terminalHelper) — it would open
-   a terminal that cannot connect, or register the browser as that other person for everything after. */
+   ONE CLIENT, EVERY ACCOUNT. The browser has one client, registered once as the page's own person, its maker: its code
+   is always asked as them. Every further account the portal signs in is signed in on the client too
+   (services/browserSignIns), so it reaches what any of them reaches, as a machine reaches what its signed-in people do
+   (graphql-api docs/ACCOUNT-LINKS.md, "Phones and the browser client"). */
 
 export type Handoff = { code: string; presence: string[]; reflector: string }
 

@@ -170,8 +170,7 @@ export default createModel<RootModel>()({
       const others = Object.values(getSignIns(state)).some(
         signIn => signIn.id === activeId || signIn.membership.some(m => m.account.id === activeId)
       )
-      const stale =
-        !!activeId && activeId !== userId && !others && !memberships.some(m => m.account.id === activeId)
+      const stale = !!activeId && activeId !== userId && !others && !memberships.some(m => m.account.id === activeId)
       if (stale) dispatch.ui.set({ selected: [], selectionAnchor: undefined })
       // An organization the primary no longer belongs to, that another sign-in still reaches, is that sign-in's now.
       const { moved } = rowsAfter(state, { membership: memberships })
@@ -211,6 +210,12 @@ export default createModel<RootModel>()({
     async setSignIns(signIns: ILookup<ISignIn>, state) {
       const { gone, moved, added } = rowsAfter(state, { signIns })
       await dispatch.accounts.set({ signIns })
+      // This browser's client signs in the same accounts (services/browserSignIns), and signs out one that left. Loaded
+      // when used: the client's channel is no part of the store's.
+      const primary = state.auth.user?.id || state.user.id
+      void import('../services/browserSignIns').then(({ syncBrowserSignIns }) =>
+        syncBrowserSignIns(Object.values(signIns), primary)
+      )
       // A sign-in that left, or left an organization: its rows go, every other row stays as it was read.
       dispatch.accounts.forgetRows(goneRows({ ...state, accounts: { ...state.accounts, signIns } } as State))
       if (gone.length) {
@@ -288,11 +293,7 @@ export default createModel<RootModel>()({
       dispatch.accounts.set({ byRow: KEPT_BY_ROW, activeSub, ...({ via: undefined } as object) })
     },
     async fetchOrganizationClosures() {
-      const result = await graphQLBasicRequest(
-        '{ pendingOrganizationClosures { organizationId name } }',
-        {},
-        true
-      )
+      const result = await graphQLBasicRequest('{ pendingOrganizationClosures { organizationId name } }', {}, true)
       if (result === 'ERROR') return
       const pending = result.data?.data?.pendingOrganizationClosures
       if (!Array.isArray(pending)) return
@@ -301,7 +302,13 @@ export default createModel<RootModel>()({
         pendingOrganizationClosures: pending,
       })
     },
-    async createOrganization({ name, submissionId }: { name: string; submissionId: string }): Promise<string | undefined> {
+    async createOrganization({
+      name,
+      submissionId,
+    }: {
+      name: string
+      submissionId: string
+    }): Promise<string | undefined> {
       const result = await graphQLCreateOrganization(name, submissionId)
       if (result === 'ERROR' || 'reason' in result) return refusalOf(result) ?? ''
       const data = result.data?.data?.createOrganization
@@ -517,7 +524,9 @@ export default createModel<RootModel>()({
     },
     removeMembership(state: IAccountsState, id: string) {
       state.membership = state.membership.filter(member => member.account.id !== id)
-      state.pendingOrganizationClosures = state.pendingOrganizationClosures?.filter(closure => closure.organizationId !== id)
+      state.pendingOrganizationClosures = state.pendingOrganizationClosures?.filter(
+        closure => closure.organizationId !== id
+      )
       return state
     },
     reset(state: IAccountsState) {
