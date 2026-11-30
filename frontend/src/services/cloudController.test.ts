@@ -106,3 +106,24 @@ describe('cloudController — a service state for a service not here yet', () =>
     expect(fetchSingleFull).not.toHaveBeenCalled()
   })
 })
+
+describe('cloudController — frames that are not events', () => {
+  it("takes the socket's OK acknowledgement without a parsing warning or an event", () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const handled = vi.spyOn(cloudController, 'handleParsed')
+    cloudController.onMessage({ data: 'OK' })
+
+    expect(warn).not.toHaveBeenCalled()
+    expect(handled).not.toHaveBeenCalled()
+    warn.mockRestore()
+    handled.mockRestore()
+  })
+
+  it('still warns about a frame that is not JSON', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    cloudController.onMessage({ data: 'garbage' })
+
+    expect(warn).toHaveBeenCalledWith('Event parsing error', expect.anything(), expect.anything())
+    warn.mockRestore()
+  })
+})
