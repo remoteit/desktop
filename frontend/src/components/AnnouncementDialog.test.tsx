@@ -73,7 +73,7 @@ describe('AnnouncementDialog', () => {
   }) => {
     redux.state = {
       announcements: { all },
-      ui: { announcementsFetched: fetched, announcementPresentationTest: previewAt },
+      ui: { announcementsFetched: fetched, announcementPresentationTest: previewAt, layout: { insets: {} } },
     }
     act(() => root.render(<AnnouncementDialog />))
   }

@@ -60,6 +60,7 @@ export const AnnouncementCard: React.FC<{
         sx={theme => ({
           transition: 'background-color 1s',
           backgroundColor: unread ? theme.palette.primary.main : theme.palette.grayDarker.main,
+          '& .MuiCardHeader-action': onClose ? { alignSelf: 'center', marginTop: 0, marginBottom: 0 } : undefined,
         })}
         title={types[data.type] || types.GENERIC}
         action={
@@ -73,7 +74,7 @@ export const AnnouncementCard: React.FC<{
                 buttonBaseSize="small"
                 title={t('common.close', 'Close')}
                 onClick={onClose}
-                sx={{ marginY: -1, marginLeft: 1, marginRight: -1 }}
+                sx={{ marginLeft: 1, marginRight: -0.625 }}
               />
             )}
           </Box>
