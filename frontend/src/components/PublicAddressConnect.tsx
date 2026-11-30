@@ -26,7 +26,7 @@ type Props = {
 
 // The person's own: a temporary web address that asks everyone to sign in, made once and opened again after that.
 export const signedInAddress = (endpoints: Endpoint[]) =>
-  endpoints.find(endpoint => endpoint.kind === 'https' && endpoint.access === 'signed-in')
+  endpoints.find(endpoint => endpoint.kind === 'https' && endpoint.access === 'signed-in' && !endpoint.webAddress)
 
 /** Connecting through a public address. A web service from a browser opens at a public address that asks visitors to
  *  sign in. Otherwise the connection's own address, which anyone with it can open while it is on for a web service:
