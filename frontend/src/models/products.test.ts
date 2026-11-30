@@ -25,7 +25,7 @@ vi.mock('../services/graphQLDeviceProducts', () => ({
 }))
 vi.mock('../selectors/accounts', () => ({ selectActiveAccountId: () => 'acct' }))
 
-import products from './products'
+import products, { replacementOf } from './products'
 
 const pump = { id: 'p1', name: 'Pump', services: [{ id: 's1' }] }
 const valve = { id: 'p2', name: 'Valve', services: [] }
@@ -73,6 +73,12 @@ describe('a failed product request is not treated as a success', () => {
 
   it('removeService keeps the service and reports failure', async () => {
     graphQLRemoveDeviceProductService.mockResolvedValue('ERROR')
+    expect(await effects().removeService({ productId: 'p1', serviceId: 's1' }, state)).toBe(false)
+    expect(dispatch.products.set).not.toHaveBeenCalled()
+  })
+
+  it('removeService keeps the service when the API reports it was not removed', async () => {
+    graphQLRemoveDeviceProductService.mockResolvedValue({ data: { data: { removeDeviceProductService: false } } })
     expect(await effects().removeService({ productId: 'p1', serviceId: 's1' }, state)).toBe(false)
     expect(dispatch.products.set).not.toHaveBeenCalled()
   })
@@ -174,8 +180,12 @@ describe('editing a product service replaces it', () => {
     dispatch.products.fetchSingle.mockResolvedValue(both)
 
     expect(await effects().updateService({ productId: 'p1', serviceId: 's1', input }, state)).toBeNull()
-    expect(dispatch.products.fetchSingle).toHaveBeenCalledWith('p1')
-    expect(dispatch.products.removeService).toHaveBeenCalledWith({ productId: 'p1', serviceId: 's2' })
+    expect(dispatch.products.fetchSingle).toHaveBeenCalledWith({ id: 'p1', accountId: 'acct' })
+    expect(dispatch.products.removeService).toHaveBeenCalledWith({
+      productId: 'p1',
+      serviceId: 's2',
+      accountId: 'acct',
+    })
     expect(dispatch.products.replaceService).not.toHaveBeenCalled()
   })
 
@@ -185,7 +195,11 @@ describe('editing a product service replaces it', () => {
     dispatch.products.fetchSingle.mockResolvedValue(both)
 
     expect(await effects().updateService({ productId: 'p1', serviceId: 's1', input }, state)).toBeNull()
-    expect(dispatch.products.removeService).toHaveBeenCalledWith({ productId: 'p1', serviceId: 's2' })
+    expect(dispatch.products.removeService).toHaveBeenCalledWith({
+      productId: 'p1',
+      serviceId: 's2',
+      accountId: 'acct',
+    })
   })
 
   it('keeps the edit when the old one went although its removal seemed to fail', async () => {
@@ -195,6 +209,12 @@ describe('editing a product service replaces it', () => {
 
     expect(await effects().updateService({ productId: 'p1', serviceId: 's1', input }, state)).toBe(edited)
     expect(dispatch.products.removeService).not.toHaveBeenCalled()
+    expect(dispatch.products.replaceService).toHaveBeenCalledWith({
+      accountId: 'acct',
+      productId: 'p1',
+      serviceId: 's1',
+      service: edited,
+    })
   })
 
   it('takes nothing out when the product cannot be read again', async () => {
@@ -218,5 +238,40 @@ describe('editing a product service replaces it', () => {
 
     expect(after.acct.all[0].services).toEqual([edited, other])
     expect(after.acct.all[1]).toBe(valve)
+  })
+
+  it('lists the edited service once when a refresh already brought it in', () => {
+    const before = { acct: { ...state.products.acct, all: [{ ...pump, services: [{ id: 's1' }, edited] }] } }
+    const after = (products as any).reducers.replaceService(before, {
+      accountId: 'acct',
+      productId: 'p1',
+      serviceId: 's1',
+      service: edited,
+    })
+
+    expect(after.acct.all[0].services).toEqual([edited])
+  })
+
+  it('adds the edited service when a refresh already took the old one out', () => {
+    const before = { acct: { ...state.products.acct, all: [{ ...pump, services: [] }] } }
+    const after = (products as any).reducers.replaceService(before, {
+      accountId: 'acct',
+      productId: 'p1',
+      serviceId: 's1',
+      service: edited,
+    })
+
+    expect(after.acct.all[0].services).toEqual([edited])
+  })
+
+  it('leads an old id to the latest copy of its service', () => {
+    const swap = (before: any, serviceId: string, service: any) =>
+      (products as any).reducers.replaceService(before, { accountId: 'acct', productId: 'p1', serviceId, service })
+    const once = swap(state.products, 's1', edited)
+    const twice = swap(once, 's2', { ...edited, id: 's3' })
+
+    expect(replacementOf(once.acct, 's1')).toBe('s2')
+    expect(replacementOf(twice.acct, 's1')).toBe('s3')
+    expect(replacementOf(twice.acct, 's3')).toBeUndefined()
   })
 })

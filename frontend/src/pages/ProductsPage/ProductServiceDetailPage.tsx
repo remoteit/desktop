@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { useParams, useHistory, Switch, Route, Redirect } from 'react-router-dom'
+import { useParams, useHistory, useLocation, Switch, Route, Redirect } from 'react-router-dom'
 import { useSelector } from 'react-redux'
 import { Divider, List, Typography } from '@mui/material'
 import { Icon } from '../../components/Icon'
@@ -16,7 +16,7 @@ import { ListItemLocation } from '../../components/ListItemLocation'
 import { ProductServiceHeaderMenu } from '../../components/ProductServiceHeaderMenu'
 import { productServiceDetailAttributes } from '../../components/ProductAttributes'
 import { DeleteButton } from '../../buttons/DeleteButton'
-import { IProductService, productServiceInput } from '../../models/products'
+import { IProductService, productServiceInput, replacementOf } from '../../models/products'
 import { dispatch, State } from '../../store'
 import { getProductModel } from '../../selectors/products'
 
@@ -34,7 +34,9 @@ export const ProductServiceDetailPage: React.FC = () => {
   const { t } = useTranslation()
   const { productId, serviceId } = useParams<{ productId: string; serviceId: string }>()
   const history = useHistory()
-  const { all: products } = useSelector(getProductModel)
+  const location = useLocation()
+  const productModel = useSelector(getProductModel)
+  const products = productModel.all
   const applicationTypes = useSelector((state: State) => state.applicationTypes.all)
   const product = products.find(p => p.id === productId)
   const [error, setError] = useState<string>()
@@ -49,7 +51,7 @@ export const ProductServiceDetailPage: React.FC = () => {
     dispatch.applicationTypes.fetchAll().finally(() => setTypesLoading(false))
   }, [])
 
-  useEffect(() => setError(undefined), [serviceId])
+  useEffect(() => setError(undefined), [location.pathname])
 
   const handleDelete = async () => {
     if (!product || !service) return
@@ -76,6 +78,9 @@ export const ProductServiceDetailPage: React.FC = () => {
   }
 
   if (!service) {
+    const replacement = replacementOf(productModel, serviceId)
+    if (replacement)
+      return <Redirect to={location.pathname.replace(servicePath, `/products/${productId}/${replacement}`)} />
     return (
       <Container gutterBottom>
         <Body center>
@@ -102,6 +107,7 @@ export const ProductServiceDetailPage: React.FC = () => {
         <DeleteButton
           title={t('productServiceDetailPage.removeService', 'Remove Service')}
           icon="trash"
+          disabled={replacing?.id === serviceId}
           onDelete={handleDelete}
           warning={
             <Notice severity="error" fullWidth>
@@ -132,6 +138,7 @@ export const ProductServiceDetailPage: React.FC = () => {
                 hostPort
                 thisDevice={false}
                 editable
+                disabled={replacing?.id === serviceId}
                 onSubmit={async form => {
                   setError(undefined)
                   setReplacing(service)
@@ -141,12 +148,14 @@ export const ProductServiceDetailPage: React.FC = () => {
                     input: productServiceInput(form),
                   })
                   setReplacing(undefined)
-                  const here = history.location.pathname === `${servicePath}/edit`
+                  const { pathname } = history.location
                   if (!updated) {
-                    if (here) setError(t('productServiceDetailPage.failedToSaveService', 'Failed to save service'))
+                    if (pathname === `${servicePath}/edit`)
+                      setError(t('productServiceDetailPage.failedToSaveService', 'Failed to save service'))
                     return false
                   }
-                  if (here) history.replace(`/products/${productId}/${updated.id}/edit`)
+                  if (pathname === servicePath || pathname === `${servicePath}/edit`)
+                    history.replace(pathname.replace(servicePath, `/products/${productId}/${updated.id}`))
                 }}
                 onCancel={() => history.push(servicePath)}
               />

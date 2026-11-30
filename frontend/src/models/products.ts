@@ -68,6 +68,7 @@ export type ProductsState = {
   fetching: boolean
   all: IDeviceProduct[]
   selected: string[]
+  replaced?: ILookup<string>
 }
 
 export const defaultState: ProductsState = {
@@ -75,6 +76,13 @@ export const defaultState: ProductsState = {
   fetching: false,
   all: [],
   selected: [],
+}
+
+// An edit gives a service a new id, so the old id, still named by earlier history entries, leads to its latest copy.
+export function replacementOf(model: ProductsState, serviceId: string): string | undefined {
+  let id = model.replaced?.[serviceId]
+  while (id && model.replaced?.[id]) id = model.replaced[id]
+  return id
 }
 
 type ProductsAccountState = {
@@ -120,8 +128,9 @@ export default createModel<RootModel>()({
       }
     },
 
-    async fetchSingle(id: string, state) {
-      const accountId = selectActiveAccountId(state)
+    async fetchSingle(params: string | { id: string; accountId?: string }, state) {
+      const { id, accountId: owner } = typeof params === 'string' ? { id: params, accountId: undefined } : params
+      const accountId = owner || selectActiveAccountId(state)
       dispatch.products.set({ fetching: true, accountId })
       const response = await graphQLDeviceProduct(id, accountId)
       if (response !== 'ERROR') {
@@ -346,17 +355,22 @@ export default createModel<RootModel>()({
         dispatch.products.replaceService({ accountId, productId, serviceId, service })
         return service
       }
-      const product: IDeviceProduct | null = await dispatch.products.fetchSingle(productId)
+      const product: IDeviceProduct | null = await dispatch.products.fetchSingle({ id: productId, accountId })
       if (!product) return null
-      if (!product.services.some(s => s.id === serviceId)) return service
-      await dispatch.products.removeService({ productId, serviceId: service.id })
+      if (!product.services.some(s => s.id === serviceId)) {
+        dispatch.products.replaceService({ accountId, productId, serviceId, service })
+        return service
+      }
+      await dispatch.products.removeService({ productId, serviceId: service.id, accountId })
       return null
     },
 
-    async removeService({ productId, serviceId }: { productId: string; serviceId: string }, state) {
-      const accountId = selectActiveAccountId(state)
-      const response = await graphQLRemoveDeviceProductService(serviceId)
-      if (response !== 'ERROR') {
+    async removeService(
+      { productId, serviceId, accountId: owner }: { productId: string; serviceId: string; accountId?: string },
+      state
+    ) {
+      const accountId = owner || selectActiveAccountId(state)
+      if (await removeProductService(serviceId)) {
         const productModel = getProductModel(state, accountId)
         dispatch.products.set({
           all: productModel.all.map(p =>
@@ -435,9 +449,17 @@ export default createModel<RootModel>()({
         ...state,
         [accountId]: {
           ...model,
-          all: model.all.map(p =>
-            p.id === productId ? { ...p, services: p.services.map(s => (s.id === serviceId ? service : s)) } : p
-          ),
+          replaced: { ...model.replaced, [serviceId]: service.id },
+          all: model.all.map(p => {
+            if (p.id !== productId) return p
+            const services = p.services.filter(s => s.id !== service.id)
+            return {
+              ...p,
+              services: services.some(s => s.id === serviceId)
+                ? services.map(s => (s.id === serviceId ? service : s))
+                : [...services, service],
+            }
+          }),
         },
       }
     },

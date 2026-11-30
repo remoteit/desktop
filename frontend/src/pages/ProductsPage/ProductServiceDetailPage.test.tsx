@@ -130,6 +130,63 @@ describe('ProductServiceDetailPage', () => {
     expect(container.querySelector('button[type="submit"]')!.textContent).toBe('Save')
   })
 
+  it('moves the details to the replacement when Cancel is pressed during the save', async () => {
+    let finish: (service: unknown) => void = () => {}
+    updateService.mockReturnValue(new Promise(resolve => (finish = resolve)))
+    show(web, '/products/p1/s1/edit')
+
+    type(input('10.0.0.1'), '10.0.0.2')
+    await submit()
+    act(() => [...container.querySelectorAll('button')].find(b => b.textContent === 'Cancel')!.click())
+    await act(async () => finish({ ...web, id: 's2', host: '10.0.0.2' }))
+
+    expect(history.location.pathname).toBe('/products/p1/s2')
+  })
+
+  it('keeps a reopened form from saving again while the first save runs', async () => {
+    let finish: (service: unknown) => void = () => {}
+    updateService.mockReturnValue(new Promise(resolve => (finish = resolve)))
+    show(web, '/products/p1/s1/edit')
+
+    type(input('10.0.0.1'), '10.0.0.2')
+    await submit()
+    act(() => [...container.querySelectorAll('button')].find(b => b.textContent === 'Cancel')!.click())
+    act(() => configure()!.click())
+
+    expect(input('10.0.0.1').disabled).toBe(true)
+    await act(async () => finish(null))
+    expect(input('10.0.0.1').disabled).toBe(false)
+    expect(updateService).toHaveBeenCalledTimes(1)
+  })
+
+  it('clears a failed save when the form is left', async () => {
+    updateService.mockResolvedValue(null)
+    show(web, '/products/p1/s1/edit')
+
+    type(input('10.0.0.1'), '10.0.0.2')
+    await submit()
+    act(() => [...container.querySelectorAll('button')].find(b => b.textContent === 'Cancel')!.click())
+    act(() => configure()!.click())
+
+    expect(container.textContent).not.toContain('Failed to save service')
+  })
+
+  it('takes the old id, as Back does after a save, to the service that replaced it', async () => {
+    updateService.mockImplementation(async ({ productId, serviceId }) => {
+      const service = { ...web, id: 's2', host: '10.0.0.2' }
+      dispatch.products.replaceService({ accountId: 'default', productId, serviceId, service })
+      return service
+    })
+    show(web, '/products/p1/s1/edit')
+
+    type(input('10.0.0.1'), '10.0.0.2')
+    await submit()
+    act(() => history.push('/products/p1/s1'))
+
+    expect(history.location.pathname).toBe('/products/p1/s2')
+    expect(container.textContent).toContain('10.0.0.2')
+  })
+
   it('goes back to the details on Cancel', () => {
     show(web, '/products/p1/s1/edit')
 
