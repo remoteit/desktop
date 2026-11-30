@@ -1,20 +1,11 @@
 import React, { useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useDispatch, useSelector } from 'react-redux'
-import {
-  Alert,
-  Button,
-  Dialog,
-  DialogActions,
-  DialogContent,
-  DialogTitle,
-  MenuItem,
-  TextField,
-  Typography,
-} from '@mui/material'
+import { Button, Dialog, DialogActions, DialogContent, DialogTitle, MenuItem, TextField } from '@mui/material'
 import { createSelector } from 'reselect'
 import { getSignIns } from '../selectors/signIns'
 import { Dispatch, State } from '../store'
+import { Notice } from './Notice'
 
 /** Who can own a new organization: everyone signed in here, the page's own person ('') first. Whoever creates an
  *  organization owns it, so with several in use the choice is said; with one, who it is still is. */
@@ -69,22 +60,33 @@ export function CreateOrganizationDialog({ onClose }: { onClose: () => void }) {
       <form onSubmit={submit}>
         <DialogTitle>{t('createOrganization.title', 'Create organization')}</DialogTitle>
         <DialogContent>
-          {error && <Alert severity="error">{error}</Alert>}
+          {error && (
+            <Notice severity="error" fullWidth gutterBottom>
+              {error}
+            </Notice>
+          )}
           <TextField
+            variant="filled"
             autoFocus
             fullWidth
-            margin="dense"
+            margin="normal"
             value={name}
             onChange={event => setName(event.target.value)}
             label={t('createOrganization.name', 'Organization name')}
+            helperText={
+              owners.length === 1 &&
+              owners[0].email &&
+              t('createOrganization.ownerIs', 'Owner: {{email}}', { email: owners[0].email })
+            }
             inputProps={{ maxLength: 256 }}
             disabled={busy}
           />
-          {owners.length > 1 ? (
+          {owners.length > 1 && (
             <TextField
+              variant="filled"
               select
               fullWidth
-              margin="dense"
+              margin="normal"
               value={owner || OWN}
               onChange={event => setOwner(event.target.value === OWN ? '' : event.target.value)}
               label={t('createOrganization.owner', 'Owner')}
@@ -96,12 +98,6 @@ export function CreateOrganizationDialog({ onClose }: { onClose: () => void }) {
                 </MenuItem>
               ))}
             </TextField>
-          ) : (
-            owners[0]?.email && (
-              <Typography variant="caption" color="textSecondary" component="p" sx={{ mt: 1 }}>
-                {t('createOrganization.ownerIs', 'Owner: {{email}}', { email: owners[0].email })}
-              </Typography>
-            )
           )}
         </DialogContent>
         <DialogActions>
