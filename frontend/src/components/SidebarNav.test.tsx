@@ -15,6 +15,11 @@ const flags = vi.hoisted(() => ({
   active: 0,
 }))
 const push = vi.hoisted(() => vi.fn())
+const pick = vi.hoisted(
+  () =>
+    <T extends object, K extends keyof T>(source: T, ...keys: K[]) =>
+      Object.fromEntries(keys.map(key => [key, source[key]])) as Pick<T, K>
+)
 const toggle = vi.hoisted(() => vi.fn())
 
 vi.mock('react-i18next', () => ({
@@ -33,7 +38,8 @@ vi.mock('react-router-dom', async importOriginal => ({
   useHistory: () => ({ push }),
   useLocation: () => ({ pathname: flags.pathname }),
 }))
-vi.mock('@mui/material', () => ({
+vi.mock('@mui/material', async importOriginal => ({
+  ...pick(await importOriginal<typeof import('@mui/material')>(), 'Collapse', 'useTheme', 'useMediaQuery'),
   Box: ({
     component: Tag = 'div',
     children,
@@ -79,17 +85,23 @@ vi.mock('./ListItemLocation', () => ({
     title,
     to,
     match,
+    onClick,
     children,
   }: {
     title: string
     to?: string
     match?: string | string[]
+    onClick?: () => void
     children?: React.ReactNode
   }) => (
     <li
       data-nav={title}
       data-to={to}
       data-selected={String([match ?? to ?? []].flat().some(m => flags.pathname.startsWith(m)))}
+      onClick={() => {
+        onClick?.()
+        if (to) push(to)
+      }}
     >
       {children}
     </li>
@@ -143,10 +155,14 @@ describe('SidebarNav', () => {
       ...set,
     })
     act(() => root.render(<SidebarNav />))
+    act(() => vi.runAllTimers())
+    act(() => vi.runAllTimers())
     return items()
   }
 
   beforeEach(() => {
+    vi.useFakeTimers()
+    push.mockClear()
     container = document.createElement('div')
     document.body.appendChild(container)
     root = createRoot(container)
@@ -155,6 +171,8 @@ describe('SidebarNav', () => {
   afterEach(() => {
     act(() => root.unmount())
     container.remove()
+    vi.useRealTimers()
+    vi.unstubAllGlobals()
   })
 
   const pages = () => [...container.querySelectorAll('[data-page]')].map(page => page.textContent)
@@ -165,7 +183,7 @@ describe('SidebarNav', () => {
       'Devices',
       'Network',
       'Fleet',
-      'Team',
+      'Organization',
       'AI',
       'Announcements',
       'Support Forum',
@@ -178,7 +196,9 @@ describe('SidebarNav', () => {
     render({ pathname: '/exits', deviceSessions: true })
     expect(pages()).toEqual(['All', 'Exits', 'Public addresses', 'Proxy servers'])
     render({ pathname: '/scripts' })
-    expect(pages()).toEqual(['Products', 'Scripts', 'Apps'])
+    expect(pages()).toEqual(['Products', 'Scripts', 'Apps', 'Logs'])
+    render({ pathname: '/logs', partner: true })
+    expect(pages()).toEqual(['Products', 'Scripts', 'Apps', 'Logs', 'Partner stats'])
     render({ pathname: '/devices/abc/details', services: true })
     expect(pages()).toEqual(['All', 'Connections', 'Services'])
   })
@@ -199,9 +219,18 @@ describe('SidebarNav', () => {
 
   it('does not indent the pages', () => {
     render({ pathname: '/exits', deviceSessions: true })
-    const list = container.querySelector('ul[aria-label="Network"]')!
-    expect(list.parentElement!.tagName).toBe('LI')
-    expect(list.parentElement!.parentElement).toBe(item('Network').parentElement)
+    const group = container.querySelector('ul[aria-label="Network"]')!.closest('li')!
+    expect(group.parentElement).toBe(item('Network').parentElement)
+    expect(group.previousElementSibling).toBe(item('Network'))
+  })
+
+  it('keeps Organization to its one page, whatever the account or its remembered page', () => {
+    render({ pathname: '/organization', partner: true, sectionPage: { team: 'logs' } })
+    expect(pages()).toEqual([])
+    render({ pathname: '/scripts', partner: true, sectionPage: { team: 'logs' } })
+    expect(item('Organization').getAttribute('data-to')).toBe('/organization')
+    act(() => (item('Organization') as HTMLElement).click())
+    expect(push).toHaveBeenLastCalledWith('/organization')
   })
 
   it('opens no pages under a section with one page', () => {
@@ -239,10 +268,86 @@ describe('SidebarNav', () => {
   })
 
   it('returns a section name to the page last used in it', () => {
-    render({ pathname: '/devices', deviceSessions: true, sectionPage: { network: 'exits', team: 'logs' } })
+    render({ pathname: '/connections', deviceSessions: true, sectionPage: { network: 'exits', fleet: 'logs' } })
     expect(item('Network').getAttribute('data-to')).toBe('/exits')
-    expect(item('Team').getAttribute('data-to')).toBe('/logs')
-    expect(item('Devices').getAttribute('data-to')).toBe('/devices')
+    expect(item('Fleet').getAttribute('data-to')).toBe('/logs')
+    act(() => (item('Network') as HTMLElement).click())
+    expect(push).toHaveBeenLastCalledWith('/exits')
+  })
+
+  it("sends the open section's name back to its first shown page", () => {
+    render({ pathname: '/exits/e1', deviceSessions: true, sectionPage: { network: 'exits' } })
+    act(() => (item('Network') as HTMLElement).click())
+    expect(push).toHaveBeenLastCalledWith('/networks')
+    render({ pathname: '/devices/abc/details', services: true, sectionPage: { devices: 'services' } })
+    act(() => (item('Devices') as HTMLElement).click())
+    expect(push).toHaveBeenLastCalledWith('/devices')
+    render({ pathname: '/scripts', products: 1, sectionPage: { fleet: 'scripting' } })
+    act(() => (item('Fleet') as HTMLElement).click())
+    expect(push).toHaveBeenLastCalledWith('/products')
+  })
+
+  it("does nothing when the open section's first page is already showing", () => {
+    render({ pathname: '/networks', deviceSessions: true })
+    act(() => (item('Network') as HTMLElement).click())
+    expect(push).not.toHaveBeenCalled()
+    expect(pages()).toEqual(['All', 'Exits', 'Public addresses', 'Proxy servers'])
+  })
+
+  describe('opening and closing', () => {
+    const group = (label: string) => container.querySelector(`ul[aria-label="${label}"]`)?.closest('li')
+    const show = (pathname: string) => {
+      flags.pathname = pathname
+      act(() => root.render(<SidebarNav />))
+    }
+
+    it('shows the open section without animating on first render', () => {
+      render({ pathname: '/exits', deviceSessions: true })
+      expect(group('Network')!.className).toContain('MuiCollapse-entered')
+      expect(group('Network')!.style.transitionDuration).toBe('')
+      expect(group('Network')!.hasAttribute('inert')).toBe(false)
+    })
+
+    it('closes the group you leave while the one you enter opens, then removes the closed one', () => {
+      render({ pathname: '/exits', deviceSessions: true })
+      show('/scripts')
+      expect(group('Fleet')).toBeFalsy()
+      act(() => vi.advanceTimersByTime(60))
+      expect(group('Network')!.hasAttribute('inert')).toBe(true)
+      expect(group('Network')!.style.transitionDuration).toBe('200ms')
+      expect(group('Fleet')!.style.transitionDuration).toBe('200ms')
+      expect(group('Fleet')!.hasAttribute('inert')).toBe(false)
+      act(() => vi.runAllTimers())
+      act(() => vi.runAllTimers())
+      expect(group('Network')).toBeFalsy()
+      expect(container.querySelector('ul[aria-label="Network"]')).toBeNull()
+      expect(pages()).toEqual(['Products', 'Scripts', 'Apps', 'Logs'])
+    })
+
+    it('keeps the group still between pages of the same section', () => {
+      render({ pathname: '/exits', deviceSessions: true })
+      const before = group('Network')
+      show('/proxies')
+      expect(group('Network')).toBe(before)
+      expect(before!.className).toContain('MuiCollapse-entered')
+      expect(before!.style.transitionDuration).toBe('')
+    })
+
+    it('does not animate for people who ask for reduced motion', () => {
+      vi.stubGlobal('matchMedia', (query: string) => ({
+        matches: query.includes('prefers-reduced-motion'),
+        media: query,
+        addListener: () => {},
+        removeListener: () => {},
+        addEventListener: () => {},
+        removeEventListener: () => {},
+      }))
+      render({ pathname: '/exits', deviceSessions: true })
+      show('/scripts')
+      expect(group('Fleet')!.style.transitionDuration).toBe('0ms')
+      act(() => vi.runAllTimers())
+      expect(group('Network')).toBeFalsy()
+    })
   })
 
   it('puts This device first in an app', () => {
@@ -250,13 +355,13 @@ describe('SidebarNav', () => {
   })
 
   it('leads each section to its landing page', () => {
-    render()
+    render({ pathname: '/settings' })
     expect(item('Devices').getAttribute('data-to')).toBe('/devices')
     expect(item('Network').getAttribute('data-to')).toBe('/networks')
     expect(item('Fleet').getAttribute('data-to')).toBe('/scripts')
-    expect(item('Team').getAttribute('data-to')).toBe('/organization')
+    expect(item('Organization').getAttribute('data-to')).toBe('/organization')
     expect(item('AI').getAttribute('data-to')).toBe('/connect-ai')
-    render({ products: 1 })
+    render({ pathname: '/settings', products: 1 })
     expect(item('Fleet').getAttribute('data-to')).toBe('/products')
   })
 
