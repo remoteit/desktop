@@ -27,6 +27,16 @@ export interface IProductService {
   enabled: boolean
 }
 
+export function productServiceInput(form: IService): ProductServiceInput {
+  return {
+    name: form.name.trim(),
+    type: String(form.typeID),
+    host: form.host,
+    port: form.port || 1,
+    enabled: !!form.enabled,
+  }
+}
+
 export interface IDeviceProductCode {
   code: string
   created: string

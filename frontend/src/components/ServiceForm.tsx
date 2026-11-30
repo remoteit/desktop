@@ -35,7 +35,7 @@ export type ServiceFormProps = {
   hostPort?: boolean
   actionGuttersSize?: Sizes | null
   onChange?: (form: IService) => void /// swap for URL form?
-  onSubmit: (form: IService) => void | boolean | Promise<void | boolean>
+  onSubmit: (form: IService) => void | false | Promise<void | false>
   onCancel: () => void
 }
 
@@ -56,9 +56,11 @@ export const ServiceForm: React.FC<ServiceFormProps> = ({
   const { t } = useTranslation()
   const { ui } = useDispatch<Dispatch>()
   const applicationTypes = useSelector((state: State) => state.applicationTypes.all)
-  const saving = useSelector(
-    (state: State) => !!(state.ui.setupAddingService || (service?.id && state.ui.setupServiceBusy === service.id))
-  )
+  const [submitting, setSubmitting] = useState(false)
+  const saving =
+    useSelector(
+      (state: State) => !!(state.ui.setupAddingService || (service?.id && state.ui.setupServiceBusy === service.id))
+    ) || submitting
   const setupAdded = useSelector((state: State) => state.ui.setupAdded)
 
   const initForm = () => {
@@ -116,7 +118,10 @@ export const ServiceForm: React.FC<ServiceFormProps> = ({
         }
         const savedForm = defaultForm
         setDefaultForm(newForm)
-        if ((await onSubmit(newForm)) === false) setDefaultForm(savedForm)
+        setSubmitting(true)
+        const saved = await onSubmit(newForm)
+        setSubmitting(false)
+        if (saved === false) setDefaultForm(savedForm)
       }}
     >
       <AccordionMenuItem gutters subtitle={t('serviceForm.serviceSetup', 'Service Setup')} defaultExpanded>

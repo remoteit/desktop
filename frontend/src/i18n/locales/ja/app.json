@@ -399,9 +399,7 @@
     "productName": "名前",
     "productPlatform": "プラットフォーム",
     "productPlatformDetail": "プラットフォーム",
-    "productServiceHostDetail": "サービスホスト",
     "productServiceIdDetail": "サービスID",
-    "productServicePortDetail": "ポート",
     "productServices": "サービス",
     "productServicesDetail": "サービス",
     "productServiceStatusDetail": "ステータス",
@@ -1784,6 +1782,7 @@
   "productServiceDetailPage": {
     "actionCannotBeUndone": "この操作は元に戻せません。",
     "details": "詳細",
+    "failedToSaveService": "サービスの保存に失敗しました",
     "productNotFound": "プロダクトが見つかりません",
     "removeService": "サービスを削除",
     "removeServiceConfirmPrefix": "次のサービスを削除してもよろしいですか",

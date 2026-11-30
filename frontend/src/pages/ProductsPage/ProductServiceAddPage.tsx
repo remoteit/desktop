@@ -12,6 +12,7 @@ import { Body } from '../../components/Body'
 import { Gutters } from '../../components/Gutters'
 import { dispatch } from '../../store'
 import { getProductModel } from '../../selectors/products'
+import { productServiceInput } from '../../models/products'
 
 export const ProductServiceAddPage: React.FC = () => {
   const { t } = useTranslation()
@@ -19,7 +20,6 @@ export const ProductServiceAddPage: React.FC = () => {
   const history = useHistory()
   const { all: products } = useSelector(getProductModel)
   const product = products.find(p => p.id === productId)
-  const [creating, setCreating] = useState(false)
   const [error, setError] = useState<string>()
 
   useEffect(() => {
@@ -64,21 +64,9 @@ export const ProductServiceAddPage: React.FC = () => {
         hostPort
         thisDevice={false}
         editable
-        disabled={creating}
         onSubmit={async form => {
           setError(undefined)
-          setCreating(true)
-          const service = await dispatch.products.addService({
-            productId,
-            input: {
-              name: (form.name || '').trim(),
-              type: String(form.typeID),
-              host: form.host,
-              port: form.port || 1,
-              enabled: !!form.enabled,
-            },
-          })
-          setCreating(false)
+          const service = await dispatch.products.addService({ productId, input: productServiceInput(form) })
           if (!service) {
             setError(t('productServiceAddPage.failedToAddService', 'Failed to add service'))
             return false

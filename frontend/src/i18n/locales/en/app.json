@@ -403,9 +403,7 @@
     "productName": "Name",
     "productPlatform": "Platform",
     "productPlatformDetail": "Platform",
-    "productServiceHostDetail": "Service Host",
     "productServiceIdDetail": "Service ID",
-    "productServicePortDetail": "Port",
     "productServices": "Services",
     "productServicesDetail": "Services",
     "productServiceStatusDetail": "Status",
@@ -1808,6 +1806,7 @@
   "productServiceDetailPage": {
     "actionCannotBeUndone": "This action cannot be undone.",
     "details": "Details",
+    "failedToSaveService": "Failed to save service",
     "productNotFound": "Product not found",
     "removeService": "Remove Service",
     "removeServiceConfirmPrefix": "Are you sure you want to remove the service",

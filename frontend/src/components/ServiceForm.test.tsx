@@ -29,21 +29,21 @@ const theme = createTheme(jssTheme(false))
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true })
 
+let root: Root
+let container: HTMLDivElement
+
+beforeEach(() => {
+  container = document.createElement('div')
+  document.body.appendChild(container)
+  root = createRoot(container)
+})
+
+afterEach(() => {
+  act(() => root.unmount())
+  container.remove()
+})
+
 describe('ServiceForm for a web service', () => {
-  let root: Root
-  let container: HTMLDivElement
-
-  beforeEach(() => {
-    container = document.createElement('div')
-    document.body.appendChild(container)
-    root = createRoot(container)
-  })
-
-  afterEach(() => {
-    act(() => root.unmount())
-    container.remove()
-  })
-
   const labels = (hostPort?: boolean) => {
     act(() =>
       root.render(
@@ -74,9 +74,7 @@ describe('ServiceForm for a web service', () => {
   })
 })
 
-describe('ServiceForm when a save fails', () => {
-  let root: Root
-  let container: HTMLDivElement
+describe('ServiceForm saving', () => {
   const service = {
     id: 's1',
     name: 'Web',
@@ -88,18 +86,7 @@ describe('ServiceForm when a save fails', () => {
     attributes: {},
   } as unknown as IService
 
-  beforeEach(() => {
-    container = document.createElement('div')
-    document.body.appendChild(container)
-    root = createRoot(container)
-  })
-
-  afterEach(() => {
-    act(() => root.unmount())
-    container.remove()
-  })
-
-  const submitHost = async (saved: boolean) => {
+  const submitHost = async (onSubmit: () => Promise<void | false>) => {
     act(() =>
       root.render(
         <ThemeProvider theme={theme}>
@@ -109,7 +96,7 @@ describe('ServiceForm when a save fails', () => {
             editable
             hostPort
             thisDevice={false}
-            onSubmit={async () => saved}
+            onSubmit={onSubmit}
             onCancel={vi.fn()}
           />
         </ThemeProvider>
@@ -127,14 +114,20 @@ describe('ServiceForm when a save fails', () => {
     return container.querySelector<HTMLButtonElement>('button[type="submit"]')!
   }
 
-  it('offers Save again', async () => {
-    const button = await submitHost(false)
+  it('says Saving while the save runs', async () => {
+    const button = await submitHost(() => new Promise(() => {}))
+    expect(button.textContent).toBe('Saving')
+    expect(button.disabled).toBe(true)
+  })
+
+  it('offers Save again when the save fails', async () => {
+    const button = await submitHost(async () => false)
     expect(button.textContent).toBe('Save')
     expect(button.disabled).toBe(false)
   })
 
   it('shows Saved once it succeeds', async () => {
-    const button = await submitHost(true)
+    const button = await submitHost(async () => {})
     expect(button.textContent).toBe('Saved')
     expect(button.disabled).toBe(true)
   })

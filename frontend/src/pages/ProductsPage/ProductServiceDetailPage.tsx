@@ -3,7 +3,6 @@ import { useTranslation } from 'react-i18next'
 import { useParams, useHistory } from 'react-router-dom'
 import { useSelector } from 'react-redux'
 import { Typography } from '@mui/material'
-import { DEFAULT_SERVICE, IP_PRIVATE } from '@common/constants'
 import { Icon } from '../../components/Icon'
 import { Body } from '../../components/Body'
 import { Notice } from '../../components/Notice'
@@ -15,20 +14,19 @@ import { LoadingMessage } from '../../components/LoadingMessage'
 import { ProductServiceHeaderMenu } from '../../components/ProductServiceHeaderMenu'
 import { productServiceDetailAttributes } from '../../components/ProductAttributes'
 import { DeleteButton } from '../../buttons/DeleteButton'
-import { IProductService } from '../../models/products'
+import { IProductService, productServiceInput } from '../../models/products'
 import { dispatch, State } from '../../store'
 import { getProductModel } from '../../selectors/products'
 
-const formService = (service: IProductService): IService => ({
-  ...DEFAULT_SERVICE,
-  id: service.id,
-  name: service.name,
-  type: service.type?.name || '',
-  typeID: service.type?.id ?? DEFAULT_SERVICE.typeID,
-  host: service.host || IP_PRIVATE,
-  port: service.port ?? undefined,
-  enabled: service.enabled,
-})
+const formService = (service: IProductService) =>
+  ({
+    id: service.id,
+    name: service.name,
+    typeID: service.type?.id,
+    host: service.host ?? undefined,
+    port: service.port ?? undefined,
+    enabled: service.enabled,
+  } as IService)
 
 export const ProductServiceDetailPage: React.FC = () => {
   const { t } = useTranslation()
@@ -38,11 +36,10 @@ export const ProductServiceDetailPage: React.FC = () => {
   const applicationTypes = useSelector((state: State) => state.applicationTypes.all)
   const product = products.find(p => p.id === productId)
   const service = product?.services.find(s => s.id === serviceId)
-  const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string>()
 
   useEffect(() => {
-    dispatch.applicationTypes.fetchAll()
+    if (!applicationTypes.length) dispatch.applicationTypes.fetchAll()
   }, [])
 
   useEffect(() => setError(undefined), [serviceId])
@@ -131,22 +128,13 @@ export const ProductServiceDetailPage: React.FC = () => {
             hostPort
             thisDevice={false}
             editable
-            disabled={saving}
             onSubmit={async form => {
               setError(undefined)
-              setSaving(true)
               const updated = await dispatch.products.updateService({
                 productId,
-                serviceId: service.id,
-                input: {
-                  name: (form.name || '').trim(),
-                  type: String(form.typeID),
-                  host: form.host,
-                  port: form.port || 1,
-                  enabled: !!form.enabled,
-                },
+                serviceId,
+                input: productServiceInput(form),
               })
-              setSaving(false)
               if (!updated) {
                 setError(t('productServiceDetailPage.failedToSaveService', 'Failed to save service'))
                 return false

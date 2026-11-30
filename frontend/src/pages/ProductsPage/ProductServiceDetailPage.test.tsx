@@ -1,6 +1,6 @@
 import React, { act } from 'react'
 import { createRoot, Root } from 'react-dom/client'
-import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+import { describe, it, expect, vi, beforeEach, afterEach, MockInstance } from 'vitest'
 
 vi.mock('../../services/browser', () => ({ default: {}, getLocalStorage: vi.fn(), setLocalStorage: vi.fn() }))
 vi.mock('../../components/Icon', () => ({ Icon: () => null }))
@@ -39,7 +39,7 @@ describe('ProductServiceDetailPage', () => {
   let root: Root
   let container: HTMLDivElement
   let history: MemoryHistory
-  const updateService = vi.fn()
+  let updateService: MockInstance
 
   const show = (service = web) => {
     dispatch.products.rootSet({
@@ -73,7 +73,7 @@ describe('ProductServiceDetailPage', () => {
 
   beforeEach(() => {
     vi.spyOn(dispatch.applicationTypes, 'fetchAll').mockResolvedValue(undefined)
-    vi.spyOn(dispatch.products, 'updateService').mockImplementation(updateService)
+    updateService = vi.spyOn(dispatch.products, 'updateService')
     dispatch.applicationTypes.set({ all: [https] })
     history = createMemoryHistory({ initialEntries: ['/products/p1/s1'] })
     container = document.createElement('div')
@@ -84,7 +84,6 @@ describe('ProductServiceDetailPage', () => {
   afterEach(() => {
     act(() => root.unmount())
     container.remove()
-    updateService.mockReset()
     vi.restoreAllMocks()
   })
 
