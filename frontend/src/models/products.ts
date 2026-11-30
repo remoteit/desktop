@@ -29,12 +29,17 @@ export interface IProductService {
 
 export function productServiceInput(form: IService): ProductServiceInput {
   return {
-    name: form.name.trim(),
+    name: (form.name || '').trim(),
     type: String(form.typeID),
     host: form.host,
     port: form.port || 1,
     enabled: !!form.enabled,
   }
+}
+
+async function removeProductService(id: string) {
+  const response = await graphQLRemoveDeviceProductService(id)
+  return response !== 'ERROR' && !!response?.data?.data?.removeDeviceProductService
 }
 
 export interface IDeviceProductCode {
@@ -326,8 +331,8 @@ export default createModel<RootModel>()({
       return null
     },
 
-    // graphql has no edit for a product's service, so the changed one is added before the old one is removed: a failure
-    // leaves the product as it was, unless the added one can't be taken back out, when the product is read again.
+    // graphql has no edit for a product's service, so the changed one is added before the old one is removed. A removal
+    // that seems to fail may still have gone through, so the added one is only taken back out while the old one remains.
     async updateService(
       { productId, serviceId, input }: { productId: string; serviceId: string; input: ProductServiceInput },
       state
@@ -337,13 +342,15 @@ export default createModel<RootModel>()({
       const service: IProductService | undefined =
         added === 'ERROR' ? undefined : added?.data?.data?.addDeviceProductService
       if (!service) return null
-      if ((await graphQLRemoveDeviceProductService(serviceId)) === 'ERROR') {
-        if ((await graphQLRemoveDeviceProductService(service.id)) === 'ERROR')
-          await dispatch.products.fetchSingle(productId)
-        return null
+      if (await removeProductService(serviceId)) {
+        dispatch.products.replaceService({ accountId, productId, serviceId, service })
+        return service
       }
-      dispatch.products.replaceService({ accountId, productId, serviceId, service })
-      return service
+      const product: IDeviceProduct | null = await dispatch.products.fetchSingle(productId)
+      if (!product) return null
+      if (!product.services.some(s => s.id === serviceId)) return service
+      await dispatch.products.removeService({ productId, serviceId: service.id })
+      return null
     },
 
     async removeService({ productId, serviceId }: { productId: string; serviceId: string }, state) {

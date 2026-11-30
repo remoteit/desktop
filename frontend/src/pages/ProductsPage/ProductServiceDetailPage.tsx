@@ -18,6 +18,10 @@ import { IProductService, productServiceInput } from '../../models/products'
 import { dispatch, State } from '../../store'
 import { getProductModel } from '../../selectors/products'
 
+const serviceIdAttributes = productServiceDetailAttributes.filter(
+  attribute => attribute.id === 'productServiceIdDetail'
+)
+
 const formService = (service: IProductService) =>
   ({
     id: service.id,
@@ -35,11 +39,15 @@ export const ProductServiceDetailPage: React.FC = () => {
   const { all: products } = useSelector(getProductModel)
   const applicationTypes = useSelector((state: State) => state.applicationTypes.all)
   const product = products.find(p => p.id === productId)
-  const service = product?.services.find(s => s.id === serviceId)
   const [error, setError] = useState<string>()
+  const [replacing, setReplacing] = useState<IProductService>()
+  const [typesLoading, setTypesLoading] = useState(!applicationTypes.length)
+  const service =
+    product?.services.find(s => s.id === serviceId) || (replacing?.id === serviceId ? replacing : undefined)
 
   useEffect(() => {
-    if (!applicationTypes.length) dispatch.applicationTypes.fetchAll()
+    if (applicationTypes.length) return
+    dispatch.applicationTypes.fetchAll().finally(() => setTypesLoading(false))
   }, [])
 
   useEffect(() => setError(undefined), [serviceId])
@@ -84,6 +92,9 @@ export const ProductServiceDetailPage: React.FC = () => {
     )
   }
 
+  // The API withholds the port, with the host, from a caller who can't manage the product: nothing to edit.
+  const editable = service.port != null && applicationTypes.some(type => type.id === service.type?.id)
+
   return (
     <ProductServiceHeaderMenu
       product={product}
@@ -103,17 +114,7 @@ export const ProductServiceDetailPage: React.FC = () => {
         />
       }
     >
-      {/* The API withholds the port, with the host, from a caller who can't manage the product: nothing to edit. */}
-      {service.port == null ? (
-        <Gutters>
-          <Typography variant="subtitle2" color="textSecondary" gutterBottom>
-            {t('productServiceDetailPage.details', 'Details')}
-          </Typography>
-          <DataDisplay product={product} productService={service} attributes={productServiceDetailAttributes} />
-        </Gutters>
-      ) : !applicationTypes.length ? (
-        <LoadingMessage />
-      ) : (
+      {editable ? (
         <>
           {error && (
             <Gutters>
@@ -130,21 +131,36 @@ export const ProductServiceDetailPage: React.FC = () => {
             editable
             onSubmit={async form => {
               setError(undefined)
+              setReplacing(service)
               const updated = await dispatch.products.updateService({
                 productId,
                 serviceId,
                 input: productServiceInput(form),
               })
+              setReplacing(undefined)
+              const here = history.location.pathname === `/products/${productId}/${serviceId}`
               if (!updated) {
-                setError(t('productServiceDetailPage.failedToSaveService', 'Failed to save service'))
+                if (here) setError(t('productServiceDetailPage.failedToSaveService', 'Failed to save service'))
                 return false
               }
-              history.replace(`/products/${productId}/${updated.id}`)
+              if (here) history.replace(`/products/${productId}/${updated.id}`)
             }}
             onCancel={() => history.push(`/products/${productId}`)}
             actionGuttersSize="xl"
           />
+          <Gutters top="lg">
+            <DataDisplay product={product} productService={service} attributes={serviceIdAttributes} />
+          </Gutters>
         </>
+      ) : service.port != null && typesLoading ? (
+        <LoadingMessage />
+      ) : (
+        <Gutters>
+          <Typography variant="subtitle2" color="textSecondary" gutterBottom>
+            {t('productServiceDetailPage.details', 'Details')}
+          </Typography>
+          <DataDisplay product={product} productService={service} attributes={productServiceDetailAttributes} />
+        </Gutters>
       )}
     </ProductServiceHeaderMenu>
   )

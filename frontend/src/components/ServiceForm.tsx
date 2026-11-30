@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react'
+import React, { useState, useEffect, useRef } from 'react'
 import isEqual from 'lodash.isequal'
 import structuredClone from '@ungap/structured-clone'
 import { useTranslation } from 'react-i18next'
@@ -57,6 +57,7 @@ export const ServiceForm: React.FC<ServiceFormProps> = ({
   const { ui } = useDispatch<Dispatch>()
   const applicationTypes = useSelector((state: State) => state.applicationTypes.all)
   const [submitting, setSubmitting] = useState(false)
+  const submission = useRef(0)
   const saving =
     useSelector(
       (state: State) => !!(state.ui.setupAddingService || (service?.id && state.ui.setupServiceBusy === service.id))
@@ -94,6 +95,8 @@ export const ServiceForm: React.FC<ServiceFormProps> = ({
   disabled = disabled || saving
 
   useEffect(() => {
+    submission.current++
+    setSubmitting(false)
     const newForm = initForm()
     setForm(newForm)
     setUrlField(newForm)
@@ -117,11 +120,18 @@ export const ServiceForm: React.FC<ServiceFormProps> = ({
           name: form.name || serviceNameValidation(appType.name).value,
         }
         const savedForm = defaultForm
+        const current = ++submission.current
         setDefaultForm(newForm)
         setSubmitting(true)
-        const saved = await onSubmit(newForm)
-        setSubmitting(false)
-        if (saved === false) setDefaultForm(savedForm)
+        let saved: void | false = false
+        try {
+          saved = await onSubmit(newForm)
+        } finally {
+          if (submission.current === current) {
+            setSubmitting(false)
+            if (saved === false) setDefaultForm(savedForm)
+          }
+        }
       }}
     >
       <AccordionMenuItem gutters subtitle={t('serviceForm.serviceSetup', 'Service Setup')} defaultExpanded>

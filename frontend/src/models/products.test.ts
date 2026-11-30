@@ -38,6 +38,7 @@ let dispatch: {
     refreshCodes: ReturnType<typeof vi.fn>
     replaceService: ReturnType<typeof vi.fn>
     fetchSingle: ReturnType<typeof vi.fn>
+    removeService: ReturnType<typeof vi.fn>
   }
   ui: { set: ReturnType<typeof vi.fn> }
 }
@@ -46,7 +47,13 @@ const effects = () => (products as any).effects(dispatch)
 beforeEach(() => {
   vi.resetAllMocks()
   dispatch = {
-    products: { set: vi.fn(), refreshCodes: vi.fn(), replaceService: vi.fn(), fetchSingle: vi.fn() },
+    products: {
+      set: vi.fn(),
+      refreshCodes: vi.fn(),
+      replaceService: vi.fn(),
+      fetchSingle: vi.fn(),
+      removeService: vi.fn(),
+    },
     ui: { set: vi.fn() },
   }
 })
@@ -159,22 +166,44 @@ describe('editing a product service replaces it', () => {
     expect(dispatch.products.replaceService).not.toHaveBeenCalled()
   })
 
-  it('takes the added service back out when the old one is not removed', async () => {
-    graphQLAddDeviceProductService.mockResolvedValue(added)
-    graphQLRemoveDeviceProductService.mockImplementation(async (id: string) => (id === 's1' ? 'ERROR' : removed))
+  const both = { ...pump, services: [{ id: 's1' }, edited] }
 
-    expect(await effects().updateService({ productId: 'p1', serviceId: 's1', input }, state)).toBeNull()
-    expect(graphQLRemoveDeviceProductService.mock.calls).toEqual([['s1'], ['s2']])
-    expect(dispatch.products.replaceService).not.toHaveBeenCalled()
-    expect(dispatch.products.fetchSingle).not.toHaveBeenCalled()
-  })
-
-  it('reads the product again when it is left with both', async () => {
+  it('takes the added service back out when the old one is still there', async () => {
     graphQLAddDeviceProductService.mockResolvedValue(added)
     graphQLRemoveDeviceProductService.mockResolvedValue('ERROR')
+    dispatch.products.fetchSingle.mockResolvedValue(both)
 
     expect(await effects().updateService({ productId: 'p1', serviceId: 's1', input }, state)).toBeNull()
     expect(dispatch.products.fetchSingle).toHaveBeenCalledWith('p1')
+    expect(dispatch.products.removeService).toHaveBeenCalledWith({ productId: 'p1', serviceId: 's2' })
+    expect(dispatch.products.replaceService).not.toHaveBeenCalled()
+  })
+
+  it('takes it back out when the API reports the old one was not removed', async () => {
+    graphQLAddDeviceProductService.mockResolvedValue(added)
+    graphQLRemoveDeviceProductService.mockResolvedValue({ data: { data: { removeDeviceProductService: false } } })
+    dispatch.products.fetchSingle.mockResolvedValue(both)
+
+    expect(await effects().updateService({ productId: 'p1', serviceId: 's1', input }, state)).toBeNull()
+    expect(dispatch.products.removeService).toHaveBeenCalledWith({ productId: 'p1', serviceId: 's2' })
+  })
+
+  it('keeps the edit when the old one went although its removal seemed to fail', async () => {
+    graphQLAddDeviceProductService.mockResolvedValue(added)
+    graphQLRemoveDeviceProductService.mockResolvedValue('ERROR')
+    dispatch.products.fetchSingle.mockResolvedValue({ ...pump, services: [edited] })
+
+    expect(await effects().updateService({ productId: 'p1', serviceId: 's1', input }, state)).toBe(edited)
+    expect(dispatch.products.removeService).not.toHaveBeenCalled()
+  })
+
+  it('takes nothing out when the product cannot be read again', async () => {
+    graphQLAddDeviceProductService.mockResolvedValue(added)
+    graphQLRemoveDeviceProductService.mockResolvedValue('ERROR')
+    dispatch.products.fetchSingle.mockResolvedValue(null)
+
+    expect(await effects().updateService({ productId: 'p1', serviceId: 's1', input }, state)).toBeNull()
+    expect(dispatch.products.removeService).not.toHaveBeenCalled()
   })
 
   it('swaps the service in place in the account it was edited in', () => {

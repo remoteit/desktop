@@ -93,6 +93,7 @@ describe('ProductServiceDetailPage', () => {
 
     expect(input('Web')).toBeDefined()
     expect(input('443')).toBeDefined()
+    expect(container.textContent).toContain('Service ID')
     type(input('10.0.0.1'), '10.0.0.2')
     await submit()
 
@@ -118,6 +119,22 @@ describe('ProductServiceDetailPage', () => {
 
   it('only lists the details when the API withholds the target', () => {
     show({ ...web, host: null, port: null } as any)
+
+    expect(container.querySelector('form')).toBeNull()
+    expect(container.textContent).toContain('Details')
+  })
+
+  it('only lists the details of a service whose type it does not know', () => {
+    show({ ...web, type: null } as any)
+
+    expect(container.querySelector('form')).toBeNull()
+    expect(container.textContent).toContain('Details')
+  })
+
+  it('lists the details when the service types do not load', async () => {
+    dispatch.applicationTypes.set({ all: [] })
+    show()
+    await act(async () => {})
 
     expect(container.querySelector('form')).toBeNull()
     expect(container.textContent).toContain('Details')
