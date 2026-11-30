@@ -41,6 +41,13 @@ export const ChatBody: React.FC = () => {
   const error = useSelector((state: State) => state.chat.error)
   const missingGrant = useSelector((state: State) => state.chat.missingGrant)
   const dispatch = useDispatch<Dispatch>()
+  const refreshButton = (size: 'small' | 'medium') =>
+    !oidcLeaveRefused() && (
+      <Button variant="contained" color="primary" size={size} onClick={() => dispatch.chat.signIn()}>
+        {t('chat.signIn', 'Refresh permissions')}
+      </Button>
+    )
+  const fromMainWindow = isChatPopout && ` ${t('chat.signInFromMain', 'Refresh permissions from the main app window.')}`
   const signedOut = health === 'unauthorized'
   const unreachable = health === 'unreachable'
   // Literal default: the i18next parser can't extract a value passed as a variable.
@@ -71,15 +78,11 @@ export const ChatBody: React.FC = () => {
           message={
             <>
               {t('chat.signInNeeded', 'The AI agent needs permissions your session doesn\u2019t carry yet.')}
-              {isChatPopout && ` ${t('chat.signInFromMain', 'Refresh permissions from the main app window.')}`}
+              {fromMainWindow}
             </>
           }
         >
-          {!oidcLeaveRefused() && (
-            <Button variant="contained" size="medium" onClick={() => dispatch.chat.signIn()}>
-              {t('chat.signIn', 'Refresh permissions')}
-            </Button>
-          )}
+          {refreshButton('medium')}
         </ChatEmpty>
       ) : unreachable && !messages.length ? (
         <ChatEmpty message={unavailableMessage} />
@@ -103,19 +106,13 @@ export const ChatBody: React.FC = () => {
             <Notice
               severity="warning"
               onClose={() => dispatch.chat.set({ missingGrant: false })}
-              button={
-                !oidcLeaveRefused() && (
-                  <Button size="small" variant="contained" color="primary" onClick={() => dispatch.chat.signIn()}>
-                    {t('chat.signIn', 'Refresh permissions')}
-                  </Button>
-                )
-              }
+              button={refreshButton('small')}
             >
               {t(
                 'chat.missingGrant',
-                'The agent was refused access your sign-in doesn\u2019t cover yet. Refresh permissions, then ask again.'
+                'The agent needs a permission your sign-in doesn\u2019t carry yet. Refresh permissions, then ask again.'
               )}
-              {isChatPopout && ` ${t('chat.signInFromMain', 'Refresh permissions from the main app window.')}`}
+              {fromMainWindow}
             </Notice>
           )}
         </ChatMessages>

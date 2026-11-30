@@ -319,7 +319,7 @@
     "interrupted": "Interrupted",
     "introBody": "Manage your devices, connections, and services — just ask.",
     "introTitle": "Remote.It Agent",
-    "missingGrant": "The agent was refused access your sign-in doesn’t cover yet. Refresh permissions, then ask again.",
+    "missingGrant": "The agent needs a permission your sign-in doesn’t carry yet. Refresh permissions, then ask again.",
     "newChat": "New Chat",
     "newPrompt1": "How do I add my first device?",
     "newPrompt2": "Try it out with the demo device",

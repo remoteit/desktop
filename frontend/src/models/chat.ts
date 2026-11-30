@@ -33,6 +33,7 @@ import { latestWins } from '../helpers/latestWins'
 import { formatReset } from '../helpers/dateHelper'
 import { selectActiveAccountId, isUserAccount } from '../selectors/accounts'
 import { getTimeZone } from '../helpers/dateHelper'
+import { oidcGrantStale } from '../services/oidc'
 import { AGENT_ACTIONS } from '../constants'
 
 export type ChatToolCall = {
@@ -364,6 +365,9 @@ export default createModel<RootModel>()({
       closePopoutWithHandback(toChatHandoff(store.getState().chat))
     },
     async checkHealth(_: void, state) {
+      // Desktop and mobile never re-authorize at launch (auth.init), so a grant this build has
+      // widened stays short until someone presses Refresh permissions.
+      if (oidcGrantStale()) dispatch.chat.set({ missingGrant: true })
       /* Connectivity is the app's to detect and report — services/Network owns the
          online/offline events and raises the global notice. The same guard get.ts and
          post.ts use: probing while the app knows it is offline would relabel a network

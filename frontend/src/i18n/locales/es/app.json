@@ -322,7 +322,7 @@
     "interrupted": "Interrumpido",
     "introBody": "Administra tus dispositivos, conexiones y servicios: solo tienes que preguntar.",
     "introTitle": "Remote.It Agent",
-    "missingGrant": "Se le denegó al agente un acceso que tu inicio de sesión aún no cubre. Actualiza los permisos y vuelve a preguntar.",
+    "missingGrant": "El agente necesita un permiso que tu inicio de sesión aún no incluye. Actualiza los permisos y vuelve a preguntar.",
     "newChat": "Nuevo chat",
     "newPrompt1": "¿Cómo añado mi primer dispositivo?",
     "newPrompt2": "Pruébalo con el dispositivo de demostración",

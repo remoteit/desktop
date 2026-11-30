@@ -26,6 +26,7 @@ const {
   storeState: { chat: {} as Record<string, unknown> },
 }))
 
+let grantStale = false
 vi.mock('../services/agent', () => ({
   fetchConversation,
   deleteConversation,
@@ -53,6 +54,7 @@ vi.mock('../selectors/accounts', () => ({
 }))
 vi.mock('../store', () => ({ store: { getState: () => storeState } }))
 vi.mock('../i18n', () => ({ default: { t: (k: string) => k } }))
+vi.mock('../services/oidc', () => ({ oidcGrantStale: () => grantStale }))
 
 import chatModel, { missingCapability, transcriptText } from './chat'
 // The mocked module's class — the same one chat.ts's instanceof sees
@@ -627,6 +629,14 @@ describe('chat model — a tool refused a capability offers Refresh permissions'
     })
     expect(dispatch.chat.set).toHaveBeenCalledWith({ missingGrant: true })
     expect(streamChat.mock.calls[0][0].timezone).toBe(Intl.DateTimeFormat().resolvedOptions().timeZone)
+  })
+
+  it('checkHealth raises the notice up front when the standing grant predates this build', async () => {
+    grantStale = true
+    const dispatch = makeDispatch()
+    await effectsFor(dispatch).checkHealth(undefined, { ui: { offline: true } })
+    expect(dispatch.chat.set).toHaveBeenCalledWith({ missingGrant: true })
+    grantStale = false
   })
 })
 
