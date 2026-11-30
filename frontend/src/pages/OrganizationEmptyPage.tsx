@@ -13,11 +13,11 @@ import { Body } from '../components/Body'
 
 export const OrganizationEmptyPage: React.FC = () => {
   const { t } = useTranslation()
-  const { username, hasOrganization } = useSelector((state: State) => ({
-    // The selected account's person: the organization is theirs, which may be another sign-in's than the page's own.
-    username: (selectActiveUser(state).email || state.auth.user?.email || '').split('@')[0],
-    hasOrganization: selectOrganization(state)?.id && state.organization.initialized,
-  }))
+  // The selected account's person: the organization is theirs, which may be another sign-in's than the page's own.
+  const username = useSelector(
+    (state: State) => (selectActiveUser(state).email || state.auth.user?.email || '').split('@')[0]
+  )
+  const hasOrganization = useSelector((state: State) => selectOrganization(state)?.id && state.organization.initialized)
   const [name, setName] = React.useState<string>(`${username}'s org`)
   const history = useHistory()
   const dispatch = useDispatch<Dispatch>()
@@ -64,4 +64,3 @@ export const OrganizationEmptyPage: React.FC = () => {
     </Body>
   )
 }
-
