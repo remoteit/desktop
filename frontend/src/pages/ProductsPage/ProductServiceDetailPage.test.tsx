@@ -5,12 +5,18 @@ import { describe, it, expect, vi, beforeEach, afterEach, MockInstance } from 'v
 vi.mock('../../services/browser', () => ({ default: {}, getLocalStorage: vi.fn(), setLocalStorage: vi.fn() }))
 vi.mock('../../components/Icon', () => ({ Icon: () => null }))
 vi.mock('../../components/ServiceFormApplications', () => ({ ServiceFormApplications: () => null }))
+vi.mock('../../services/graphQLDeviceProducts', async importOriginal => ({
+  ...(await importOriginal<typeof import('../../services/graphQLDeviceProducts')>()),
+  graphQLAddDeviceProductService: vi.fn(),
+}))
 
 import { Provider } from 'react-redux'
 import { Router, Route } from 'react-router-dom'
 import { createMemoryHistory, MemoryHistory } from 'history'
 import { ThemeProvider, createTheme } from '@mui/material/styles'
 import { store, dispatch } from '../../store'
+import { selectActiveAccountId } from '../../selectors/accounts'
+import { graphQLAddDeviceProductService } from '../../services/graphQLDeviceProducts'
 import { jssTheme } from '../../styling/theme'
 import { ProductServiceDetailPage } from './ProductServiceDetailPage'
 
@@ -41,10 +47,16 @@ describe('ProductServiceDetailPage', () => {
   let history: MemoryHistory
   let updateService: MockInstance
 
-  const show = (service = web, path = '/products/p1/s1') => {
+  const show = (service = web, path = '/products/p1/s1', updating: string[] = []) => {
     history = createMemoryHistory({ initialEntries: [path] })
     dispatch.products.rootSet({
-      default: { initialized: true, fetching: false, all: [{ ...product, services: [service] }], selected: [] },
+      default: {
+        initialized: true,
+        fetching: false,
+        all: [{ ...product, services: [service] }],
+        selected: [],
+        updating,
+      },
     } as any)
     act(() =>
       root.render(
@@ -89,6 +101,7 @@ describe('ProductServiceDetailPage', () => {
     act(() => root.unmount())
     container.remove()
     vi.restoreAllMocks()
+    dispatch.products.reset()
   })
 
   it('lists the details, with a link to configure the service', () => {
@@ -143,10 +156,20 @@ describe('ProductServiceDetailPage', () => {
     expect(history.location.pathname).toBe('/products/p1/s2')
   })
 
+  it('keeps the form and Remove disabled while an edit of the service runs', () => {
+    show(web, '/products/p1/s1/edit', ['s1'])
+
+    expect(input('10.0.0.1').disabled).toBe(true)
+    expect(container.querySelector<HTMLButtonElement>('[aria-label="Remove Service"] button')!.disabled).toBe(true)
+  })
+
   it('keeps a reopened form from saving again while the first save runs', async () => {
-    let finish: (service: unknown) => void = () => {}
-    updateService.mockReturnValue(new Promise(resolve => (finish = resolve)))
+    let added: (response: 'ERROR') => void = () => {}
+    vi.mocked(graphQLAddDeviceProductService).mockReturnValueOnce(new Promise<'ERROR'>(resolve => (added = resolve)))
     show(web, '/products/p1/s1/edit')
+    act(() =>
+      dispatch.products.rootSet({ [selectActiveAccountId(store.getState())]: store.getState().products.default })
+    )
 
     type(input('10.0.0.1'), '10.0.0.2')
     await submit()
@@ -154,9 +177,9 @@ describe('ProductServiceDetailPage', () => {
     act(() => configure()!.click())
 
     expect(input('10.0.0.1').disabled).toBe(true)
-    await act(async () => finish(null))
+    await act(async () => added('ERROR'))
     expect(input('10.0.0.1').disabled).toBe(false)
-    expect(updateService).toHaveBeenCalledTimes(1)
+    expect(graphQLAddDeviceProductService).toHaveBeenCalledTimes(1)
   })
 
   it('clears a failed save when the form is left', async () => {

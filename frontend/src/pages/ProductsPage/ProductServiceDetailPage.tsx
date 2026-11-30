@@ -45,6 +45,7 @@ export const ProductServiceDetailPage: React.FC = () => {
   const service =
     product?.services.find(s => s.id === serviceId) || (replacing?.id === serviceId ? replacing : undefined)
   const servicePath = `/products/${productId}/${serviceId}`
+  const updating = !!productModel.updating?.includes(serviceId)
 
   useEffect(() => {
     if (applicationTypes.length) return
@@ -107,7 +108,7 @@ export const ProductServiceDetailPage: React.FC = () => {
         <DeleteButton
           title={t('productServiceDetailPage.removeService', 'Remove Service')}
           icon="trash"
-          disabled={replacing?.id === serviceId}
+          disabled={updating}
           onDelete={handleDelete}
           warning={
             <Notice severity="error" fullWidth>
@@ -138,7 +139,7 @@ export const ProductServiceDetailPage: React.FC = () => {
                 hostPort
                 thisDevice={false}
                 editable
-                disabled={replacing?.id === serviceId}
+                disabled={updating}
                 onSubmit={async form => {
                   setError(undefined)
                   setReplacing(service)

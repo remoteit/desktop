@@ -3,6 +3,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest'
 const {
   graphQLAddDeviceProductService,
   graphQLDeleteDeviceProduct,
+  graphQLDeviceProduct,
   graphQLRemoveDeviceProductService,
   graphQLRevokeDeviceProductCode,
   graphQLRotateDeviceProductCode,
@@ -10,6 +11,7 @@ const {
 } = vi.hoisted(() => ({
   graphQLAddDeviceProductService: vi.fn(),
   graphQLDeleteDeviceProduct: vi.fn(),
+  graphQLDeviceProduct: vi.fn(),
   graphQLRemoveDeviceProductService: vi.fn(),
   graphQLRevokeDeviceProductCode: vi.fn(),
   graphQLRotateDeviceProductCode: vi.fn(),
@@ -18,6 +20,7 @@ const {
 vi.mock('../services/graphQLDeviceProducts', () => ({
   graphQLAddDeviceProductService,
   graphQLDeleteDeviceProduct,
+  graphQLDeviceProduct,
   graphQLRemoveDeviceProductService,
   graphQLRevokeDeviceProductCode,
   graphQLRotateDeviceProductCode,
@@ -39,6 +42,10 @@ let dispatch: {
     replaceService: ReturnType<typeof vi.fn>
     fetchSingle: ReturnType<typeof vi.fn>
     removeService: ReturnType<typeof vi.fn>
+    setUpdating: ReturnType<typeof vi.fn>
+    putProduct: ReturnType<typeof vi.fn>
+    insertService: ReturnType<typeof vi.fn>
+    dropService: ReturnType<typeof vi.fn>
   }
   ui: { set: ReturnType<typeof vi.fn> }
 }
@@ -53,6 +60,10 @@ beforeEach(() => {
       replaceService: vi.fn(),
       fetchSingle: vi.fn(),
       removeService: vi.fn(),
+      setUpdating: vi.fn(),
+      putProduct: vi.fn(),
+      insertService: vi.fn(),
+      dropService: vi.fn(),
     },
     ui: { set: vi.fn() },
   }
@@ -217,13 +228,18 @@ describe('editing a product service replaces it', () => {
     })
   })
 
-  it('takes nothing out when the product cannot be read again', async () => {
+  it('takes nothing out, and lists the added one, when the product cannot be read again', async () => {
     graphQLAddDeviceProductService.mockResolvedValue(added)
     graphQLRemoveDeviceProductService.mockResolvedValue('ERROR')
     dispatch.products.fetchSingle.mockResolvedValue(null)
 
     expect(await effects().updateService({ productId: 'p1', serviceId: 's1', input }, state)).toBeNull()
     expect(dispatch.products.removeService).not.toHaveBeenCalled()
+    expect(dispatch.products.insertService).toHaveBeenCalledWith({
+      accountId: 'acct',
+      productId: 'p1',
+      service: edited,
+    })
   })
 
   it('swaps the service in place in the account it was edited in', () => {
@@ -273,5 +289,90 @@ describe('editing a product service replaces it', () => {
     expect(replacementOf(once.acct, 's1')).toBe('s2')
     expect(replacementOf(twice.acct, 's1')).toBe('s3')
     expect(replacementOf(twice.acct, 's3')).toBeUndefined()
+  })
+
+  it('marks the service as updating while the edit runs', async () => {
+    graphQLAddDeviceProductService.mockResolvedValue('ERROR')
+
+    await effects().updateService({ productId: 'p1', serviceId: 's1', input }, state)
+    expect(dispatch.products.setUpdating.mock.calls).toEqual([
+      [{ accountId: 'acct', serviceId: 's1', updating: true }],
+      [{ accountId: 'acct', serviceId: 's1', updating: false }],
+    ])
+  })
+
+  it('neither edits nor removes a service whose edit is still running', async () => {
+    const running = { products: { acct: { ...state.products.acct, updating: ['s1'] } } }
+
+    expect(await effects().updateService({ productId: 'p1', serviceId: 's1', input }, running)).toBeNull()
+    expect(await effects().removeService({ productId: 'p1', serviceId: 's1' }, running)).toBe(false)
+    expect(graphQLAddDeviceProductService).not.toHaveBeenCalled()
+    expect(graphQLRemoveDeviceProductService).not.toHaveBeenCalled()
+  })
+
+  it('keeps one mark per service being updated', () => {
+    const mark = (before: any, serviceId: string, updating: boolean) =>
+      (products as any).reducers.setUpdating(before, { accountId: 'acct', serviceId, updating })
+    const marked = mark(mark(mark(state.products, 's1', true), 's1', true), 's3', true)
+
+    expect(marked.acct.updating).toEqual(['s1', 's3'])
+    expect(mark(marked, 's1', false).acct.updating).toEqual(['s3'])
+  })
+
+  it('stores no product read that an edit of its services overlapped', async () => {
+    let read: (response: unknown) => void = () => {}
+    graphQLDeviceProduct.mockReturnValue(new Promise(resolve => (read = resolve)))
+    graphQLAddDeviceProductService.mockResolvedValue(added)
+    graphQLRemoveDeviceProductService.mockResolvedValue(removed)
+    const stale = { ...pump, services: [{ id: 's1' }, edited] }
+
+    const fetching = effects().fetchSingle('p1', state)
+    await effects().updateService({ productId: 'p1', serviceId: 's1', input }, state)
+    read({ data: { data: { login: { account: { deviceProducts: { items: [stale] } } } } } })
+
+    expect(await fetching).toBe(stale)
+    expect(dispatch.products.putProduct).not.toHaveBeenCalled()
+  })
+
+  it('stores a product read that no edit overlapped', async () => {
+    graphQLDeviceProduct.mockResolvedValue({
+      data: { data: { login: { account: { deviceProducts: { items: [pump] } } } } },
+    })
+
+    expect(await effects().fetchSingle('p1', state)).toBe(pump)
+    expect(dispatch.products.putProduct).toHaveBeenCalledWith({ accountId: 'acct', product: pump })
+  })
+
+  it('removes a service from the store as it is when the removal returns', async () => {
+    graphQLRemoveDeviceProductService.mockResolvedValue(removed)
+
+    expect(await effects().removeService({ productId: 'p1', serviceId: 's1' }, state)).toBe(true)
+    expect(dispatch.products.dropService).toHaveBeenCalledWith({ accountId: 'acct', productId: 'p1', serviceId: 's1' })
+    expect(dispatch.products.set).not.toHaveBeenCalled()
+  })
+
+  it('keeps a replacement made while another service was being removed', () => {
+    const other = { id: 's3', name: 'SSH' }
+    const before = { acct: { ...state.products.acct, all: [{ ...pump, services: [{ id: 's1' }, other] }] } }
+    const reducers = (products as any).reducers
+    const replaced = reducers.replaceService(before, {
+      accountId: 'acct',
+      productId: 'p1',
+      serviceId: 's1',
+      service: edited,
+    })
+    const after = reducers.dropService(replaced, { accountId: 'acct', productId: 'p1', serviceId: 's3' })
+
+    expect(after.acct.all[0].services).toEqual([edited])
+  })
+
+  it('adds a service once to its product and swaps in a fresh product', () => {
+    const reducers = (products as any).reducers
+    const once = reducers.insertService(state.products, { accountId: 'acct', productId: 'p2', service: edited })
+    const twice = reducers.insertService(once, { accountId: 'acct', productId: 'p2', service: edited })
+    const fresh = { ...pump, name: 'Pump 2' }
+
+    expect(twice.acct.all[1].services).toEqual([edited])
+    expect(reducers.putProduct(twice, { accountId: 'acct', product: fresh }).acct.all[0]).toBe(fresh)
   })
 })
