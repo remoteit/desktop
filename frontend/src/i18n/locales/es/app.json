@@ -122,6 +122,8 @@
     "thisSystem": "Este sistema"
   },
   "announcementCard": {
+    "close": "Cerrar",
+    "gotIt": "Entendido",
     "learnMore": "Más información",
     "markRead": "Marcar como leído",
     "new": "NUEVO",

@@ -11,7 +11,20 @@ vi.mock('react-redux', () => ({
 }))
 vi.mock('../services/browser', () => ({ default: {}, getLocalStorage: vi.fn(), setLocalStorage: vi.fn() }))
 vi.mock('./Icon', () => ({ Icon: () => null }))
-vi.mock('./AnnouncementCard', () => ({ AnnouncementCard: ({ data }: any) => <h1>{data.title}</h1> }))
+vi.mock('./AnnouncementCard', () => ({
+  AnnouncementCard: ({ data, onClose }: any) => (
+    <>
+      <h1>{data.title}</h1>
+      <p>body</p>
+      <a href="https://example.com/episode" target="_blank">
+        <b>episode</b>
+      </a>
+      <button name="dismiss" onClick={onClose}>
+        dismiss
+      </button>
+    </>
+  ),
+}))
 vi.mock('@mui/material', async importOriginal => ({
   ...(await importOriginal<typeof import('@mui/material')>()),
   Dialog: ({ open, onClose, TransitionProps, children }: any) => {
@@ -64,6 +77,8 @@ describe('AnnouncementDialog', () => {
   }
   const shown = () => document.querySelector('[role=dialog] h1')?.textContent
   const close = () => act(() => document.querySelector<HTMLButtonElement>('[role=dialog] button')?.click())
+  const click = (selector: string) =>
+    act(() => document.querySelector<HTMLElement>(`[role=dialog] ${selector}`)?.click())
 
   beforeEach(() => {
     container = document.createElement('div')
@@ -91,6 +106,30 @@ describe('AnnouncementDialog', () => {
 
     close()
     expect(read).toHaveBeenCalledWith('newest')
+    expect(shown()).toBeUndefined()
+  })
+
+  it('marks the notice read and closes when a link in it is followed', () => {
+    render({ all: [notice('newest', 2)] })
+
+    click('a b')
+    expect(read).toHaveBeenCalledWith('newest')
+    expect(shown()).toBeUndefined()
+  })
+
+  it('stays open on a click inside the card that is not a link', () => {
+    render({ all: [notice('newest', 2)] })
+
+    click('p')
+    expect(read).not.toHaveBeenCalled()
+    expect(shown()).toBe('newest')
+  })
+
+  it("closes from the card's own dismiss control", () => {
+    render({ all: [notice('newest', 2)] })
+
+    click('button[name=dismiss]')
+    expect(read).toHaveBeenCalledTimes(1)
     expect(shown()).toBeUndefined()
   })
 

@@ -89,8 +89,13 @@ export const AnnouncementDialog: React.FC = () => {
         }}
       >
         <Box sx={{ minHeight: '100%', width: '100%', display: 'flex', justifyContent: 'center' }}>
-          <Box onClick={event => event.stopPropagation()}>
-            <AnnouncementCard data={activeAnnouncement} hideMarkReadAction />
+          <Box
+            onClick={event => {
+              event.stopPropagation()
+              if ((event.target as Element).closest('a[href]')) handleClose()
+            }}
+          >
+            <AnnouncementCard data={activeAnnouncement} hideMarkReadAction onClose={handleClose} />
           </Box>
         </Box>
       </Box>

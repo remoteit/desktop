@@ -118,6 +118,8 @@
     "thisSystem": "このシステム"
   },
   "announcementCard": {
+    "close": "閉じる",
+    "gotIt": "OK",
     "learnMore": "詳細を見る",
     "markRead": "既読にする",
     "new": "新着",
