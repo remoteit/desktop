@@ -4,13 +4,15 @@ import { useTranslation } from 'react-i18next'
 import { Dispatch } from '../store'
 import { dateDefaults } from './Duration/Duration'
 import { publishedAt } from '../helpers/noticeHelper'
-import { Tooltip, Card, CardContent, CardMedia, CardHeader, CardActions, Button, Typography } from '@mui/material'
+import { IconButton } from '../buttons/IconButton'
+import { Box, Tooltip, Card, CardContent, CardMedia, CardHeader, CardActions, Button, Typography } from '@mui/material'
 
-export const AnnouncementCard: React.FC<{ data: IAnnouncement; scrollPosition?: number; hideMarkReadAction?: boolean }> = ({
-  data,
-  scrollPosition,
-  hideMarkReadAction,
-}) => {
+export const AnnouncementCard: React.FC<{
+  data: IAnnouncement
+  scrollPosition?: number
+  hideMarkReadAction?: boolean
+  onClose?: () => void
+}> = ({ data, scrollPosition, hideMarkReadAction, onClose }) => {
   const { t } = useTranslation()
   const types = {
     GENERIC: t('announcementCard.typeGeneric', 'Notice'),
@@ -50,7 +52,6 @@ export const AnnouncementCard: React.FC<{ data: IAnnouncement; scrollPosition?: 
         marginLeft: 1.5,
         marginRight: 1.5,
         backgroundColor: theme.palette.grayLightest.main,
-        '& .MuiButtonBase-root': { float: 'right' },
         [theme.breakpoints.down('sm')]: { marginLeft: 0, marginRight: 0, width: '100%' },
       })}
       elevation={unread ? 3 : 1}
@@ -59,16 +60,31 @@ export const AnnouncementCard: React.FC<{ data: IAnnouncement; scrollPosition?: 
         sx={theme => ({
           transition: 'background-color 1s',
           backgroundColor: unread ? theme.palette.primary.main : theme.palette.grayDarker.main,
+          '& .MuiCardHeader-action': onClose ? { alignSelf: 'center', marginTop: 0, marginBottom: 0 } : undefined,
         })}
         title={types[data.type] || types.GENERIC}
-        action={published}
+        action={
+          <Box sx={{ display: 'flex', alignItems: 'center' }}>
+            {published}
+            {onClose && (
+              <IconButton
+                name="times"
+                size="md"
+                color="white"
+                buttonBaseSize="small"
+                title={t('common.close', 'Close')}
+                onClick={onClose}
+                sx={{ marginLeft: 1, marginRight: -0.625 }}
+              />
+            )}
+          </Box>
+        }
       />
       {data.image && (
         <CardMedia
           sx={theme => ({
-            height: 150,
+            aspectRatio: '10 / 3',
             backgroundColor: theme.palette.primaryLight.main,
-            [theme.breakpoints.down('sm')]: { height: 100 },
           })}
           image={data.image}
           title={data.title}
@@ -79,7 +95,7 @@ export const AnnouncementCard: React.FC<{ data: IAnnouncement; scrollPosition?: 
           {data.title}
           {unread && !hideMarkReadAction && (
             <Tooltip title={t('announcementCard.markRead', 'Mark read')}>
-              <Button onClick={handleRead} variant="contained" size="small" color="primary">
+              <Button onClick={handleRead} variant="contained" size="small" color="primary" sx={{ float: 'right' }}>
                 {t('announcementCard.new', 'NEW')}
               </Button>
             </Tooltip>
@@ -93,11 +109,18 @@ export const AnnouncementCard: React.FC<{ data: IAnnouncement; scrollPosition?: 
           </Typography>
         )}
       </CardContent>
-      {data.link && (
-        <CardActions>
-          <Button color="primary" href={data.link} size="small" target="_blank">
-            {t('announcementCard.learnMore', 'Learn more')}
-          </Button>
+      {(data.link || onClose) && (
+        <CardActions sx={{ paddingX: 2 }}>
+          {data.link && (
+            <Button color="primary" href={data.link} size="small" target="_blank">
+              {t('announcementCard.learnMore', 'Learn more')}
+            </Button>
+          )}
+          {onClose && (
+            <Button onClick={onClose} variant="contained" color="primary" size="small">
+              {t('announcementCard.gotIt', 'Got it')}
+            </Button>
+          )}
         </CardActions>
       )}
     </Card>

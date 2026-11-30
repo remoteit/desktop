@@ -120,6 +120,7 @@
     "thisSystem": "This system"
   },
   "announcementCard": {
+    "gotIt": "Got it",
     "learnMore": "Learn more",
     "markRead": "Mark read",
     "new": "NEW",
@@ -130,7 +131,7 @@
     "typeSystem": "System Update"
   },
   "announcementsPage": {
-    "title": "Notifications"
+    "title": "Announcements"
   },
   "appType": {
     "adminPanel": {

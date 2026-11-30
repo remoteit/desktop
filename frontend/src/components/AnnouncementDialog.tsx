@@ -7,6 +7,8 @@ import { selectLatestAnnouncement, selectPresentableAnnouncement } from '../sele
 import { AnnouncementCard } from './AnnouncementCard'
 import { spacing } from '../styling'
 
+const followsLink = (event: React.MouseEvent) => !!(event.target as Element).closest('a[href]')
+
 export const AnnouncementDialog: React.FC = () => {
   const [presentedIds, setPresentedIds] = useState<string[]>([])
   const [activeId, setActiveId] = useState<string>()
@@ -18,6 +20,7 @@ export const AnnouncementDialog: React.FC = () => {
   const presentationTest = useSelector((state: State) => state.ui.announcementPresentationTest)
   const fetched = useSelector((state: State) => state.ui.announcementsFetched)
   const activeAnnouncement = useSelector((state: State) => state.announcements.all.find(a => a.id === activeId))
+  const insets = useSelector((state: State) => state.ui.layout.insets)
   const { announcements } = useDispatch<Dispatch>()
 
   useEffect(() => {
@@ -42,13 +45,13 @@ export const AnnouncementDialog: React.FC = () => {
   }, [activeId, fetched, presentable?.id, presentedIds])
 
   const handleClose = useCallback(() => {
-    if (!activeAnnouncement) return
+    if (!open || !activeAnnouncement) return
 
     setOpen(false)
     if (activeTest) return
 
     announcements.read(activeAnnouncement.id).catch(error => console.warn('Failed to mark announcement read', error))
-  }, [activeAnnouncement, activeTest, announcements])
+  }, [activeAnnouncement, activeTest, announcements, open])
 
   // Clear the active announcement only after the exit transition finishes, so the card stays
   // mounted and animates out instead of disappearing instantly.
@@ -56,6 +59,14 @@ export const AnnouncementDialog: React.FC = () => {
     setActiveId(undefined)
     setActiveTest(false)
   }, [])
+
+  // Unmounting the Dialog skips onExited, so a notice that leaves the store would otherwise pin activeId.
+  useEffect(() => {
+    if (!activeId || activeAnnouncement) return
+
+    setOpen(false)
+    handleExited()
+  }, [activeAnnouncement, activeId, handleExited])
 
   if (!activeAnnouncement) return null
 
@@ -85,12 +96,45 @@ export const AnnouncementDialog: React.FC = () => {
           display: 'flex',
           justifyContent: 'center',
           alignItems: 'flex-start',
-          padding: { xs: `${spacing.max}px 0 0`, sm: `${spacing.max}px ${spacing.xxl}px ${spacing.xxl}px` },
+          padding: { xs: 0, sm: `${spacing.max}px ${spacing.xxl}px ${spacing.xxl}px` },
         }}
       >
         <Box sx={{ minHeight: '100%', width: '100%', display: 'flex', justifyContent: 'center' }}>
-          <Box onClick={event => event.stopPropagation()}>
-            <AnnouncementCard data={activeAnnouncement} hideMarkReadAction />
+          <Box
+            onClick={event => {
+              event.stopPropagation()
+              if (followsLink(event)) handleClose()
+            }}
+            // auxclick also fires for the right button, which opens a menu instead of following the link.
+            onAuxClick={event => {
+              if (event.button === 1 && followsLink(event)) handleClose()
+            }}
+            sx={theme => ({
+              [theme.breakpoints.down('sm')]: {
+                width: '100%',
+                display: 'flex',
+                '& .MuiCard-root': {
+                  flexGrow: 1,
+                  display: 'flex',
+                  flexDirection: 'column',
+                  marginTop: 0,
+                  borderRadius: 0,
+                  overflow: 'visible',
+                },
+                '& .MuiCardHeader-root': {
+                  position: 'sticky',
+                  top: 0,
+                  zIndex: 1,
+                  paddingTop: insets.top > 0 ? `${insets.top + spacing.sm + spacing.xs}px` : undefined,
+                },
+                '& .MuiCardContent-root': { flexGrow: 1 },
+                '& .MuiCardActions-root': {
+                  paddingBottom: insets.bottom > 0 ? `${insets.bottom + spacing.sm}px` : undefined,
+                },
+              },
+            })}
+          >
+            <AnnouncementCard data={activeAnnouncement} hideMarkReadAction onClose={handleClose} />
           </Box>
         </Box>
       </Box>

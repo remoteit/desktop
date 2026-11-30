@@ -118,6 +118,7 @@
     "thisSystem": "このシステム"
   },
   "announcementCard": {
+    "gotIt": "OK",
     "learnMore": "詳細を見る",
     "markRead": "既読にする",
     "new": "新着",
@@ -128,7 +129,7 @@
     "typeSystem": "システムアップデート"
   },
   "announcementsPage": {
-    "title": "通知"
+    "title": "お知らせ"
   },
   "appType": {
     "adminPanel": {

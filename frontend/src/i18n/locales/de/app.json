@@ -120,6 +120,7 @@
     "thisSystem": "Dieses System"
   },
   "announcementCard": {
+    "gotIt": "Verstanden",
     "learnMore": "Mehr erfahren",
     "markRead": "Als gelesen markieren",
     "new": "NEU",
@@ -130,7 +131,7 @@
     "typeSystem": "Systemaktualisierung"
   },
   "announcementsPage": {
-    "title": "Benachrichtigungen"
+    "title": "Ankündigungen"
   },
   "appType": {
     "adminPanel": {
