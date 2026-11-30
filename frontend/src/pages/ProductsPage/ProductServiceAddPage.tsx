@@ -79,8 +79,11 @@ export const ProductServiceAddPage: React.FC = () => {
             },
           })
           setCreating(false)
-          if (service) history.push(`/products/${productId}/${service.id}`)
-          else setError(t('productServiceAddPage.failedToAddService', 'Failed to add service'))
+          if (!service) {
+            setError(t('productServiceAddPage.failedToAddService', 'Failed to add service'))
+            return false
+          }
+          history.push(`/products/${productId}/${service.id}`)
         }}
         onCancel={() => history.push(`/products/${productId}`)}
         actionGuttersSize="xl"

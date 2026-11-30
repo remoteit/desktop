@@ -35,7 +35,7 @@ export type ServiceFormProps = {
   hostPort?: boolean
   actionGuttersSize?: Sizes | null
   onChange?: (form: IService) => void /// swap for URL form?
-  onSubmit: (form: IService) => void
+  onSubmit: (form: IService) => void | boolean | Promise<void | boolean>
   onCancel: () => void
 }
 
@@ -107,15 +107,16 @@ export const ServiceForm: React.FC<ServiceFormProps> = ({
 
   return (
     <form
-      onSubmit={event => {
+      onSubmit={async event => {
         event.preventDefault()
         const newForm = {
           ...structuredClone(form),
           port: form.port || 1,
           name: form.name || serviceNameValidation(appType.name).value,
         }
-        onSubmit(newForm)
+        const savedForm = defaultForm
         setDefaultForm(newForm)
+        if ((await onSubmit(newForm)) === false) setDefaultForm(savedForm)
       }}
     >
       <AccordionMenuItem gutters subtitle={t('serviceForm.serviceSetup', 'Service Setup')} defaultExpanded>
