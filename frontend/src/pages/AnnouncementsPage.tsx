@@ -36,7 +36,7 @@ export const AnnouncementsPage = () => {
       gutterBottom
       header={
         <Typography variant="h1">
-          <Title>{t('announcementsPage.title', 'Notifications')}</Title>
+          <Title>{t('announcementsPage.title', 'Announcements')}</Title>
         </Typography>
       }
     >
