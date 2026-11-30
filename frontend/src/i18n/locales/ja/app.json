@@ -294,7 +294,6 @@
     "title": "パスワードを変更"
   },
   "chat": {
-    "agentName": "Remote.It Agent",
     "approve": "承認",
     "close": "閉じる",
     "closeChat": "チャットを閉じる",

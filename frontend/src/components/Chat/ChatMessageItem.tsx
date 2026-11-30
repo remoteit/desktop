@@ -6,7 +6,7 @@ import { Box, Typography } from '@mui/material'
 import { fontSizes, radius, scrollbarStyles, SCROLLBAR_WIDTH_NARROW } from '../../styling'
 import { ChatTranscriptMessage } from '../../models/chat'
 import { ChatToolCalls } from './ChatToolCalls'
-import { CopyIconButton } from '../../buttons/CopyIconButton'
+import { ChatCopyButton } from './ChatCopyButton'
 
 // Links open in a new tab: a bare anchor is a top-level navigation — will-navigate sends any
 // non-app origin to the system browser, but target=_blank routes through setWindowOpenHandler →
@@ -140,7 +140,7 @@ export const ChatMessageItem = React.memo<Props>(({ message, copyable }) => {
         </Box>
       )}
       {copyable && !!message.text && (
-        <CopyIconButton value={message.text} size="sm" color="grayDark" title={t('chat.copyReply', 'Copy')} />
+        <ChatCopyButton value={message.text} size="sm" color="grayDark" title={t('chat.copyReply', 'Copy')} />
       )}
       {message.interrupted && (
         <Typography variant="caption" color="warning.main">

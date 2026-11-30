@@ -297,7 +297,6 @@
     "title": "Change Password"
   },
   "chat": {
-    "agentName": "Remote.It Agent",
     "approve": "Approve",
     "close": "Close",
     "closeChat": "Close chat",

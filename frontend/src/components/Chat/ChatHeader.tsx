@@ -12,7 +12,7 @@ import {
 } from '@mui/material'
 import { Dispatch, State } from '../../store'
 import { IconButton } from '../../buttons/IconButton'
-import { CopyIconButton } from '../../buttons/CopyIconButton'
+import { ChatCopyButton } from './ChatCopyButton'
 import { Icon } from '../Icon'
 import { fontSizes, spacing } from '../../styling'
 import { GuideBubble } from '../GuideBubble'
@@ -88,17 +88,10 @@ export const CopyConversationButton: React.FC = () => {
   const { t } = useTranslation()
   const messages = useSelector((state: State) => state.chat.messages)
   const value = React.useMemo(
-    () => transcriptText(messages, t('chat.you', 'You'), t('chat.agentName', 'Remote.It Agent')),
+    () => transcriptText(messages, t('chat.you', 'You'), t('chat.introTitle', 'Remote.It Agent')),
     [messages, t]
   )
-  return (
-    <CopyIconButton
-      value={value}
-      size="base"
-      disabled={!value}
-      title={t('chat.copyConversation', 'Copy conversation')}
-    />
-  )
+  return <ChatCopyButton value={value} disabled={!value} title={t('chat.copyConversation', 'Copy conversation')} />
 }
 
 /* History picker: the conversation's NAME is the control — the header carries no
