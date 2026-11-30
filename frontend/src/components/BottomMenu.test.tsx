@@ -144,7 +144,7 @@ describe('BottomMenu', () => {
   it('lists the other sections and the footer under More', () => {
     render({ chat: true })
     act(() => action('More').click())
-    expect(sheet()).toEqual(['Fleet', 'Team', 'AI', 'Announcements', 'Support Forum', 'Settings'])
+    expect(sheet()).toEqual(['Fleet', 'Organization', 'AI', 'Announcements', 'Support Forum', 'Settings'])
     expect(push).not.toHaveBeenCalled()
   })
 

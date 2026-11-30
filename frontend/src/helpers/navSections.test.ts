@@ -148,6 +148,15 @@ describe('navSections', () => {
     expect(navSectionAt(navSections(none), '/partner-stats')).toBeUndefined()
   })
 
+  it('keeps Logs, then Partner stats where the account has it, last in Fleet, and Organization to its one page', () => {
+    const pages = (gates: NavGates, id: string) => navSections(gates).find(s => s.id === id)!.pages
+    expect(pages(none, 'fleet')).toEqual(['products', 'scripting', 'apps', 'logs'])
+    expect(pages({ ...none, partner: true }, 'fleet')).toEqual(['products', 'scripting', 'apps', 'logs', 'partnerStats'])
+    expect(pages({ ...none, partner: true }, 'team')).toEqual(['organization'])
+    expect(navSectionAt(navSections(none), '/logs')!.id).toBe('fleet')
+    expect(navSections(none).find(s => s.id === 'team')!.label(((_: string, text: string) => text) as never)).toBe('Organization')
+  })
+
   it('lists public addresses between exits and proxy servers, pointing at /public-addresses', () => {
     const network = navSections({ ...none, deviceSessions: true, publicAddresses: true }).find(s => s.id === 'network')!
     expect(network.pages).toEqual(['networks', 'exits', 'publicAddresses', 'proxies'])
@@ -179,6 +188,7 @@ describe('navSections', () => {
     expect(sectionLanding(section('fleet'), { products: 2 }, 'apps')).toBe('apps')
     expect(sectionLanding(section('devices'), {}, 'exits')).toBe('devices')
     expect(sectionLanding(section('network'), {}, 'partnerStats')).toBe('networks')
+    expect(sectionLanding(section('team'), {}, 'logs')).toBe('organization')
     expect(
       sectionLanding(navSections({ ...none, connectAi: true, agent: true }).find(s => s.id === 'ai')!, {}, 'agent')
     ).toBe('connectAi')

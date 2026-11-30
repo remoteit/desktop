@@ -211,14 +211,14 @@ export const NAV_SECTIONS: NavSection[] = [
     id: 'fleet',
     label: t => t('navSection.fleet', 'Fleet'),
     icon: 'conveyor-belt-boxes',
-    pages: ['products', 'scripting', 'apps'],
+    pages: ['products', 'scripting', 'apps', 'logs', 'partnerStats'],
     landing: (pages, signals) => (signals.products || !pages.includes('scripting') ? pages[0] : 'scripting'),
   },
   {
     id: 'team',
-    label: t => t('navSection.team', 'Team'),
+    label: t => t('navSection.team', 'Organization'),
     icon: 'industry-alt',
-    pages: ['organization', 'logs', 'partnerStats'],
+    pages: ['organization'],
   },
   { id: 'ai', label: t => t('navSection.ai', 'AI'), icon: 'remote-ai', pages: ['connectAi', 'agent'] },
 ]
