@@ -107,8 +107,8 @@ export const OAUTH_MCP_RESOURCE = env.VITE_OAUTH_MCP_RESOURCE || stage.mcp
 // retirement of the _dev names is exactly why a pinned copy can't be the source of truth.
 export const OAUTH_MCP_DETAIL = env.VITE_OAUTH_MCP_DETAIL || 'remoteit_mcp'
 export const OAUTH_AGENT_ACTOR = 'svc_ai_agent'
-// The standard MCP type's whole catalog (graphql-api oauth-metadata REMOTEIT_ACTIONS), as a
-// third-party MCP client gets it. Device-only left the agent refused on connection history.
+// Chosen by this app, not discovered: today it matches graphql-api's standard catalog
+// (oauth-metadata REMOTEIT_ACTIONS). Device-only left the agent refused on connection history.
 export const AGENT_ACTIONS = [
   'device:read',
   'device:write',

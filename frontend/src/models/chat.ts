@@ -30,11 +30,10 @@ import type { State } from '../store'
 import i18n from '../i18n'
 import { withTimeout } from '../helpers/sleep'
 import { latestWins } from '../helpers/latestWins'
-import { formatReset } from '../helpers/dateHelper'
+import { formatReset, getTimeZone } from '../helpers/dateHelper'
 import { selectActiveAccountId, isUserAccount } from '../selectors/accounts'
-import { getTimeZone } from '../helpers/dateHelper'
-import { oidcGrantStale } from '../services/oidc'
 import { AGENT_ACTIONS } from '../constants'
+import { oidcGrantStale } from '../services/oidc'
 
 export type ChatToolCall = {
   id: string
@@ -215,7 +214,7 @@ export default createModel<RootModel>()({
           conversationId,
           text,
           org,
-          timezone: getTimeZone(),
+          timezone: state.user.timezone || getTimeZone(),
           signal: controller.signal,
           onEvent: event => {
             if (event.type === 'turn') {

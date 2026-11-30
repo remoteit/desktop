@@ -31,6 +31,9 @@ type IUserState = {
 
 const settingsWrites = inOrder(() => store.getState().auth.user?.id)
 const settingsTicket = latestWins()
+const timezoneTicket = latestWins()
+// user.fetch runs on every cloud sync; a fill that fails must not be retried on each one
+const timezoneFilled = new Set<string>()
 
 const defaultState: IUserState = {
   id: '',
@@ -59,14 +62,18 @@ export default createModel<RootModel>()({
         // wins across devices. Absent override (null/undefined) means follow the OS.
         dispatch.ui.setLanguage((data.attributes?.language ?? 'system') as LanguageMode)
         // A support tab runs on the operator's device, whose zone is not the account owner's.
-        if (!data.timezone && !oidcIsSupportTab()) dispatch.user.setTimezone({ timezone: getTimeZone(), silent: true })
+        if (!data.timezone && !oidcIsSupportTab() && !timezoneFilled.has(account)) {
+          timezoneFilled.add(account)
+          dispatch.user.set({ timezone: getTimeZone() })
+          settingsWrites(() => graphQLUpdateAccount(getTimeZone(), true)).catch(() => {})
+        }
       }
     },
-    async setTimezone({ timezone, silent }: { timezone: string; silent?: boolean }, state) {
-      if (!timezone) return
-      const previous = state.user.timezone
+    async setTimezone(timezone: string) {
+      const isLatest = timezoneTicket.take()
       dispatch.user.set({ timezone })
-      if ((await graphQLUpdateAccount(timezone, silent)) === 'ERROR') dispatch.user.set({ timezone: previous })
+      const result = await settingsWrites(() => graphQLUpdateAccount(timezone))
+      if (result === 'ERROR' && isLatest()) await dispatch.user.fetch()
     },
     async parse(result: AxiosResponse<any>) {
       const data = result.data?.data?.login?.account

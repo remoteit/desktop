@@ -29,7 +29,6 @@ let dispatch: {
     set: ReturnType<typeof vi.fn>
     fetch: ReturnType<typeof vi.fn>
     parse: ReturnType<typeof vi.fn>
-    setTimezone: ReturnType<typeof vi.fn>
   }
   ui: { setLanguage: ReturnType<typeof vi.fn> }
 }
@@ -39,7 +38,7 @@ beforeEach(() => {
   vi.resetAllMocks()
   state.auth.user = { id: 'user-1' }
   dispatch = {
-    user: { set: vi.fn(), fetch: vi.fn(), parse: vi.fn(), setTimezone: vi.fn() },
+    user: { set: vi.fn(), fetch: vi.fn(), parse: vi.fn() },
     ui: { setLanguage: vi.fn() },
   }
   graphQLNotificationSettings.mockResolvedValue({ data: {} })
@@ -116,23 +115,29 @@ describe('updateNotificationSettings', () => {
 describe('time zone', () => {
   const device = Intl.DateTimeFormat().resolvedOptions().timeZone
 
-  it('fills an unset account zone from this device, quietly', async () => {
+  it('fills an unset account zone from this device, quietly, once per account', async () => {
     graphQLUser.mockResolvedValue({})
+    graphQLUpdateAccount.mockResolvedValue('ERROR')
     dispatch.user.parse.mockResolvedValue({ id: 'user-1', timezone: null })
     await effects().fetch(undefined, state)
-    expect(dispatch.user.setTimezone).toHaveBeenCalledWith({ timezone: device, silent: true })
+    await effects().fetch(undefined, state)
+    await Promise.resolve()
+    expect(dispatch.user.set).toHaveBeenCalledWith({ timezone: device })
+    expect(graphQLUpdateAccount.mock.calls).toEqual([[device, true]])
   })
 
   it('leaves a zone the account already has', async () => {
+    state.auth.user = { id: 'user-2' }
     graphQLUser.mockResolvedValue({})
-    dispatch.user.parse.mockResolvedValue({ id: 'user-1', timezone: 'Asia/Tokyo' })
+    dispatch.user.parse.mockResolvedValue({ id: 'user-2', timezone: 'Asia/Tokyo' })
     await effects().fetch(undefined, state)
-    expect(dispatch.user.setTimezone).not.toHaveBeenCalled()
+    expect(graphQLUpdateAccount).not.toHaveBeenCalled()
   })
 
-  it('puts the previous zone back when the write fails', async () => {
+  it('refetches the account when a chosen zone fails to save', async () => {
     graphQLUpdateAccount.mockResolvedValue('ERROR')
-    await effects().setTimezone({ timezone: 'Asia/Tokyo' }, { user: { timezone: 'UTC' } })
-    expect(dispatch.user.set.mock.calls).toEqual([[{ timezone: 'Asia/Tokyo' }], [{ timezone: 'UTC' }]])
+    await effects().setTimezone('Asia/Tokyo')
+    expect(dispatch.user.set).toHaveBeenCalledWith({ timezone: 'Asia/Tokyo' })
+    expect(dispatch.user.fetch).toHaveBeenCalledTimes(1)
   })
 })

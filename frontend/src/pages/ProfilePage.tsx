@@ -5,7 +5,7 @@ import { Dispatch, State } from '../store'
 import { isPersonal } from '../models/plans'
 import { Typography, List } from '@mui/material'
 import { useTranslation } from 'react-i18next'
-import { useSelector, useDispatch } from 'react-redux'
+import { useSelector, useDispatch, shallowEqual } from 'react-redux'
 import { DeleteAccountSection } from '../components/DeleteAccountSection'
 import { SelectSetting } from '../components/SelectSetting'
 import { FormDisplay } from '../components/FormDisplay'
@@ -19,18 +19,23 @@ import { spacing } from '../styling'
 import { getTimeZone } from '../helpers/dateHelper'
 
 // Older WebViews lack Intl.supportedValuesOf; the device's own zone is then the only choice offered.
-const timeZones = (current: string | null): ISelect[] => {
-  const supported: string[] = Intl.supportedValuesOf?.('timeZone') ?? []
-  const zones = [...new Set([...supported, getTimeZone(), current].filter((z): z is string => !!z))].sort()
-  return zones.map(zone => ({ key: zone, name: zone.replace(/_/g, ' ') }))
-}
+const supportedZones: string[] = Intl.supportedValuesOf?.('timeZone') ?? []
+
+const timeZones = (current: string | null): ISelect[] =>
+  [...new Set([...supportedZones, getTimeZone(), current ?? ''])]
+    .filter(Boolean)
+    .sort()
+    .map(zone => ({ key: zone, name: zone.replace(/_/g, ' ') }))
 
 export const ProfilePage: React.FC = () => {
-  const { paidPlan, user, deleteAccount } = useSelector((state: State) => ({
-    user: state.user,
-    paidPlan: !isPersonal(state),
-    deleteAccount: state.ui.deleteAccount,
-  }))
+  const { paidPlan, user, deleteAccount } = useSelector(
+    (state: State) => ({
+      user: state.user,
+      paidPlan: !isPersonal(state),
+      deleteAccount: state.ui.deleteAccount,
+    }),
+    shallowEqual
+  )
   const dispatch = useDispatch<Dispatch>()
   const { t } = useTranslation()
   const zones = React.useMemo(() => timeZones(user?.timezone ?? null), [user?.timezone])
@@ -93,7 +98,7 @@ export const ProfilePage: React.FC = () => {
           label={t('settings.timeZone', 'Time zone')}
           value={user.timezone ?? ''}
           values={zones}
-          onChange={timezone => dispatch.user.setTimezone({ timezone })}
+          onChange={timezone => dispatch.user.setTimezone(timezone)}
         />
       </List>
       <Typography variant="subtitle1">{t('settings.accountDeletion', 'Account deletion')}</Typography>

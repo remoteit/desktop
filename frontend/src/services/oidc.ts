@@ -411,9 +411,8 @@ async function redirectUri(): Promise<string> {
 // remoteit_mcp_dev for the stage-stable remoteit_mcp, the pinned request stopped resolving, and
 // the agent lane died with "needs permissions" / reauth loops. The SHAPE stays local on
 // purpose — the action list and the `actor` marker are this app's declaration; only the name
-// rides discovery. A discovered
-// RENAME flips declarationFingerprint(), so the existing stale-grant path heals it with one
-// silent re-authorize instead of an error screen.
+// rides discovery. A discovered RENAME flips declarationFingerprint(), so the existing
+// stale-grant path heals it with one silent re-authorize instead of an error screen.
 const MCP_TYPE_KEY = 'r3.oauth.mcpDetailType'
 let mcpTypeMemo: string | undefined
 function mcpDetailType(): string {
