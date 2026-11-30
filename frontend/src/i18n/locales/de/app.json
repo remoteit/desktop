@@ -595,7 +595,6 @@
     "title": "Abrechnung"
   },
   "browserGatewayConnect": {
-    "otherSignIn": "",
     "terminalHow": "",
     "terminalNative": ""
   },
@@ -1170,6 +1169,8 @@
   "createOrganization": {
     "error": "",
     "name": "",
+    "owner": "",
+    "ownerIs": "",
     "submit": "",
     "title": ""
   },
@@ -2256,12 +2257,15 @@
     "temporaryIdle": "",
     "udp": "",
     "udpPort": "",
-    "via": ""
+    "via": "",
+    "webAddress": "Webadresse"
   },
   "endpointSignIn": {
+    "failed": "Sie konnten nicht angemeldet werden. Prüfen Sie Ihre Verbindung und versuchen Sie es erneut.",
     "lost": "",
     "missing": "",
     "refused": "",
+    "retry": "Erneut versuchen",
     "signingIn": ""
   },
   "eventMessage": {
@@ -5618,5 +5622,16 @@
     "noGateway": "",
     "noGatewayNotice": "",
     "platform": ""
+  },
+  "webAddress": {
+    "caption": "Läuft über den Proxy von remote.it, der die Daten lesen kann. Für eine Ende-zu-Ende-Verbindung verwenden Sie die remote.it-App.",
+    "failed": "Konnte nicht geöffnet werden: Versuchen Sie es erneut",
+    "how": "",
+    "open": "Im Browser öffnen",
+    "optionHow": "",
+    "optionLabel": "",
+    "retry": "Erneut versuchen",
+    "unchecked": "Es konnte nicht geprüft werden, wie dieser Dienst geöffnet wird, daher wurde er nicht verbunden. Versuchen Sie es erneut.",
+    "uncheckedHow": ""
   }
 }

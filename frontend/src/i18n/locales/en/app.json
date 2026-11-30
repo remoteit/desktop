@@ -595,7 +595,6 @@
     "title": "Billing"
   },
   "browserGatewayConnect": {
-    "otherSignIn": "Only another account signed in here reaches this service. Connect through a public address instead.",
     "terminalHow": "A terminal in a new tab. Nothing to install.",
     "terminalNative": "A terminal in your web browser. Nothing to install."
   },
@@ -1170,6 +1169,8 @@
   "createOrganization": {
     "error": "Could not create the organization. Try again.",
     "name": "Organization name",
+    "owner": "Owner",
+    "ownerIs": "Owner: {{email}}",
     "submit": "Create organization",
     "title": "Create organization"
   },
@@ -2256,12 +2257,15 @@
     "temporaryIdle": "Temporary (ends after 15 idle minutes)",
     "udp": "UDP — a port",
     "udpPort": "UDP (a port)",
-    "via": "via {{host}}"
+    "via": "via {{host}}",
+    "webAddress": "Web address"
   },
   "endpointSignIn": {
-    "lost": "You no longer have access to this public address.",
+    "failed": "Couldn’t sign you in. Check your connection and try again.",
+    "lost": "You no longer have access to this service.",
     "missing": "This sign-in link is incomplete.",
-    "refused": "You don’t have access to this public address.",
+    "refused": "You don’t have access to this service.",
+    "retry": "Try again",
     "signingIn": "Signing you in…"
   },
   "eventMessage": {
@@ -5618,5 +5622,16 @@
     "noGateway": "No gateway",
     "noGatewayNotice": "No gateway. Choose one to bring this device back online.",
     "platform": "Platform"
+  },
+  "webAddress": {
+    "caption": "Goes through Remote.It’s proxy, which can read the traffic. Use the Remote.It app for an end-to-end connection.",
+    "failed": "Couldn’t open the web address. Try again.",
+    "how": "Through its web address. You sign in with Remote.It.",
+    "open": "Open in the browser",
+    "optionHow": "Opens in a new tab, through Remote.It’s proxy. You sign in with Remote.It.",
+    "optionLabel": "Open at its web address",
+    "retry": "Try again",
+    "unchecked": "Could not check how this service opens, so it was not connected. Try again.",
+    "uncheckedHow": "Could not check how this service opens, so it was not connected."
   }
 }

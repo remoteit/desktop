@@ -206,9 +206,7 @@ const ServiceRow: React.FC<{ service: ServiceShortcut }> = ({ service }) => {
     <Button
       size="small"
       data-action="terminal"
-      onClick={() =>
-        setFailed(openTerminal({ name, port: port || 22, title: service.name, service: service.id }) !== true)
-      }
+      onClick={() => openTerminal({ name, port: port || 22, title: service.name, service: service.id })}
     >
       {t('thisDevice.openTerminal', 'Open terminal')}
     </Button>

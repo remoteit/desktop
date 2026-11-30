@@ -1,9 +1,8 @@
-import React, { useEffect, useState } from 'react'
+import React from 'react'
 import { useTranslation } from 'react-i18next'
 import { Typography } from '@mui/material'
 import { sshCommand } from '../helpers/sshHelper'
 import { inApp, openTerminal } from '../helpers/terminalHelper'
-import { useReadAgain } from '../hooks/useReadAgain'
 import { ConnectRoute, ConnectRouteVariant } from './ConnectRoute'
 
 /* An SSH service with no agent here to reach it: a terminal opens in this app (pages/TerminalPage), its session carried
@@ -11,7 +10,7 @@ import { ConnectRoute, ConnectRouteVariant } from './ConnectRoute'
    the web portal (helpers/terminalHelper). The counterpart of LocalSubnetConnect, which is shown instead when an agent
    here does reach it. The plain ssh command of an app's service that signs people in by certificate (byCertificate) is
    offered to copy as well: it works from a machine signed in on its remote.it device app. */
-// `service`: the service's id — whose sign-in serves it is looked at: the browser's client is the page's own person's.
+// `service`: the service's id — the terminal is asked as the account that reaches it (helpers/terminalHelper).
 type Props = {
   name: string
   port: number
@@ -30,11 +29,6 @@ export const BrowserGatewayConnect: React.FC<Props> = ({
   variant = 'primary',
 }) => {
   const { t } = useTranslation()
-  // What the last try to open it came to: nothing is said of one that opened, or of none yet.
-  const [opened, setOpened] = useState<ReturnType<typeof openTerminal>>(true)
-  // Said of the sign-in serving the service then: not left up when another comes to serve it.
-  const dropped = useReadAgain()
-  useEffect(() => setOpened(true), [dropped])
 
   return (
     <ConnectRoute
@@ -50,14 +44,7 @@ export const BrowserGatewayConnect: React.FC<Props> = ({
       copyTitle={
         byCertificate ? t('connectRoute.copySsh', 'Copy ssh command') : t('connectRoute.copyAddress', 'Copy address')
       }
-      onClick={() => setOpened(openTerminal({ name, port, title, service }))}
-      error={
-        opened === 'OTHER_SIGN_IN' &&
-        t(
-          'browserGatewayConnect.otherSignIn',
-          'Only another account signed in here reaches this service. Connect through a public address instead.'
-        )
-      }
+      onClick={() => openTerminal({ name, port, title, service })}
       details={
         byCertificate && (
           <Typography variant="caption" color="textSecondary" component="div">

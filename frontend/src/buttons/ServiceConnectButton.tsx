@@ -1,8 +1,8 @@
 import React, { useState, useContext, useEffect } from 'react'
-import { useSelector } from 'react-redux'
+import { useDispatch, useSelector } from 'react-redux'
 import { useTranslation } from 'react-i18next'
 import { Box, Collapse, List, Skeleton, Typography } from '@mui/material'
-import { State } from '../store'
+import { Dispatch, State } from '../store'
 import { clearConnectionError } from '../helpers/connectionHelper'
 import { ConnectRouteKind, chooseRoutes } from '../helpers/connectRoutes'
 import { GUIDE_START_DATE } from '../constants'
@@ -16,6 +16,10 @@ import { opensTerminal } from '../helpers/sshHelper'
 import { useLocalSignIn, useSubnetReach } from '../hooks/useLocalSubnetName'
 import { LocalSignInNotice } from '../components/LocalSignInNotice'
 import { BrowserGatewayConnect } from '../components/BrowserGatewayConnect'
+import { WebAddressConnect, WebAddressUnchecked } from '../components/WebAddressConnect'
+import { useWebAddress, useWebTarget } from '../hooks/useWebAddress'
+import { useWaited } from '../hooks/useWaited'
+import { WEB_ADDRESS_WAIT_MS } from '../services/webAddress'
 import { AppTerminalOption } from '../components/AppTerminal'
 import { useServiceApp } from '../hooks/useDeviceApps'
 import { useApplication } from '../hooks/useApplication'
@@ -26,12 +30,14 @@ import { PublicAddressConnect } from '../components/PublicAddressConnect'
 import { ConnectRoute, ConnectRouteVariant } from '../components/ConnectRoute'
 import { useLocalPort } from '../hooks/useLocalPort'
 import { wantsHttps } from '../services/localPorts'
-import { HTTP_TYPE } from '../services/graphQLDetectedScheme'
+import { defaultHttpOnName } from '../services/graphQLDetectedScheme'
 import { isReverseProxy } from '../models/applicationTypes'
 
 export const ServiceConnectButton: React.FC = () => {
   const { t } = useTranslation()
   const { device, service, connection, instance } = useContext(DeviceContext)
+  const dispatch = useDispatch<Dispatch>()
+  const autoConnect = useSelector((state: State) => state.ui.autoConnect)
   const [showError, setShowError] = useState<boolean>(true)
   const reverseProxy = useSelector((state: State) => isReverseProxy(state, service?.typeID))
   const deviceSessions = useDeviceSessions()
@@ -40,10 +46,7 @@ export const ServiceConnectButton: React.FC = () => {
   // A service's own name's port goes with that name alone: the one this machine answered may be its device's (a daemon
   // without service names, through the portal's probe), reached at the service's own port.
   const namePort = local && local.name !== reach.name ? undefined : reach.port
-  const sharedHttpsInUse = device?.services.some(
-    other => other.id !== service?.id && other.enabled !== false && other.port === 443
-  )
-  const defaultHttp = !sharedHttpsInUse && service?.typeID === HTTP_TYPE && service.port === 80
+  const defaultHttp = defaultHttpOnName(service, device)
   const web = useApplication(service, connection).web
   const ssh = service?.typeID === 28
   const serving = useServiceApp(device, service)
@@ -55,6 +58,13 @@ export const ServiceConnectButton: React.FC = () => {
     if (localPort.local && !localPort.local.open && !localPort.busy) setPortAsked(false)
   }, [localPort.local?.open, localPort.busy])
   const portChosen = localPort.offered && (portAsked || !!localPort.local?.open)
+  // A web service is opened at its web address where the new proxies are enabled (services/webAddress): what leads where
+  // no agent here reaches it, and what the proxy is where one does. Whether one does is waited on before it leads, but not
+  // for good; where it could not be checked, that is said in place of a public address.
+  const webTarget = useWebTarget(service, connection)
+  const checked = useWebAddress(webTarget)
+  const webAddress = checked === true
+  const unanswered = useWaited(webAddress && !reach.checked, WEB_ADDRESS_WAIT_MS)
 
   const routes = chooseRoutes({
     address: !!local,
@@ -62,15 +72,24 @@ export const ServiceConnectButton: React.FC = () => {
     localPort: localPort.offered,
     localPortChosen: portChosen,
     publicActive: !!connection.enabled || !!connection.connecting,
+    web: webAddress ? 'address' : checked === 'UNCHECKED' ? 'unchecked' : checked === undefined ? 'pending' : undefined,
   })
   // The app's own terminal while it runs is the terminal route; otherwise what the app is doing, and turning it on.
   const appOption = byCertificate && (!named || serving.app?.state !== 'running')
-  const checking = !!reach.name && !reach.checked && !connection.enabled && !portChosen
+  const checking =
+    routes.primary === 'checking' ||
+    (!reach.checked && (!!reach.name || webAddress) && !unanswered && !connection.enabled && !portChosen)
+  // Nothing connects from here then: what was asked for on arrival at the page is what it shows, and a Connect among the
+  // other ways does not take it up meanwhile.
+  const arrived = !!autoConnect && autoConnect === service?.id
+  const noConnect = !checking && routes.primary !== 'public'
+  const others = arrived && noConnect ? routes.others.filter(kind => kind !== 'public') : routes.others
   const byAddress = routes.primary === 'address' || routes.primary === 'terminal'
   // remote.it is on this machine but does not act for this person (services/localSubnet localSignIn): signing in there
   // is offered, the other routes working meanwhile.
   const signIn = useLocalSignIn(!local && named && !portChosen)
-  const noAgent = named && !local && !ssh && !signIn && !portChosen
+  const noAgent = named && !local && !ssh && !signIn && !portChosen && routes.primary !== 'webAddress'
+  const throughProxy = !checking && routes.primary === 'webAddress'
   const usePort = () => {
     setPortAsked(true)
     // A web service asks for https the first time (graphql serves it where it can); after that, as the person left it.
@@ -79,9 +98,16 @@ export const ServiceConnectButton: React.FC = () => {
 
   // The address works here, so the public route is not in use: an error an earlier attempt left on the connection —
   // saved with it, so back on every reload, and red on the service — is stale, and cleared.
+  // A web address's own, where that is what leads, is cleared by one that opens.
+  const clearError = () => {
+    if (connection?.error) clearConnectionError(connection)
+  }
   useEffect(() => {
-    if (byAddress && !connection.enabled && connection?.error) clearConnectionError(connection)
+    if (byAddress && !connection.enabled) clearError()
   }, [byAddress, connection?.error])
+  useEffect(() => {
+    if (arrived && noConnect) dispatch.ui.set({ autoConnect: undefined })
+  }, [arrived, noConnect])
 
   if (!service) return null
   const offline = service.state !== 'active' && !!device?.name
@@ -101,6 +127,10 @@ export const ServiceConnectButton: React.FC = () => {
             byCertificate={byCertificate}
           />
         )
+      case 'webAddress':
+        return <WebAddressConnect key={kind} variant={variant} service={service} onOpened={clearError} />
+      case 'webUnchecked':
+        return <WebAddressUnchecked key={kind} variant={variant} target={webTarget} />
       case 'terminal':
         return (
           <BrowserGatewayConnect
@@ -198,7 +228,7 @@ export const ServiceConnectButton: React.FC = () => {
                 </Typography>
               </Box>
             ) : (
-              route(routes.primary, 'primary')
+              routes.primary !== 'checking' && route(routes.primary, 'primary')
             )}
           </Box>
         </GuideBubble>
@@ -213,6 +243,20 @@ export const ServiceConnectButton: React.FC = () => {
             {t(
               'serviceConnectButton.noAgent',
               'With the Remote.It app on this computer and Access on, you can open this service directly, with no public address.'
+            )}
+          </Typography>
+        )}
+        {throughProxy && (
+          <Typography
+            variant="caption"
+            color="textSecondary"
+            component="p"
+            sx={{ paddingX: { xs: 2, sm: 2.5 }, marginTop: 1 }}
+            data-testid="connect-web-proxy"
+          >
+            {t(
+              'webAddress.caption',
+              'Goes through Remote.It’s proxy, which can read the traffic. Use the Remote.It app for an end-to-end connection.'
             )}
           </Typography>
         )}
@@ -233,13 +277,13 @@ export const ServiceConnectButton: React.FC = () => {
           </Typography>
         )}
         <ConnectionErrorMessage connection={connection} visible={showError} />
-        {!checking && (routes.others.length > 0 || appOption) && (
+        {!checking && (others.length > 0 || appOption) && (
           <Box sx={{ marginTop: 2.5 }} data-testid="connect-more">
             <Typography variant="subtitle2" component="h3" sx={{ paddingLeft: { xs: 2, sm: 2.5 }, marginBottom: 0.5 }}>
               {t('serviceConnectButton.moreWays', 'More ways to connect')}
             </Typography>
             <List dense disablePadding>
-              {routes.others.map(kind => route(kind, 'option'))}
+              {others.map(kind => route(kind, 'option'))}
             </List>
             {appOption && <AppTerminalOption device={device} service={service} serving={serving} />}
           </Box>
