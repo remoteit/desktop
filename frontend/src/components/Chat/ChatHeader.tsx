@@ -11,6 +11,7 @@ import {
   IconButton as MuiIconButton,
 } from '@mui/material'
 import { Dispatch, State } from '../../store'
+import { selectChatView } from '../../models/chatSample'
 import { IconButton } from '../../buttons/IconButton'
 import { Icon } from '../Icon'
 import { fontSizes, spacing } from '../../styling'
@@ -91,9 +92,9 @@ export const HistoryButton: React.FC = () => {
   const dispatch = useDispatch<Dispatch>()
   const labelRef = React.useRef<HTMLSpanElement>(null)
   const [cropped, setCropped] = React.useState(false)
-  const conversations = useSelector((state: State) => state.chat.conversations)
-  const currentId = useSelector((state: State) => state.chat.conversationId)
-  const currentTitle = useSelector((state: State) => state.chat.title)
+  const conversations = useSelector((state: State) => selectChatView(state).conversations)
+  const currentId = useSelector((state: State) => selectChatView(state).conversationId)
+  const currentTitle = useSelector((state: State) => selectChatView(state).title)
 
   /* The open conversation is the panel's only name now that the header carries none,
      so it must appear here even before the server list catches up with it — a turn

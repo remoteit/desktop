@@ -3,6 +3,7 @@ import { useSelector, useDispatch } from 'react-redux'
 import { State, Dispatch } from '../store'
 import { selectUserLimitsLookup } from '../selectors/organizations'
 import browser from '../services/browser'
+import { selectChatPreview } from '../models/chatSample'
 import { useViewportSelect, useViewportWiderThan } from './useViewportWidth'
 import {
   CHAT_FEATURE,
@@ -25,11 +26,18 @@ import {
    It is a LICENSE feature, but unlike tagging/saml/roles it follows the SIGNED-IN USER,
    not the account you are viewing: the ai-agent add-on licence (Admin → Add-ons) is
    granted to a person, so switching to an organization neither grants nor takes away the
-   chat. Nothing skips this gate — not a dev build, not the AI portal. A user holding it
+   chat. Only the Test UI preview below skips this gate — not a dev build, not the AI portal. A user holding it
    can still switch the feature off in Test Settings → Features, and one without it has
    no row there. */
-export const useChatEnabled = (): boolean =>
-  useSelector((state: State) => !!selectUserLimitsLookup(state)[CHAT_FEATURE])
+export const selectChatLicensed = (state: State): boolean => !!selectUserLimitsLookup(state)[CHAT_FEATURE]
+
+export const selectChatEnabled = (state: State): boolean => selectChatLicensed(state) || selectChatPreview(state)
+
+/* Previewed without the licence, the health probe only reports the refusal, which hides the intro and the
+   composer under review. A send still reaches the agent and shows its answer. */
+export const selectChatProbesHealth = (state: State): boolean => selectChatLicensed(state) || !selectChatPreview(state)
+
+export const useChatEnabled = (): boolean => useSelector(selectChatEnabled)
 
 /* The chat is showing in this window: the person hasn't closed it, and it isn't popped out into its own. */
 export const useChatOpen = (): boolean => useSelector((state: State) => state.ui.chatOpen && !state.ui.chatPoppedOut)

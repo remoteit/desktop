@@ -29,7 +29,7 @@ import pushNotifications from '../services/pushNotifications'
 import { selectUserLimitsLookup, selectFeatures } from '../selectors/organizations'
 import { getUserId } from '../selectors/state'
 import { useSelector, useDispatch } from 'react-redux'
-import { useChatEnabled } from '../hooks/useChatEnabled'
+import { selectChatLicensed } from '../hooks/useChatEnabled'
 import { InlineTextFieldSetting } from '../components/InlineTextFieldSetting'
 import { ListItemSetting } from '../components/ListItemSetting'
 import { SelectSetting } from '../components/SelectSetting'
@@ -93,7 +93,9 @@ export const TestPage: React.FC = () => {
   // grant is an OAuth grant held at the AS for the agent's own client, and Account → Connected Apps
   // (not gated on the licence) lists and revokes it — killing every token minted from it — whether
   // or not the user still has Remote.It AI, and whether or not the agent service answers.
-  const chatEnabled = useChatEnabled()
+  const chatEnabled = useSelector(selectChatLicensed)
+  const chatPreview = useSelector((state: State) => !!state.ui.chatPreview)
+  const chatSample = useSelector((state: State) => !!state.ui.chatSample)
   const deviceSessions = useSelector(selectDeviceSessionsSetting)
   const virtualDevices = useSelector(selectVirtualDevicesSetting)
   const localPortsOnPhone = useSelector((state: State) => !!state.ui.localPortsOnPhone)
@@ -417,26 +419,43 @@ export const TestPage: React.FC = () => {
         </>
       )}
 
-      {chatEnabled && (
-        <>
-          <Typography variant="subtitle1">{t('testPage.aiAgent', 'AI Agent')}</Typography>
-          <List>
-            <ListItemSetting
-              hideIcon
-              label={t('testPage.backgroundWork', 'AI background work')}
-              subLabel={
-                backgroundEnrolled === undefined
-                  ? t('testPage.backgroundWorkUnknown', 'Checking…')
-                  : backgroundEnrolled
-                  ? t('testPage.backgroundWorkOn', 'The agent can read and watch while you are away.')
-                  : t('testPage.backgroundWorkOff', 'The agent only works while you are here.')
-              }
-              toggle={!!backgroundEnrolled}
-              onClick={() => (backgroundEnrolled ? disableBackground() : connectBackground())}
-            />
-          </List>
-        </>
-      )}
+      <Typography variant="subtitle1">{t('testPage.aiAgent', 'AI Agent')}</Typography>
+      <List>
+        <ListItemSetting
+          hideIcon
+          label={t('testPage.chatPreview', 'Show the AI agent')}
+          subLabel={t(
+            'testPage.chatPreviewHint',
+            'Shows the chat on an account without the licence, for design review. It may not answer.'
+          )}
+          toggle={chatPreview}
+          onClick={() => dispatch.ui.setPersistent({ chatPreview: !chatPreview })}
+        />
+        {chatPreview && (
+          <ListItemSetting
+            hideIcon
+            label={t('testPage.chatSample', 'Fill the AI agent with a sample conversation')}
+            subLabel={t('testPage.chatSampleHint', 'Shows a sample in place of your conversation. Nothing is sent.')}
+            toggle={chatSample}
+            onClick={() => dispatch.ui.setPersistent({ chatSample: !chatSample })}
+          />
+        )}
+        {chatEnabled && (
+          <ListItemSetting
+            hideIcon
+            label={t('testPage.backgroundWork', 'AI background work')}
+            subLabel={
+              backgroundEnrolled === undefined
+                ? t('testPage.backgroundWorkUnknown', 'Checking…')
+                : backgroundEnrolled
+                ? t('testPage.backgroundWorkOn', 'The agent can read and watch while you are away.')
+                : t('testPage.backgroundWorkOff', 'The agent only works while you are here.')
+            }
+            toggle={!!backgroundEnrolled}
+            onClick={() => (backgroundEnrolled ? disableBackground() : connectBackground())}
+          />
+        )}
+      </List>
       <Typography variant="subtitle1">{t('testPage.experimental', 'Experimental')}</Typography>
       <List>
         <ListItemSetting

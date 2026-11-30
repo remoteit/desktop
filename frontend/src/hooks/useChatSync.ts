@@ -10,7 +10,7 @@ import {
   PopoutMainHandlers,
 } from '../services/chatPopout'
 import network from '../services/Network'
-import { useChatOpen } from './useChatEnabled'
+import { useChatOpen, selectChatProbesHealth } from './useChatEnabled'
 
 /* Re-probe the agent when the app's own detector says connectivity is back — the same
    'connect' event Heartbeat, CloudSync and Controller reconnect on. Without it an
@@ -59,11 +59,14 @@ const useChatBoot = (open: boolean): void => {
     dispatch.chat.resetTransient()
   }, [])
 
+  const probesHealth = useSelector(selectChatProbesHealth)
   useEffect(() => {
-    if (open) dispatch.chat.checkHealth()
-  }, [open])
+    if (open && probesHealth) dispatch.chat.checkHealth()
+  }, [open, probesHealth])
 
-  useAgentHealthOnReconnect(() => dispatch.chat.checkHealth())
+  useAgentHealthOnReconnect(() => {
+    if (selectChatProbesHealth(store.getState())) dispatch.chat.checkHealth()
+  })
 }
 
 /* Main-window chat lifecycle — everything ChatPanel needs to happen but that isn't display:
