@@ -4,7 +4,10 @@ const { graphQLNotificationSettings, graphQLUpdateAccount, graphQLUser, state } 
   graphQLNotificationSettings: vi.fn(),
   graphQLUpdateAccount: vi.fn(),
   graphQLUser: vi.fn(),
-  state: { auth: { user: { id: 'user-1' } as { id: string } | undefined } },
+  state: {
+    auth: { user: { id: 'user-1' } as { id: string } | undefined },
+    user: {} as { timezone?: string | null },
+  },
 }))
 
 vi.mock('../services/graphQLMutation', () => ({ graphQLNotificationSettings, graphQLUpdateAccount }))
@@ -37,8 +40,9 @@ const effects = () => (userModel as any).effects(dispatch)
 beforeEach(() => {
   vi.resetAllMocks()
   state.auth.user = { id: 'user-1' }
+  state.user = {}
   dispatch = {
-    user: { set: vi.fn(), fetch: vi.fn(), parse: vi.fn() },
+    user: { set: vi.fn(params => Object.assign(state.user, params)), fetch: vi.fn(), parse: vi.fn() },
     ui: { setLanguage: vi.fn() },
   }
   graphQLNotificationSettings.mockResolvedValue({ data: {} })
@@ -136,21 +140,63 @@ describe('time zone', () => {
 
   it('refetches the account when a chosen zone fails to save', async () => {
     graphQLUpdateAccount.mockResolvedValue('ERROR')
-    await effects().setTimezone('Asia/Tokyo', state)
+    await effects().setTimezone('Asia/Tokyo')
     expect(dispatch.user.set).toHaveBeenCalledWith({ timezone: 'Asia/Tokyo' })
     expect(dispatch.user.fetch).toHaveBeenCalledTimes(1)
   })
 
-  it('a fetch that read the account before a chosen zone saved fills nothing over the choice', async () => {
+  it('a fetch that read the account before a chosen zone saved keeps the choice, and fills nothing over it', async () => {
     state.auth.user = { id: 'user-3' }
     const read = deferred()
     graphQLUser.mockReturnValue(read.promise)
     graphQLUpdateAccount.mockResolvedValue({ data: {} })
     dispatch.user.parse.mockResolvedValue({ id: 'user-3', timezone: null })
-    const fetching = effects().fetch(undefined, state)
-    await effects().setTimezone('Asia/Tokyo', state)
+    const fetching = effects().fetch(undefined, structuredClone(state))
+    await effects().setTimezone('Asia/Tokyo')
     read.resolve({})
     await fetching
+    expect(dispatch.user.set).toHaveBeenLastCalledWith({ id: 'user-3', timezone: 'Asia/Tokyo' })
     expect(graphQLUpdateAccount.mock.calls).toEqual([['Asia/Tokyo']])
+  })
+
+  it('a fetch that lands while a chosen zone is still saving keeps the choice, and queues no fill behind it', async () => {
+    state.auth.user = { id: 'user-4' }
+    const read = deferred()
+    const save = deferred()
+    graphQLUser.mockReturnValue(read.promise)
+    graphQLUpdateAccount.mockReturnValue(save.promise)
+    dispatch.user.parse.mockResolvedValue({ id: 'user-4', timezone: null })
+    const fetching = effects().fetch(undefined, structuredClone(state))
+    const picking = effects().setTimezone('Asia/Tokyo')
+    read.resolve({})
+    await fetching
+    expect(state.user.timezone).toBe('Asia/Tokyo')
+    save.resolve({ data: {} })
+    await picking
+    await new Promise(resolve => setTimeout(resolve, 0))
+    expect(graphQLUpdateAccount.mock.calls).toEqual([['Asia/Tokyo']])
+  })
+
+  it('the refetch after a chosen zone fails to save restores the account zone', async () => {
+    state.auth.user = { id: 'user-5' }
+    graphQLUser.mockResolvedValue({})
+    graphQLUpdateAccount.mockResolvedValue('ERROR')
+    dispatch.user.parse.mockResolvedValue({ id: 'user-5', timezone: 'Europe/Paris' })
+    dispatch.user.fetch.mockImplementation(() => effects().fetch(undefined, structuredClone(state)))
+    await effects().setTimezone('Asia/Tokyo')
+    expect(state.user.timezone).toBe('Europe/Paris')
+  })
+
+  it('a fetch that read the account before the fill saved keeps the filled zone', async () => {
+    state.auth.user = { id: 'user-6' }
+    const fill = deferred()
+    graphQLUser.mockResolvedValue({})
+    graphQLUpdateAccount.mockReturnValue(fill.promise)
+    dispatch.user.parse.mockResolvedValue({ id: 'user-6', timezone: null })
+    await effects().fetch(undefined, structuredClone(state))
+    await effects().fetch(undefined, structuredClone(state))
+    expect(state.user.timezone).toBe(device)
+    fill.resolve({ data: {} })
+    await vi.waitFor(() => expect(graphQLUpdateAccount.mock.calls).toEqual([[device, true]]))
   })
 })

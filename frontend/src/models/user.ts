@@ -32,10 +32,18 @@ type IUserState = {
 const settingsWrites = inOrder(() => store.getState().auth.user?.id)
 const settingsTicket = latestWins()
 const timezoneTicket = latestWins()
-// Accounts whose zone this session already filled or chose. user.fetch runs on every cloud sync:
-// a failed fill must not retry on each one, and a fetch that read the account before a choice
-// saved must not fill the device zone over it.
-const timezoneSettled = new Set<string>()
+// user.fetch runs on every cloud sync, so a fill that fails must not retry on each one
+const timezoneFilled = new Set<string>()
+// A fetch that overlapped a zone write (a choice or a fill) read the zone it replaces: keep the written one
+let timezoneSaving = 0
+let timezoneSaved = 0
+const writeTimezone = <T>(write: () => Promise<T>) => {
+  timezoneSaving++
+  return settingsWrites(write).finally(() => {
+    timezoneSaving--
+    timezoneSaved++
+  })
+}
 
 const defaultState: IUserState = {
   id: '',
@@ -55,27 +63,28 @@ export default createModel<RootModel>()({
     async fetch(_: void, state) {
       const account = state.auth.user?.id
       if (!account) return
+      const saved = timezoneSaved
       const result = await graphQLUser(account)
       if (result === 'ERROR') return
       const data = await dispatch.user.parse(result)
       if (data) {
-        dispatch.user.set(data)
+        const overlapped = timezoneSaving > 0 || saved !== timezoneSaved
+        dispatch.user.set(overlapped ? { ...data, timezone: store.getState().user.timezone } : data)
         // The account is the source of truth for the app-language override, so it
         // wins across devices. Absent override (null/undefined) means follow the OS.
         dispatch.ui.setLanguage((data.attributes?.language ?? 'system') as LanguageMode)
         // A support tab runs on the operator's device, whose zone is not the account owner's.
-        if (!data.timezone && !oidcIsSupportTab() && !timezoneSettled.has(account)) {
-          timezoneSettled.add(account)
+        if (!overlapped && !data.timezone && !oidcIsSupportTab() && !timezoneFilled.has(account)) {
+          timezoneFilled.add(account)
           dispatch.user.set({ timezone: getTimeZone() })
-          settingsWrites(() => graphQLUpdateAccount(getTimeZone(), true)).catch(() => {})
+          writeTimezone(() => graphQLUpdateAccount(getTimeZone(), true)).catch(() => {})
         }
       }
     },
-    async setTimezone(timezone: string, state) {
+    async setTimezone(timezone: string) {
       const isLatest = timezoneTicket.take()
-      if (state.auth.user?.id) timezoneSettled.add(state.auth.user.id)
       dispatch.user.set({ timezone })
-      const result = await settingsWrites(() => graphQLUpdateAccount(timezone))
+      const result = await writeTimezone(() => graphQLUpdateAccount(timezone))
       if (result === 'ERROR')
         await settingsWrites(async () => {
           if (isLatest()) await dispatch.user.fetch()
