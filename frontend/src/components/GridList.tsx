@@ -87,7 +87,7 @@ export const GridList = <TOptions, THeaderContext = unknown>({
           },
         },
         theme => ({
-          '& .MuiListItemButton-root:nth-child(2)': {
+          '& .MuiListSubheader-root + .MuiListItemButton-root': {
             marginTop: `${rowShrink / 2}px`,
           },
           '& .MuiListItemButton-root, & .MuiListSubheader-root': {

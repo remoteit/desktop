@@ -1,3 +1,6 @@
+import React from 'react'
+import { renderToStaticMarkup } from 'react-dom/server'
+import { MemoryRouter } from 'react-router-dom'
 import { describe, it, expect, vi } from 'vitest'
 
 vi.mock('../services/browser', () => ({ default: {}, getLocalStorage: vi.fn(), setLocalStorage: vi.fn() }))
@@ -21,5 +24,21 @@ describe("a device service's target", () => {
 
   it('leaves out both for anyone else, rather than showing a withheld host as 127.0.0.1', () => {
     expect(target(['VIEW', 'CONNECT'], { host: undefined, port: 22 })).toEqual([null, null])
+  })
+})
+
+describe("a virtual device's name", () => {
+  it('says its gateway in a line that may sit inside a paragraph', () => {
+    const name = getAttribute('deviceName').value({
+      device: { id: 'V', virtual: true, state: 'active', hostedBy: { id: 'G', name: 'gateway' } } as unknown as IDevice,
+    }) as React.ReactElement<{ secondary: React.ReactNode }>
+    const line = renderToStaticMarkup(
+      <MemoryRouter>
+        <p>{name.props.secondary}</p>
+      </MemoryRouter>
+    )
+
+    expect(line).toContain('gateway')
+    expect(line).not.toContain('<div')
   })
 })

@@ -154,7 +154,7 @@ export const attributes: Attribute[] = [
       const line = device?.thisDevice ? (
         i18n.t('attributeValue.thisSystem', { defaultValue: 'This system' })
       ) : device?.virtual ? (
-        <HostedByLine device={device} />
+        <HostedByLine device={device} inline />
       ) : undefined
       return (
         <ListItemText

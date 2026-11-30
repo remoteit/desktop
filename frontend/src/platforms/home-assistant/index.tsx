@@ -25,6 +25,7 @@ platforms.register({
   id: 'home-assistant',
   name: 'Home Assistant',
   subtitle: 'Add-on',
+  types: {},
   component: Component,
   installation: {
     command: '[CODE]',
