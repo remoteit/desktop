@@ -20,6 +20,7 @@ export const ProductServiceHeaderMenu: React.FC<Props> = ({ product, service, ch
   return (
     <Container
       gutterBottom
+      backgroundColor="grayLighter"
       bodyProps={{ verticalOverflow: true }}
       header={
         <>

@@ -1783,11 +1783,11 @@
   },
   "productServiceDetailPage": {
     "actionCannotBeUndone": "この操作は元に戻せません。",
-    "details": "詳細",
     "failedToSaveService": "サービスの保存に失敗しました",
     "productNotFound": "プロダクトが見つかりません",
     "removeService": "サービスを削除",
     "removeServiceConfirmPrefix": "次のサービスを削除してもよろしいですか",
+    "service": "サービス",
     "serviceConfiguration": "サービスの設定",
     "serviceMayHaveBeenRemoved": "サービスが削除された可能性があります。",
     "serviceNotFound": "サービスが見つかりません"

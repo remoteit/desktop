@@ -1807,11 +1807,11 @@
   },
   "productServiceDetailPage": {
     "actionCannotBeUndone": "Diese Aktion kann nicht rückgängig gemacht werden.",
-    "details": "Details",
     "failedToSaveService": "Dienst konnte nicht gespeichert werden",
     "productNotFound": "Produkt nicht gefunden",
     "removeService": "Dienst entfernen",
     "removeServiceConfirmPrefix": "Möchten Sie den Dienst wirklich entfernen",
+    "service": "Dienst",
     "serviceConfiguration": "Dienstkonfiguration",
     "serviceMayHaveBeenRemoved": "Der Dienst wurde möglicherweise entfernt.",
     "serviceNotFound": "Dienst nicht gefunden"

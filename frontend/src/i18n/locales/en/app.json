@@ -1807,11 +1807,11 @@
   },
   "productServiceDetailPage": {
     "actionCannotBeUndone": "This action cannot be undone.",
-    "details": "Details",
     "failedToSaveService": "Failed to save service",
     "productNotFound": "Product not found",
     "removeService": "Remove Service",
     "removeServiceConfirmPrefix": "Are you sure you want to remove the service",
+    "service": "Service",
     "serviceConfiguration": "Service configuration",
     "serviceMayHaveBeenRemoved": "The service may have been removed.",
     "serviceNotFound": "Service not found"

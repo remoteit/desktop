@@ -223,7 +223,7 @@ describe('ProductServiceDetailPage', () => {
     expect(history.location.pathname).toBe('/products/p1/s1')
     expect(container.querySelector('form')).toBeNull()
     expect(configure()).toBeUndefined()
-    expect(container.textContent).toContain('Details')
+    expect(container.textContent).toContain('Service Type')
   })
 
   it('offers no configuration for a service whose type it does not know', () => {

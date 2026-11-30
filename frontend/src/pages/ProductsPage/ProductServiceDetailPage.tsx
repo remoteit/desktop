@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useParams, useHistory, useLocation, Switch, Route, Redirect } from 'react-router-dom'
 import { useSelector } from 'react-redux'
-import { Divider, List, Typography } from '@mui/material'
+import { Divider, Typography } from '@mui/material'
 import { Icon } from '../../components/Icon'
 import { Body } from '../../components/Body'
 import { Notice } from '../../components/Notice'
@@ -13,6 +13,7 @@ import { ServiceForm } from '../../components/ServiceForm'
 import { LoadingMessage } from '../../components/LoadingMessage'
 import { ListItemBack } from '../../components/ListItemBack'
 import { ListItemLocation } from '../../components/ListItemLocation'
+import { AccordionMenuItem } from '../../components/AccordionMenuItem'
 import { ProductServiceHeaderMenu } from '../../components/ProductServiceHeaderMenu'
 import { productServiceDetailAttributes } from '../../components/ProductAttributes'
 import { DeleteButton } from '../../buttons/DeleteButton'
@@ -168,24 +169,30 @@ export const ProductServiceDetailPage: React.FC = () => {
           )}
         </Route>
         <Route>
-          <Gutters>
-            <Typography variant="subtitle2" color="textSecondary" gutterBottom>
-              {t('productServiceDetailPage.details', 'Details')}
-            </Typography>
-            {editable && (
-              <List disablePadding>
-                <ListItemLocation
-                  icon="sliders"
-                  title={t('productServiceDetailPage.serviceConfiguration', 'Service configuration')}
-                  to={`${servicePath}/edit`}
-                  dense
-                >
-                  <Icon name="angle-right" inlineLeft fixedWidth />
-                </ListItemLocation>
-                <Divider variant="inset" sx={{ marginTop: 1 }} />
-              </List>
-            )}
-            <DataDisplay product={product} productService={service} attributes={productServiceDetailAttributes} />
+          <Gutters size="md" bottom={null}>
+            <AccordionMenuItem gutters subtitle={t('productServiceDetailPage.service', 'Service')} defaultExpanded>
+              {editable && (
+                <>
+                  <ListItemLocation
+                    icon="sliders"
+                    title={t('productServiceDetailPage.serviceConfiguration', 'Service configuration')}
+                    to={`${servicePath}/edit`}
+                    dense
+                  >
+                    <Icon name="angle-right" inlineLeft fixedWidth />
+                  </ListItemLocation>
+                  <Divider variant="inset" sx={{ marginTop: 1 }} />
+                </>
+              )}
+              <Gutters top="sm" bottom="sm">
+                <DataDisplay
+                  product={product}
+                  productService={service}
+                  attributes={productServiceDetailAttributes}
+                  disablePadding
+                />
+              </Gutters>
+            </AccordionMenuItem>
           </Gutters>
         </Route>
       </Switch>

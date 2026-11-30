@@ -1831,11 +1831,11 @@
   },
   "productServiceDetailPage": {
     "actionCannotBeUndone": "Esta acción no se puede deshacer.",
-    "details": "Detalles",
     "failedToSaveService": "Error al guardar el servicio",
     "productNotFound": "Producto no encontrado",
     "removeService": "Quitar servicio",
     "removeServiceConfirmPrefix": "¿Seguro que deseas quitar el servicio",
+    "service": "Servicio",
     "serviceConfiguration": "Configuración del servicio",
     "serviceMayHaveBeenRemoved": "Es posible que el servicio se haya eliminado.",
     "serviceNotFound": "Servicio no encontrado"

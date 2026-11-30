@@ -411,6 +411,7 @@ export const fieldSx = (theme: Theme) => ({
   '& > span.MuiTypography-root': {
     width: `calc(50% - ${spacing.lg}px)`,
     marginLeft: `${spacing.lg}px`,
+    overflowWrap: 'anywhere',
   },
   [theme.breakpoints.down('sm')]: {
     flexDirection: 'column',
