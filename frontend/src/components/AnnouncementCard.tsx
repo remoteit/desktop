@@ -63,22 +63,20 @@ export const AnnouncementCard: React.FC<{
         })}
         title={types[data.type] || types.GENERIC}
         action={
-          onClose ? (
-            <Box sx={{ display: 'flex', alignItems: 'center' }}>
-              {published}
+          <Box sx={{ display: 'flex', alignItems: 'center' }}>
+            {published}
+            {onClose && (
               <IconButton
                 name="times"
                 size="md"
                 color="white"
                 buttonBaseSize="small"
-                title={t('announcementCard.close', 'Close')}
+                title={t('common.close', 'Close')}
                 onClick={onClose}
                 sx={{ marginY: -1, marginLeft: 1, marginRight: -1 }}
               />
-            </Box>
-          ) : (
-            published
-          )
+            )}
+          </Box>
         }
       />
       {data.image && (

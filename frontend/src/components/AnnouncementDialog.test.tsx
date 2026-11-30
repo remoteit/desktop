@@ -76,9 +76,9 @@ describe('AnnouncementDialog', () => {
     act(() => root.render(<AnnouncementDialog />))
   }
   const shown = () => document.querySelector('[role=dialog] h1')?.textContent
-  const close = () => act(() => document.querySelector<HTMLButtonElement>('[role=dialog] button')?.click())
   const click = (selector: string) =>
     act(() => document.querySelector<HTMLElement>(`[role=dialog] ${selector}`)?.click())
+  const close = () => click('button')
 
   beforeEach(() => {
     container = document.createElement('div')

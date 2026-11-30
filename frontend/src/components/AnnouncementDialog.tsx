@@ -42,13 +42,13 @@ export const AnnouncementDialog: React.FC = () => {
   }, [activeId, fetched, presentable?.id, presentedIds])
 
   const handleClose = useCallback(() => {
-    if (!activeAnnouncement) return
+    if (!open || !activeAnnouncement) return
 
     setOpen(false)
     if (activeTest) return
 
     announcements.read(activeAnnouncement.id).catch(error => console.warn('Failed to mark announcement read', error))
-  }, [activeAnnouncement, activeTest, announcements])
+  }, [activeAnnouncement, activeTest, announcements, open])
 
   // Clear the active announcement only after the exit transition finishes, so the card stays
   // mounted and animates out instead of disappearing instantly.
