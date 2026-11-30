@@ -7,6 +7,8 @@ import { selectLatestAnnouncement, selectPresentableAnnouncement } from '../sele
 import { AnnouncementCard } from './AnnouncementCard'
 import { spacing } from '../styling'
 
+const followsLink = (event: React.MouseEvent) => !!(event.target as Element).closest('a[href]')
+
 export const AnnouncementDialog: React.FC = () => {
   const [presentedIds, setPresentedIds] = useState<string[]>([])
   const [activeId, setActiveId] = useState<string>()
@@ -57,6 +59,14 @@ export const AnnouncementDialog: React.FC = () => {
     setActiveTest(false)
   }, [])
 
+  // Unmounting the Dialog skips onExited, so a notice that leaves the store would otherwise pin activeId.
+  useEffect(() => {
+    if (!activeId || activeAnnouncement) return
+
+    setOpen(false)
+    handleExited()
+  }, [activeAnnouncement, activeId, handleExited])
+
   if (!activeAnnouncement) return null
 
   return (
@@ -92,7 +102,11 @@ export const AnnouncementDialog: React.FC = () => {
           <Box
             onClick={event => {
               event.stopPropagation()
-              if ((event.target as Element).closest('a[href]')) handleClose()
+              if (followsLink(event)) handleClose()
+            }}
+            // auxclick also fires for the right button, which opens a menu instead of following the link.
+            onAuxClick={event => {
+              if (event.button === 1 && followsLink(event)) handleClose()
             }}
           >
             <AnnouncementCard data={activeAnnouncement} hideMarkReadAction onClose={handleClose} />

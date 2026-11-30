@@ -4,6 +4,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 
 const redux = vi.hoisted(() => ({ state: {} as any }))
 const read = vi.hoisted(() => vi.fn())
+const dialog = vi.hoisted(() => ({ onClose: undefined as undefined | (() => void), holdExit: false }))
 
 vi.mock('react-redux', () => ({
   useSelector: (select: (s: any) => any) => select(redux.state),
@@ -28,8 +29,9 @@ vi.mock('./AnnouncementCard', () => ({
 vi.mock('@mui/material', async importOriginal => ({
   ...(await importOriginal<typeof import('@mui/material')>()),
   Dialog: ({ open, onClose, TransitionProps, children }: any) => {
+    dialog.onClose = onClose
     useEffect(() => {
-      if (!open) TransitionProps?.onExited?.()
+      if (!open && !dialog.holdExit) TransitionProps?.onExited?.()
     }, [open])
     return open ? (
       <div role="dialog">
@@ -76,8 +78,12 @@ describe('AnnouncementDialog', () => {
     act(() => root.render(<AnnouncementDialog />))
   }
   const shown = () => document.querySelector('[role=dialog] h1')?.textContent
-  const click = (selector: string) =>
-    act(() => document.querySelector<HTMLElement>(`[role=dialog] ${selector}`)?.click())
+  const find = (selector: string) => {
+    const element = document.querySelector<HTMLElement>(`[role=dialog] ${selector}`)
+    if (!element) throw new Error(`No ${selector} in the dialog`)
+    return element
+  }
+  const click = (selector: string) => act(() => find(selector).click())
   const close = () => click('button')
 
   beforeEach(() => {
@@ -85,6 +91,7 @@ describe('AnnouncementDialog', () => {
     document.body.appendChild(container)
     root = createRoot(container)
     read.mockReset().mockResolvedValue(undefined)
+    dialog.holdExit = false
   })
 
   afterEach(() => {
@@ -115,6 +122,38 @@ describe('AnnouncementDialog', () => {
     click('a b')
     expect(read).toHaveBeenCalledWith('newest')
     expect(shown()).toBeUndefined()
+  })
+
+  it('marks the notice read and closes when a link in it is middle-clicked', () => {
+    render({ all: [notice('newest', 2)] })
+
+    const link = find('a b')
+    act(() => link.dispatchEvent(new MouseEvent('auxclick', { bubbles: true, button: 2 })))
+    expect(read).not.toHaveBeenCalled()
+
+    act(() => link.dispatchEvent(new MouseEvent('auxclick', { bubbles: true, button: 1 })))
+    expect(read).toHaveBeenCalledWith('newest')
+    expect(shown()).toBeUndefined()
+  })
+
+  it('marks the notice read once when closed again while it animates out', () => {
+    dialog.holdExit = true
+    render({ all: [notice('newest', 2)] })
+
+    close()
+    act(() => dialog.onClose?.())
+    expect(read).toHaveBeenCalledTimes(1)
+  })
+
+  it('presents a newer notice after the open one drops out of the store', () => {
+    render({ all: [notice('newest', 2)] })
+    expect(shown()).toBe('newest')
+
+    render({ all: [] })
+    expect(shown()).toBeUndefined()
+
+    render({ all: [notice('newer', 3)] })
+    expect(shown()).toBe('newer')
   })
 
   it('stays open on a click inside the card that is not a link', () => {
