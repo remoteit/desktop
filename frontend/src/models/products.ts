@@ -316,6 +316,26 @@ export default createModel<RootModel>()({
       return null
     },
 
+    // graphql has no edit for a product's service, so the changed one is added before the old one is removed: a failure
+    // leaves the product as it was, unless the added one can't be taken back out, when the product is read again.
+    async updateService(
+      { productId, serviceId, input }: { productId: string; serviceId: string; input: ProductServiceInput },
+      state
+    ) {
+      const accountId = selectActiveAccountId(state)
+      const added = await graphQLAddDeviceProductService(productId, input)
+      const service: IProductService | undefined =
+        added === 'ERROR' ? undefined : added?.data?.data?.addDeviceProductService
+      if (!service) return null
+      if ((await graphQLRemoveDeviceProductService(serviceId)) === 'ERROR') {
+        if ((await graphQLRemoveDeviceProductService(service.id)) === 'ERROR')
+          await dispatch.products.fetchSingle(productId)
+        return null
+      }
+      dispatch.products.replaceService({ accountId, productId, serviceId, service })
+      return service
+    },
+
     async removeService({ productId, serviceId }: { productId: string; serviceId: string }, state) {
       const accountId = selectActiveAccountId(state)
       const response = await graphQLRemoveDeviceProductService(serviceId)
@@ -382,6 +402,27 @@ export default createModel<RootModel>()({
     rootSet(state: ProductsAccountState, params: ProductsAccountState) {
       Object.keys(params).forEach(key => (state[key] = params[key]))
       return state
+    },
+    replaceService(
+      state: ProductsAccountState,
+      {
+        accountId,
+        productId,
+        serviceId,
+        service,
+      }: { accountId: string; productId: string; serviceId: string; service: IProductService }
+    ) {
+      const model = state[accountId]
+      if (!model) return state
+      return {
+        ...state,
+        [accountId]: {
+          ...model,
+          all: model.all.map(p =>
+            p.id === productId ? { ...p, services: p.services.map(s => (s.id === serviceId ? service : s)) } : p
+          ),
+        },
+      }
     },
     mergeCodes(
       state: ProductsAccountState,

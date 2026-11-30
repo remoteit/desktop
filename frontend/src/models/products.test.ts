@@ -1,12 +1,14 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 
 const {
+  graphQLAddDeviceProductService,
   graphQLDeleteDeviceProduct,
   graphQLRemoveDeviceProductService,
   graphQLRevokeDeviceProductCode,
   graphQLRotateDeviceProductCode,
   graphQLTransferDeviceProduct,
 } = vi.hoisted(() => ({
+  graphQLAddDeviceProductService: vi.fn(),
   graphQLDeleteDeviceProduct: vi.fn(),
   graphQLRemoveDeviceProductService: vi.fn(),
   graphQLRevokeDeviceProductCode: vi.fn(),
@@ -14,6 +16,7 @@ const {
   graphQLTransferDeviceProduct: vi.fn(),
 }))
 vi.mock('../services/graphQLDeviceProducts', () => ({
+  graphQLAddDeviceProductService,
   graphQLDeleteDeviceProduct,
   graphQLRemoveDeviceProductService,
   graphQLRevokeDeviceProductCode,
@@ -30,14 +33,22 @@ const state = { products: { acct: { initialized: true, fetching: false, all: [pu
 const ok = { data: { data: {} } }
 
 let dispatch: {
-  products: { set: ReturnType<typeof vi.fn>; refreshCodes: ReturnType<typeof vi.fn> }
+  products: {
+    set: ReturnType<typeof vi.fn>
+    refreshCodes: ReturnType<typeof vi.fn>
+    replaceService: ReturnType<typeof vi.fn>
+    fetchSingle: ReturnType<typeof vi.fn>
+  }
   ui: { set: ReturnType<typeof vi.fn> }
 }
 const effects = () => (products as any).effects(dispatch)
 
 beforeEach(() => {
   vi.resetAllMocks()
-  dispatch = { products: { set: vi.fn(), refreshCodes: vi.fn() }, ui: { set: vi.fn() } }
+  dispatch = {
+    products: { set: vi.fn(), refreshCodes: vi.fn(), replaceService: vi.fn(), fetchSingle: vi.fn() },
+    ui: { set: vi.fn() },
+  }
 })
 
 describe('a failed product request is not treated as a success', () => {
@@ -109,5 +120,74 @@ describe('replacing a registration code keeps at most two in use', () => {
 
     expect(await effects().rotateCode({ productId: 'p3', revokePrevious: true }, codedState)).toBe(false)
     expect(graphQLRevokeDeviceProductCode).not.toHaveBeenCalled()
+  })
+})
+
+describe('editing a product service replaces it', () => {
+  const input = { name: 'Web', type: '8', host: '192.168.1.20', port: 443, enabled: true }
+  const edited = {
+    id: 's2',
+    name: 'Web',
+    type: { id: 8, name: 'HTTPS' },
+    host: '192.168.1.20',
+    port: 443,
+    enabled: true,
+  }
+  const added = { data: { data: { addDeviceProductService: edited } } }
+  const removed = { data: { data: { removeDeviceProductService: true } } }
+
+  it('adds the edited service, removes the old one and swaps it in', async () => {
+    graphQLAddDeviceProductService.mockResolvedValue(added)
+    graphQLRemoveDeviceProductService.mockResolvedValue(removed)
+
+    expect(await effects().updateService({ productId: 'p1', serviceId: 's1', input }, state)).toBe(edited)
+    expect(graphQLAddDeviceProductService).toHaveBeenCalledWith('p1', input)
+    expect(graphQLRemoveDeviceProductService.mock.calls).toEqual([['s1']])
+    expect(dispatch.products.replaceService).toHaveBeenCalledWith({
+      accountId: 'acct',
+      productId: 'p1',
+      serviceId: 's1',
+      service: edited,
+    })
+  })
+
+  it('keeps the old service when the edited one is not added', async () => {
+    graphQLAddDeviceProductService.mockResolvedValue('ERROR')
+
+    expect(await effects().updateService({ productId: 'p1', serviceId: 's1', input }, state)).toBeNull()
+    expect(graphQLRemoveDeviceProductService).not.toHaveBeenCalled()
+    expect(dispatch.products.replaceService).not.toHaveBeenCalled()
+  })
+
+  it('takes the added service back out when the old one is not removed', async () => {
+    graphQLAddDeviceProductService.mockResolvedValue(added)
+    graphQLRemoveDeviceProductService.mockImplementation(async (id: string) => (id === 's1' ? 'ERROR' : removed))
+
+    expect(await effects().updateService({ productId: 'p1', serviceId: 's1', input }, state)).toBeNull()
+    expect(graphQLRemoveDeviceProductService.mock.calls).toEqual([['s1'], ['s2']])
+    expect(dispatch.products.replaceService).not.toHaveBeenCalled()
+    expect(dispatch.products.fetchSingle).not.toHaveBeenCalled()
+  })
+
+  it('reads the product again when it is left with both', async () => {
+    graphQLAddDeviceProductService.mockResolvedValue(added)
+    graphQLRemoveDeviceProductService.mockResolvedValue('ERROR')
+
+    expect(await effects().updateService({ productId: 'p1', serviceId: 's1', input }, state)).toBeNull()
+    expect(dispatch.products.fetchSingle).toHaveBeenCalledWith('p1')
+  })
+
+  it('swaps the service in place in the account it was edited in', () => {
+    const other = { id: 's3', name: 'SSH' }
+    const before = { acct: { ...state.products.acct, all: [{ ...pump, services: [{ id: 's1' }, other] }, valve] } }
+    const after = (products as any).reducers.replaceService(before, {
+      accountId: 'acct',
+      productId: 'p1',
+      serviceId: 's1',
+      service: edited,
+    })
+
+    expect(after.acct.all[0].services).toEqual([edited, other])
+    expect(after.acct.all[1]).toBe(valve)
   })
 })
