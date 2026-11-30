@@ -1,8 +1,8 @@
 import React, { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { useParams, useHistory } from 'react-router-dom'
+import { useParams, useHistory, Switch, Route, Redirect } from 'react-router-dom'
 import { useSelector } from 'react-redux'
-import { Typography } from '@mui/material'
+import { Divider, List, Typography } from '@mui/material'
 import { Icon } from '../../components/Icon'
 import { Body } from '../../components/Body'
 import { Notice } from '../../components/Notice'
@@ -11,16 +11,14 @@ import { DataDisplay } from '../../components/DataDisplay'
 import { Container } from '../../components/Container'
 import { ServiceForm } from '../../components/ServiceForm'
 import { LoadingMessage } from '../../components/LoadingMessage'
+import { ListItemBack } from '../../components/ListItemBack'
+import { ListItemLocation } from '../../components/ListItemLocation'
 import { ProductServiceHeaderMenu } from '../../components/ProductServiceHeaderMenu'
 import { productServiceDetailAttributes } from '../../components/ProductAttributes'
 import { DeleteButton } from '../../buttons/DeleteButton'
 import { IProductService, productServiceInput } from '../../models/products'
 import { dispatch, State } from '../../store'
 import { getProductModel } from '../../selectors/products'
-
-const serviceIdAttributes = productServiceDetailAttributes.filter(
-  attribute => attribute.id === 'productServiceIdDetail'
-)
 
 const formService = (service: IProductService) =>
   ({
@@ -44,6 +42,7 @@ export const ProductServiceDetailPage: React.FC = () => {
   const [typesLoading, setTypesLoading] = useState(!applicationTypes.length)
   const service =
     product?.services.find(s => s.id === serviceId) || (replacing?.id === serviceId ? replacing : undefined)
+  const servicePath = `/products/${productId}/${serviceId}`
 
   useEffect(() => {
     if (applicationTypes.length) return
@@ -114,54 +113,72 @@ export const ProductServiceDetailPage: React.FC = () => {
         />
       }
     >
-      {editable ? (
-        <>
-          {error && (
-            <Gutters>
-              <Notice severity="error" fullWidth gutterBottom>
-                {error}
-              </Notice>
+      <Switch>
+        <Route path="/products/:productId/:serviceId/edit">
+          {editable ? (
+            <Gutters size="md" bottom={null}>
+              <ListItemBack
+                title={t('productServiceDetailPage.serviceConfiguration', 'Service configuration')}
+                to={servicePath}
+              />
+              {error && (
+                <Notice severity="error" fullWidth gutterBottom>
+                  {error}
+                </Notice>
+              )}
+              <ServiceForm
+                service={formService(service)}
+                compact
+                hostPort
+                thisDevice={false}
+                editable
+                onSubmit={async form => {
+                  setError(undefined)
+                  setReplacing(service)
+                  const updated = await dispatch.products.updateService({
+                    productId,
+                    serviceId,
+                    input: productServiceInput(form),
+                  })
+                  setReplacing(undefined)
+                  const here = history.location.pathname === `${servicePath}/edit`
+                  if (!updated) {
+                    if (here) setError(t('productServiceDetailPage.failedToSaveService', 'Failed to save service'))
+                    return false
+                  }
+                  if (here) history.replace(`/products/${productId}/${updated.id}/edit`)
+                }}
+                onCancel={() => history.push(servicePath)}
+              />
             </Gutters>
+          ) : service.port != null && typesLoading ? (
+            <LoadingMessage />
+          ) : (
+            <Redirect to={servicePath} />
           )}
-          <ServiceForm
-            service={formService(service)}
-            compact
-            hostPort
-            thisDevice={false}
-            editable
-            onSubmit={async form => {
-              setError(undefined)
-              setReplacing(service)
-              const updated = await dispatch.products.updateService({
-                productId,
-                serviceId,
-                input: productServiceInput(form),
-              })
-              setReplacing(undefined)
-              const here = history.location.pathname === `/products/${productId}/${serviceId}`
-              if (!updated) {
-                if (here) setError(t('productServiceDetailPage.failedToSaveService', 'Failed to save service'))
-                return false
-              }
-              if (here) history.replace(`/products/${productId}/${updated.id}`)
-            }}
-            onCancel={() => history.push(`/products/${productId}`)}
-            actionGuttersSize="xl"
-          />
-          <Gutters top="lg">
-            <DataDisplay product={product} productService={service} attributes={serviceIdAttributes} />
+        </Route>
+        <Route>
+          <Gutters>
+            <Typography variant="subtitle2" color="textSecondary" gutterBottom>
+              {t('productServiceDetailPage.details', 'Details')}
+            </Typography>
+            {editable && (
+              <List disablePadding>
+                <ListItemLocation
+                  icon="sliders"
+                  title={t('productServiceDetailPage.serviceConfiguration', 'Service configuration')}
+                  to={`${servicePath}/edit`}
+                  dense
+                >
+                  <Icon name="angle-right" inlineLeft fixedWidth />
+                </ListItemLocation>
+                <Divider variant="inset" sx={{ marginTop: 1 }} />
+              </List>
+            )}
+            <DataDisplay product={product} productService={service} attributes={productServiceDetailAttributes} />
           </Gutters>
-        </>
-      ) : service.port != null && typesLoading ? (
-        <LoadingMessage />
-      ) : (
-        <Gutters>
-          <Typography variant="subtitle2" color="textSecondary" gutterBottom>
-            {t('productServiceDetailPage.details', 'Details')}
-          </Typography>
-          <DataDisplay product={product} productService={service} attributes={productServiceDetailAttributes} />
-        </Gutters>
-      )}
+        </Route>
+      </Switch>
     </ProductServiceHeaderMenu>
   )
 }

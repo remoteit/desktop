@@ -399,7 +399,9 @@
     "productName": "名前",
     "productPlatform": "プラットフォーム",
     "productPlatformDetail": "プラットフォーム",
+    "productServiceHostDetail": "サービスホスト",
     "productServiceIdDetail": "サービスID",
+    "productServicePortDetail": "ポート",
     "productServices": "サービス",
     "productServicesDetail": "サービス",
     "productServiceStatusDetail": "ステータス",
@@ -1786,6 +1788,7 @@
     "productNotFound": "プロダクトが見つかりません",
     "removeService": "サービスを削除",
     "removeServiceConfirmPrefix": "次のサービスを削除してもよろしいですか",
+    "serviceConfiguration": "サービスの設定",
     "serviceMayHaveBeenRemoved": "サービスが削除された可能性があります。",
     "serviceNotFound": "サービスが見つかりません"
   },

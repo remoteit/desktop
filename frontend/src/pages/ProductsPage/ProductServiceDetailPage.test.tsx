@@ -41,7 +41,8 @@ describe('ProductServiceDetailPage', () => {
   let history: MemoryHistory
   let updateService: MockInstance
 
-  const show = (service = web) => {
+  const show = (service = web, path = '/products/p1/s1') => {
+    history = createMemoryHistory({ initialEntries: [path] })
     dispatch.products.rootSet({
       default: { initialized: true, fetching: false, all: [{ ...product, services: [service] }], selected: [] },
     } as any)
@@ -59,6 +60,10 @@ describe('ProductServiceDetailPage', () => {
       )
     )
   }
+  const configure = () =>
+    [...container.querySelectorAll('[role="button"], a, li')].find(
+      item => item.textContent?.trim() === 'Service configuration'
+    ) as HTMLElement | undefined
 
   const input = (value: string) => [...container.querySelectorAll('input')].find(i => i.value === value)!
   const type = (field: HTMLInputElement, value: string) =>
@@ -75,7 +80,6 @@ describe('ProductServiceDetailPage', () => {
     vi.spyOn(dispatch.applicationTypes, 'fetchAll').mockResolvedValue(undefined)
     updateService = vi.spyOn(dispatch.products, 'updateService')
     dispatch.applicationTypes.set({ all: [https] })
-    history = createMemoryHistory({ initialEntries: ['/products/p1/s1'] })
     container = document.createElement('div')
     document.body.appendChild(container)
     root = createRoot(container)
@@ -87,13 +91,22 @@ describe('ProductServiceDetailPage', () => {
     vi.restoreAllMocks()
   })
 
+  it('lists the details, with a link to configure the service', () => {
+    show()
+
+    expect(container.querySelector('form')).toBeNull()
+    expect(container.textContent).toContain('10.0.0.1')
+    act(() => configure()!.click())
+    expect(history.location.pathname).toBe('/products/p1/s1/edit')
+    expect(input('10.0.0.1')).toBeDefined()
+  })
+
   it('edits the service in the service form and moves to the replacement', async () => {
     updateService.mockResolvedValue({ ...web, id: 's2', host: '10.0.0.2' })
-    show()
+    show(web, '/products/p1/s1/edit')
 
     expect(input('Web')).toBeDefined()
     expect(input('443')).toBeDefined()
-    expect(container.textContent).toContain('Service ID')
     type(input('10.0.0.1'), '10.0.0.2')
     await submit()
 
@@ -102,41 +115,52 @@ describe('ProductServiceDetailPage', () => {
       serviceId: 's1',
       input: { name: 'Web', type: '8', host: '10.0.0.2', port: 443, enabled: true },
     })
-    expect(history.location.pathname).toBe('/products/p1/s2')
+    expect(history.location.pathname).toBe('/products/p1/s2/edit')
   })
 
   it('says so and stays when the save fails', async () => {
     updateService.mockResolvedValue(null)
-    show()
+    show(web, '/products/p1/s1/edit')
 
     type(input('10.0.0.1'), '10.0.0.2')
     await submit()
 
     expect(container.textContent).toContain('Failed to save service')
-    expect(history.location.pathname).toBe('/products/p1/s1')
+    expect(history.location.pathname).toBe('/products/p1/s1/edit')
     expect(container.querySelector('button[type="submit"]')!.textContent).toBe('Save')
   })
 
-  it('only lists the details when the API withholds the target', () => {
-    show({ ...web, host: null, port: null } as any)
+  it('goes back to the details on Cancel', () => {
+    show(web, '/products/p1/s1/edit')
 
+    act(() => [...container.querySelectorAll('button')].find(b => b.textContent === 'Cancel')!.click())
+    expect(history.location.pathname).toBe('/products/p1/s1')
+  })
+
+  it('offers no configuration when the API withholds the target', () => {
+    show({ ...web, host: null, port: null } as any, '/products/p1/s1/edit')
+
+    expect(history.location.pathname).toBe('/products/p1/s1')
     expect(container.querySelector('form')).toBeNull()
+    expect(configure()).toBeUndefined()
     expect(container.textContent).toContain('Details')
   })
 
-  it('only lists the details of a service whose type it does not know', () => {
-    show({ ...web, type: null } as any)
+  it('offers no configuration for a service whose type it does not know', () => {
+    show({ ...web, type: null } as any, '/products/p1/s1/edit')
 
-    expect(container.querySelector('form')).toBeNull()
-    expect(container.textContent).toContain('Details')
+    expect(history.location.pathname).toBe('/products/p1/s1')
+    expect(configure()).toBeUndefined()
+    expect(container.textContent).toContain('10.0.0.1')
   })
 
-  it('lists the details when the service types do not load', async () => {
+  it('offers no configuration when the service types do not load', async () => {
     dispatch.applicationTypes.set({ all: [] })
-    show()
+    show(web, '/products/p1/s1/edit')
     await act(async () => {})
 
-    expect(container.querySelector('form')).toBeNull()
-    expect(container.textContent).toContain('Details')
+    expect(history.location.pathname).toBe('/products/p1/s1')
+    expect(configure()).toBeUndefined()
+    expect(container.textContent).toContain('10.0.0.1')
   })
 })

@@ -403,7 +403,9 @@
     "productName": "Name",
     "productPlatform": "Plattform",
     "productPlatformDetail": "Plattform",
+    "productServiceHostDetail": "Dienst-Host",
     "productServiceIdDetail": "Dienst-ID",
+    "productServicePortDetail": "Port",
     "productServices": "Dienste",
     "productServicesDetail": "Dienste",
     "productServiceStatusDetail": "Status",
@@ -1810,6 +1812,7 @@
     "productNotFound": "Produkt nicht gefunden",
     "removeService": "Dienst entfernen",
     "removeServiceConfirmPrefix": "Möchten Sie den Dienst wirklich entfernen",
+    "serviceConfiguration": "Dienstkonfiguration",
     "serviceMayHaveBeenRemoved": "Der Dienst wurde möglicherweise entfernt.",
     "serviceNotFound": "Dienst nicht gefunden"
   },
