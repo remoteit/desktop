@@ -610,7 +610,7 @@ describe('chat model — a tool refused a capability offers Refresh permissions'
     expect(missingCapability('{"data":{"login":{"id":"u"}}}')).toBeUndefined()
   })
 
-  it('send() flags the refusal', async () => {
+  it('send() flags the refusal, and sends the device time zone with the turn', async () => {
     let onEvent!: (event: unknown) => void
     streamChat.mockImplementation((options: any) => {
       onEvent = options.onEvent
@@ -626,6 +626,7 @@ describe('chat model — a tool refused a capability offers Refresh permissions'
       isError: true,
     })
     expect(dispatch.chat.set).toHaveBeenCalledWith({ missingGrant: true })
+    expect(streamChat.mock.calls[0][0].timezone).toBe(Intl.DateTimeFormat().resolvedOptions().timeZone)
   })
 })
 

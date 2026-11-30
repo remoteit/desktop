@@ -111,12 +111,13 @@ export async function streamChat(options: {
   conversationId: string
   text: string
   org?: OrgSelection
+  timezone?: string
   signal?: AbortSignal
   onEvent: (event: AgentEvent) => void
 }): Promise<void> {
-  const { conversationId, text, org, signal, onEvent } = options
+  const { conversationId, text, org, timezone, signal, onEvent } = options
   const path = `/api/conversations/${encodeURIComponent(conversationId)}/messages`
-  const response = await agentRequest('POST', path, { body: org ? { text, org } : { text }, signal })
+  const response = await agentRequest('POST', path, { body: { text, org, timezone }, signal })
   if (!response.ok) {
     const body = (await response.json().catch(() => ({}))) as { error?: string; code?: string; resetsAt?: string }
     if (body.code === 'usage_limit')

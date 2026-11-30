@@ -1,13 +1,16 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 
-const { graphQLNotificationSettings, state } = vi.hoisted(() => ({
+const { graphQLNotificationSettings, graphQLUpdateAccount, graphQLUser, state } = vi.hoisted(() => ({
   graphQLNotificationSettings: vi.fn(),
+  graphQLUpdateAccount: vi.fn(),
+  graphQLUser: vi.fn(),
   state: { auth: { user: { id: 'user-1' } as { id: string } | undefined } },
 }))
 
-vi.mock('../services/graphQLMutation', () => ({ graphQLNotificationSettings }))
-vi.mock('../services/graphQLRequest', () => ({}))
+vi.mock('../services/graphQLMutation', () => ({ graphQLNotificationSettings, graphQLUpdateAccount }))
+vi.mock('../services/graphQLRequest', () => ({ graphQLUser }))
 vi.mock('../services/remoteit', () => ({}))
+vi.mock('../services/oidc', () => ({ oidcIsSupportTab: () => false }))
 vi.mock('../constants', () => ({}))
 vi.mock('../i18n', () => ({ default: { t: (k: string) => k } }))
 vi.mock('../store', () => ({ store: { getState: () => state } }))
@@ -21,13 +24,24 @@ const deferred = () => {
   return { promise, resolve }
 }
 
-let dispatch: { user: { set: ReturnType<typeof vi.fn>; fetch: ReturnType<typeof vi.fn> } }
+let dispatch: {
+  user: {
+    set: ReturnType<typeof vi.fn>
+    fetch: ReturnType<typeof vi.fn>
+    parse: ReturnType<typeof vi.fn>
+    setTimezone: ReturnType<typeof vi.fn>
+  }
+  ui: { setLanguage: ReturnType<typeof vi.fn> }
+}
 const effects = () => (userModel as any).effects(dispatch)
 
 beforeEach(() => {
   vi.resetAllMocks()
   state.auth.user = { id: 'user-1' }
-  dispatch = { user: { set: vi.fn(), fetch: vi.fn() } }
+  dispatch = {
+    user: { set: vi.fn(), fetch: vi.fn(), parse: vi.fn(), setTimezone: vi.fn() },
+    ui: { setLanguage: vi.fn() },
+  }
   graphQLNotificationSettings.mockResolvedValue({ data: {} })
 })
 
@@ -96,5 +110,29 @@ describe('updateNotificationSettings', () => {
     first.resolve({ data: {} })
     await Promise.all([a, b])
     expect(graphQLNotificationSettings).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('time zone', () => {
+  const device = Intl.DateTimeFormat().resolvedOptions().timeZone
+
+  it('fills an unset account zone from this device, quietly', async () => {
+    graphQLUser.mockResolvedValue({})
+    dispatch.user.parse.mockResolvedValue({ id: 'user-1', timezone: null })
+    await effects().fetch(undefined, state)
+    expect(dispatch.user.setTimezone).toHaveBeenCalledWith({ timezone: device, silent: true })
+  })
+
+  it('leaves a zone the account already has', async () => {
+    graphQLUser.mockResolvedValue({})
+    dispatch.user.parse.mockResolvedValue({ id: 'user-1', timezone: 'Asia/Tokyo' })
+    await effects().fetch(undefined, state)
+    expect(dispatch.user.setTimezone).not.toHaveBeenCalled()
+  })
+
+  it('puts the previous zone back when the write fails', async () => {
+    graphQLUpdateAccount.mockResolvedValue('ERROR')
+    await effects().setTimezone({ timezone: 'Asia/Tokyo' }, { user: { timezone: 'UTC' } })
+    expect(dispatch.user.set.mock.calls).toEqual([[{ timezone: 'Asia/Tokyo' }], [{ timezone: 'UTC' }]])
   })
 })

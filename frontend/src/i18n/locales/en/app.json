@@ -2229,6 +2229,7 @@
     "subscription": "Subscription",
     "tags": "Tags",
     "testSettings": "Test Settings",
+    "timeZone": "Time zone",
     "title": "Settings",
     "uploadPicture": "Upload picture",
     "urlEndpoint": "URL endpoint",

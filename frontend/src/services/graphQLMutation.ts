@@ -10,6 +10,16 @@ export async function graphQLSetAttributes(attributes: ILookup<string | number |
   )
 }
 
+export async function graphQLUpdateAccount(timezone: string, silent?: boolean) {
+  return await graphQLBasicRequest(
+    ` mutation UpdateAccount($timezone: String) {
+        updateAccount(timezone: $timezone)
+      }`,
+    { timezone },
+    silent
+  )
+}
+
 export async function graphQLSetDeviceNotification(deviceID: string, settings: IDevice['notificationSettings']) {
   return await graphQLBasicRequest(
     ` mutation SetDeviceNotification($deviceID: String!, $emailNotifications: Boolean, $desktopNotifications: Boolean, $pushNotifications: Boolean, $pushCategories: [String!] ){

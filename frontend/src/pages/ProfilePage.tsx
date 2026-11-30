@@ -16,6 +16,14 @@ import { ProfilePicture } from '../components/ProfilePicture'
 import { Title } from '../components/Title'
 import { Icon } from '../components/Icon'
 import { spacing } from '../styling'
+import { getTimeZone } from '../helpers/dateHelper'
+
+// Older WebViews lack Intl.supportedValuesOf; the device's own zone is then the only choice offered.
+const timeZones = (current: string | null): ISelect[] => {
+  const supported: string[] = Intl.supportedValuesOf?.('timeZone') ?? []
+  const zones = [...new Set([...supported, getTimeZone(), current].filter((z): z is string => !!z))].sort()
+  return zones.map(zone => ({ key: zone, name: zone.replace(/_/g, ' ') }))
+}
 
 export const ProfilePage: React.FC = () => {
   const { paidPlan, user, deleteAccount } = useSelector((state: State) => ({
@@ -25,6 +33,7 @@ export const ProfilePage: React.FC = () => {
   }))
   const dispatch = useDispatch<Dispatch>()
   const { t } = useTranslation()
+  const zones = React.useMemo(() => timeZones(user?.timezone ?? null), [user?.timezone])
 
   if (!user) return null
 
@@ -78,6 +87,13 @@ export const ProfilePage: React.FC = () => {
             { key: 'ja', name: LANGUAGES.ja },
           ]}
           onChange={value => dispatch.user.changeLanguage(value)}
+        />
+        <SelectSetting
+          icon="clock"
+          label={t('settings.timeZone', 'Time zone')}
+          value={user.timezone ?? ''}
+          values={zones}
+          onChange={timezone => dispatch.user.setTimezone({ timezone })}
         />
       </List>
       <Typography variant="subtitle1">{t('settings.accountDeletion', 'Account deletion')}</Typography>

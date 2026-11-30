@@ -1,7 +1,12 @@
 import axios, { AxiosResponse } from 'axios'
 import { createModel } from '@rematch/core'
 import { API_URL, DEVELOPER_KEY, LANGUAGES } from '../constants'
-import { graphQLNotificationSettings, graphQLSetAttributes, graphQLLeaveReseller } from '../services/graphQLMutation'
+import {
+  graphQLNotificationSettings,
+  graphQLSetAttributes,
+  graphQLLeaveReseller,
+  graphQLUpdateAccount,
+} from '../services/graphQLMutation'
 import { graphQLUser } from '../services/graphQLRequest'
 import { RootModel } from '.'
 import i18n, { LanguageMode } from '../i18n'
@@ -9,6 +14,8 @@ import { apiAuthorized } from '../services/remoteit'
 import { store } from '../store'
 import { inOrder } from '../helpers/inOrder'
 import { latestWins } from '../helpers/latestWins'
+import { getTimeZone } from '../helpers/dateHelper'
+import { oidcIsSupportTab } from '../services/oidc'
 
 type IUserState = {
   id: string
@@ -17,6 +24,7 @@ type IUserState = {
   notificationSettings: INotificationSetting
   reseller: IResellerRef | null
   language: string
+  timezone: string | null
   attributes: ILookup<any>
   admin: boolean
 }
@@ -31,6 +39,7 @@ const defaultState: IUserState = {
   notificationSettings: {},
   reseller: null,
   language: 'en',
+  timezone: null,
   attributes: {},
   admin: false,
 }
@@ -49,7 +58,15 @@ export default createModel<RootModel>()({
         // The account is the source of truth for the app-language override, so it
         // wins across devices. Absent override (null/undefined) means follow the OS.
         dispatch.ui.setLanguage((data.attributes?.language ?? 'system') as LanguageMode)
+        // A support tab runs on the operator's device, whose zone is not the account owner's.
+        if (!data.timezone && !oidcIsSupportTab()) dispatch.user.setTimezone({ timezone: getTimeZone(), silent: true })
       }
+    },
+    async setTimezone({ timezone, silent }: { timezone: string; silent?: boolean }, state) {
+      if (!timezone) return
+      const previous = state.user.timezone
+      dispatch.user.set({ timezone })
+      if ((await graphQLUpdateAccount(timezone, silent)) === 'ERROR') dispatch.user.set({ timezone: previous })
     },
     async parse(result: AxiosResponse<any>) {
       const data = result.data?.data?.login?.account

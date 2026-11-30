@@ -32,6 +32,7 @@ import { withTimeout } from '../helpers/sleep'
 import { latestWins } from '../helpers/latestWins'
 import { formatReset } from '../helpers/dateHelper'
 import { selectActiveAccountId, isUserAccount } from '../selectors/accounts'
+import { getTimeZone } from '../helpers/dateHelper'
 import { AGENT_ACTIONS } from '../constants'
 
 export type ChatToolCall = {
@@ -213,6 +214,7 @@ export default createModel<RootModel>()({
           conversationId,
           text,
           org,
+          timezone: getTimeZone(),
           signal: controller.signal,
           onEvent: event => {
             if (event.type === 'turn') {

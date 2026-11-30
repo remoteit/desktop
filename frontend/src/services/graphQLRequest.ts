@@ -126,6 +126,7 @@ export async function graphQLUser(accountId: string) {
             id
             email
             language
+            timezone
             created
             reseller {
               name
