@@ -1746,6 +1746,11 @@
     "productName": "Product Name",
     "title": "Create Product"
   },
+  "productHeaderMenu": {
+    "codes": "Codes",
+    "details": "Details",
+    "registration": "Registration"
+  },
   "productOptionMenu": {
     "adminRequired": "Admin permissions required",
     "cannotBeUndone": "This action cannot be undone.",
@@ -1766,7 +1771,7 @@
   },
   "productRegistrationCodes": {
     "current": "Current",
-    "description": "Replacing the code updates the command above. Devices already registered aren't affected.",
+    "description": "Replacing the code updates the registration command. Devices already registered aren't affected.",
     "endsServiceIds": "Revoking a code also stops devices registering with a service ID of this product.",
     "issued": "Issued",
     "previous": "Previous",

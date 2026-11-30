@@ -45,7 +45,7 @@ export const DeviceOptionMenu: React.FC<Props> = ({ device, service }) => {
         enabled: s.enabled,
       })),
     })
-    if (product) history.push(`/products/${product.id}/details`)
+    if (product) history.push(`/products/${product.id}`)
   }
 
   // Only wrapped in a tooltip when disabled — MenuList arrow-key traversal skips a

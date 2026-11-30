@@ -69,8 +69,9 @@ export const ProductPage: React.FC = () => {
         <>
           <List>
             <ListItemLocation
-              to={`/products/${product.id}/details`}
-              match={`/products/${product.id}/details`}
+              to={`/products/${product.id}`}
+              match={['', '/registration', '/details', '/codes'].map(tab => `/products/${product.id}${tab}`)}
+              exactMatch
               icon={<Icon platform={product.platform?.id} platformIcon size="lg" color="grayDark" />}
               title={<Title>{product.name}</Title>}
             />

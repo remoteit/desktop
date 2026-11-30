@@ -1767,6 +1767,11 @@
     "productName": "Nombre del producto",
     "title": "Crear producto"
   },
+  "productHeaderMenu": {
+    "codes": "Códigos",
+    "details": "Detalles",
+    "registration": "Registro"
+  },
   "productOptionMenu": {
     "adminRequired": "Se requieren permisos de administrador",
     "cannotBeUndone": "Esta acción no se puede deshacer.",
@@ -1787,7 +1792,7 @@
   },
   "productRegistrationCodes": {
     "current": "Actual",
-    "description": "Al reemplazar el código se actualiza el comando de arriba. Los dispositivos ya registrados no se ven afectados.",
+    "description": "Al reemplazar el código se actualiza el comando de registro. Los dispositivos ya registrados no se ven afectados.",
     "endsServiceIds": "Revocar un código también impide que los dispositivos se registren con un ID de servicio de este producto.",
     "issued": "Emitido",
     "previous": "Anterior",
