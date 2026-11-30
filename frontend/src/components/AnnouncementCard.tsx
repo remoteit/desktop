@@ -83,9 +83,8 @@ export const AnnouncementCard: React.FC<{
       {data.image && (
         <CardMedia
           sx={theme => ({
-            height: 150,
+            aspectRatio: '10 / 3',
             backgroundColor: theme.palette.primaryLight.main,
-            [theme.breakpoints.down('sm')]: { height: 100 },
           })}
           image={data.image}
           title={data.title}
