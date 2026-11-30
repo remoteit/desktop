@@ -36,6 +36,8 @@ const SAVED_ACROSS_LOGOUT = [
   'virtualDevices',
   'localPortsOnPhone',
   'proxyFleet',
+  'chatPreview',
+  'chatSample',
   'updateNoticeCleared',
   'deviceTimeSeries',
   'serviceTimeSeries',
@@ -60,6 +62,10 @@ export type UIState = {
   localPortsOnPhone?: boolean
   // Test UI → Experimental: which proxies connections and connect links ask for; none, the API stage's default
   proxyFleet?: 'LEGACY' | 'CONNECTD'
+  // Test UI → AI agent: show the chat without the licence (useChatEnabled)
+  chatPreview?: boolean
+  // Test UI → AI agent: fill the chat with a sample conversation (models/chatSample)
+  chatSample?: boolean
   apis: {
     switchApi?: boolean
     apiGraphqlURL?: string
@@ -161,6 +167,8 @@ export const defaultState: UIState = {
   virtualDevices: undefined,
   localPortsOnPhone: undefined,
   proxyFleet: undefined,
+  chatPreview: undefined,
+  chatSample: undefined,
   apis: {},
   layout: {
     mobile: false,

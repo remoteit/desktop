@@ -11,6 +11,7 @@ import {
   IconButton as MuiIconButton,
 } from '@mui/material'
 import { State } from '../../store'
+import { selectChatView } from '../../models/chatSample'
 import { formatReset } from '../../helpers/dateHelper'
 import { UsageWindow } from '../../services/agent'
 import { radius } from '../../styling'
@@ -80,7 +81,7 @@ const UsageRing: React.FC<{ value: number; color: 'primary' | 'warning' | 'error
    entirely when both are unlimited. */
 export const ChatUsage: React.FC = () => {
   const { t } = useTranslation()
-  const usage = useSelector((state: State) => state.chat.usage)
+  const usage = useSelector((state: State) => selectChatView(state).usage)
   const [anchorEl, setAnchorEl] = React.useState<Element | null>(null)
   const [hovered, setHovered] = React.useState(false)
 
