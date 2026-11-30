@@ -12,6 +12,7 @@ import {
 } from '@mui/material'
 import { Dispatch, State } from '../../store'
 import { IconButton } from '../../buttons/IconButton'
+import { CopyIconButton } from '../../buttons/CopyIconButton'
 import { Icon } from '../Icon'
 import { fontSizes, spacing } from '../../styling'
 import { GuideBubble } from '../GuideBubble'
@@ -19,6 +20,7 @@ import { Confirm } from '../Confirm'
 import { Notice } from '../Notice'
 import { isChatPopout } from '../../services/chatPopout'
 import { ConversationSummary } from '../../services/agent'
+import { transcriptText } from '../../models/chat'
 import { CHAT_GUIDE_DATE } from '../../constants'
 import { useResizeMeasure } from '../../hooks/useResizeMeasure'
 
@@ -79,6 +81,23 @@ export const NewChatButton: React.FC = () => {
   const dispatch = useDispatch<Dispatch>()
   return (
     <IconButton icon="plus" title={t('chat.newChat', 'New Chat')} onClick={() => dispatch.chat.newConversation()} />
+  )
+}
+
+export const CopyConversationButton: React.FC = () => {
+  const { t } = useTranslation()
+  const messages = useSelector((state: State) => state.chat.messages)
+  const value = React.useMemo(
+    () => transcriptText(messages, t('chat.you', 'You'), t('chat.agentName', 'Remote.It Agent')),
+    [messages, t]
+  )
+  return (
+    <CopyIconButton
+      value={value}
+      size="base"
+      disabled={!value}
+      title={t('chat.copyConversation', 'Copy conversation')}
+    />
   )
 }
 

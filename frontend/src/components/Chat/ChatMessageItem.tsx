@@ -6,6 +6,7 @@ import { Box, Typography } from '@mui/material'
 import { fontSizes, radius, scrollbarStyles, SCROLLBAR_WIDTH_NARROW } from '../../styling'
 import { ChatTranscriptMessage } from '../../models/chat'
 import { ChatToolCalls } from './ChatToolCalls'
+import { CopyIconButton } from '../../buttons/CopyIconButton'
 
 // Links open in a new tab: a bare anchor is a top-level navigation — will-navigate sends any
 // non-app origin to the system browser, but target=_blank routes through setWindowOpenHandler →
@@ -16,12 +17,13 @@ const markdownComponents = {
 
 type Props = {
   message: ChatTranscriptMessage
+  copyable?: boolean
 }
 
 // Memoized: immer keeps unchanged message refs stable, so during streaming
 // only the tail message re-renders instead of re-parsing every message's
 // markdown on each delta
-export const ChatMessageItem = React.memo<Props>(({ message }) => {
+export const ChatMessageItem = React.memo<Props>(({ message, copyable }) => {
   const { t } = useTranslation()
   if (message.role === 'user')
     return (
@@ -136,6 +138,9 @@ export const ChatMessageItem = React.memo<Props>(({ message }) => {
             {message.text}
           </Markdown>
         </Box>
+      )}
+      {copyable && !!message.text && (
+        <CopyIconButton value={message.text} size="sm" color="grayDark" title={t('chat.copyReply', 'Copy')} />
       )}
       {message.interrupted && (
         <Typography variant="caption" color="warning.main">

@@ -73,6 +73,13 @@ export const defaultChatState: IChatState = {
   health: 'unknown',
 }
 
+export function transcriptText(messages: ChatTranscriptMessage[], you: string, agent: string): string {
+  return messages
+    .filter(m => m.text.trim())
+    .map(m => `**${m.role === 'user' ? you : agent}:**\n\n${m.text.trim()}`)
+    .join('\n\n')
+}
+
 /* The org the chat is scoped to (null = personal): the app's active account, read from the same
    selector the rest of the app uses — no copy of it to keep in step, in either window (the popout
    boots under the scope it was opened with). Membership decides, so the Current Org label and the

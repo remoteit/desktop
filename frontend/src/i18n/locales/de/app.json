@@ -297,9 +297,12 @@
     "title": "Passwort ändern"
   },
   "chat": {
+    "agentName": "Remote.It Agent",
     "approve": "Genehmigen",
     "close": "Schließen",
     "closeChat": "Chat schließen",
+    "copyConversation": "Unterhaltung kopieren",
+    "copyReply": "Kopieren",
     "deleteConfirmAction": "Löschen",
     "deleteConfirmTitle": "Diese Unterhaltung löschen?",
     "deleteConversation": "Löschen",
@@ -345,7 +348,8 @@
     "usageUnlimited": "Kein Limit",
     "usageWeekly": "Diese Woche",
     "waitingApproval": "Warten auf Genehmigung…",
-    "windowTitle": "remote.it Chat"
+    "windowTitle": "remote.it Chat",
+    "you": "Du"
   },
   "claimDevice": {
     "claim": "Beanspruchen",

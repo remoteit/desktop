@@ -51,7 +51,7 @@ export const ChatMessages: React.FC<Props> = ({ messages, streaming, typing, chi
             stays relative to the column instead of the window. */}
         <Box sx={{ maxWidth: CHAT_MAX_MESSAGE_WIDTH, marginX: 'auto' }}>
           {messages.map((message, index) => (
-            <ChatMessageItem key={index} message={message} />
+            <ChatMessageItem key={index} message={message} copyable={!streaming || index < messages.length - 1} />
           ))}
           {children}
           {/* Last, and always: one mark anchored to the foot of the conversation. */}

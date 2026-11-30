@@ -294,9 +294,12 @@
     "title": "パスワードを変更"
   },
   "chat": {
+    "agentName": "Remote.It Agent",
     "approve": "承認",
     "close": "閉じる",
     "closeChat": "チャットを閉じる",
+    "copyConversation": "会話をコピー",
+    "copyReply": "コピー",
     "deleteConfirmAction": "削除",
     "deleteConfirmTitle": "この会話を削除しますか？",
     "deleteConversation": "削除",
@@ -341,7 +344,8 @@
     "usageUnlimited": "上限なし",
     "usageWeekly": "今週",
     "waitingApproval": "承認を待っています…",
-    "windowTitle": "remote.it チャット"
+    "windowTitle": "remote.it チャット",
+    "you": "あなた"
   },
   "claimDevice": {
     "claim": "登録",

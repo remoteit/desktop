@@ -54,7 +54,7 @@ vi.mock('../selectors/accounts', () => ({
 vi.mock('../store', () => ({ store: { getState: () => storeState } }))
 vi.mock('../i18n', () => ({ default: { t: (k: string) => k } }))
 
-import chatModel from './chat'
+import chatModel, { transcriptText } from './chat'
 // The mocked module's class — the same one chat.ts's instanceof sees
 import { AgentStreamEndedError, AgentNotLicensedError } from '../services/agent'
 
@@ -592,5 +592,20 @@ describe('chat model — the reply in flight lands once, when the turn ends', ()
     const untouched = reducers.turnEnded({ ...before, messages: [] }, { reply: null, error: 'x' })
     expect(untouched.messages).toEqual([])
     expect(untouched.error).toBe('x')
+  })
+})
+
+describe('chat model — transcriptText', () => {
+  it('labels each turn and skips empty ones', () => {
+    const text = transcriptText(
+      [
+        { role: 'user', text: 'hi' },
+        { role: 'assistant', text: '', toolCalls: [] },
+        { role: 'assistant', text: ' **yo** ', toolCalls: [] },
+      ],
+      'You',
+      'Agent'
+    )
+    expect(text).toBe('**You:**\n\nhi\n\n**Agent:**\n\n**yo**')
   })
 })
