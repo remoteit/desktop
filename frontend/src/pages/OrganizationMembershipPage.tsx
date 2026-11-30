@@ -14,7 +14,7 @@ import {
   useMediaQuery,
   useTheme,
 } from '@mui/material'
-import { useSelector, useDispatch } from 'react-redux'
+import { shallowEqual, useSelector, useDispatch } from 'react-redux'
 import { selectRemoteitLicense } from '../selectors/organizations'
 import { getOwnOrganization } from '../models/organization'
 import { ConfirmIconButton } from '../buttons/ConfirmIconButton'
@@ -31,12 +31,15 @@ import { Body } from '../components/Body'
 const AVATAR_SIZE = 32
 
 export const OrganizationMembershipPage: React.FC = () => {
-  const { memberships, organization, license, email } = useSelector((state: State) => ({
-    memberships: state.accounts.membership,
-    organization: getOwnOrganization(state),
-    license: selectRemoteitLicense(state, state.user.id),
-    email: state.user.email || '',
-  }))
+  const { memberships, organization, license, email } = useSelector(
+    (state: State) => ({
+      memberships: state.accounts.membership,
+      organization: getOwnOrganization(state),
+      license: selectRemoteitLicense(state, state.user.id),
+      email: state.user.email || '',
+    }),
+    shallowEqual
+  )
   const { accounts } = useDispatch<Dispatch>()
   const { t } = useTranslation()
   const narrow = useMediaQuery(useTheme().breakpoints.down('sm'))

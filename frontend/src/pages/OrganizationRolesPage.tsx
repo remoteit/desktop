@@ -5,7 +5,7 @@ import { List, ListItemSecondaryAction, Typography, Chip, Box, Button } from '@m
 import { selectPermissions, selectLimitsLookup, selectOrganization } from '../selectors/organizations'
 import { State } from '../store'
 import { ListItemLocation } from '../components/ListItemLocation'
-import { useSelector } from 'react-redux'
+import { shallowEqual, useSelector } from 'react-redux'
 import { IconButton } from '../buttons/IconButton'
 import { Container } from '../components/Container'
 import { BillingUI } from '../components/BillingUI'
@@ -16,11 +16,14 @@ import { Icon } from '../components/Icon'
 export const OrganizationRolesPage: React.FC = () => {
   const { t } = useTranslation()
   const history = useHistory()
-  const { roles, members, limits, permissions } = useSelector((state: State) => ({
-    ...selectOrganization(state),
-    limits: selectLimitsLookup(state),
-    permissions: selectPermissions(state),
-  }))
+  const { roles, members, limits, permissions } = useSelector(
+    (state: State) => ({
+      ...selectOrganization(state),
+      limits: selectLimitsLookup(state),
+      permissions: selectPermissions(state),
+    }),
+    shallowEqual
+  )
 
   if (!permissions.includes('ADMIN'))
     return <Redirect to={{ pathname: '/organization', state: { isRedirect: true } }} />
