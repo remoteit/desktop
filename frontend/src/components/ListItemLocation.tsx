@@ -69,7 +69,8 @@ export const ListItemLocation: React.FC<ListItemLocationProps> = ({
 
   const onClick = (event: React.MouseEvent) => {
     props.onClick?.(event)
-    if (!disabled && to) history.push(to)
+    const { pathname, search, hash } = history.location
+    if (!disabled && to && to !== pathname + search + hash) history.push(to)
   }
 
   const iconEl =
