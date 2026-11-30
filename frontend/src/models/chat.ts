@@ -32,6 +32,7 @@ import { withTimeout } from '../helpers/sleep'
 import { latestWins } from '../helpers/latestWins'
 import { formatReset } from '../helpers/dateHelper'
 import { selectActiveAccountId, isUserAccount } from '../selectors/accounts'
+import { AGENT_ACTIONS } from '../constants'
 
 export type ChatToolCall = {
   id: string
@@ -57,6 +58,8 @@ export type IChatState = {
   pendingConfirmation: { toolUseId: string; toolName: string; input: Record<string, unknown> } | null
   error: string | null
   health: 'unknown' | AgentHealth
+  /** A tool was refused a capability this build asks for but the standing grant lacks. */
+  missingGrant: boolean
 }
 
 export const defaultChatState: IChatState = {
@@ -71,6 +74,14 @@ export const defaultChatState: IChatState = {
   pendingConfirmation: null,
   error: null,
   health: 'unknown',
+  missingGrant: false,
+}
+
+/* graphql-api words a capability refusal two ways — the MCP tool's and a GraphQL field's — and
+   both name the capability in quotes. Only one this build asks for is worth a re-authorize. */
+export function missingCapability(result: string): string | undefined {
+  const capability = result.match(/not granted the "([a-z]+:[a-z]+)" capability/i)?.[1]
+  return capability && AGENT_ACTIONS.includes(capability) ? capability : undefined
 }
 
 export function transcriptText(messages: ChatTranscriptMessage[], you: string, agent: string): string {
@@ -213,8 +224,10 @@ export default createModel<RootModel>()({
               // Buffered text must land before the next non-text event
               flushDeltas()
               if (event.type === 'tool_call_start') dispatch.chatLive.toolStart(event)
-              else if (event.type === 'tool_call_result') dispatch.chatLive.toolResult(event)
-              else if (event.type === 'confirmation_required')
+              else if (event.type === 'tool_call_result') {
+                dispatch.chatLive.toolResult(event)
+                if (missingCapability(event.result)) dispatch.chat.set({ missingGrant: true })
+              } else if (event.type === 'confirmation_required')
                 dispatch.chat.set({
                   pendingConfirmation: { toolUseId: event.id, toolName: event.name, input: event.input },
                 })
@@ -411,6 +424,7 @@ export default createModel<RootModel>()({
       // authority. Without it the press reaches healGrant's one-attempt loop-breaker — already
       // spent by the boot heal, which runs first and is the very failure that put this button on
       // screen — and returns silently, leaving a control that does nothing.
+      dispatch.chat.set({ missingGrant: false })
       await dispatch.auth.healGrant({ force: true })
       await dispatch.chat.checkHealth()
     },
@@ -557,6 +571,7 @@ export default createModel<RootModel>()({
       state.pendingConfirmation = null
       state.error = null
       state.health = 'unknown'
+      state.missingGrant = false
       return state
     },
     /* Hand-off: replace the conversation with the other window's copy (adoptHandoff advances the
@@ -575,6 +590,7 @@ export default createModel<RootModel>()({
       state.streaming = false
       state.pendingConfirmation = null
       state.error = null
+      state.missingGrant = false
       return state
     },
     reset() {

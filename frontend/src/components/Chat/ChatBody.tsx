@@ -39,6 +39,7 @@ export const ChatBody: React.FC = () => {
   const health = useSelector((state: State) => state.chat.health)
   const pendingConfirmation = useSelector((state: State) => state.chat.pendingConfirmation)
   const error = useSelector((state: State) => state.chat.error)
+  const missingGrant = useSelector((state: State) => state.chat.missingGrant)
   const dispatch = useDispatch<Dispatch>()
   const signedOut = health === 'unauthorized'
   const unreachable = health === 'unreachable'
@@ -96,6 +97,25 @@ export const ChatBody: React.FC = () => {
           {error && (
             <Notice severity="error" onClose={() => dispatch.chat.set({ error: null })}>
               {error}
+            </Notice>
+          )}
+          {missingGrant && (
+            <Notice
+              severity="warning"
+              onClose={() => dispatch.chat.set({ missingGrant: false })}
+              button={
+                !oidcLeaveRefused() && (
+                  <Button size="small" variant="contained" color="primary" onClick={() => dispatch.chat.signIn()}>
+                    {t('chat.signIn', 'Refresh permissions')}
+                  </Button>
+                )
+              }
+            >
+              {t(
+                'chat.missingGrant',
+                'The agent was refused access your sign-in doesn\u2019t cover yet. Refresh permissions, then ask again.'
+              )}
+              {isChatPopout && ` ${t('chat.signInFromMain', 'Refresh permissions from the main app window.')}`}
             </Notice>
           )}
         </ChatMessages>

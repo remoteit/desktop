@@ -54,7 +54,7 @@ vi.mock('../selectors/accounts', () => ({
 vi.mock('../store', () => ({ store: { getState: () => storeState } }))
 vi.mock('../i18n', () => ({ default: { t: (k: string) => k } }))
 
-import chatModel, { transcriptText } from './chat'
+import chatModel, { missingCapability, transcriptText } from './chat'
 // The mocked module's class — the same one chat.ts's instanceof sees
 import { AgentStreamEndedError, AgentNotLicensedError } from '../services/agent'
 
@@ -592,6 +592,40 @@ describe('chat model — the reply in flight lands once, when the turn ends', ()
     const untouched = reducers.turnEnded({ ...before, messages: [] }, { reply: null, error: 'x' })
     expect(untouched.messages).toEqual([])
     expect(untouched.error).toBe('x')
+  })
+})
+
+describe('chat model — a tool refused a capability offers Refresh permissions', () => {
+  it("reads both of graphql-api's phrasings", () => {
+    expect(missingCapability('Forbidden: this app was not granted the "log:read" capability')).toBe('log:read')
+    expect(
+      missingCapability(
+        'This app was not granted the "network:read" capability. The user can widen it when reconnecting.'
+      )
+    ).toBe('network:read')
+  })
+
+  it('ignores a capability this build never asks for, and ordinary output', () => {
+    expect(missingCapability('Forbidden: this app was not granted the "user:write" capability')).toBeUndefined()
+    expect(missingCapability('{"data":{"login":{"id":"u"}}}')).toBeUndefined()
+  })
+
+  it('send() flags the refusal', async () => {
+    let onEvent!: (event: unknown) => void
+    streamChat.mockImplementation((options: any) => {
+      onEvent = options.onEvent
+      return new Promise(() => {})
+    })
+    const dispatch = makeDispatch()
+    effectsFor(dispatch).send('bandwidth last week?', sendable())
+    onEvent({
+      type: 'tool_call_result',
+      id: 't1',
+      name: 'graphql_query',
+      result: 'Forbidden: this app was not granted the "log:read" capability',
+      isError: true,
+    })
+    expect(dispatch.chat.set).toHaveBeenCalledWith({ missingGrant: true })
   })
 })
 

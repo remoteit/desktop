@@ -320,6 +320,7 @@
     "interrupted": "Unterbrochen",
     "introBody": "Verwalten Sie Ihre Geräte, Verbindungen und Dienste – fragen Sie einfach.",
     "introTitle": "Remote.It Agent",
+    "missingGrant": "Dem Agenten wurde ein Zugriff verweigert, den deine Anmeldung noch nicht abdeckt. Aktualisiere die Berechtigungen und frag dann erneut.",
     "newChat": "Neuer Chat",
     "newPrompt1": "Wie füge ich mein erstes Gerät hinzu?",
     "newPrompt2": "Mit dem Demogerät ausprobieren",
