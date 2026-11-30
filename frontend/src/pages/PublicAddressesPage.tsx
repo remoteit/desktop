@@ -123,7 +123,12 @@ export const PublicAddressesPage: React.FC = () => {
           ) : (
             <List data-addresses>
               {addresses.map(address => (
-                <AddressRow key={address.id} address={address} busy={busy} onRemove={() => remove(address.id, address.service.id)} />
+                <AddressRow
+                  key={address.id}
+                  address={address}
+                  busy={busy}
+                  onRemove={() => remove(address.id, address.service.id)}
+                />
               ))}
             </List>
           )}
@@ -158,21 +163,23 @@ const AddressRow: React.FC<{ address: PublicAddress; busy: boolean; onRemove: ()
           onClick={() => windowOpen(address.url, '_blank', true)}
         />
       )}
-      <ConfirmIconButton
-        icon="trash"
-        title={t('publicAddresses.remove', 'Remove')}
-        disabled={busy}
-        confirm
-        confirmProps={{
-          title: t('publicAddresses.removeTitle', 'Remove this public address?'),
-          action: t('publicAddresses.remove', 'Remove'),
-          color: 'error',
-          children: t('publicAddresses.removeBody', '{{address}} stops working for everyone using it.', {
-            address: shown,
-          }),
-        }}
-        onClick={onRemove}
-      />
+      {!address.webAddress && (
+        <ConfirmIconButton
+          icon="trash"
+          title={t('publicAddresses.remove', 'Remove')}
+          disabled={busy}
+          confirm
+          confirmProps={{
+            title: t('publicAddresses.removeTitle', 'Remove this public address?'),
+            action: t('publicAddresses.remove', 'Remove'),
+            color: 'error',
+            children: t('publicAddresses.removeBody', '{{address}} stops working for everyone using it.', {
+              address: shown,
+            }),
+          }}
+          onClick={onRemove}
+        />
+      )}
     </Box>
   )
   return (
@@ -200,8 +207,9 @@ const AddressRow: React.FC<{ address: PublicAddress; busy: boolean; onRemove: ()
             </Typography>
             <Typography variant="caption" component="div" color="textSecondary" data-who>
               {[
+                address.webAddress && t('endpoints.webAddress', 'Web address'),
                 whoMayUse(t, address),
-                expiresLine(t, address),
+                !address.webAddress && expiresLine(t, address),
                 address.proxy.remoteit
                   ? ''
                   : t('publicAddresses.via', 'Through {{proxy}}', { proxy: address.proxy.name }),

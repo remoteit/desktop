@@ -47,15 +47,26 @@ export function publicAddressesOf(read: Read | null | undefined): PublicAddresse
   return { addresses, devices: items.length, total: read?.total ?? items.length }
 }
 
-export async function graphQLPublicAddresses(accountId?: string) {
+// Which are web addresses only where the API says: one without is asked again without, and not asked it again.
+let withWebAddress = true
+
+export async function graphQLPublicAddresses(
+  accountId?: string
+): Promise<PublicAddresses | 'ERROR' | typeof UNSUPPORTED> {
   const query = `query PublicAddresses($accountId: String, $size: Int) {
     login { id account(id: $accountId) { devices(size: $size, from: 0) {
-      total items { id name services { id name endpoints { ${ENDPOINT_FIELDS} } } }
+      total items { id name services { id name endpoints { ${ENDPOINT_FIELDS}${
+    withWebAddress ? ' webAddress' : ''
+  } } } }
     } } }
   }`
   const variables = { accountId, size: DEVICES_READ }
   const response = await post({ query, variables })
   if (response === 'ERROR') return 'ERROR' as const
+  if (withWebAddress && withoutDeviceSessions(response.data?.errors, 'webAddress')) {
+    withWebAddress = false
+    return graphQLPublicAddresses(accountId)
+  }
   const errors = graphQLGetErrors(response, true, { query, variables })
   if (withoutDeviceSessions(errors, 'endpoints')) return UNSUPPORTED
   if (errors) return 'ERROR' as const

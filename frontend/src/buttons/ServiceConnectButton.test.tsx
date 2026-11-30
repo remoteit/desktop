@@ -4,19 +4,48 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { DEFAULT_CONNECTION, DEFAULT_SERVICE } from '@common/constants'
 import { getApplication } from '@common/applications'
 
-const { env, reach, port, create, listed, openTerminal } = vi.hoisted(() => ({
-  env: { hasBackend: false, isNative: false, isIOSDeviceApp: false },
-  reach: { value: { checked: true } as any },
-  port: { value: { offered: false, others: [], busy: false } as any },
-  create: vi.fn(),
-  listed: vi.fn(),
-  openTerminal: vi.fn(),
-}))
+// What the connect card offers for a service: its address here where an agent on this machine reaches it, else a
+// terminal for SSH, its web address for a web service where it is opened at one, else a public address.
+const { env, reach, port, create, listed, openTerminal, web, openWebAddress, recheck, uiSet, clearError } = vi.hoisted(
+  () => ({
+    env: { hasBackend: false, isNative: false, isIOSDeviceApp: false },
+    web: { value: false as boolean | undefined | 'UNCHECKED', autoConnect: '', known: undefined as string | undefined },
+    openWebAddress: vi.fn(),
+    recheck: vi.fn(),
+    uiSet: vi.fn(),
+    clearError: vi.fn(),
+    reach: { value: { checked: true } as any },
+    port: { value: { offered: false, others: [], busy: false } as any },
+    create: vi.fn(),
+    listed: vi.fn(),
+    openTerminal: vi.fn(),
+  })
+)
 
 vi.mock('react-redux', () => ({
-  useSelector: (select: (state: any) => any) => select({}),
-  useDispatch: () => ({ connections: { connect: vi.fn() }, networks: { join: vi.fn() } }),
+  useSelector: (select: (state: any) => any) => select({ ui: { autoConnect: web.autoConnect } }),
+  useDispatch: () => ({ connections: { connect: vi.fn() }, networks: { join: vi.fn() }, ui: { set: uiSet } }),
 }))
+// Whether it is opened at its web address is services/webAddress's to say, of a web service alone.
+vi.mock('../services/webAddress', () => ({ WEB_ADDRESS_WAIT_MS: 5_000 }))
+vi.mock('../hooks/useWebAddress', async () => {
+  const { useState } = await import('react')
+  return {
+    useWebTarget: (service?: IService) => service,
+    useWebAddress: (service?: IService) => (service?.typeID === 8 ? web.value : false),
+    useKnownWebAddress: () => web.known,
+    useRecheck: () => ({ checking: false, recheck }),
+    useOpenWebAddress: (id: string) => {
+      const [failed, setFailed] = useState<{ reason: string }>()
+      const open = async () => {
+        const result = await openWebAddress(id)
+        setFailed(result === true ? undefined : result)
+        return result
+      }
+      return { open, opening: false, failed }
+    },
+  }
+})
 vi.mock('react-i18next', async importOriginal => ({
   ...(await importOriginal<object>()),
   useTranslation: () => ({
@@ -29,7 +58,7 @@ vi.mock('../models/applicationTypes', async importOriginal => ({
 }))
 vi.mock('../services/browser', () => ({ default: env, openServiceURL: vi.fn(), openInSystem: vi.fn() }))
 vi.mock('../services/Controller', () => ({ emit: vi.fn() }))
-vi.mock('../helpers/connectionHelper', () => ({ clearConnectionError: vi.fn(), saveLaunchTokens: vi.fn() }))
+vi.mock('../helpers/connectionHelper', () => ({ clearConnectionError: clearError, saveLaunchTokens: vi.fn() }))
 vi.mock('../helpers/terminalHelper', () => ({ openTerminal, inApp: () => false }))
 vi.mock('../hooks/useApplication', () => ({
   useApplication: (service?: IService, connection?: IConnection) => getApplication(service, connection),
@@ -43,7 +72,7 @@ vi.mock('../hooks/useLocalPort', () => ({ useLocalPort: () => port.value }))
 vi.mock('../hooks/useDeviceSessions', () => ({ useDeviceSessions: () => true, selectDeviceSessions: () => true }))
 vi.mock('../hooks/useDeviceApps', () => ({ useServiceApp: () => ({}) }))
 vi.mock('../services/graphQLDetectedScheme', () => ({
-  HTTP_TYPE: 8,
+  defaultHttpOnName: (service?: IService) => service?.typeID === 8 && service.port === 80,
   graphQLDetectedSchemes: async () => ({}),
   redirectLoops: () => false,
 }))
@@ -60,6 +89,7 @@ vi.mock('../services/localPorts', () => ({
   setNamesResolve: vi.fn(),
 }))
 vi.mock('../services/localSubnet', () => ({
+  subnetWebPort: (port: number | undefined, defaultHttp?: boolean) => (port === 80 && defaultHttp ? 443 : port || 443),
   subnetWebURL: (name: string, port: number) => (port === 443 ? `https://${name}` : `https://${name}:${port}`),
 }))
 vi.mock('../components/GuideBubble', () => ({ GuideBubble: ({ children }: any) => <>{children}</> }))
@@ -107,6 +137,14 @@ describe('ServiceConnectButton', () => {
     create.mockReset()
     openTerminal.mockReset().mockReturnValue(true)
     listed.mockReset()
+    web.value = false
+    web.autoConnect = ''
+    web.known = undefined
+    openWebAddress.mockReset().mockResolvedValue(true)
+    recheck.mockReset()
+    uiSet.mockReset()
+    clearError.mockReset()
+    vi.useRealTimers()
   })
 
   afterEach(() => {
@@ -135,6 +173,13 @@ describe('ServiceConnectButton', () => {
   const primaryLabel = () => primary().querySelector('button')?.textContent
   const more = () =>
     [...container.querySelectorAll('[data-testid="connect-more"] li')].map(row => row.textContent || '')
+  const route = () => primary().getAttribute('data-route')
+  const publicOffered = () =>
+    route() === 'public' || more().some(row => row.includes('Connect through a public address'))
+  const option = (text: string) =>
+    [...container.querySelectorAll<HTMLElement>('[data-testid="connect-more"] [data-testid="launch"]')].find(row =>
+      row.textContent?.includes(text)
+    )
 
   it('the app with Access on: opens the web service by its address', async () => {
     reach.value = { name: NAME, checked: true, local: { name: NAME } }
@@ -245,5 +290,199 @@ describe('ServiceConnectButton', () => {
     expect(create).toHaveBeenCalledWith('S3', { kind: 'https', access: 'signed-in', lifetime: 'temporary' })
     expect(tab.location.href).toBe('https://new.example')
     open.mockRestore()
+  })
+
+  describe('a web service opened at its web address', () => {
+    beforeEach(() => {
+      web.value = true
+    })
+
+    it.each([
+      ['HTTPS on 443', { typeID: 8, port: 443 }, {}],
+      ['plain HTTP on 80', { typeID: 8, port: 80 }, {}],
+      ['a web service on another port', { typeID: 8, port: 8123 }, {}],
+      ['a web service with a name of its own', { typeID: 8, port: 8123 }, { port: 443 }],
+    ])(
+      'no agent here reaches %s: its web address leads, whatever its port, and no public address',
+      async (_, kind, more) => {
+        reach.value = { ...reach.value, ...more }
+        await render({ ...webService, ...kind })
+        expect(route()).toBe('webAddress')
+        expect(primaryLabel()).toBe('Open in browser')
+        expect(primary().textContent).toContain('Through its web address. You sign in with Remote.It.')
+        expect(publicOffered()).toBe(false)
+        expect(container.textContent).not.toContain(NAME)
+        expect(container.querySelector('[data-testid="connect-no-agent"]')).toBeNull()
+        expect(container.querySelector('[data-testid="connect-web-proxy"]')?.textContent).toBe(
+          'Goes through Remote.It’s proxy, which can read the traffic. Use the Remote.It app for an end-to-end connection.'
+        )
+        await act(async () => primary().querySelector('button')!.click())
+        expect(openWebAddress).toHaveBeenCalledExactlyOnceWith('S1')
+        expect(create).not.toHaveBeenCalled()
+      }
+    )
+
+    it('shows its address to copy once there is one', async () => {
+      web.known = 'https://web-acme.solo.r3proxy.com'
+      await render(webService)
+      expect(primary().querySelector('[data-testid="route-address"]')?.textContent).toBe(
+        'https://web-acme.solo.r3proxy.com'
+      )
+    })
+
+    it('a web address that did not open says so in graphql’s words, its error left until one opens', async () => {
+      openWebAddress.mockResolvedValueOnce({ reason: 'No proxy is in service' })
+      await render(webService, { error: { message: 'left' } } as any)
+      await act(async () => primary().querySelector('button')!.click())
+      expect(primary().textContent).toContain('No proxy is in service')
+      expect(clearError).not.toHaveBeenCalled()
+      await act(async () => primary().querySelector('button')!.click())
+      expect(clearError).toHaveBeenCalledOnce()
+    })
+
+    it('where it is not opened at one: a public address, as before', async () => {
+      web.value = false
+      await render(webService)
+      expect(route()).toBe('public')
+    })
+
+    it('one that could not be checked: no public address, only that and trying again', async () => {
+      web.value = 'UNCHECKED'
+      for (const [where, shown] of [
+        [{ checked: false }, 'webUnchecked'],
+        [{ name: NAME, checked: false }, 'checking'],
+        [{ name: NAME, checked: true }, 'webUnchecked'],
+      ] as const) {
+        reach.value = where
+        await render(webService, { error: { message: 'left' } } as any)
+        expect(route()).toBe(shown)
+        expect(publicOffered()).toBe(false)
+      }
+      expect(primary().querySelector('[role="alert"]')?.textContent).toBe(
+        'Could not check how this service opens, so it was not connected.'
+      )
+      await act(async () => primary().querySelector('button')!.click())
+      expect(recheck).toHaveBeenCalledOnce()
+      expect(clearError).not.toHaveBeenCalled()
+      web.value = true
+      await render(webService)
+      expect(route()).toBe('webAddress')
+      web.value = false
+      await render(webService)
+      expect(route()).toBe('public')
+    })
+
+    it('nor is one asked for on arrival at its page; one connected already is as it was', async () => {
+      web.value = 'UNCHECKED'
+      web.autoConnect = 'S1'
+      await render(webService)
+      expect(uiSet).toHaveBeenCalledWith({ autoConnect: undefined })
+      await render(webService, { enabled: true })
+      expect(route()).toBe('public')
+    })
+
+    it('waits while whether it is opened at one is not known', async () => {
+      web.value = undefined
+      await render(webService)
+      expect(route()).toBe('checking')
+      expect(publicOffered()).toBe(false)
+      web.value = false
+      await render(webService)
+      expect(route()).toBe('public')
+    })
+
+    it('and while whether an agent here reaches it is, but not for good', async () => {
+      vi.useFakeTimers()
+      reach.value = { name: NAME, checked: false }
+      await render(webService)
+      expect(route()).toBe('checking')
+      await act(async () => vi.advanceTimersByTime(4_999))
+      expect(route()).toBe('checking')
+      await act(async () => vi.advanceTimersByTime(1))
+      expect(route()).toBe('webAddress')
+      // Answered late: the agent here has it after all.
+      reach.value = { name: NAME, checked: true, local: { name: NAME } }
+      await render(webService)
+      expect(route()).toBe('address')
+    })
+
+    it('does not wait on the gate for a service that is not web, nor where the gate is off', async () => {
+      web.value = undefined
+      await render({ ...webService, typeID: 4, port: 5900 })
+      expect(route()).toBe('public')
+      web.value = false
+      await render(webService)
+      expect(route()).toBe('public')
+    })
+
+    it('a connection started already leads', async () => {
+      await render(webService, { enabled: true })
+      expect(route()).toBe('public')
+    })
+
+    it('a connection asked for on arrival is not left for the next Connect button', async () => {
+      web.autoConnect = 'OTHER'
+      await render(webService)
+      expect(uiSet).not.toHaveBeenCalled()
+      web.autoConnect = 'S1'
+      web.value = false
+      await render({ ...webService, typeID: 4, port: 5900 })
+      expect(uiSet).not.toHaveBeenCalled()
+      web.value = true
+      await render(webService)
+      expect(uiSet).toHaveBeenCalledWith({ autoConnect: undefined })
+    })
+
+    describe('an agent here reaches it', () => {
+      beforeEach(() => {
+        reach.value = { name: NAME, checked: true, local: { name: NAME } }
+      })
+
+      it('its address leads, its web address one step away in place of a public address', async () => {
+        await render({ ...webService, port: 8123 })
+        expect(route()).toBe('address')
+        expect(publicOffered()).toBe(false)
+        await act(async () => option('Open at its web address')!.click())
+        expect(openWebAddress).toHaveBeenCalledExactlyOnceWith('S1')
+        expect(route()).toBe('address')
+      })
+
+      it('a web address that did not open is said on its row', async () => {
+        openWebAddress.mockResolvedValue({ reason: 'No proxy is in service' })
+        await render(webService)
+        await act(async () => option('Open at its web address')!.click())
+        expect(option('Open at its web address')!.textContent).toContain('No proxy is in service')
+      })
+
+      it('neither is offered until which it is is known', async () => {
+        web.value = undefined
+        await render(webService)
+        expect(route()).toBe('address')
+        expect(publicOffered()).toBe(false)
+        expect(option('Open at its web address')).toBeUndefined()
+      })
+
+      it('one that could not be checked: that is said, and tried again; SSH is as it was', async () => {
+        web.value = 'UNCHECKED'
+        await render(webService)
+        expect(route()).toBe('address')
+        expect(publicOffered()).toBe(false)
+        expect(option('Try again')).toBeDefined()
+        await render(sshService)
+        expect(publicOffered()).toBe(true)
+      })
+
+      it('an error left by the proxy is cleared', async () => {
+        await render(webService, { error: { message: 'failed' } } as any)
+        expect(clearError).toHaveBeenCalled()
+      })
+
+      it('a public address where it is not opened at one', async () => {
+        web.value = false
+        await render(webService)
+        expect(publicOffered()).toBe(true)
+        expect(option('Open at its web address')).toBeUndefined()
+      })
+    })
   })
 })

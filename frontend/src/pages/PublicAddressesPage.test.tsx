@@ -110,6 +110,19 @@ beforeEach(() => {
 })
 
 describe('public addresses', () => {
+  it('says which is a service’s web address, with no expiry and no remove: its next visit makes it again', async () => {
+    read.mockResolvedValue({
+      addresses: [address('w', { webAddress: true, lifetime: 'temporary', expires: '2026-12-01T00:00:00Z' })],
+      devices: 1,
+      total: 1,
+    })
+    await render()
+    const row = host.querySelector('[data-address]')!
+    expect(row.querySelector('[data-who]')!.textContent).toBe('Web address · People who may connect, signed in')
+    expect(row.querySelector('[data-remove]')).toBeNull()
+    expect(row.querySelector('[data-copy]')).not.toBeNull()
+  })
+
   it('lists every address with its service, device, who may use it and when it expires', async () => {
     read.mockResolvedValue({
       addresses: [

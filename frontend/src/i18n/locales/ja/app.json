@@ -587,7 +587,6 @@
     "title": "請求"
   },
   "browserGatewayConnect": {
-    "otherSignIn": "",
     "terminalHow": "",
     "terminalNative": ""
   },
@@ -1150,6 +1149,8 @@
   "createOrganization": {
     "error": "",
     "name": "",
+    "owner": "",
+    "ownerIs": "",
     "submit": "",
     "title": ""
   },
@@ -2208,12 +2209,15 @@
     "temporaryIdle": "",
     "udp": "",
     "udpPort": "",
-    "via": ""
+    "via": "",
+    "webAddress": "Web アドレス"
   },
   "endpointSignIn": {
+    "failed": "サインインできませんでした。接続を確認して、もう一度お試しください。",
     "lost": "",
     "missing": "",
     "refused": "",
+    "retry": "もう一度試す",
     "signingIn": ""
   },
   "eventMessage": {
@@ -5482,5 +5486,16 @@
     "noGateway": "",
     "noGatewayNotice": "",
     "platform": ""
+  },
+  "webAddress": {
+    "caption": "remote.it のプロキシを経由するため、プロキシは内容を読み取れます。エンドツーエンドで接続するには remote.it アプリを使用してください。",
+    "failed": "開けませんでした。もう一度お試しください",
+    "how": "",
+    "open": "ブラウザで開く",
+    "optionHow": "",
+    "optionLabel": "",
+    "retry": "もう一度試す",
+    "unchecked": "このサービスの開き方を確認できなかったため、接続しませんでした。もう一度お試しください。",
+    "uncheckedHow": ""
   }
 }

@@ -31,3 +31,36 @@ describe('the service page’s primary way to connect', () => {
     })
   })
 })
+
+describe('a web service opened at its web address', () => {
+  it('no agent here: its web address, and never a public address', () => {
+    expect(chooseRoutes({ ...none, web: 'address' })).toEqual({ primary: 'webAddress', others: [] })
+  })
+
+  it('the app with Access on: by its address, its web address one step away', () => {
+    expect(chooseRoutes({ ...none, address: true, web: 'address' })).toEqual({
+      primary: 'address',
+      others: ['webAddress'],
+    })
+  })
+
+  it('could not be checked: that, and trying again, in place of a public address', () => {
+    expect(chooseRoutes({ ...none, web: 'unchecked' })).toEqual({ primary: 'webUnchecked', others: [] })
+    expect(chooseRoutes({ ...none, address: true, web: 'unchecked' })).toEqual({
+      primary: 'address',
+      others: ['webUnchecked'],
+    })
+  })
+
+  it('not known yet: nothing to choose but its address', () => {
+    expect(chooseRoutes({ ...none, web: 'pending' })).toEqual({ primary: 'checking', others: [] })
+    expect(chooseRoutes({ ...none, address: true, web: 'pending' })).toEqual({ primary: 'address', others: [] })
+  })
+
+  it('a connection through a public address started already still leads', () => {
+    expect(chooseRoutes({ ...none, web: 'address', publicActive: true })).toEqual({
+      primary: 'public',
+      others: ['webAddress'],
+    })
+  })
+})
