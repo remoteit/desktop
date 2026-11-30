@@ -32,8 +32,10 @@ type IUserState = {
 const settingsWrites = inOrder(() => store.getState().auth.user?.id)
 const settingsTicket = latestWins()
 const timezoneTicket = latestWins()
-// user.fetch runs on every cloud sync; a fill that fails must not be retried on each one
-const timezoneFilled = new Set<string>()
+// Accounts whose zone this session already filled or chose. user.fetch runs on every cloud sync:
+// a failed fill must not retry on each one, and a fetch that read the account before a choice
+// saved must not fill the device zone over it.
+const timezoneSettled = new Set<string>()
 
 const defaultState: IUserState = {
   id: '',
@@ -62,18 +64,22 @@ export default createModel<RootModel>()({
         // wins across devices. Absent override (null/undefined) means follow the OS.
         dispatch.ui.setLanguage((data.attributes?.language ?? 'system') as LanguageMode)
         // A support tab runs on the operator's device, whose zone is not the account owner's.
-        if (!data.timezone && !oidcIsSupportTab() && !timezoneFilled.has(account)) {
-          timezoneFilled.add(account)
+        if (!data.timezone && !oidcIsSupportTab() && !timezoneSettled.has(account)) {
+          timezoneSettled.add(account)
           dispatch.user.set({ timezone: getTimeZone() })
           settingsWrites(() => graphQLUpdateAccount(getTimeZone(), true)).catch(() => {})
         }
       }
     },
-    async setTimezone(timezone: string) {
+    async setTimezone(timezone: string, state) {
       const isLatest = timezoneTicket.take()
+      if (state.auth.user?.id) timezoneSettled.add(state.auth.user.id)
       dispatch.user.set({ timezone })
       const result = await settingsWrites(() => graphQLUpdateAccount(timezone))
-      if (result === 'ERROR' && isLatest()) await dispatch.user.fetch()
+      if (result === 'ERROR')
+        await settingsWrites(async () => {
+          if (isLatest()) await dispatch.user.fetch()
+        })
     },
     async parse(result: AxiosResponse<any>) {
       const data = result.data?.data?.login?.account

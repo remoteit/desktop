@@ -22,7 +22,8 @@ import { getTimeZone } from '../helpers/dateHelper'
 const supportedZones: string[] = Intl.supportedValuesOf?.('timeZone') ?? []
 
 const timeZones = (current: string | null): ISelect[] =>
-  [...new Set([...supportedZones, getTimeZone(), current ?? ''])]
+  // V8's supportedValuesOf leaves out UTC
+  [...new Set([...supportedZones, 'UTC', getTimeZone(), current ?? ''])]
     .filter(Boolean)
     .sort()
     .map(zone => ({ key: zone, name: zone.replace(/_/g, ' ') }))

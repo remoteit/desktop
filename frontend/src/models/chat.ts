@@ -33,7 +33,7 @@ import { latestWins } from '../helpers/latestWins'
 import { formatReset, getTimeZone } from '../helpers/dateHelper'
 import { selectActiveAccountId, isUserAccount } from '../selectors/accounts'
 import { AGENT_ACTIONS } from '../constants'
-import { oidcGrantStale } from '../services/oidc'
+import { oidcGrantStale, oidcIsSupportTab } from '../services/oidc'
 
 export type ChatToolCall = {
   id: string
@@ -80,14 +80,16 @@ export const defaultChatState: IChatState = {
 
 /* graphql-api words a capability refusal two ways — the MCP tool's and a GraphQL field's — and
    both name the capability in quotes. Only one this build asks for is worth a re-authorize. */
-export function missingCapability(result: string): string | undefined {
-  const capability = result.match(/not granted the "([a-z]+:[a-z]+)" capability/i)?.[1]
+export function missingCapability(result: unknown): string | undefined {
+  if (typeof result !== 'string') return undefined
+  // graphql_query returns its errors JSON-stringified, so the quotes there arrive escaped
+  const capability = result.match(/not granted the \\?"([a-z]+:[a-z]+)\\?" capability/i)?.[1]
   return capability && AGENT_ACTIONS.includes(capability) ? capability : undefined
 }
 
 export function transcriptText(messages: ChatTranscriptMessage[], you: string, agent: string): string {
   return messages
-    .filter(m => m.text.trim())
+    .filter(m => m.text?.trim())
     .map(m => `**${m.role === 'user' ? you : agent}:**\n\n${m.text.trim()}`)
     .join('\n\n')
 }
@@ -214,7 +216,8 @@ export default createModel<RootModel>()({
           conversationId,
           text,
           org,
-          timezone: state.user.timezone || getTimeZone(),
+          // A support tab's device is the operator's, not the account owner's (see user.fetch)
+          timezone: state.user.timezone || (oidcIsSupportTab() ? undefined : getTimeZone()),
           signal: controller.signal,
           onEvent: event => {
             if (event.type === 'turn') {
@@ -228,7 +231,7 @@ export default createModel<RootModel>()({
               if (event.type === 'tool_call_start') dispatch.chatLive.toolStart(event)
               else if (event.type === 'tool_call_result') {
                 dispatch.chatLive.toolResult(event)
-                if (missingCapability(event.result)) dispatch.chat.set({ missingGrant: true })
+                if (missingCapability(event.result) && !oidcIsSupportTab()) dispatch.chat.set({ missingGrant: true })
               } else if (event.type === 'confirmation_required')
                 dispatch.chat.set({
                   pendingConfirmation: { toolUseId: event.id, toolName: event.name, input: event.input },
@@ -366,7 +369,8 @@ export default createModel<RootModel>()({
     async checkHealth(_: void, state) {
       // Desktop and mobile never re-authorize at launch (auth.init), so a grant this build has
       // widened stays short until someone presses Refresh permissions.
-      if (oidcGrantStale()) dispatch.chat.set({ missingGrant: true })
+      // A support tab cannot refresh the session it acts in, so it is not told to.
+      if (oidcGrantStale() && !oidcIsSupportTab()) dispatch.chat.set({ missingGrant: true })
       /* Connectivity is the app's to detect and report — services/Network owns the
          online/offline events and raises the global notice. The same guard get.ts and
          post.ts use: probing while the app knows it is offline would relabel a network

@@ -136,8 +136,21 @@ describe('time zone', () => {
 
   it('refetches the account when a chosen zone fails to save', async () => {
     graphQLUpdateAccount.mockResolvedValue('ERROR')
-    await effects().setTimezone('Asia/Tokyo')
+    await effects().setTimezone('Asia/Tokyo', state)
     expect(dispatch.user.set).toHaveBeenCalledWith({ timezone: 'Asia/Tokyo' })
     expect(dispatch.user.fetch).toHaveBeenCalledTimes(1)
+  })
+
+  it('a fetch that read the account before a chosen zone saved fills nothing over the choice', async () => {
+    state.auth.user = { id: 'user-3' }
+    const read = deferred()
+    graphQLUser.mockReturnValue(read.promise)
+    graphQLUpdateAccount.mockResolvedValue({ data: {} })
+    dispatch.user.parse.mockResolvedValue({ id: 'user-3', timezone: null })
+    const fetching = effects().fetch(undefined, state)
+    await effects().setTimezone('Asia/Tokyo', state)
+    read.resolve({})
+    await fetching
+    expect(graphQLUpdateAccount.mock.calls).toEqual([['Asia/Tokyo']])
   })
 })

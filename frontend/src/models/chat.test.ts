@@ -54,7 +54,7 @@ vi.mock('../selectors/accounts', () => ({
 }))
 vi.mock('../store', () => ({ store: { getState: () => storeState } }))
 vi.mock('../i18n', () => ({ default: { t: (k: string) => k } }))
-vi.mock('../services/oidc', () => ({ oidcGrantStale: () => grantStale }))
+vi.mock('../services/oidc', () => ({ oidcGrantStale: () => grantStale, oidcIsSupportTab: () => false }))
 
 import chatModel, { missingCapability, transcriptText } from './chat'
 // The mocked module's class — the same one chat.ts's instanceof sees
@@ -110,6 +110,7 @@ const remoteAsLocal = [
 ]
 
 beforeEach(() => {
+  grantStale = false
   fetchConversation.mockReset()
   deleteConversation.mockReset()
   streamChat.mockReset()
@@ -608,9 +609,18 @@ describe('chat model — a tool refused a capability offers Refresh permissions'
     ).toBe('network:read')
   })
 
+  it('reads a GraphQL field refusal inside the JSON graphql_query returns', () => {
+    const output = JSON.stringify({
+      data: { login: null },
+      errors: [{ message: 'Forbidden: this app was not granted the "log:read" capability', path: ['login'] }],
+    })
+    expect(missingCapability(output)).toBe('log:read')
+  })
+
   it('ignores a capability this build never asks for, and ordinary output', () => {
     expect(missingCapability('Forbidden: this app was not granted the "user:write" capability')).toBeUndefined()
     expect(missingCapability('{"data":{"login":{"id":"u"}}}')).toBeUndefined()
+    expect(missingCapability(undefined)).toBeUndefined()
   })
 
   it('send() flags the refusal, and sends the device time zone with the turn', async () => {
@@ -643,7 +653,6 @@ describe('chat model — a tool refused a capability offers Refresh permissions'
     const dispatch = makeDispatch()
     await effectsFor(dispatch).checkHealth(undefined, { ui: { offline: true } })
     expect(dispatch.chat.set).toHaveBeenCalledWith({ missingGrant: true })
-    grantStale = false
   })
 })
 

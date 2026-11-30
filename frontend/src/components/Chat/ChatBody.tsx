@@ -43,7 +43,13 @@ export const ChatBody: React.FC = () => {
   const dispatch = useDispatch<Dispatch>()
   const refreshButton = (size: 'small' | 'medium') =>
     !oidcLeaveRefused() && (
-      <Button variant="contained" color="primary" size={size} onClick={() => dispatch.chat.signIn()}>
+      <Button
+        variant="contained"
+        color="primary"
+        size={size}
+        disabled={streaming}
+        onClick={() => dispatch.chat.signIn()}
+      >
         {t('chat.signIn', 'Refresh permissions')}
       </Button>
     )
@@ -86,7 +92,7 @@ export const ChatBody: React.FC = () => {
         </ChatEmpty>
       ) : unreachable && !messages.length ? (
         <ChatEmpty message={unavailableMessage} />
-      ) : !messages.length && !pendingConfirmation && !error ? (
+      ) : !messages.length && !pendingConfirmation && !error && !missingGrant ? (
         <ChatIntro />
       ) : (
         <ChatMessages messages={messages} streaming={streaming} typing={typing}>
