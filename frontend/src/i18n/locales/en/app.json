@@ -3097,7 +3097,7 @@
     "devices": "Devices",
     "fleet": "Fleet",
     "network": "Network",
-    "team": "Team",
+    "team": "Organization",
     "thisDevice": "This device"
   },
   "network": {
