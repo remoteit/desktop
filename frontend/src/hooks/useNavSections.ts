@@ -8,7 +8,7 @@ import { isRemoteUI } from '../helpers/uiHelper'
 import { getHasPartner } from '../models/partnerStats'
 import { getProductModel } from '../selectors/products'
 import { selectDefaultSelectedPage } from '../selectors/ui'
-import { useChatToggle } from './useChatEnabled'
+import { useChatEnabled } from './useChatEnabled'
 import { useDeviceSessions } from './useDeviceSessions'
 import { useServiceShortcutsSupport } from './useServiceShortcutsSupport'
 import { useThisDevice, useThisDevicePage } from './useThisDevice'
@@ -29,7 +29,7 @@ export function useNavGates(remoteUI: boolean): NavGates {
   const deviceSessions = useDeviceSessions()
   const serviceShortcuts = useServiceShortcutsSupport(!remoteUI)
   const partner = useSelector(getHasPartner)
-  const chat = useChatToggle()
+  const agent = useChatEnabled()
   return {
     thisDevice: !!(thisDevicePage && thisDevice),
     services: !!serviceShortcuts && serviceShortcuts !== 'ERROR' && serviceShortcuts.available,
@@ -37,7 +37,7 @@ export function useNavGates(remoteUI: boolean): NavGates {
     publicAddresses: deviceSessions,
     partner,
     connectAi: brand.name === 'remoteit',
-    agent: chat.show,
+    agent,
   }
 }
 
@@ -49,24 +49,16 @@ export function useNavSections() {
   const products = useSelector((state: State) => getProductModel(state).all.length)
   const defaultSelectedPage = useSelector(selectDefaultSelectedPage)
   const rootPaths = useSelector((state: State) => !browser.isElectron && state.ui.layout.hideSidebar)
-  const chat = useChatToggle()
   const sectionPage = useSelector((state: State) => state.ui.sectionPage) ?? {}
   const sections = navSections(gates)
   const landing = (section: VisibleSection) => sectionLanding(section, { products }, sectionPage[section.id])
 
-  const pageTo = (id: NavPageId): string | undefined => {
+  const pageTo = (id: NavPageId): string => {
     const { to, remember } = NAV_PAGES[id]
-    return to && remember && !rootPaths ? defaultSelectedPage[to] || to : to
+    return remember && !rootPaths ? defaultSelectedPage[to] || to : to
   }
 
-  const open = (id: NavPageId) => {
-    if (id === 'agent') {
-      if (!chat.open) chat.toggle()
-      return
-    }
-    const to = pageTo(id)
-    if (to) history.push(to)
-  }
+  const open = (id: NavPageId) => history.push(pageTo(id))
 
   return {
     remoteUI,
@@ -112,7 +104,7 @@ export function useSectionList() {
     }
     let to = pathname
     if (nav.section?.id !== target.id) {
-      to = NAV_PAGES[nav.landing(target)].to || pathname
+      to = NAV_PAGES[nav.landing(target)].to
       history.push(to)
     }
     ui.set({ sectionList: { section: target.id, pathname: to } })

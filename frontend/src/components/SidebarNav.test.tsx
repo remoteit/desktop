@@ -121,7 +121,10 @@ vi.mock('../hooks/useThisDevice', () => ({
   useThisDevice: () => (flags.thisDevice ? { id: 'me' } : null),
   useThisDevicePage: () => flags.thisDevice,
 }))
-vi.mock('../hooks/useChatEnabled', () => ({ useChatToggle: () => ({ show: flags.chat, open: false, toggle }) }))
+vi.mock('../hooks/useChatEnabled', () => ({
+  useChatEnabled: () => flags.chat,
+  useChatToggle: () => ({ show: flags.chat, open: false, toggle }),
+}))
 vi.mock('../hooks/useCounts', () => ({ useCounts: () => ({ devices: 12, networks: 0, active: flags.active }) }))
 vi.mock('../models/partnerStats', () => ({ getHasPartner: () => flags.partner }))
 vi.mock('../selectors/products', () => ({ getProductModel: () => ({ all: new Array(flags.products) }) }))
@@ -259,12 +262,12 @@ describe('SidebarNav', () => {
     expect(page('Connections').querySelector('[data-chip]')?.getAttribute('data-chip')).toBe('2')
   })
 
-  it('opens the chat from the Agent page', () => {
+  it('links the Agent page to its address, and marks it there', () => {
     render({ pathname: '/connect-ai', chat: true })
     expect(pages()).toEqual(['Connect AI', 'Agent'])
-    expect(page('Agent').getAttribute('data-to')).toBeNull()
-    act(() => (page('Agent') as HTMLElement).click())
-    expect(toggle).toHaveBeenCalled()
+    expect(page('Agent').getAttribute('data-to')).toBe('/agent')
+    render({ pathname: '/agent/chat', chat: true })
+    expect(page('Agent').getAttribute('aria-current')).toBe('page')
   })
 
   it('returns a section name to the page last used in it', () => {

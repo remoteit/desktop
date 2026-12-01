@@ -193,6 +193,9 @@
     "title": "Update the {{appName}} system agent",
     "why": "The system agent comes with the {{appName}} installer, so reinstalling {{appName}} updates it and keeps your settings and devices. Re-install system agent in Options can't update it."
   },
+  "agentPage": {
+    "poppedOut": "Remote.It Agent is open in its own window."
+  },
   "agentReachEditor": {
     "addTagPlaceholder": "Add tag...",
     "allDevices": "All devices",
@@ -758,6 +761,7 @@
     "newPrompt3": "How do I reach a Raspberry Pi without port forwarding?",
     "newSession": "New chat",
     "notLicensed": "Remote.It Agent isn't enabled for you.",
+    "openPage": "Open full page",
     "popIn": "Pop back in",
     "popOut": "Pop out",
     "prompt1": "Which of my devices are offline?",

@@ -193,6 +193,9 @@
     "title": "{{appName}}システムエージェントの更新",
     "why": "システムエージェントは{{appName}}のインストーラーに含まれているため、{{appName}}を再インストールすると更新されます。設定とデバイスはそのまま残ります。オプションの「システムエージェントを再インストール」では更新できません。"
   },
+  "agentPage": {
+    "poppedOut": "Remote.It Agentは別ウィンドウで開いています。"
+  },
   "agentReachEditor": {
     "addTagPlaceholder": "タグを追加...",
     "allDevices": "すべてのデバイス",
@@ -740,6 +743,7 @@
     "newPrompt3": "ポートフォワーディングなしでRaspberry Piにアクセスするには？",
     "newSession": "新しいチャット",
     "notLicensed": "Remote.It Agentはご利用いただけません。",
+    "openPage": "ページ全体で開く",
     "popIn": "メインウィンドウに戻す",
     "popOut": "別ウィンドウで開く",
     "prompt1": "オフラインのデバイスはどれですか？",

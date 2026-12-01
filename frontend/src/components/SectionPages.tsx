@@ -134,10 +134,7 @@ const PageRow: React.FC<{ id: NavPageId; onOpen: () => void }> = ({ id, onOpen }
       subtitle={state}
       to={current ? undefined : nav.pageTo(id)}
       match={page.segments.map(segment => `/${segment}`)}
-      onClick={() => {
-        onOpen()
-        if (!page.to) nav.open(id)
-      }}
+      onClick={onOpen}
     />
   )
 }

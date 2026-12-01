@@ -39,8 +39,8 @@ export type NavPage = {
   /* The page's row in the sidebar and the phone's page list, where it differs from the page's title. */
   navLabel?: (t: TFunction) => string
   icon: string
-  /* Where the page link goes; none for the agent, which opens the chat instead. */
-  to?: string
+  /* Where the page link goes. */
+  to: string
   /* The first path segments that belong to this page. */
   segments: string[]
   /* Paths where this page's own list is all a single panel shows: the page's title sits above it. */
@@ -177,8 +177,9 @@ export const NAV_PAGES: Record<NavPageId, NavPage> = {
   agent: {
     label: t => t('nav.agent', 'Agent'),
     icon: 'message-bot',
-    segments: [],
-    roots: [],
+    to: '/agent',
+    segments: ['agent'],
+    roots: ['/agent'],
     gate: 'agent',
   },
 }
@@ -236,7 +237,7 @@ export function navSections(gates: NavGates): VisibleSection[] {
 }
 
 export function sectionLanding(section: VisibleSection, signals: NavSignals, last?: NavPageId): NavPageId {
-  if (last && section.pages.includes(last) && NAV_PAGES[last].to) return last
+  if (last && section.pages.includes(last)) return last
   return section.landing ? section.landing(section.pages, signals) : section.pages[0]
 }
 

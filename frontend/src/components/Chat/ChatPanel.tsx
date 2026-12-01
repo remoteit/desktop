@@ -1,6 +1,7 @@
 import React, { useCallback, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useSelector, useDispatch } from 'react-redux'
+import { useHistory } from 'react-router-dom'
 import { Box, Theme } from '@mui/material'
 import { State, Dispatch } from '../../store'
 import { CHAT_PANEL_WIDTH_MIN } from '../../constants'
@@ -39,6 +40,7 @@ export const ChatPanel: React.FC = () => {
   const chatWidth = useChatWidth()
   const sidebarWidth = layout.sidePanelWidth
   const dispatch = useDispatch<Dispatch>()
+  const history = useHistory()
 
   useChatMainSync()
 
@@ -140,6 +142,11 @@ export const ChatPanel: React.FC = () => {
     >
       {docked && <PanelHandle inset onMouseDown={drag.onDown} grab={drag.grab} />}
       <ChatHeader start={overBottomMenu && <SidebarMenuButton />}>
+        <IconButton
+          icon="expand"
+          title={t('chat.openPage', 'Open full page')}
+          onClick={() => history.push('/agent/chat')}
+        />
         {!browser.isMobile && !layout.mobile && chatPopoutSupported && (
           <IconButton
             icon="arrow-up-right-from-square"

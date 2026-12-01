@@ -76,7 +76,7 @@ const LINKS: Record<NavPageId, string[]> = {
   logs: ['/logs'],
   partnerStats: ['/partner-stats', '/partner-stats/p1'],
   connectAi: ['/connect-ai'],
-  agent: [],
+  agent: ['/agent', '/agent/chat'],
 }
 
 const pagesOf = (gates: NavGates) => navSections(gates).flatMap(section => section.pages)
@@ -191,7 +191,7 @@ describe('navSections', () => {
     expect(sectionLanding(section('team'), {}, 'logs')).toBe('organization')
     expect(
       sectionLanding(navSections({ ...none, connectAi: true, agent: true }).find(s => s.id === 'ai')!, {}, 'agent')
-    ).toBe('connectAi')
+    ).toBe('agent')
   })
 
   it('finds no section for pages outside them', () => {

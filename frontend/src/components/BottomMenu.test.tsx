@@ -35,6 +35,7 @@ vi.mock('../hooks/useThisDevice', () => ({
   useThisDevicePage: () => flags.thisDevice,
 }))
 vi.mock('../hooks/useChatEnabled', () => ({
+  useChatEnabled: () => flags.chat,
   useChatToggle: () => ({ show: flags.chat, open: flags.chatOpen, toggle }),
 }))
 vi.mock('../hooks/useCounts', () => ({ useCounts: () => ({ unreadAnnouncements: 0 }) }))

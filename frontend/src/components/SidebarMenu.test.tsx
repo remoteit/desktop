@@ -14,6 +14,7 @@ vi.mock('react-redux', () => ({
 vi.mock('react-router-dom', () => ({ useLocation: () => router.location }))
 vi.mock('../selectors/organizations', () => ({ selectOrganization: (state: any) => ({ id: state.orgId }) }))
 vi.mock('../hooks/useChatEnabled', () => ({
+  useChatEnabled: () => true,
   useChatToggle: () => ({ show: true, open: redux.state.chatOpen, toggle }),
   useChatDocked: () => redux.state.chatOpen && redux.state.docked,
 }))
