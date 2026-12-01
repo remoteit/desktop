@@ -672,4 +672,10 @@ describe('chat model — conversationText', () => {
     expect(await conversationText('b', 'You', 'Agent')).toBe('**You:**\n\nhi\n\n**Agent:**\n\nyo')
     expect(fetchConversation).toHaveBeenCalledWith('b')
   })
+
+  it('refuses a conversation deleted elsewhere instead of copying nothing', async () => {
+    ;(storeState as any).chat = { conversationId: 'a', messages: [] }
+    fetchConversation.mockResolvedValue(null)
+    await expect(conversationText('gone', 'You', 'Agent')).rejects.toThrow()
+  })
 })

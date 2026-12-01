@@ -87,12 +87,12 @@ export function missingCapability(result: unknown): string | undefined {
   return capability && AGENT_ACTIONS.includes(capability) ? capability : undefined
 }
 
-/* The open conversation copies from what is on screen; any other is fetched. */
 export async function conversationText(id: string, you: string, agent: string): Promise<string> {
   const chat = store.getState().chat
-  const messages =
-    id === chat.conversationId ? chat.messages : toTranscript((await fetchConversation(id))?.messages ?? [])
-  return transcriptText(messages, you, agent)
+  if (id === chat.conversationId) return transcriptText(chat.messages, you, agent)
+  const remote = await fetchConversation(id)
+  if (!remote) throw new Error('Conversation not found')
+  return transcriptText(toTranscript(remote.messages), you, agent)
 }
 
 export function transcriptText(messages: ChatTranscriptMessage[], you: string, agent: string): string {

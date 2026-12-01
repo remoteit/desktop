@@ -75,7 +75,7 @@ export const ChatMessageItem = React.memo<Props>(({ message, copyable }) => {
                 borderRadius: `${radius.sm}px`,
               },
               '@media (hover: hover)': { '& .copyReply': { opacity: 0, transition: 'opacity 100ms' } },
-              '&:hover .copyReply, & .copyReply:focus-within': { opacity: 1 },
+              '&:hover .copyReply, & .copyReply:has(:focus-visible)': { opacity: 1 },
               fontSize: fontSizes.base,
               lineHeight: 1.7,
               wordBreak: 'break-word',

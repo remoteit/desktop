@@ -9,7 +9,7 @@ type ClipboardOptions = {
 
 // Safari refuses a clipboard write that only starts after a fetch the click began; a ClipboardItem
 // handed the pending text keeps the click's permission. Native shells have no such rule.
-async function writePending(text: Promise<string>) {
+export async function writePending(text: Promise<string>) {
   if (!Capacitor.isNativePlatform() && typeof ClipboardItem !== 'undefined' && navigator.clipboard?.write) {
     try {
       const blob = text.then(value => new Blob([value], { type: 'text/plain' }))
@@ -26,6 +26,7 @@ const useClipboard = (options: ClipboardOptions = {}) => {
 
   const copy = useCallback(
     async (copyValue?: string | number | Promise<string>) => {
+      if (copyValue === undefined) return
       if (copyValue instanceof Promise) await writePending(copyValue)
       else await Clipboard.write({ string: String(copyValue ?? '') })
       setCopied(true)
