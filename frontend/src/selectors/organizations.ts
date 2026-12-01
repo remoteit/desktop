@@ -1,5 +1,6 @@
 import { createSelector } from 'reselect'
 import { REMOTEIT_PRODUCT_ID } from '../models/plans'
+import { CHAT_FEATURE } from '../constants'
 import { byName } from '../helpers/utilHelper'
 import { State } from '../store'
 import {
@@ -136,6 +137,21 @@ export const selectUserLimitsLookup = (state: State): ILookup<ILimit['value']> =
   const userId = getUserId(state)
   // An empty id would fall through selectActiveAccountId to the active account's limits
   return userId ? selectLimitsLookup(state, userId) : NO_LIMITS
+}
+
+/* Whether this user has the Remote.It Agent: `ai-agent` in their own limits (an add-on granted to a
+   person, so it works in every account) or in the limits of the organization they are working in (its
+   plan covers its members). That organization is the one the chat sends with each turn (resolveChatOrg:
+   the active account, when it is a membership), and the agent decides on the same pair (ai-agent
+   docs/license-gate.md), so the chat never shows for a turn the agent refuses. Test Settings overrides
+   fake only the user's own grant; an organization's is never faked. */
+export const selectChatLicensed = (state: State): boolean => {
+  const userId = getUserId(state)
+  if (!userId) return false
+  if (selectUserLimitsLookup(state)[CHAT_FEATURE]) return true
+  const accountId = selectActiveAccountId(state)
+  if (accountId === userId || !getMemberships(state).some(m => m.account.id === accountId)) return false
+  return !!selectLimitsLookup(state, accountId)[CHAT_FEATURE]
 }
 
 export type IFeature = { name: string; value: boolean }
