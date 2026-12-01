@@ -30,7 +30,7 @@ import type { State } from '../store'
 import i18n from '../i18n'
 import { withTimeout } from '../helpers/sleep'
 import { latestWins } from '../helpers/latestWins'
-import { formatReset, getTimeZone } from '../helpers/dateHelper'
+import { formatReset } from '../helpers/dateHelper'
 import { selectActiveAccountId, isUserAccount } from '../selectors/accounts'
 import { AGENT_ACTIONS } from '../constants'
 import { oidcGrantStale, oidcIsSupportTab } from '../services/oidc'
@@ -216,8 +216,6 @@ export default createModel<RootModel>()({
           conversationId,
           text,
           org,
-          // A support tab's device is the operator's, not the account owner's (see user.fetch)
-          timezone: state.user.timezone || (oidcIsSupportTab() ? undefined : getTimeZone()),
           signal: controller.signal,
           onEvent: event => {
             if (event.type === 'turn') {

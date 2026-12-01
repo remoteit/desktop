@@ -81,7 +81,6 @@ const makeDispatch = () => ({
 const sendable = (chat: Record<string, unknown> = {}) => ({
   ...current(chat),
   auth: { user: { id: 'u' } },
-  user: { timezone: null },
   accounts: { activeId: '', membership: [] },
   organization: { accounts: {} },
 })
@@ -623,7 +622,7 @@ describe('chat model — a tool refused a capability offers Refresh permissions'
     expect(missingCapability(undefined)).toBeUndefined()
   })
 
-  it('send() flags the refusal, and sends the device time zone with the turn', async () => {
+  it('send() flags the refusal', async () => {
     let onEvent!: (event: unknown) => void
     streamChat.mockImplementation((options: any) => {
       onEvent = options.onEvent
@@ -639,13 +638,6 @@ describe('chat model — a tool refused a capability offers Refresh permissions'
       isError: true,
     })
     expect(dispatch.chat.set).toHaveBeenCalledWith({ missingGrant: true })
-    expect(streamChat.mock.calls[0][0].timezone).toBe(Intl.DateTimeFormat().resolvedOptions().timeZone)
-  })
-
-  it("send() prefers the account's time zone to the device's", async () => {
-    streamChat.mockImplementation(() => new Promise(() => {}))
-    effectsFor(makeDispatch()).send('hi', { ...sendable(), user: { timezone: 'Asia/Tokyo' } })
-    expect(streamChat.mock.calls[0][0].timezone).toBe('Asia/Tokyo')
   })
 
   it('checkHealth raises the notice up front when the standing grant predates this build', async () => {
