@@ -29,19 +29,25 @@ export const selectOrganization = createSelector(
   }
 )
 
+const getLocks = (state: State) => state.accounts.locks
+
+/* The switcher's organizations. One whose sign-in rule this sign-in does not meet is `locked` (services/accessNeeds):
+   its details could not be read, and it is still offered — opening it asks for the upgrade. */
 export const selectOrganizationOptions = createSelector(
-  [getMemberships, getOrganizations],
-  (memberships, organizations) =>
+  [getMemberships, getOrganizations, getLocks],
+  (memberships, organizations, locks) =>
     memberships
       .map(m => {
         const org = organizations[m.account.id] || defaultState
+        const locked = locks?.[m.account.id]
         return {
           id: m.account.id,
           email: m.account.email,
           name: org.name || m.name,
           roleId: m.roleId,
           roleName: m.roleName,
-          disabled: !org.id,
+          disabled: !org.id && !locked,
+          locked,
         }
       })
       .sort(byName)

@@ -21,6 +21,18 @@ describe('selectOrganizationOptions', () => {
       ['Cat Demo', true],
     ])
   })
+
+  it('offers an org this sign-in does not meet the rule of, locked, though its details could not be read', () => {
+    const lock = { code: 'SSO_REQUIRED', accountId: 'org-h', url: 'https://login.test/upgrade' }
+    const state: any = {
+      accounts: { membership: [member('org-h', 'Acme'), member('org-g', 'Beta')], locks: { 'org-h': lock } },
+      organization: { accounts: { 'org-g': { id: 'org-g', name: 'Beta' } } },
+    }
+    expect(selectOrganizationOptions(state).map(o => [o.name, o.disabled, o.locked])).toEqual([
+      ['Acme', false, lock],
+      ['Beta', false, undefined],
+    ])
+  })
 })
 
 describe('selectUserLimitsLookup', () => {

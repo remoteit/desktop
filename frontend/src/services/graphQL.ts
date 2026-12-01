@@ -2,6 +2,7 @@ import { AxiosResponse } from 'axios'
 import { post, resetErrorCount } from './post'
 import { rememberPictures } from './userPictures'
 import { store } from '../store'
+import { accessNeedsOf, noteAccessNeeds, onlyAccessNeeds } from './accessNeeds'
 
 const CLIENT_DEPRECATED = '121'
 
@@ -65,7 +66,10 @@ export function graphQLGetErrors(
       console.error('graphQL error:', JSON.stringify(error, null, 2))
       if (details) console.error('graphQL error details:', JSON.stringify(details, null, 2))
     })
-    if (!silent)
+    // An org whose sign-in rule this sign-in does not meet: its account is locked in the switcher, and opening it asks
+    // the person (services/accessNeeds). Said nowhere else: a background read must never pop up.
+    noteAccessNeeds(accessNeedsOf(errors))
+    if (!silent && !onlyAccessNeeds(errors))
       store.dispatch.ui.set({
         errorMessage:
           'GraphQL: ' + errors[0].message + (errors.length > 1 ? ` (+${errors.length - 1} more errors)` : ''),

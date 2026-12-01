@@ -4,6 +4,7 @@ import { apiRequest } from './remoteit'
 import { store } from '../store'
 import network from './Network'
 import sleep from '../helpers/sleep'
+import { noteAccessNeeds, restAccessNeed } from './accessNeeds'
 
 let errorCount = 0
 
@@ -78,6 +79,11 @@ export async function apiError(error: unknown, silent = false) {
         })
       return
     }
+
+    // An org whose sign-in rule this sign-in does not meet: its account is locked, and nothing else is said
+    // (services/accessNeeds). The session is fine: no check of it.
+    const need = restAccessNeed(error.response?.status, error.response?.data)
+    if (need) return noteAccessNeeds([need])
 
     if (error.response?.status === 401 || error.response?.status === 403) {
       // Migration reality: legacy endpoints and edge path-allowlists answer 401/403 with

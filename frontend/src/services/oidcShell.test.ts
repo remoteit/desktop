@@ -5,8 +5,8 @@ import { createMockBridge, MockBridgeOptions } from './thisDeviceMock'
 // portal starts no flow, stores nothing, and asks the shell for every token, proof and account change; a plain
 // browser (no transport) keeps its own sign-in.
 
-const { leaveTo } = vi.hoisted(() => ({ leaveTo: vi.fn() }))
-vi.mock('./browser', () => ({ default: { isNative: false, isElectron: false }, leaveTo }))
+const { leaveTo, windowOpen } = vi.hoisted(() => ({ leaveTo: vi.fn(), windowOpen: vi.fn() }))
+vi.mock('./browser', () => ({ default: { isNative: false, isElectron: false }, leaveTo, windowOpen }))
 vi.mock('./chatPopout', () => ({ isChatPopout: false }))
 vi.mock('../i18n', () => ({ default: { language: 'en', resolvedLanguage: 'en' } }))
 vi.mock('../constants', () => ({
@@ -51,6 +51,38 @@ const headersFor = (oidc: typeof import('./oidc')) =>
 const stored = () => [...Object.keys(localStorage), ...Object.keys(sessionStorage)]
 
 describe('with the shell signing in', () => {
+  it('asks the shell for a new token, not the one it holds, after the API calls its token stale', async () => {
+    const { oidc, bridge } = await boot()
+    let calls = 0
+    const send = async () => ({ status: ++calls === 1 ? 401 : 200 })
+    const answer = (r: any) => ({ status: r.status, header: () => undefined, code: async () => 'STALE_SESSION' })
+    expect(await oidc.oidcAuthorized('POST', API + '/graphql', API, send, answer)).toEqual({ status: 200 })
+    const asked = bridge!.calls.filter(c => c.method === 'auth.accessToken').map(c => c.args)
+    expect(asked).toEqual([{ resource: API }, { resource: API, fresh: true }])
+  })
+
+  it('opens a session upgrade in the shell’s sign-in surface, and says when the person is back', async () => {
+    const { oidc, bridge } = await boot({ upgrades: true })
+    const url = 'https://login.solo.remote.it/upgrade?sid=s1&need=acr%3Amfa&account=a%40x.test'
+    expect(await oidc.oidcOpenUpgrade(url)).toBe('returned')
+    expect(bridge!.calls.find(c => c.method === 'auth.upgrade')!.args).toEqual({ url })
+  })
+
+  it('opens it in the system browser from a shell without upgrades', async () => {
+    const { oidc } = await boot()
+    const browser = await import('./browser')
+    const url = 'https://login.solo.remote.it/upgrade?sid=s1&need=acr%3Amfa'
+    expect(await oidc.oidcOpenUpgrade(url)).toBe('opened')
+    expect(browser.windowOpen).toHaveBeenCalledWith(url, '_blank', true)
+  })
+
+  it('opens no page but an upgrade', async () => {
+    const { oidc, bridge } = await boot({ upgrades: true })
+    for (const url of ['http://login.solo.remote.it/upgrade', 'https://login.solo.remote.it/account', 'javascript:x'])
+      expect(await oidc.oidcOpenUpgrade(url)).toBe(false)
+    expect(bridge!.calls.some(c => c.method === 'auth.upgrade')).toBe(false)
+  })
+
   it('takes the shell’s person as signed in, with no flow and nothing stored', async () => {
     const { oidc, used } = await boot()
     expect(used).toBe(true)

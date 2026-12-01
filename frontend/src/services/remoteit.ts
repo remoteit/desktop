@@ -24,6 +24,7 @@ const axiosAnswer = (outcome: unknown): DpopAnswer | undefined => {
       const value = response.headers?.[name]
       return typeof value === 'string' ? value : undefined
     },
+    code: async () => (typeof response.data?.code === 'string' ? response.data.code : undefined),
   }
 }
 

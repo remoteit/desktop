@@ -13,6 +13,16 @@
     "doNotShare": "No la compartas con nadie.",
     "title": "Claves de acceso"
   },
+  "accessUpgrade": {
+    "continue": "",
+    "failed": "",
+    "ssoBody": "",
+    "ssoBodyAccount": "",
+    "ssoLabel": "",
+    "stepUpBody": "",
+    "stepUpLabel": "",
+    "thisOrganization": ""
+  },
   "accountAccessKey": {
     "created": "Creado",
     "description": "Las claves de acceso son necesarias para autenticarte con nuestra API. Tienes la opción de crear una clave nueva, eliminar una existente o deshabilitar una clave temporalmente. Es recomendable descargar y guardar tus claves en el directorio .remoteit de tu carpeta personal:",

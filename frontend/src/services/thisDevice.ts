@@ -401,8 +401,10 @@ export type BridgeMethods = {
   'diagnostics.save': { args: {}; result: { saved: boolean; where?: string } }
   // An access token for the API, from the shell's sign-in; the shell keeps the refresh token and the DPoP key.
   // `resource` absent: the stage's API. expiresAt is the token's expiry in seconds since the epoch (a JWT's exp).
+  // `fresh`: a new token, not one the shell holds — the API refused the one it had as made before the session changed
+  // (STALE_SESSION). A shell that does not know it ignores it.
   'auth.accessToken': {
-    args: { resource?: string; scope?: string }
+    args: { resource?: string; scope?: string; fresh?: boolean }
     result: { accessToken: string; expiresAt: number; tokenType: 'Bearer' | 'DPoP' }
   }
   // A DPoP proof for one request, made with the shell's key (only where the token is DPoP).
@@ -413,6 +415,11 @@ export type BridgeMethods = {
   'auth.signIn': { args: { addAccount?: boolean; deviceName?: string }; result: AuthAccount }
   'auth.switch': { args: { sub: string }; result: AuthAccount }
   'auth.signOut': { args: { sub?: string }; result: {} }
+  // A session upgrade (an org's SSO, or a stronger sign-in) opened in the surface the shell signs in with, so the sign-in
+  // session's cookie is there: the system browser on a desktop, ASWebAuthenticationSession (not ephemeral) on iOS, the
+  // sign-in's Custom Tab on Android. Resolves once the person is back (`returned`), or once it is open where the shell
+  // cannot tell (`opened`): the page then reads the account again when it is looked at.
+  'auth.upgrade': { args: { url: string }; result: { returned: boolean } }
   // 1.5.0
   'logging.get': { args: {}; result: LoggingState }
   'logging.set': { args: { detailed: boolean }; result: LoggingState }

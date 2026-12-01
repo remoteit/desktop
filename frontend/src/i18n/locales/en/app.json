@@ -13,6 +13,16 @@
     "doNotShare": "Do not share it with anyone.",
     "title": "Access Keys"
   },
+  "accessUpgrade": {
+    "continue": "Continue",
+    "failed": "Could not open the sign-in. Try again.",
+    "ssoBody": "{{org}} requires its own sign-in. Continue opens it; sign in there, then come back here.",
+    "ssoBodyAccount": "{{org}} requires its own sign-in for {{account}}. Continue opens it; sign in there, then come back here.",
+    "ssoLabel": "Sign in with {{org}} SSO",
+    "stepUpBody": "{{org}} requires a stronger sign-in: a second factor or a passkey. Continue opens it; confirm it is you there, then come back here.",
+    "stepUpLabel": "Needs a stronger sign-in",
+    "thisOrganization": "This organization"
+  },
   "accountAccessKey": {
     "created": "Created",
     "description": "Access keys are necessary for authenticating with our API. You have the option to create a new key, delete an existing one, or temporarily disable a key. It's advisable to download and save your keys in the .remoteit directory of your home folder:",

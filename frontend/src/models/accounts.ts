@@ -7,6 +7,7 @@ import { graphQLCreateOrganization, graphQLLeaveMembership } from '../services/g
 import { graphQLBasicRequest, refusalOf } from '../services/graphQL'
 import { AxiosResponse } from 'axios'
 import { mergeDevice } from './devices'
+import type { AccessCode, AccessNeed } from '../services/accessNeeds'
 import { RootModel } from '.'
 
 export type IAccountsState = {
@@ -14,7 +15,14 @@ export type IAccountsState = {
   activeId?: string // user.id
   standaloneOrganizations?: boolean
   pendingOrganizationClosures?: PendingOrganizationClosure[]
+  /** Accounts this sign-in does not meet the sign-in rule of (services/accessNeeds), by id. */
+  locks?: ILookup<AccessNeed>
+  /** A locked account the person opened: asked about it (AccessUpgradeDialog). */
+  prompt?: string
 }
+
+// graphql's `login { access { status } }`, as the code its refusals carry.
+const ACCESS_STATUS: ILookup<AccessCode> = { sso_required: 'SSO_REQUIRED', step_up_required: 'STEP_UP_REQUIRED' }
 
 export type PendingOrganizationClosure = { organizationId: string; name: string }
 
@@ -80,6 +88,47 @@ export default createModel<RootModel>()({
       const stale = !!activeId && activeId !== userId && !memberships.some(m => m.account.id === activeId)
       if (stale) dispatch.ui.set({ selected: [], selectionAnchor: undefined })
       dispatch.accounts.set({ membership: memberships, ...(stale ? { activeId: undefined } : {}) })
+      void dispatch.accounts.fetchAccess()
+    },
+    /** Every org's state for this sign-in (graphql `login { access }`): the locks, said again. Nothing from an API
+     *  without it. */
+    async fetchAccess() {
+      const result = await graphQLBasicRequest(
+        '{ login { access { organizationId status via as proofUntil url } } }',
+        {},
+        true
+      )
+      if (result === 'ERROR') return
+      const access = result.data?.data?.login?.access
+      if (!Array.isArray(access)) return
+      // Loaded when used: the sign-in's module is no part of the store's.
+      const { oidcUpgradeURL } = await import('../services/oidc')
+      const locks: ILookup<AccessNeed> = {}
+      for (const each of access) {
+        const code = ACCESS_STATUS[each?.status]
+        const url = oidcUpgradeURL(each?.url)
+        if (code && url && typeof each.organizationId === 'string')
+          locks[each.organizationId] = { code, accountId: each.organizationId, account: each.as || undefined, url }
+      }
+      dispatch.accounts.set({ locks })
+    },
+    /** Refusals that said an account needs more of this sign-in: locked, beside those known. */
+    async lock(needs: AccessNeed[], state) {
+      const locks = { ...state.accounts.locks }
+      needs.forEach(need => (locks[need.accountId] = { ...locks[need.accountId], ...need }))
+      dispatch.accounts.set({ locks })
+    },
+    /** An account opened: asked about where it is locked. */
+    async open(accountId: string, state) {
+      await dispatch.accounts.select(accountId)
+      if (state.accounts.locks?.[accountId]) dispatch.accounts.set({ prompt: accountId })
+    },
+    /** An account that is open now: read again — everything, where it is the one looked at. */
+    async reopen(accountId: string, state) {
+      if (state.accounts.prompt === accountId) dispatch.accounts.set({ prompt: undefined })
+      if (selectActiveAccountId(state) !== accountId) return void dispatch.organization.fetch()
+      const { default: cloudSync } = await import('../services/CloudSync')
+      await cloudSync.all()
     },
     async fetchOrganizationClosures() {
       const result = await graphQLBasicRequest('{ pendingOrganizationClosures { organizationId name } }', {}, true)

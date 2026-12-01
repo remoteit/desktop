@@ -18,7 +18,7 @@ async function run(effect: 'select' | 'parse', payload: unknown) {
   const dispatch = {
     logs: { reset: vi.fn() },
     ui: { set: vi.fn(() => order.push('ui.set')) },
-    accounts: { set: vi.fn(() => order.push('accounts.set')) },
+    accounts: { set: vi.fn(() => order.push('accounts.set')), fetchAccess: vi.fn() },
     networks: { fetchIfEmpty: vi.fn() },
     devices: { fetchIfEmpty: vi.fn() },
     files: { fetchIfEmpty: vi.fn() },

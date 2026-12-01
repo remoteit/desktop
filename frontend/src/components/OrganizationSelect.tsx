@@ -16,6 +16,7 @@ import { Icon } from './Icon'
 import { CreateOrganizationDialog } from './CreateOrganizationDialog'
 import { CloseOrganizationDialog } from './CloseOrganizationDialog'
 import { PendingOrganizationClosure } from '../models/accounts'
+import { AccessLockLabel } from './AccessUpgradeDialog'
 
 // The organization selector's guide shipped later than the rest — its own cohort cutoff
 const ORG_GUIDE_DATE = new Date('2023-01-01')
@@ -64,6 +65,22 @@ const badgeSx = {
 }
 
 const buttonContainerSx = { width: 42 }
+
+// The lock on an account this sign-in does not meet the sign-in rule of.
+const lockSx = {
+  position: 'absolute' as const,
+  right: -4,
+  bottom: -4,
+  width: 18,
+  height: 18,
+  borderRadius: '50%',
+  display: 'flex',
+  alignItems: 'center',
+  justifyContent: 'center',
+  backgroundColor: 'warning.main',
+  border: '2px solid',
+  borderColor: 'grayLighter.main',
+}
 
 const buttonSx = (theme: Theme) => ({
   borderRadius: '50%',
@@ -128,7 +145,8 @@ export const OrganizationSelect: React.FC = () => {
 
   const onSelect = async (id: string) => {
     id = id || userId
-    await accounts.select(id.toString())
+    // A locked one is opened as any, and asks for the sign-in it needs (AccessUpgradeDialog).
+    await accounts.open(id.toString())
     if (mobile) return
     if (['/devices', '/networks', '/connections', '/products', '/partner-stats'].includes(menu)) {
       history.push(defaultSelection[id]?.[menu] || menu)
@@ -224,6 +242,7 @@ export const OrganizationSelect: React.FC = () => {
                         defaultValue: '{{name}} - {{role}}',
                       })}
                       count={count}
+                      locked={option.locked && <AccessLockLabel code={option.locked.code} org={option.name} />}
                     />
                   }
                   placement="right"
@@ -237,6 +256,11 @@ export const OrganizationSelect: React.FC = () => {
                       sx={[buttonSx, option.id === activeOrg.id ? activeSx : {}]}
                     >
                       <Avatar email={option.email} fallback={option.name} size={38} border={2} />
+                      {option.locked && (
+                        <Box sx={lockSx} data-locked={option.locked.code}>
+                          <Icon name="lock" size="xxs" type="solid" color="alwaysWhite" />
+                        </Box>
+                      )}
                     </ButtonBase>
                   </ListItem>
                 </Tooltip>
@@ -290,11 +314,17 @@ export const OrganizationSelect: React.FC = () => {
   )
 }
 
-function Title({ primary, count }: { primary: string; count: number }) {
+function Title({ primary, count, locked }: { primary: string; count: number; locked?: React.ReactNode }) {
   const { t } = useTranslation()
   return (
     <>
       {primary}
+      {locked && (
+        <>
+          <Divider />
+          {locked}
+        </>
+      )}
       {!!count && (
         <>
           <Divider />

@@ -1,4 +1,4 @@
-import browser, { leaveTo } from './browser'
+import browser, { leaveTo, windowOpen } from './browser'
 import { isChatPopout } from './chatPopout'
 import i18n from '../i18n'
 import {
@@ -383,7 +383,8 @@ async function shellAccessToken(s: Shell, resource: string): Promise<string> {
     const again = fresh()
     if (again) return again
     try {
-      const r = await s.device.call('auth.accessToken', { resource })
+      const stale = staleShellTokens.delete(resource)
+      const r = await s.device.call('auth.accessToken', { resource, ...(stale && { fresh: true }) })
       access[resource] = { token: r.accessToken, exp: expirySeconds(r.expiresAt), type: r.tokenType }
       return r.accessToken
     } catch (error: any) {
@@ -478,6 +479,43 @@ const stored = (): Stored | undefined => {
 }
 
 export const oidcConfigured = () => !!OAUTH_ISSUER || !!shell
+
+/** A session upgrade's page (multi-account contract §1.4): Permitteer's /upgrade, on this page's issuer — the only page an
+ *  org's sign-in rule ever sends the person to from here. */
+export function oidcUpgradeURL(url: string | undefined): string | undefined {
+  const safe = httpsOnly(url)
+  if (!safe) return undefined
+  try {
+    const parsed = new URL(safe)
+    if (parsed.pathname.replace(/\/+$/, '') !== '/upgrade') return undefined
+    if (!shell && OAUTH_ISSUER && parsed.origin !== new URL(OAUTH_ISSUER).origin) return undefined
+    return parsed.toString()
+  } catch {
+    return undefined
+  }
+}
+
+/** Opens a session upgrade in the surface this page signs in with, so the session its cookie names is the one upgraded:
+ *  the shell's (auth.upgrade), the system browser from the desktop app (its main process sends every window there), a
+ *  tab of this browser on the web. `returned`: the person is back from it (a shell that can tell); otherwise the page
+ *  looks again when it is looked at. False: not a page of this issuer's, or nothing opened. */
+export async function oidcOpenUpgrade(url: string): Promise<'returned' | 'opened' | false> {
+  const target = oidcUpgradeURL(url)
+  if (!target) return false
+  if (shell) {
+    try {
+      return (await shell.device.call('auth.upgrade', { url: target })).returned ? 'returned' : 'opened'
+    } catch (error: any) {
+      if (error?.code === 'cancelled') return false
+      // A shell from before upgrades: the system browser, where a desktop shell signs in too.
+      if (error?.code !== 'unsupported') console.warn('AUTH: the app did not open the upgrade —', error?.message)
+      await windowOpen(target, '_blank', true)
+      return 'opened'
+    }
+  }
+  await windowOpen(target, '_blank')
+  return 'opened'
+}
 const supportLive = (s: Stored | undefined) => !!s?.support && s.support.exp - serverSeconds() > 0
 export const oidcSignedIn = () => {
   if (shell) return !!shellActive()
@@ -1517,11 +1555,33 @@ async function authHeaders(
 }
 
 /** What a request's outcome says, transport aside: its status and a header reader. */
-export type DpopAnswer = { status: number; header: ReadHeader }
+/** `code`: the refusal's own code from its JSON body (`{error, code}`), read only where it is asked for. */
+export type DpopAnswer = { status: number; header: ReadHeader; code?: () => Promise<string | undefined> }
 
 /** The answer a fetch resolved with; undefined for anything else (a rejection never reached a server). */
 export const fetchAnswer = (outcome: unknown): DpopAnswer | undefined =>
-  outcome instanceof Response ? { status: outcome.status, header: name => outcome.headers.get(name) } : undefined
+  outcome instanceof Response
+    ? {
+        status: outcome.status,
+        header: name => outcome.headers.get(name),
+        code: () =>
+          outcome
+            .clone()
+            .json()
+            .then(body => (typeof body?.code === 'string' ? body.code : undefined))
+            .catch(() => undefined),
+      }
+    : undefined
+
+/* A token minted before its session changed — an SSO proof added, a stronger sign-in, a proof revoked: the API refuses it
+   with 401 STALE_SESSION (graphql-api, multi-account contract §2.5), as it does a grant that moved on. The token is
+   dropped and the request made once more on a new one; the shell is asked for a new one too, not the one it holds. */
+export const STALE_SESSION = 'STALE_SESSION'
+const staleShellTokens = new Set<string>()
+const dropStaleToken = (resource: string) => {
+  delete access[resource]
+  if (shell) staleShellTokens.add(resource)
+}
 
 // A resource server asks for a nonce with a 401 whose DPoP challenge names use_dpop_nonce. The challenge
 // may share the header with a Bearer one, and a server whose WWW-Authenticate is not readable here still
@@ -1534,8 +1594,9 @@ const asksForNonce = (answer: DpopAnswer): boolean =>
  *  the request; `answer` reads the status and headers off whatever it resolved or threw. Every answer's
  *  DPoP-Nonce is remembered. A refusal asking for a nonce the proof didn't carry gets the request ONCE
  *  more, with a freshly signed proof (new jti, new iat) carrying it, since a proof is single-use and
- *  bound to its method and URL. A second refusal is handed back as it came, so the caller's own 401
- *  handling sees only a refusal the nonce couldn't fix. */
+ *  bound to its method and URL. A refusal of a token minted before its session changed (STALE_SESSION)
+ *  gets the request once more too, on a new token. A second refusal is handed back as it came, so the
+ *  caller's own 401 handling sees only a refusal neither could fix. */
 export async function oidcAuthorized<T>(
   method: string,
   url: string,
@@ -1558,6 +1619,10 @@ export async function oidcAuthorized<T>(
     const retry =
       attempt === 0 && !!proof && !!reply && asksForNonce(reply) && dpopNonces.get(originOf(url)) !== proof.nonce
     if (retry) continue
+    if (attempt === 0 && reply?.status === 401 && (await reply.code?.()) === STALE_SESSION) {
+      dropStaleToken(resource)
+      continue
+    }
     if (failed) throw outcome
     return outcome as T
   }

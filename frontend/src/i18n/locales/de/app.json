@@ -13,6 +13,16 @@
     "doNotShare": "Teilen Sie ihn mit niemandem.",
     "title": "Zugriffsschlüssel"
   },
+  "accessUpgrade": {
+    "continue": "",
+    "failed": "",
+    "ssoBody": "",
+    "ssoBodyAccount": "",
+    "ssoLabel": "",
+    "stepUpBody": "",
+    "stepUpLabel": "",
+    "thisOrganization": ""
+  },
   "accountAccessKey": {
     "created": "Erstellt",
     "description": "Zugriffsschlüssel sind für die Authentifizierung bei unserer API erforderlich. Sie können einen neuen Schlüssel erstellen, einen vorhandenen löschen oder einen Schlüssel vorübergehend deaktivieren. Es empfiehlt sich, Ihre Schlüssel im Verzeichnis .remoteit Ihres Home-Ordners herunterzuladen und zu speichern:",

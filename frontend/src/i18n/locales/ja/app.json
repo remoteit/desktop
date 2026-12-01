@@ -13,6 +13,16 @@
     "doNotShare": "誰にも共有しないでください。",
     "title": "アクセスキー"
   },
+  "accessUpgrade": {
+    "continue": "",
+    "failed": "",
+    "ssoBody": "",
+    "ssoBodyAccount": "",
+    "ssoLabel": "",
+    "stepUpBody": "",
+    "stepUpLabel": "",
+    "thisOrganization": ""
+  },
   "accountAccessKey": {
     "created": "作成日",
     "description": "アクセスキーは、当社のAPIで認証するために必要です。新しいキーの作成、既存のキーの削除、キーの一時的な無効化を行うことができます。キーはホームフォルダの.remoteitディレクトリにダウンロードして保存することをお勧めします。",

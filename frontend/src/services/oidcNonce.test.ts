@@ -249,3 +249,38 @@ describe('DPoP server nonces', () => {
     expect(serverTimeCalls).toBe(1)
   })
 })
+
+/* A token minted before its session changed (an SSO proof added, a stronger sign-in): the API refuses it with 401
+   `{error: 'unauthorized', code: 'STALE_SESSION'}` (multi-account contract §2.5). The token is dropped, a new one minted,
+   and the request made once more on it. */
+describe('a stale session', () => {
+  const stale = () => json({ error: 'unauthorized', code: 'STALE_SESSION' }, 401)
+
+  it('refreshes the token and retries once', async () => {
+    signedIn()
+    const graph = 'https://graph.test'
+    answer = (url, __, n) => Promise.resolve(url === TOKEN ? bound() : n === 1 ? stale() : json({ ok: true }))
+
+    expect(await oidc.oidcResourceRequest(graph, '/graphql')).toEqual({ status: 200, body: { ok: true } })
+    expect(urls()).toEqual([TOKEN, `${graph}/graphql`, TOKEN, `${graph}/graphql`])
+  })
+
+  it('does not loop on one that stays stale', async () => {
+    signedIn()
+    const graph = 'https://graph.test'
+    answer = url => Promise.resolve(url === TOKEN ? bound() : stale())
+
+    expect(await oidc.oidcResourceRequest(graph, '/graphql')).toMatchObject({ status: 401 })
+    expect(urls()).toEqual([TOKEN, `${graph}/graphql`, TOKEN, `${graph}/graphql`])
+  })
+
+  it('leaves any other 401 to the caller, with no new token', async () => {
+    signedIn()
+    const graph = 'https://graph.test'
+    answer = url =>
+      Promise.resolve(url === TOKEN ? bound() : json({ error: 'unauthorized', code: 'REVOKED_SESSION' }, 401))
+
+    expect(await oidc.oidcResourceRequest(graph, '/graphql')).toMatchObject({ status: 401 })
+    expect(urls()).toEqual([TOKEN, `${graph}/graphql`])
+  })
+})

@@ -56,6 +56,8 @@ export type MockBridgeOptions = {
   // 1.12.0: the person's ssh ('ssh'; off and signed in unless said), and offering the machine as an exit ('exitNode').
   ssh?: SshState
   exitNode?: MockExitNode
+  // auth.upgrade answered (the person back from it); a shell without it says 'unsupported'.
+  upgrades?: boolean
 }
 
 // The owner's exits and the one the machine runs (none unless said); a join or a create puts it in one, joining, with
@@ -399,6 +401,9 @@ export function createMockBridge(options: MockBridgeOptions = {}): MockBridge {
             bridge.emit('auth', { active: { ...to, active: true } })
             return { ...to, active: true }
           }
+          case 'auth.upgrade':
+            if (!options.upgrades) throw new BridgeError('unsupported', method)
+            return { returned: true }
           case 'auth.signOut':
             bridge.accounts = bridge.accounts.map(x => ({ ...x, active: false }))
             bridge.emit('auth', {})
