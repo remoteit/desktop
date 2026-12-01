@@ -40,11 +40,11 @@ export const ProductHeaderMenu: React.FC<Props> = ({ product, header, children }
           </Gutters>
           <ListHorizontal dense>
             <ListItemLocation
-              title={t('productHeaderMenu.registration', 'Registration')}
-              icon="terminal"
+              title={t('productHeaderMenu.register', 'Register')}
+              icon="plus"
               iconColor="grayDarker"
-              to={`${path}/registration`}
-              match={[path, `${path}/registration`]}
+              to={`${path}/register`}
+              match={[path, `${path}/register`]}
               exactMatch
               dense
             />

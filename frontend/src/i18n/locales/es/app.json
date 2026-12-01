@@ -1770,7 +1770,7 @@
   "productHeaderMenu": {
     "codes": "Códigos",
     "details": "Detalles",
-    "registration": "Registro"
+    "register": "Registrar"
   },
   "productOptionMenu": {
     "adminRequired": "Se requieren permisos de administrador",

@@ -1728,7 +1728,7 @@
   "productHeaderMenu": {
     "codes": "コード",
     "details": "詳細",
-    "registration": "登録"
+    "register": "登録"
   },
   "productOptionMenu": {
     "adminRequired": "管理者権限が必要です",

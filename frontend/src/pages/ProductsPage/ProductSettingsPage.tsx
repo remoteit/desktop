@@ -63,9 +63,6 @@ export const ProductSettingsPage: React.FC = () => {
           <Gutters>
             {product.registrationCode && (
               <>
-                <Typography variant="subtitle2" color="textSecondary" gutterBottom>
-                  {registrationCommand ? 'Registration Command' : 'Registration Code'}
-                </Typography>
                 <Typography variant="body2" color="textSecondary" gutterBottom sx={{ marginBottom: 2 }}>
                   {registrationCommand
                     ? 'Use this command to register devices with this product configuration:'

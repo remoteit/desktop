@@ -76,7 +76,7 @@ describe('ProductSettingsPage tabs', () => {
 
   it('opens on the registration command', () => {
     const text = show('/products/p1')
-    expect(text).toContain('Registration Command')
+    expect(text).toContain('Use this command to register devices')
     expect(text).not.toContain('Codes in use')
     expect(text).not.toContain('Product ID')
   })
@@ -84,13 +84,13 @@ describe('ProductSettingsPage tabs', () => {
   it('lists the details on the Details tab', () => {
     const text = show('/products/p1/details')
     expect(text).toContain('Product ID')
-    expect(text).not.toContain('Registration Command')
+    expect(text).not.toContain('Use this command to register devices')
   })
 
   it('lists the codes on the Codes tab', () => {
     const text = show('/products/p1/codes')
     expect(text).toContain('Codes in use')
     expect(text).toContain('CODE-1')
-    expect(text).not.toContain('Registration Command')
+    expect(text).not.toContain('Use this command to register devices')
   })
 })

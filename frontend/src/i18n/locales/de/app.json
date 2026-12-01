@@ -1749,7 +1749,7 @@
   "productHeaderMenu": {
     "codes": "Codes",
     "details": "Details",
-    "registration": "Registrierung"
+    "register": "Registrieren"
   },
   "productOptionMenu": {
     "adminRequired": "Administratorrechte erforderlich",
