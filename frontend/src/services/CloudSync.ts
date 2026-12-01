@@ -1,6 +1,7 @@
 import network from './Network'
 import { store, dispatch } from '../store'
 import { selectDeviceModelAttributes } from '../selectors/devices'
+import { selectActiveAccountId } from '../selectors/accounts'
 
 class CloudSync {
   initialized = false
@@ -72,14 +73,16 @@ class CloudSync {
   all = async () => {
     console.log('CLOUD SYNC ALL')
     await this.core()
-    // Preserve pagination: re-fetch all loaded devices instead of resetting to first page
+    // Preserve pagination: re-fetch all loaded devices instead of resetting to first page. Each write names the account
+    // read here: another may be chosen while the reads are out, and its list must not take this one's paging.
     const state = store.getState()
-    const deviceModel = selectDeviceModelAttributes(state)
+    const accountId = selectActiveAccountId(state)
+    const deviceModel = selectDeviceModelAttributes(state, accountId)
     const loadedCount = deviceModel.from + deviceModel.size
     if (loadedCount > deviceModel.size) {
-      await dispatch.devices.set({ from: 0, size: loadedCount })
+      await dispatch.devices.set({ from: 0, size: loadedCount, accountId })
     } else {
-      await dispatch.devices.set({ from: 0 })
+      await dispatch.devices.set({ from: 0, accountId })
     }
     await this.call([
       dispatch.files.fetch,
@@ -92,7 +95,7 @@ class CloudSync {
     ])
     // Restore original pagination position after refresh
     if (loadedCount > deviceModel.size) {
-      await dispatch.devices.set({ from: deviceModel.from, size: deviceModel.size })
+      await dispatch.devices.set({ from: deviceModel.from, size: deviceModel.size, accountId })
     }
   }
 }
