@@ -87,23 +87,27 @@ export const NewChatButton: React.FC = () => {
    separate title, so the thing you read is the thing you click. Opens the server-side
    list (D11), newest first; selecting one loads its transcript and the trash affordance
    deletes it for real. */
+/* The conversations to offer, newest first. The open one must appear even before the server
+   list catches up with it — a turn just started, or the title was set moments ago — so it is
+   prepended when missing. */
+export const useConversationList = () => {
+  const conversations = useSelector((state: State) => selectChatView(state).conversations)
+  const currentId = useSelector((state: State) => selectChatView(state).conversationId)
+  const currentTitle = useSelector((state: State) => selectChatView(state).title)
+  const listed = conversations.some(c => c.id === currentId)
+  const items: ConversationSummary[] =
+    currentId && !listed
+      ? [{ id: currentId, title: currentTitle, createdAt: '', updatedAt: '' }, ...conversations]
+      : conversations
+  return { items, currentId, currentTitle }
+}
+
 export const HistoryButton: React.FC = () => {
   const { t } = useTranslation()
   const dispatch = useDispatch<Dispatch>()
   const labelRef = React.useRef<HTMLSpanElement>(null)
   const [cropped, setCropped] = React.useState(false)
-  const conversations = useSelector((state: State) => selectChatView(state).conversations)
-  const currentId = useSelector((state: State) => selectChatView(state).conversationId)
-  const currentTitle = useSelector((state: State) => selectChatView(state).title)
-
-  /* The open conversation is the panel's only name now that the header carries none,
-     so it must appear here even before the server list catches up with it — a turn
-     just started, or the title was set moments ago. Prepend it when missing. */
-  const listed = conversations.some(c => c.id === currentId)
-  const items =
-    currentId && !listed
-      ? [{ id: currentId, title: currentTitle, createdAt: '', updatedAt: '' }, ...conversations]
-      : conversations
+  const { items, currentId, currentTitle } = useConversationList()
   const [anchorEl, setAnchorEl] = React.useState<Element | null>(null)
   /* The row to delete, held while the dialog is up. The Confirm lives OUTSIDE the
      Menu: a dialog rendered inside it would unmount the moment the menu closed, and
@@ -243,24 +247,34 @@ export const HistoryButton: React.FC = () => {
           </MenuItem>
         ))}
       </Menu>
-      {/* The server cascades this — messages, turns and the journal all go with it
-          (D9) — so it asks first. */}
-      <Confirm
-        open={!!deleting}
-        title={t('chat.deleteConfirmTitle', 'Delete this conversation?')}
-        action={t('chat.deleteConfirmAction', 'Delete')}
-        color="error"
-        onConfirm={() => {
-          if (deleting) dispatch.chat.removeConversation(deleting.id)
-          setDeleting(null)
-        }}
-        onDeny={() => setDeleting(null)}
-      >
-        <Notice severity="error" gutterBottom fullWidth>
-          {t('common.cannotBeUndone', 'This action cannot be undone.')}
-        </Notice>
-        <Typography variant="body2">{deleting?.title || t('chat.untitled', 'New conversation')}</Typography>
-      </Confirm>
+      <DeleteConversation conversation={deleting} onClose={() => setDeleting(null)} />
     </>
+  )
+}
+
+/* The server cascades this — messages, turns and the journal all go with it (D9) — so it asks first. */
+export const DeleteConversation: React.FC<{ conversation: ConversationSummary | null; onClose: () => void }> = ({
+  conversation,
+  onClose,
+}) => {
+  const { t } = useTranslation()
+  const dispatch = useDispatch<Dispatch>()
+  return (
+    <Confirm
+      open={!!conversation}
+      title={t('chat.deleteConfirmTitle', 'Delete this conversation?')}
+      action={t('chat.deleteConfirmAction', 'Delete')}
+      color="error"
+      onConfirm={() => {
+        if (conversation) dispatch.chat.removeConversation(conversation.id)
+        onClose()
+      }}
+      onDeny={onClose}
+    >
+      <Notice severity="error" gutterBottom fullWidth>
+        {t('common.cannotBeUndone', 'This action cannot be undone.')}
+      </Notice>
+      <Typography variant="body2">{conversation?.title || t('chat.untitled', 'New conversation')}</Typography>
+    </Confirm>
   )
 }
