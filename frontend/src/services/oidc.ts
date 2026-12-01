@@ -495,6 +495,14 @@ export function oidcUpgradeURL(url: string | undefined): string | undefined {
   }
 }
 
+/** Where one of this issuer's own pages, opened from here in a tab, comes back to when it is over: this page (or `route`
+ *  of it), on the web. Permitteer follows `return` only to the web origin of a redirect URI this app registered; a shell
+ *  or the desktop app opens those pages in the system browser instead, and looks again when it is looked at. */
+export function oidcReturnHere(route?: string): string | undefined {
+  if (shell || browser.isNative) return undefined
+  return route ? `${window.location.origin}${window.location.pathname}#${route}` : window.location.href
+}
+
 /** Opens a session upgrade in the surface this page signs in with, so the session its cookie names is the one upgraded:
  *  the shell's (auth.upgrade), the system browser from the desktop app (its main process sends every window there), a
  *  tab of this browser on the web. `returned`: the person is back from it (a shell that can tell); otherwise the page
@@ -513,7 +521,10 @@ export async function oidcOpenUpgrade(url: string): Promise<'returned' | 'opened
       return 'opened'
     }
   }
-  await windowOpen(target, '_blank')
+  const back = oidcReturnHere()
+  const withReturn = new URL(target)
+  if (back && !withReturn.searchParams.has('return')) withReturn.searchParams.set('return', back)
+  await windowOpen(withReturn.toString(), '_blank')
   return 'opened'
 }
 const supportLive = (s: Stored | undefined) => !!s?.support && s.support.exp - serverSeconds() > 0

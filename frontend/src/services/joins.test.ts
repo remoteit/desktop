@@ -8,7 +8,11 @@ const { resource, graphql, windowOpen, shell } = vi.hoisted(() => ({
   windowOpen: vi.fn(),
   shell: { value: false },
 }))
-vi.mock('./oidc', () => ({ oidcResourceRequest: resource, oidcShell: () => shell.value }))
+vi.mock('./oidc', () => ({
+  oidcResourceRequest: resource,
+  oidcShell: () => shell.value,
+  oidcReturnHere: (route?: string) => (shell.value ? undefined : `https://app.test/#${route}`),
+}))
 vi.mock('./graphQL', () => ({ graphQLBasicRequest: graphql }))
 vi.mock('./browser', () => ({ windowOpen }))
 vi.mock('../constants', () => ({
@@ -95,11 +99,12 @@ describe('changes', () => {
     expect(graphql.mock.calls[0][1]).toEqual({ joinedEmail: 'evan@acme.test', mode: 'PRIMARY' })
   })
 
-  it('joins on Permitteer’s page: a tab on the web, the system browser from an app', async () => {
-    expect(joinURL()).toBe('https://login.test/account/joins/new')
-    expect(joinURL('a+b@x.test')).toBe('https://login.test/account/joins/new?email=a%2Bb%40x.test')
+  it('joins on Permitteer’s page: a tab on the web that comes back to Joined accounts, the system browser from an app', async () => {
+    const back = '&return=' + encodeURIComponent('https://app.test/#/account/joined')
+    expect(joinURL()).toBe('https://login.test/account/joins/new?' + back.slice(1))
+    expect(joinURL('a+b@x.test')).toBe('https://login.test/account/joins/new?email=a%2Bb%40x.test' + back)
     await openJoinPage()
-    expect(windowOpen).toHaveBeenLastCalledWith('https://login.test/account/joins/new', '_blank', false)
+    expect(windowOpen).toHaveBeenLastCalledWith('https://login.test/account/joins/new?' + back.slice(1), '_blank', false)
     shell.value = true
     await openJoinPage('evan@lab.test')
     expect(windowOpen).toHaveBeenLastCalledWith(

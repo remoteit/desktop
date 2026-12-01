@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 
-vi.mock('./browser', () => ({ default: {}, leaveTo: vi.fn() }))
+vi.mock('./browser', () => ({ default: {}, leaveTo: vi.fn(), windowOpen: vi.fn() }))
 vi.mock('./chatPopout', () => ({ isChatPopout: false }))
 vi.mock('../i18n', () => ({ default: { language: 'en' } }))
 vi.stubGlobal(
@@ -25,8 +25,10 @@ import {
   oidcActivateAccount,
   oidcTakeSwitched,
   oidcRefreshBrowserAccounts,
+  oidcOpenUpgrade,
+  oidcReturnHere,
 } from './oidc'
-import browser, { leaveTo } from './browser'
+import browser, { leaveTo, windowOpen } from './browser'
 import { OAUTH_ACCOUNT_RESOURCE, OAUTH_ISSUER, PROTOCOL } from '../constants'
 
 const stubDiscovery = (
@@ -646,5 +648,25 @@ describe("the browser's accounts", () => {
     await oidcRefreshBrowserAccounts()
 
     expect(oidcAccounts().map(account => account.sub)).toEqual(['a'])
+  })
+})
+
+describe('back from the issuer’s own pages', () => {
+  afterEach(() => Object.assign(browser, { isNative: false, isElectron: false }))
+
+  it('names this page, or a route of it, on the web — and nothing from the desktop app, which looks again itself', () => {
+    expect(oidcReturnHere()).toBe(window.location.href)
+    expect(oidcReturnHere('/account/joined')).toBe(`${window.location.origin}${window.location.pathname}#/account/joined`)
+    Object.assign(browser, { isNative: true, isElectron: true })
+    expect(oidcReturnHere('/account/joined')).toBeUndefined()
+  })
+
+  it('opens a session upgrade in a tab that comes back here when it is over', async () => {
+    expect(OAUTH_ISSUER).toBeTruthy()
+    const url = `${new URL(OAUTH_ISSUER).origin}/upgrade?sid=s1&need=acr%3Amfa`
+    expect(await oidcOpenUpgrade(url)).toBe('opened')
+    const opened = new URL(vi.mocked(windowOpen).mock.calls.at(-1)![0] as string)
+    expect(opened.searchParams.get('return')).toBe(window.location.href)
+    expect(opened.searchParams.get('sid')).toBe('s1')
   })
 })

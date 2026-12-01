@@ -1,6 +1,6 @@
 import { OAUTH_ACCOUNT_RESOURCE, OAUTH_ISSUER } from '../constants'
 import { graphQLBasicRequest } from './graphQL'
-import { oidcResourceRequest, oidcShell } from './oidc'
+import { oidcResourceRequest, oidcReturnHere, oidcShell } from './oidc'
 import { windowOpen } from './browser'
 
 /* JOINED ACCOUNTS (multi-account design, "Company email and joining"; contract §1.6, §2.7, §4.1). The join itself is
@@ -104,10 +104,16 @@ export async function setJoinNotifications(joinedEmail: string, mode: JoinNotifi
   return result !== 'ERROR'
 }
 
-/** Permitteer's page that joins an account to this one: a new one, or `email` proved again (a suspended join). */
+/** This portal's Joined accounts page (Router.tsx). */
+export const JOINED_ROUTE = '/account/joined'
+
+/** Permitteer's page that joins an account to this one: a new one, or `email` proved again (a suspended join). On the
+ *  web it comes back to this Joined accounts page when it is over (`return`). */
 export function joinURL(email?: string): string {
   const url = new URL(`${OAUTH_ISSUER}/account/joins/new`)
   if (email) url.searchParams.set('email', email)
+  const back = oidcReturnHere(JOINED_ROUTE)
+  if (back) url.searchParams.set('return', back)
   return url.toString()
 }
 
