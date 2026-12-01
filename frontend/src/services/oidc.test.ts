@@ -382,6 +382,13 @@ describe('oidcStart', () => {
     expect(new URL(vi.mocked(leaveTo).mock.calls[0][0]).searchParams.get('idp_hint')).toBe('google')
   })
 
+  it('asks for the account API actions the Joined accounts page calls (GET and DELETE /account/api/joins)', async () => {
+    await oidcStart({})
+    const details = JSON.parse(new URL(vi.mocked(leaveTo).mock.calls[0][0]).searchParams.get('authorization_details')!)
+    const account = details.find((d: { type: string }) => d.type === 'permitteer_account')
+    expect(account.actions).toEqual(expect.arrayContaining(['joins.read', 'joins.write']))
+  })
+
   it.each([
     ['supports', ['none', 'login', 'select_account', 'create'], 'https://login.test/authorize'],
     ['lacks', ['none', 'login', 'select_account'], `${OAUTH_ISSUER}/signup`],

@@ -717,6 +717,10 @@ const declared = (): Array<{
       'profile.write',
       'elevation.read',
       'elevation.write',
+      // joins.*: the Joined accounts page (services/joins.ts) lists and ends joins through the account API
+      // (permitteer contract §1.6), which refuses a token without them.
+      'joins.read',
+      'joins.write',
     ],
   },
   // The AI agent's slice (remoteit-ai-agent.md D5): the stage's MCP detail, delegated
