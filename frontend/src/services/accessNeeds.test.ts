@@ -78,7 +78,7 @@ describe('the upgrade', () => {
     expect(await continueUpgrade(NEED)).toBe(true)
     expect(oidc.oidcOpenUpgrade).toHaveBeenCalledWith(URL)
     expect(oidc.invalidateOidcToken).toHaveBeenCalled()
-    expect(dispatch.accounts.reopen).toHaveBeenCalledWith('ACME')
+    expect(dispatch.accounts.fetchAccess).toHaveBeenCalledTimes(1)
   })
 
   it('opened elsewhere, looked for when the page is looked at again, until it is open', async () => {
@@ -88,10 +88,10 @@ describe('the upgrade', () => {
     // Back too soon: still locked, and still looked for.
     window.dispatchEvent(new Event('focus'))
     await vi.waitFor(() => expect(dispatch.accounts.fetchAccess).toHaveBeenCalledTimes(1))
-    expect(dispatch.accounts.reopen).not.toHaveBeenCalled()
     dispatch.accounts.fetchAccess.mockImplementation(async () => (state.accounts.locks = {}))
     window.dispatchEvent(new Event('focus'))
-    await vi.waitFor(() => expect(dispatch.accounts.reopen).toHaveBeenCalledWith('ACME'))
+    await vi.waitFor(() => expect(dispatch.accounts.fetchAccess).toHaveBeenCalledTimes(2))
+    await new Promise(resolve => setTimeout(resolve, 0))
     // Done: no more looking.
     window.dispatchEvent(new Event('focus'))
     await new Promise(resolve => setTimeout(resolve, 0))
@@ -106,8 +106,7 @@ describe('the upgrade', () => {
     expect(dispatch.accounts.fetchAccess).not.toHaveBeenCalled()
   })
 
-  it('an account still locked is not read again', async () => {
+  it('an account still locked is not let in', async () => {
     expect(await upgraded('ACME')).toBe(false)
-    expect(dispatch.accounts.reopen).not.toHaveBeenCalled()
   })
 })

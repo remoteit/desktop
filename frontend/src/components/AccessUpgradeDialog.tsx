@@ -6,9 +6,9 @@ import { Dispatch, State } from '../store'
 import { AccessCode, continueUpgrade } from '../services/accessNeeds'
 
 /* An account this sign-in does not meet the sign-in rule of (services/accessNeeds), opened from the switcher: what it
-   needs, and Continue, which opens the session upgrade where this page signs in. Back from it, the account is read again
-   (accessNeeds upgraded). While any account is locked, the page looking at it again reads every org's state, so an
-   upgrade made anywhere else — another tab, the menu app on the same session — opens it too. */
+   needs, and Continue, which opens the session upgrade where this page signs in. While any account is locked, the page
+   looking at it again reads every org's state, and an account let in is read again there (accounts.fetchAccess) — so an
+   upgrade made anywhere else, another tab or the menu app on the same session, opens it as one made here does. */
 
 // No more often than this when the page is looked at again.
 const RECHECK_MS = 10_000

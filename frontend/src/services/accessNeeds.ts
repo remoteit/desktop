@@ -88,14 +88,12 @@ export async function continueUpgrade(need: AccessNeed): Promise<boolean> {
   return true
 }
 
-/** The sign-in looked at again: a new token (the session has a new version), every org's state read, and the account
- *  read again where it is open now. Whether it is. */
+/** The sign-in looked at again: a new token (the session has a new version) and every org's state read — which reads
+ *  again each account let in since (accounts.fetchAccess). Whether this one is. */
 export async function upgraded(accountId: string): Promise<boolean> {
   invalidateOidcToken()
   await store.dispatch.accounts.fetchAccess()
-  if (store.getState().accounts.locks?.[accountId]) return false
-  await store.dispatch.accounts.reopen(accountId)
-  return true
+  return !store.getState().accounts.locks?.[accountId]
 }
 
 // For tests.

@@ -28,7 +28,7 @@ const effects = () => (accounts as any).effects(dispatch)
 beforeEach(() => {
   state = { accounts: { activeId: 'USER', membership: [] }, auth: { user: { id: 'USER' } }, user: { id: 'USER' } }
   dispatch = {
-    accounts: { set: vi.fn(), select: vi.fn() },
+    accounts: { set: vi.fn(), select: vi.fn(), reopen: vi.fn() },
     organization: { fetch: vi.fn() },
   }
   request.mockReset()
@@ -51,7 +51,7 @@ describe('fetchAccess', () => {
         },
       },
     })
-    await effects().fetchAccess()
+    await effects().fetchAccess(undefined, state)
     expect(request.mock.calls[0][0]).toContain('access { organizationId status via as proofUntil url }')
     expect(dispatch.accounts.set).toHaveBeenCalledWith({
       locks: {
@@ -63,9 +63,19 @@ describe('fetchAccess', () => {
 
   it('changes nothing from an API without it, or a failed read', async () => {
     request.mockResolvedValueOnce('ERROR').mockResolvedValueOnce({ data: { data: { login: {} } } })
-    await effects().fetchAccess()
-    await effects().fetchAccess()
+    await effects().fetchAccess(undefined, state)
+    await effects().fetchAccess(undefined, state)
     expect(dispatch.accounts.set).not.toHaveBeenCalled()
+  })
+
+  it('reads again each account let in since, however it was let in', async () => {
+    state.accounts.locks = { ACME: NEED, BETA: { ...NEED, accountId: 'BETA' } }
+    request.mockResolvedValue({
+      data: { data: { login: { access: [{ organizationId: 'BETA', status: 'sso_required', url: URL }] } } },
+    })
+    await effects().fetchAccess(undefined, state)
+    expect(dispatch.accounts.reopen).toHaveBeenCalledTimes(1)
+    expect(dispatch.accounts.reopen).toHaveBeenCalledWith('ACME')
   })
 })
 

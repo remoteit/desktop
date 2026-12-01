@@ -91,8 +91,11 @@ export default createModel<RootModel>()({
       void dispatch.accounts.fetchAccess()
     },
     /** Every org's state for this sign-in (graphql `login { access }`): the locks, said again. Nothing from an API
-     *  without it. */
-    async fetchAccess() {
+     *  without it. An account no longer locked is read again (reopen), however it was let in — an upgrade made here,
+     *  in another tab, or by the menu app on the same session: until then its details may never have been read, and
+     *  the switcher cannot open it. */
+    async fetchAccess(_: void, state) {
+      const before = Object.keys(state.accounts.locks || {})
       const result = await graphQLBasicRequest(
         '{ login { access { organizationId status via as proofUntil url } } }',
         {},
@@ -111,6 +114,7 @@ export default createModel<RootModel>()({
           locks[each.organizationId] = { code, accountId: each.organizationId, account: each.as || undefined, url }
       }
       dispatch.accounts.set({ locks })
+      await Promise.all(before.filter(id => !locks[id]).map(id => dispatch.accounts.reopen(id)))
     },
     /** Refusals that said an account needs more of this sign-in: locked, beside those known. */
     async lock(needs: AccessNeed[], state) {
