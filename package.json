@@ -1,6 +1,6 @@
 {
   "name": "remoteit-capacitor",
-  "version": "4.0.8",
+  "version": "4.0.9",
   "private": true,
   "description": "Remote.It cross platform desktop application for creating and hosting connections",
   "workspaces": [
