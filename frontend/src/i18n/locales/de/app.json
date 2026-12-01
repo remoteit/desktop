@@ -2515,6 +2515,26 @@
     "title": "Gerät verlassen",
     "warning": "Dieses Gerät muss erneut für Sie freigegeben werden, wenn Sie wieder darauf zugreifen möchten."
   },
+  "lentReach": {
+    "allow": "",
+    "allowed": "",
+    "allowedWhy": "",
+    "blocked": "",
+    "blockedWhy": "",
+    "never": "",
+    "nevered": "",
+    "neveredWhy": "",
+    "notNow": "",
+    "remove": "",
+    "share": "",
+    "shareWhy": "",
+    "target": "",
+    "whoAccount": "",
+    "whoAccountApp": "",
+    "whoNone": "",
+    "whoSystem": "",
+    "whoSystemApp": ""
+  },
   "licensingNoticeDisplay": {
     "canceledTitle": "Ihr {{description}}-Plan von {{productName}} wurde gekündigt.",
     "close": "Schließen",

@@ -2564,6 +2564,26 @@
     "title": "Abandonar dispositivo",
     "warning": "Este dispositivo tendrá que compartirse contigo de nuevo si deseas acceder a él otra vez."
   },
+  "lentReach": {
+    "allow": "",
+    "allowed": "",
+    "allowedWhy": "",
+    "blocked": "",
+    "blockedWhy": "",
+    "never": "",
+    "nevered": "",
+    "neveredWhy": "",
+    "notNow": "",
+    "remove": "",
+    "share": "",
+    "shareWhy": "",
+    "target": "",
+    "whoAccount": "",
+    "whoAccountApp": "",
+    "whoNone": "",
+    "whoSystem": "",
+    "whoSystemApp": ""
+  },
   "licensingNoticeDisplay": {
     "canceledTitle": "Tu plan {{description}} de {{productName}} ha sido cancelado.",
     "close": "Cerrar",

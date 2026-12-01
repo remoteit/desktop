@@ -2515,6 +2515,26 @@
     "title": "Leave Device",
     "warning": "This device will have to be re-shared to you if you wish to access it again."
   },
+  "lentReach": {
+    "allow": "Allow",
+    "allowed": "Allowed: {{who}} to {{target}}",
+    "allowedWhy": "With your sign-in, until you sign out there",
+    "blocked": "{{who}} was blocked from reaching {{target}}",
+    "blockedWhy": "It runs on this machine but not as you, so it can use your remote.it access only if you allow it.",
+    "never": "Never",
+    "nevered": "Blocked: {{who}} to {{target}}",
+    "neveredWhy": "You will not be asked about it again",
+    "notNow": "Not now",
+    "remove": "Remove",
+    "share": "Share all my access with this machine",
+    "shareWhy": "Other users, system services, VMs and containers on it reach every device and service you can, while you are signed in there.",
+    "target": "{{target}} · port {{port}}",
+    "whoAccount": "A program from another account on this machine ({{account}})",
+    "whoAccountApp": "{{app}}, from another account on this machine ({{account}})",
+    "whoNone": "Something on this machine (file sharing, a VM or a container)",
+    "whoSystem": "A system service",
+    "whoSystemApp": "{{app}}, a system service"
+  },
   "licensingNoticeDisplay": {
     "canceledTitle": "Your {{description}} plan of {{productName}} has been canceled.",
     "close": "Close",

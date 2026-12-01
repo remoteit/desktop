@@ -12,6 +12,7 @@ import { settingNote } from './DeviceSettingRow'
 import { DevicePortalUserMode } from './DevicePortalUserMode'
 import { CLOUD_TREE_RE, OAUTH_GRAPHQL_RESOURCE } from '../constants'
 import { DeviceSignIns } from './DeviceSignIns'
+import { DeviceLentReach } from './DeviceLentReach'
 
 export const DeviceUserModeSetting: React.FC = () => {
   const { device } = useContext(DeviceContext)
@@ -26,7 +27,12 @@ export const DeviceUserModeSetting: React.FC = () => {
   const stage = CLOUD_TREE_RE.exec(OAUTH_GRAPHQL_RESOURCE)?.[1]
   const command =
     stage && (stage === 'solo' || stage.startsWith('local')) ? `remoteit-device-${stage}` : 'remoteit-device'
-  return <DevicePortalUserMode key={device.id} deviceId={device.id} legacy={legacy} command={command} />
+  return (
+    <>
+      <DevicePortalUserMode key={device.id} deviceId={device.id} legacy={legacy} command={command} />
+      <DeviceLentReach deviceId={device.id} />
+    </>
+  )
 }
 
 /* User mode (presence-server docs/device-principals.md §1): the device reaches everything the person who switched it
