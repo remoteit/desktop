@@ -1,4 +1,5 @@
-import React, { useCallback, useContext, useEffect, useState } from 'react'
+import React, { useContext, useEffect, useState } from 'react'
+import { useReadOf } from '../hooks/useReadOf'
 import { useTranslation } from 'react-i18next'
 import type { TFunction } from 'i18next'
 import { useSelector } from 'react-redux'
@@ -37,21 +38,13 @@ export const DeviceRunsPage: React.FC = () => {
   const { t } = useTranslation()
   const { device } = useContext(DeviceContext)
   const admin = useSelector(getUserAdmin)
-  const [runs, setRuns] = useState<DeviceRuns | null | 'ERROR' | typeof UNSUPPORTED>()
+  const [runs, load] = useReadOf(device?.id, graphQLDeviceRuns)
   const [notice, setNotice] = useState<{ severity: 'error' | 'info'; text: string }>()
   const [making, setMaking] = useState<'proxy' | 'exit'>()
   const settings = useDeviceSettings(device?.id)
   const listening = settings.setting('proxy')
 
-  const load = useCallback(async () => {
-    if (device?.id) setRuns(await graphQLDeviceRuns(device.id))
-  }, [device?.id])
-
-  useEffect(() => {
-    setRuns(undefined)
-    setNotice(undefined)
-    load()
-  }, [load])
+  useEffect(() => setNotice(undefined), [device?.id])
 
   if (!device) return null
   const manage = device.permissions.includes('MANAGE') && !device.shared

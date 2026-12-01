@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react'
+import React, { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useSelector } from 'react-redux'
 import {
@@ -16,6 +16,7 @@ import {
   Typography,
 } from '@mui/material'
 import { State } from '../store'
+import { useReadOf } from '../hooks/useReadOf'
 import { selectOrganization } from '../selectors/organizations'
 import {
   approveChild,
@@ -45,19 +46,9 @@ export const OrganizationAccessSettings: React.FC = () => {
   const memberships = useSelector((state: State) => state.accounts.membership)
   const others = memberships.filter(m => m.account.id !== organization.id)
   const accountId = organization.id
-  const [access, setAccess] = useState<OrganizationAccess>()
+  const [access, read] = useReadOf(accountId || undefined, readOrganizationAccess)
   const [busy, setBusy] = useState(false)
   const [refused, setRefused] = useState<string>()
-
-  const read = useCallback(async () => {
-    if (!accountId) return
-    setAccess(await readOrganizationAccess(accountId))
-  }, [accountId])
-
-  useEffect(() => {
-    setAccess(undefined)
-    void read()
-  }, [read])
 
   // A change, then the settings read again; graphql's refusal said, in its own words.
   const run = async (change: () => Promise<string | undefined>) => {

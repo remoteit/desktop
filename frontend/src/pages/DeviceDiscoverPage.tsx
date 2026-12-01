@@ -1,4 +1,5 @@
-import React, { useCallback, useContext, useEffect, useState } from 'react'
+import React, { useContext, useEffect } from 'react'
+import { useReadOf } from '../hooks/useReadOf'
 import { useTranslation } from 'react-i18next'
 import { useDispatch } from 'react-redux'
 import { useHistory } from 'react-router-dom'
@@ -6,7 +7,7 @@ import { Typography } from '@mui/material'
 import { Dispatch } from '../store'
 import { DeviceContext } from '../services/Context'
 import { UNSUPPORTED } from '../services/graphQLDaemon'
-import { Discovery, DiscoveryError, graphQLDiscover, offerService } from '../services/graphQLDiscovery'
+import { graphQLDiscover, offerService } from '../services/graphQLDiscovery'
 import { DiscoveryList } from '../components/DiscoveryList'
 import { AddAsVirtualDevice, discoveredMachine, mayHostVirtualDevices } from '../components/AddAsVirtualDevice'
 import { useDeviceSessionInfo } from '../hooks/useDeviceSessionInfo'
@@ -26,22 +27,18 @@ export const DeviceDiscoverPage: React.FC = () => {
   const { device } = useContext(DeviceContext)
   const dispatch = useDispatch<Dispatch>()
   const history = useHistory()
-  const [discovery, setDiscovery] = useState<Discovery | DiscoveryError | typeof UNSUPPORTED>()
+  const [discovery, ask, setDiscovery] = useReadOf(device?.id, graphQLDiscover)
   // Each machine it sees can be added as a virtual device it hosts, where it may host one.
   const virtualDevices = useVirtualDevices()
   const sessionDevice = !!useDeviceSessionInfo(virtualDevices && !device?.virtual ? device?.id : undefined)?.agent
     ?.running
   const hosts = !!device && virtualDevices && mayHostVirtualDevices(device, sessionDevice)
 
-  const load = useCallback(async () => {
-    if (!device?.id) return
+  // Asked again: the last answer gone while the device is asked.
+  const load = () => {
     setDiscovery(undefined)
-    setDiscovery(await graphQLDiscover(device.id))
-  }, [device?.id])
-
-  useEffect(() => {
-    load()
-  }, [load])
+    return ask()
+  }
 
   useEffect(() => {
     dispatch.applicationTypes.fetchAll()

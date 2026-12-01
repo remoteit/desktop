@@ -1,4 +1,5 @@
-import React, { useCallback, useEffect, useState } from 'react'
+import React, { useEffect, useState } from 'react'
+import { useReadOf } from '../hooks/useReadOf'
 import { useTranslation } from 'react-i18next'
 import { Box, Button, List, ListItem, ListItemIcon, ListItemText, TextField, Typography } from '@mui/material'
 import {
@@ -38,7 +39,9 @@ type Props = { device: IDevice; service: IService }
    Device-session API only: on an API without it, nothing shows. */
 export const EndpointsAccordion: React.FC<Props> = ({ device, service }) => {
   const { t } = useTranslation()
-  const [endpoints, setEndpoints] = useState<Endpoint[] | 'ERROR' | typeof UNSUPPORTED>()
+  const [endpoints, load] = useReadOf(`${device.id} ${service.id}`, () =>
+    graphQLServiceEndpoints(device.id, service.id)
+  )
   const [proxies, setProxies] = useState<ProxyChoice[]>([])
   const [adding, setAdding] = useState(false)
   const [busy, setBusy] = useState(false)
@@ -49,15 +52,6 @@ export const EndpointsAccordion: React.FC<Props> = ({ device, service }) => {
     'proxy',
     Array.isArray(endpoints) && endpoints.some(endpoint => endpoint.proxy.remoteit)
   )
-
-  const load = useCallback(async () => {
-    setEndpoints(await graphQLServiceEndpoints(device.id, service.id))
-  }, [device.id, service.id])
-
-  useEffect(() => {
-    setEndpoints(undefined)
-    load()
-  }, [load])
 
   useEffect(() => {
     if (adding && !proxies.length)

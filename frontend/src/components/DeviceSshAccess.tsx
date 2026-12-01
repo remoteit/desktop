@@ -1,4 +1,5 @@
-import React, { useEffect, useState } from 'react'
+import React, { useState } from 'react'
+import { useReadOf } from '../hooks/useReadOf'
 import { useTranslation } from 'react-i18next'
 import {
   Box,
@@ -31,18 +32,12 @@ import {
    account the device already has (presence-server docs/ssh-account-names.md). */
 export const DeviceSshAccess: React.FC<{ deviceId: string }> = ({ deviceId }) => {
   const { t } = useTranslation()
-  const [read, setRead] = useState<DeviceSshRead | null>()
+  const [read, load] = useReadOf<DeviceSshRead | null>(deviceId, graphQLDeviceSsh)
   const [login, setLogin] = useState('')
   const [email, setEmail] = useState('')
   const [admin, setAdmin] = useState(false)
   const [busy, setBusy] = useState(false)
   const [naming, setNaming] = useState<string>() // the person whose own account is being named
-  const load = async () => setRead(await graphQLDeviceSsh(deviceId))
-
-  useEffect(() => {
-    setRead(undefined)
-    load()
-  }, [deviceId])
 
   if (!read) return null
 

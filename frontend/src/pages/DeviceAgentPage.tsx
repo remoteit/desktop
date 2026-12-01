@@ -1,4 +1,5 @@
-import React, { useCallback, useContext, useEffect, useState } from 'react'
+import React, { useContext, useState } from 'react'
+import { useReadOf } from '../hooks/useReadOf'
 import { useTranslation } from 'react-i18next'
 import { List, ListSubheader } from '@mui/material'
 import { DeviceContext } from '../services/Context'
@@ -36,17 +37,8 @@ const WATCH_INTERVAL = 3000
 export const DeviceAgentPage: React.FC = () => {
   const { t } = useTranslation()
   const { device } = useContext(DeviceContext)
-  const [daemon, setDaemon] = useState<DeviceDaemon | null | 'ERROR' | typeof UNSUPPORTED>()
+  const [daemon, load] = useReadOf(device?.id, graphQLDeviceDaemon)
   const [saving, setSaving] = useState(false)
-
-  const load = useCallback(async () => {
-    if (device?.id) setDaemon(await graphQLDeviceDaemon(device.id))
-  }, [device?.id])
-
-  useEffect(() => {
-    setDaemon(undefined)
-    load()
-  }, [load])
 
   useInterval(load, typeof daemon === 'object' && updating(daemon) ? WATCH_INTERVAL : undefined)
 
