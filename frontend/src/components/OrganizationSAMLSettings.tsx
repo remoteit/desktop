@@ -18,7 +18,6 @@ import { useTranslation } from 'react-i18next'
 import { selectPermissions, selectOrganization, selectLimitsLookup } from '../selectors/organizations'
 import { InlineTextFieldSetting } from './InlineTextFieldSetting'
 import { OrganizationSAMLUpload } from './OrganizationSAMLUpload'
-import { ListItemSetting } from './ListItemSetting'
 import { SelectSetting } from './SelectSetting'
 import { ListItemCopy } from './ListItemCopy'
 import { FormDisplay } from './FormDisplay'
@@ -42,7 +41,6 @@ export const OrganizationSAMLSettings: React.FC = () => {
   })
 
   const domain = organization.domain || ''
-  const required = !!organization.providers?.includes(form.type)
 
   const incomplete =
     (form.type === 'SAML' && !form.metadata) ||
@@ -178,20 +176,7 @@ export const OrganizationSAMLSettings: React.FC = () => {
                   </Button>
                 </ListItemSecondaryAction>
               </ListItem>
-              <ListItemSetting
-                toggle={required}
-                label={t('organizationSAMLSettings.requireLogin', {
-                  type: organization.identityProvider.type,
-                  defaultValue: 'Require login with {{type}}',
-                })}
-                subLabel={t(
-                  'organizationSAMLSettings.requireLoginSubLabel',
-                  'All organization members will not be able to login with email/password or Google.'
-                )}
-                disabled={!organization.verified}
-                onClick={() => dispatch.organization.setOrganization({ providers: required ? null : [form.type] })}
-                icon="shield-alt"
-              />
+              {/* Requiring it is the sign-in rule's SSO level (OrganizationAccessSettings). */}
               <FormDisplay label={t('organizationSAMLSettings.issuerLabel', 'issuer')} value={organization.identityProvider.issuer} displayOnly hideEmpty />
               <FormDisplay label={t('organizationSAMLSettings.clientIdLabel', 'Client ID')} value={organization.identityProvider.clientId} displayOnly hideEmpty />
             </>

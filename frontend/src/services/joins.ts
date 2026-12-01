@@ -60,7 +60,12 @@ export async function readJoins(): Promise<Joins | undefined> {
   }
 }
 
-type Reached = { email: string; organizations: { id: string; name: string }[]; status?: string; notifications?: JoinNotifications }
+type Reached = {
+  email: string
+  organizations: { id: string; name: string }[]
+  status?: string
+  notifications?: JoinNotifications
+}
 
 // graphql's half, silent: an API without it reaches nothing through a join yet, which says nothing of the joins. The
 // notification choice is read on its own, so an API without that field still lists the rest.
@@ -76,7 +81,8 @@ async function graphQLJoinedAccounts(): Promise<Reached[]> {
   if (choices !== 'ERROR')
     for (const each of choices.data?.data?.login?.joinedAccounts ?? []) {
       const account = accounts.find(a => same(a.email, each?.email))
-      if (account && ['BOTH', 'JOINED', 'PRIMARY'].includes(each.notifications)) account.notifications = each.notifications
+      if (account && ['BOTH', 'JOINED', 'PRIMARY'].includes(each.notifications))
+        account.notifications = each.notifications
     }
   return accounts
 }

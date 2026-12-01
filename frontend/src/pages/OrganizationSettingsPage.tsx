@@ -7,6 +7,7 @@ import { Button, Typography, List, ListSubheader } from '@mui/material'
 import { selectPermissions, selectOrganization } from '../selectors/organizations'
 import { selectMembership } from '../selectors/accounts'
 import { OrganizationSAMLSettings } from '../components/OrganizationSAMLSettings'
+import { OrganizationAccessSettings } from '../components/OrganizationAccessSettings'
 import { InlineTextFieldSetting } from '../components/InlineTextFieldSetting'
 import { ResellerSettings } from '../components/ResellerSettings'
 import { DaemonSettingsList } from '../components/DaemonSettingsList'
@@ -72,6 +73,7 @@ export const OrganizationSettingsPage: React.FC = () => {
         />
       </List>
       <OrganizationSAMLSettings />
+      <OrganizationAccessSettings key={organization.id} />
       <AccountSlugSetting accountId={organization.id} />
       <DaemonSettingsList accountId={organization.id} />
       <TaggedIntoList accountId={organization.id} />

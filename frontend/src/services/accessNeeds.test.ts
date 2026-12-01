@@ -38,7 +38,10 @@ afterEach(() => stopWatchingUpgrade())
 describe('what a refusal says', () => {
   it('reads GraphQL errors’ extensions', () => {
     const errors = [
-      { message: 'x', extensions: { code: 'SSO_REQUIRED', accountId: 'ACME', need: 'sso:org_1', account: 'e@a.test', url: URL } },
+      {
+        message: 'x',
+        extensions: { code: 'SSO_REQUIRED', accountId: 'ACME', need: 'sso:org_1', account: 'e@a.test', url: URL },
+      },
       { message: 'y', extensions: { code: 'STEP_UP_REQUIRED', accountId: 'BETA', url: URL } },
       { message: 'z', extensions: { code: 'NO_ACCESS' } },
       { message: 'no account', extensions: { code: 'SSO_REQUIRED', url: URL } },

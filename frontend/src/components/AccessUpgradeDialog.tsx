@@ -33,8 +33,7 @@ export function AccessUpgradeDialog() {
   const anyLocked = useSelector((state: State) => !!Object.keys(state.accounts.locks || {}).length)
   const org = useSelector((state: State) =>
     prompt
-      ? state.organization.accounts[prompt]?.name ||
-        state.accounts.membership.find(m => m.account.id === prompt)?.name
+      ? state.organization.accounts[prompt]?.name || state.accounts.membership.find(m => m.account.id === prompt)?.name
       : undefined
   )
   const [busy, setBusy] = useState(false)
@@ -95,7 +94,8 @@ export function AccessUpgradeDialog() {
                 })
               : t('accessUpgrade.ssoBody', {
                   org: name,
-                  defaultValue: '{{org}} requires its own sign-in. Continue opens it; sign in there, then come back here.',
+                  defaultValue:
+                    '{{org}} requires its own sign-in. Continue opens it; sign in there, then come back here.',
                 })
             : t('accessUpgrade.stepUpBody', {
                 org: name,

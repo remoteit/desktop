@@ -66,7 +66,10 @@ describe('readJoins', () => {
       body: { primaryOf: [], joinedTo: { id: 'j9', masked_email: 'e•••@p•••.com', created_at: 'x' } },
     })
     graphql.mockResolvedValue('ERROR')
-    expect(await readJoins()).toEqual({ joined: [], joinedTo: { id: 'j9', maskedEmail: 'e•••@p•••.com', created: 'x' } })
+    expect(await readJoins()).toEqual({
+      joined: [],
+      joinedTo: { id: 'j9', maskedEmail: 'e•••@p•••.com', created: 'x' },
+    })
   })
 
   it('is nothing where Permitteer could not be read', async () => {

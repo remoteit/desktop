@@ -20,7 +20,14 @@ vi.mock('react-i18next', () => ({
   }),
 }))
 vi.mock('../store', () => ({}))
-vi.mock('../components/Container', () => ({ Container: ({ header, children }: any) => <div>{header}{children}</div> }))
+vi.mock('../components/Container', () => ({
+  Container: ({ header, children }: any) => (
+    <div>
+      {header}
+      {children}
+    </div>
+  ),
+}))
 vi.mock('../components/Title', () => ({ Title: ({ children }: any) => <span>{children}</span> }))
 vi.mock('../components/Icon', () => ({ Icon: () => null }))
 
@@ -31,7 +38,10 @@ const ACME = {
   id: 'j1',
   email: 'evan@acme.test',
   suspended: false,
-  organizations: [{ id: 'ACME', name: 'Acme' }, { id: 'KIDS', name: 'Acme Kids' }],
+  organizations: [
+    { id: 'ACME', name: 'Acme' },
+    { id: 'KIDS', name: 'Acme Kids' },
+  ],
   status: 'active',
   notifications: 'BOTH',
 }
