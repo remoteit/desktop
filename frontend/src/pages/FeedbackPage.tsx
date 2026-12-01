@@ -5,6 +5,7 @@ import { Dispatch, State } from '../store'
 import { Button, Typography, TextField } from '@mui/material'
 import { AccordionMenuItem } from '../components/AccordionMenuItem'
 import { fullVersion } from '../helpers/versionHelper'
+import browser from '../services/browser'
 import { useHistory } from 'react-router-dom'
 import { Container } from '../components/Container'
 import { Gutters } from '../components/Gutters'
@@ -25,7 +26,7 @@ export const FeedbackPage: React.FC<{}> = () => {
   }
 
   const email = () => {
-    window.location.href = encodeURI(`mailto:support@remote.it?subject=${fullVersion()} Feedback`)
+    window.location.href = encodeURI(`mailto:support@remote.it?subject=${fullVersion(browser)} Feedback`)
   }
 
   return (

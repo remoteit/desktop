@@ -4,6 +4,7 @@ import { useTranslation } from 'react-i18next'
 import { emit } from '../../services/Controller'
 import { Button } from '@mui/material'
 import { fullVersion, version as currentVersion } from '../../helpers/versionHelper'
+import browser from '../../services/browser'
 import { State, Dispatch } from '../../store'
 import { useSelector, useDispatch } from 'react-redux'
 import { ListItemSetting } from '../ListItemSetting'
@@ -88,7 +89,7 @@ export const UpdateSetting: React.FC<{ preferences: IPreferences; os?: Ios }> = 
         label={label}
         subLabel={
           <>
-            {fullVersion()} — {t('updateSetting.copyright', '© remot3.it inc.')}
+            {fullVersion(browser)} — {t('updateSetting.copyright', '© remot3.it inc.')}
           </>
         }
         icon="copyright"

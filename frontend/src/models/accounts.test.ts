@@ -8,6 +8,7 @@ const { graphQLBasicRequest, graphQLLeaveMembership, oidcSignIns } = vi.hoisted(
 vi.mock('../services/graphQL', () => ({ graphQLBasicRequest }))
 vi.mock('../services/oidc', () => ({ oidcSignIns }))
 vi.mock('../services/graphQLMutation', () => ({ graphQLLeaveMembership }))
+vi.mock('../services/browserSignIns', () => ({ syncBrowserSignIns: vi.fn() }))
 vi.mock('../selectors/devices', () => ({
   BESIDE_ROWS: ['default', 'connections'],
   deviceRows: (devices: object) => Object.keys(devices),
