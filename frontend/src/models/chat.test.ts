@@ -49,8 +49,10 @@ vi.mock('../services/chatPopout', () => ({
 // The org selector's real dependency chain (selectors/state → services/browser) is the app's;
 // the model test needs only its answer.
 vi.mock('../selectors/accounts', () => ({
-  selectActiveAccountId: (s: any) => s.accounts?.activeId || s.auth?.user?.id || '',
-  isUserAccount: (s: any) => !s.accounts?.activeId || s.accounts.activeId === s.auth?.user?.id,
+  selectChatOrgMembership: (s: any) =>
+    !s.accounts?.activeId || s.accounts.activeId === s.auth?.user?.id
+      ? undefined
+      : s.accounts.membership.find((m: any) => m.account.id === s.accounts.activeId),
 }))
 vi.mock('../store', () => ({ store: { getState: () => storeState } }))
 vi.mock('../i18n', () => ({ default: { t: (k: string) => k } }))

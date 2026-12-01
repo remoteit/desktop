@@ -21,6 +21,13 @@ export const isUserAccount = createSelector(
   (activeAccountId, userId) => activeAccountId === userId
 )
 
+/* The membership of the organization the chat works in: the active account when the user belongs to
+   it, else none (personal). The chat sends it with each turn, and its licence can give the chat. */
+export const selectChatOrgMembership = createSelector(
+  [selectActiveAccountId, getMemberships, isUserAccount],
+  (accountId, memberships, isUser) => (isUser ? undefined : memberships.find(m => m.account.id === accountId))
+)
+
 export const selectActiveUser = createSelector(
   [selectActiveAccountId, getMemberships, getUser],
   (accountId, memberships, user): IUserRef => {
