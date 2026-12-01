@@ -104,9 +104,9 @@ export const useChatMainSync = (): void => {
     checkPopoutPresence(handlers)
     return () => {
       unsubscribe()
-      // This panel unmounts ONLY when the entitlement goes away — the user's licence revoked,
-      // or the Test feature turned off (closing it merely renders null; popping out
-      // stops explicitly). A turn left streaming behind that runs on headless: the remount's
+      // This panel unmounts ONLY when the entitlement goes away — the licence revoked, the Test
+      // feature turned off, or a switch to an account where neither the user nor that organization
+      // holds it (closing it merely renders null; popping out stops explicitly). A turn left streaming behind that runs on headless: the remount's
       // resetTransient() then clears streaming/pendingConfirmation while the old request is
       // still live, so the next send orphans its AbortController and two turns' events
       // interleave — and a pending write approval is stranded with no card left to answer it.
