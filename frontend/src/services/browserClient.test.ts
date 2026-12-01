@@ -1,4 +1,4 @@
-import { describe, it, expect, vi } from 'vitest'
+import { afterEach, describe, it, expect, vi } from 'vitest'
 
 const { handoff, disable, decommission } = vi.hoisted(() => ({ handoff: vi.fn(), disable: vi.fn(), decommission: vi.fn() }))
 vi.mock('./browserGateway', () => ({ handoff }))
@@ -124,5 +124,15 @@ describe('forgetting this browser’s client', () => {
   it('a browser that never ran a client is not touched at sign-out', () => {
     localStorage.removeItem('remoteit-browser-client')
     expect(browserClientUsed()).toBe(false)
+  })
+})
+
+describe('clientOrigin', () => {
+  afterEach(() => vi.unstubAllEnvs())
+
+  it("is the build's browser client where it names one, else the client for the portal's stage", () => {
+    expect(clientOrigin()).toBe('https://client.on.local.remote.it')
+    vi.stubEnv('VITE_BROWSER_CLIENT', 'https://accountsclient-evan.on.solo.remote.it/')
+    expect(clientOrigin()).toBe('https://accountsclient-evan.on.solo.remote.it')
   })
 })
