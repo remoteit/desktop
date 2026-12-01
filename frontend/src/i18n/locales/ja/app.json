@@ -1726,6 +1726,11 @@
     "productName": "プロダクト名",
     "title": "プロダクトを作成"
   },
+  "productHeaderMenu": {
+    "codes": "コード",
+    "details": "詳細",
+    "register": "登録"
+  },
   "productOptionMenu": {
     "adminRequired": "管理者権限が必要です",
     "cannotBeUndone": "この操作は元に戻せません。",
@@ -1746,7 +1751,7 @@
   },
   "productRegistrationCodes": {
     "current": "現在",
-    "description": "コードを置き換えると、上のコマンドが更新されます。登録済みのデバイスには影響しません。",
+    "description": "コードを置き換えると、登録コマンドが更新されます。登録済みのデバイスには影響しません。",
     "endsServiceIds": "コードを取り消すと、このプロダクトのサービスIDでデバイスを登録することもできなくなります。",
     "issued": "発行",
     "previous": "以前",
@@ -1784,10 +1789,12 @@
   },
   "productServiceDetailPage": {
     "actionCannotBeUndone": "この操作は元に戻せません。",
-    "details": "詳細",
+    "failedToSaveService": "サービスの保存に失敗しました",
     "productNotFound": "プロダクトが見つかりません",
     "removeService": "サービスを削除",
     "removeServiceConfirmPrefix": "次のサービスを削除してもよろしいですか",
+    "service": "サービス",
+    "serviceConfiguration": "サービスの設定",
     "serviceMayHaveBeenRemoved": "サービスが削除された可能性があります。",
     "serviceNotFound": "サービスが見つかりません"
   },

@@ -19,7 +19,7 @@ const ProductDetailRoutes: React.FC = () => {
       <Route path="/products/:productId/transfer">
         <ProductTransferPage />
       </Route>
-      <Route path="/products/:productId/details">
+      <Route path={['/products/:productId/register', '/products/:productId/details', '/products/:productId/codes']}>
         <ProductSettingsPage />
       </Route>
       <Route path="/products/:productId/:serviceId">

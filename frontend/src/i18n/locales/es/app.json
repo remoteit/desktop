@@ -1768,6 +1768,11 @@
     "productName": "Nombre del producto",
     "title": "Crear producto"
   },
+  "productHeaderMenu": {
+    "codes": "Códigos",
+    "details": "Detalles",
+    "register": "Registrar"
+  },
   "productOptionMenu": {
     "adminRequired": "Se requieren permisos de administrador",
     "cannotBeUndone": "Esta acción no se puede deshacer.",
@@ -1788,7 +1793,7 @@
   },
   "productRegistrationCodes": {
     "current": "Actual",
-    "description": "Al reemplazar el código se actualiza el comando de arriba. Los dispositivos ya registrados no se ven afectados.",
+    "description": "Al reemplazar el código se actualiza el comando de registro. Los dispositivos ya registrados no se ven afectados.",
     "endsServiceIds": "Revocar un código también impide que los dispositivos se registren con un ID de servicio de este producto.",
     "issued": "Emitido",
     "previous": "Anterior",
@@ -1832,10 +1837,12 @@
   },
   "productServiceDetailPage": {
     "actionCannotBeUndone": "Esta acción no se puede deshacer.",
-    "details": "Detalles",
+    "failedToSaveService": "Error al guardar el servicio",
     "productNotFound": "Producto no encontrado",
     "removeService": "Quitar servicio",
     "removeServiceConfirmPrefix": "¿Seguro que deseas quitar el servicio",
+    "service": "Servicio",
+    "serviceConfiguration": "Configuración del servicio",
     "serviceMayHaveBeenRemoved": "Es posible que el servicio se haya eliminado.",
     "serviceNotFound": "Servicio no encontrado"
   },

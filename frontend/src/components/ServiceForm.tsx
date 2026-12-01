@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react'
+import React, { useState, useEffect, useRef } from 'react'
 import isEqual from 'lodash.isequal'
 import structuredClone from '@ungap/structured-clone'
 import { useTranslation } from 'react-i18next'
@@ -35,7 +35,7 @@ export type ServiceFormProps = {
   hostPort?: boolean
   actionGuttersSize?: Sizes | null
   onChange?: (form: IService) => void /// swap for URL form?
-  onSubmit: (form: IService) => void
+  onSubmit: (form: IService) => void | false | Promise<void | false>
   onCancel: () => void
 }
 
@@ -56,9 +56,12 @@ export const ServiceForm: React.FC<ServiceFormProps> = ({
   const { t } = useTranslation()
   const { ui } = useDispatch<Dispatch>()
   const applicationTypes = useSelector((state: State) => state.applicationTypes.all)
-  const saving = useSelector(
-    (state: State) => !!(state.ui.setupAddingService || (service?.id && state.ui.setupServiceBusy === service.id))
-  )
+  const [submitting, setSubmitting] = useState(false)
+  const submission = useRef(0)
+  const saving =
+    useSelector(
+      (state: State) => !!(state.ui.setupAddingService || (service?.id && state.ui.setupServiceBusy === service.id))
+    ) || submitting
   const setupAdded = useSelector((state: State) => state.ui.setupAdded)
 
   const initForm = () => {
@@ -92,6 +95,8 @@ export const ServiceForm: React.FC<ServiceFormProps> = ({
   disabled = disabled || saving
 
   useEffect(() => {
+    submission.current++
+    setSubmitting(false)
     const newForm = initForm()
     setForm(newForm)
     setUrlField(newForm)
@@ -107,15 +112,26 @@ export const ServiceForm: React.FC<ServiceFormProps> = ({
 
   return (
     <form
-      onSubmit={event => {
+      onSubmit={async event => {
         event.preventDefault()
         const newForm = {
           ...structuredClone(form),
           port: form.port || 1,
           name: form.name || serviceNameValidation(appType.name).value,
         }
-        onSubmit(newForm)
+        const savedForm = defaultForm
+        const current = ++submission.current
         setDefaultForm(newForm)
+        setSubmitting(true)
+        let saved: void | false = false
+        try {
+          saved = await onSubmit(newForm)
+        } finally {
+          if (submission.current === current) {
+            setSubmitting(false)
+            if (saved === false) setDefaultForm(savedForm)
+          }
+        }
       }}
     >
       <AccordionMenuItem gutters subtitle={t('serviceForm.serviceSetup', 'Service Setup')} defaultExpanded>
@@ -395,6 +411,7 @@ export const fieldSx = (theme: Theme) => ({
   '& > span.MuiTypography-root': {
     width: `calc(50% - ${spacing.lg}px)`,
     marginLeft: `${spacing.lg}px`,
+    overflowWrap: 'anywhere',
   },
   [theme.breakpoints.down('sm')]: {
     flexDirection: 'column',

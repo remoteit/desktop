@@ -141,7 +141,7 @@ export const ProductRegistrationCodes: React.FC<Props> = ({ product }) => {
       <Typography variant="body2" color="textSecondary" gutterBottom>
         {t(
           'productRegistrationCodes.description',
-          "Replacing the code updates the command above. Devices already registered aren't affected."
+          "Replacing the code updates the registration command. Devices already registered aren't affected."
         )}
       </Typography>
       <List dense disablePadding>

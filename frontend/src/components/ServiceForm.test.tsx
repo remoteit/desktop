@@ -29,21 +29,21 @@ const theme = createTheme(jssTheme(false))
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true })
 
+let root: Root
+let container: HTMLDivElement
+
+beforeEach(() => {
+  container = document.createElement('div')
+  document.body.appendChild(container)
+  root = createRoot(container)
+})
+
+afterEach(() => {
+  act(() => root.unmount())
+  container.remove()
+})
+
 describe('ServiceForm for a web service', () => {
-  let root: Root
-  let container: HTMLDivElement
-
-  beforeEach(() => {
-    container = document.createElement('div')
-    document.body.appendChild(container)
-    root = createRoot(container)
-  })
-
-  afterEach(() => {
-    act(() => root.unmount())
-    container.remove()
-  })
-
   const labels = (hostPort?: boolean) => {
     act(() =>
       root.render(
@@ -71,5 +71,64 @@ describe('ServiceForm for a web service', () => {
   it('asks for a host and port instead when the target cannot keep a URL path', () => {
     expect(labels(true)).toEqual(expect.arrayContaining(['Service Host', 'Service Port']))
     expect(labels(true)).not.toContain('Service URL')
+  })
+})
+
+describe('ServiceForm saving', () => {
+  const service = {
+    id: 's1',
+    name: 'Web',
+    typeID: 8,
+    type: 'HTTPS',
+    host: '10.0.0.1',
+    port: 443,
+    enabled: true,
+    attributes: {},
+  } as unknown as IService
+
+  const submitHost = async (onSubmit: () => Promise<void | false>) => {
+    act(() =>
+      root.render(
+        <ThemeProvider theme={theme}>
+          <ServiceForm
+            service={service}
+            compact
+            editable
+            hostPort
+            thisDevice={false}
+            onSubmit={onSubmit}
+            onCancel={vi.fn()}
+          />
+        </ThemeProvider>
+      )
+    )
+    const host = [...container.querySelectorAll('input')].find(input => input.value === '10.0.0.1')!
+    const setValue = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!
+    act(() => {
+      setValue.call(host, '10.0.0.2')
+      host.dispatchEvent(new Event('input', { bubbles: true }))
+    })
+    await act(async () => {
+      container.querySelector('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }))
+    })
+    return container.querySelector<HTMLButtonElement>('button[type="submit"]')!
+  }
+
+  it('says Saving while the save runs', async () => {
+    const button = await submitHost(() => new Promise(() => {}))
+    expect(button.textContent).toBe('Saving')
+    expect(button.disabled).toBe(true)
+  })
+
+  it('offers Save again when the save fails', async () => {
+    const button = await submitHost(async () => false)
+    expect(button.textContent).toBe('Save')
+    expect(button.disabled).toBe(false)
+  })
+
+  it('shows Saved once it succeeds', async () => {
+    const button = await submitHost(async () => {})
+    expect(button.textContent).toBe('Saved')
+    expect(button.disabled).toBe(true)
   })
 })

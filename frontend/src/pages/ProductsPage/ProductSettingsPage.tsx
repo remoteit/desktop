@@ -1,5 +1,5 @@
 import React, { useEffect, useRef } from 'react'
-import { useParams } from 'react-router-dom'
+import { useParams, Switch, Route } from 'react-router-dom'
 import { useSelector } from 'react-redux'
 import { Typography } from '@mui/material'
 import { CopyCodeBlock } from '../../components/CopyCodeBlock'
@@ -49,33 +49,34 @@ export const ProductSettingsPage: React.FC = () => {
 
   return (
     <ProductHeaderMenu product={product}>
-      <Gutters>
-        {product.registrationCode && (
-          <>
-            <Typography variant="subtitle2" color="textSecondary" gutterBottom>
-              {registrationCommand ? 'Registration Command' : 'Registration Code'}
-            </Typography>
-            <Typography variant="body2" color="textSecondary" gutterBottom sx={{ marginBottom: 2 }}>
-              {registrationCommand
-                ? 'Use this command to register devices with this product configuration:'
-                : 'Use this registration code to register devices with this product configuration:'}
-            </Typography>
-            <CopyCodeBlock
-              value={registrationCommand || product.registrationCode}
-              code={registrationCommand ? product.registrationCode : undefined}
-            />
-          </>
-        )}
-
-        {!!product.registrationCodes?.length && <ProductRegistrationCodes product={product} />}
-      </Gutters>
-      <ProductRevokedCodes product={product} />
-      <Gutters>
-        <Typography variant="subtitle2" color="textSecondary" gutterBottom sx={{ marginTop: 3 }}>
-          Details
-        </Typography>
-        <DataDisplay product={product} attributes={productDetailAttributes} />
-      </Gutters>
+      <Switch>
+        <Route path="/products/:productId/details">
+          <Gutters>
+            <DataDisplay product={product} attributes={productDetailAttributes} />
+          </Gutters>
+        </Route>
+        <Route path="/products/:productId/codes">
+          <Gutters>{!!product.registrationCodes?.length && <ProductRegistrationCodes product={product} />}</Gutters>
+          <ProductRevokedCodes product={product} />
+        </Route>
+        <Route>
+          <Gutters>
+            {product.registrationCode && (
+              <>
+                <Typography variant="body2" color="textSecondary" gutterBottom sx={{ marginBottom: 2 }}>
+                  {registrationCommand
+                    ? 'Use this command to register devices with this product configuration:'
+                    : 'Use this registration code to register devices with this product configuration:'}
+                </Typography>
+                <CopyCodeBlock
+                  value={registrationCommand || product.registrationCode}
+                  code={registrationCommand ? product.registrationCode : undefined}
+                />
+              </>
+            )}
+          </Gutters>
+        </Route>
+      </Switch>
     </ProductHeaderMenu>
   )
 }

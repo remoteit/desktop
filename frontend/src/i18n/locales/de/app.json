@@ -1747,6 +1747,11 @@
     "productName": "Produktname",
     "title": "Produkt erstellen"
   },
+  "productHeaderMenu": {
+    "codes": "Codes",
+    "details": "Details",
+    "register": "Registrieren"
+  },
   "productOptionMenu": {
     "adminRequired": "Administratorrechte erforderlich",
     "cannotBeUndone": "Diese Aktion kann nicht rückgängig gemacht werden.",
@@ -1767,7 +1772,7 @@
   },
   "productRegistrationCodes": {
     "current": "Aktuell",
-    "description": "Durch das Ersetzen des Codes wird der Befehl oben aktualisiert. Bereits registrierte Geräte sind nicht betroffen.",
+    "description": "Durch das Ersetzen des Codes wird der Registrierungsbefehl aktualisiert. Bereits registrierte Geräte sind nicht betroffen.",
     "endsServiceIds": "Das Widerrufen eines Codes verhindert außerdem, dass sich Geräte mit einer Dienst-ID dieses Produkts registrieren.",
     "issued": "Ausgegeben",
     "previous": "Vorheriger",
@@ -1808,10 +1813,12 @@
   },
   "productServiceDetailPage": {
     "actionCannotBeUndone": "Diese Aktion kann nicht rückgängig gemacht werden.",
-    "details": "Details",
+    "failedToSaveService": "Dienst konnte nicht gespeichert werden",
     "productNotFound": "Produkt nicht gefunden",
     "removeService": "Dienst entfernen",
     "removeServiceConfirmPrefix": "Möchten Sie den Dienst wirklich entfernen",
+    "service": "Dienst",
+    "serviceConfiguration": "Dienstkonfiguration",
     "serviceMayHaveBeenRemoved": "Der Dienst wurde möglicherweise entfernt.",
     "serviceNotFound": "Dienst nicht gefunden"
   },

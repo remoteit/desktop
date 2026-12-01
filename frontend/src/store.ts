@@ -31,6 +31,14 @@ const chatTransform = createTransform(
   { whitelist: ['chat'] }
 )
 
+// A service edit's in-flight mark that survived a reload would never be cleared, leaving the service locked for good.
+const productsTransform = createTransform(
+  (inbound: State['products']) =>
+    Object.fromEntries(Object.entries(inbound).map(([id, model]) => [id, { ...model, updating: undefined }])),
+  (outbound: State['products']) => outbound,
+  { whitelist: ['products'] }
+)
+
 // The chat popout is a SECOND full app instance on the same 'app' storage key. redux-persist
 // with whitelist:[] does NOT disable writes — it still persists its _persist metadata (and an
 // otherwise-empty state) to that shared key, clobbering the main window's cached accounts,
@@ -51,7 +59,7 @@ const persistConfig: PersistConfig<RootModel> = {
   storage: persistsState ? localForage : noopStorage,
   whitelist: [...PERSISTED_MODELS],
   throttle: 1000,
-  transforms: [DateTransform, chatTransform],
+  transforms: [DateTransform, chatTransform, productsTransform],
 }
 
 export const store = init<RootModel>({

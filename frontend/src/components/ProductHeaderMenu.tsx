@@ -1,6 +1,9 @@
 import React from 'react'
+import { useTranslation } from 'react-i18next'
 import { Typography } from '@mui/material'
 import { IDeviceProduct } from '../models/products'
+import { ListItemLocation } from './ListItemLocation'
+import { ListHorizontal } from './ListHorizontal'
 import { Container } from './Container'
 import { LoadingMessage } from './LoadingMessage'
 import { Title } from './Title'
@@ -14,12 +17,16 @@ type Props = {
 }
 
 export const ProductHeaderMenu: React.FC<Props> = ({ product, header, children }) => {
+  const { t } = useTranslation()
+
   if (!product) return <LoadingMessage />
+
+  const path = `/products/${product.id}`
 
   return (
     <Container
       gutterBottom
-      bodyProps={{ verticalOverflow: true, gutterTop: true }}
+      bodyProps={{ verticalOverflow: true }}
       header={
         <>
           <Typography variant="h1" sx={{ alignItems: 'center' }}>
@@ -31,6 +38,31 @@ export const ProductHeaderMenu: React.FC<Props> = ({ product, header, children }
               {product.platform?.name || `Platform ${product.platform?.id}`}
             </Typography>
           </Gutters>
+          <ListHorizontal dense>
+            <ListItemLocation
+              title={t('productHeaderMenu.register', 'Register')}
+              icon="plus"
+              iconColor="grayDarker"
+              to={`${path}/register`}
+              match={[path, `${path}/register`]}
+              exactMatch
+              dense
+            />
+            <ListItemLocation
+              title={t('productHeaderMenu.details', 'Details')}
+              icon="info-circle"
+              iconColor="grayDarker"
+              to={`${path}/details`}
+              dense
+            />
+            <ListItemLocation
+              title={t('productHeaderMenu.codes', 'Codes')}
+              icon="key"
+              iconColor="grayDarker"
+              to={`${path}/codes`}
+              dense
+            />
+          </ListHorizontal>
           {header}
         </>
       }

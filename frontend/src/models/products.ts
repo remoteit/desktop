@@ -27,6 +27,21 @@ export interface IProductService {
   enabled: boolean
 }
 
+export function productServiceInput(form: IService): ProductServiceInput {
+  return {
+    name: (form.name || '').trim(),
+    type: String(form.typeID),
+    host: form.host,
+    port: form.port || 1,
+    enabled: !!form.enabled,
+  }
+}
+
+async function removeProductService(id: string) {
+  const response = await graphQLRemoveDeviceProductService(id)
+  return response !== 'ERROR' && !!response?.data?.data?.removeDeviceProductService
+}
+
 export interface IDeviceProductCode {
   code: string
   created: string
@@ -53,6 +68,8 @@ export type ProductsState = {
   fetching: boolean
   all: IDeviceProduct[]
   selected: string[]
+  replaced?: ILookup<string>
+  updating?: string[]
 }
 
 export const defaultState: ProductsState = {
@@ -60,6 +77,13 @@ export const defaultState: ProductsState = {
   fetching: false,
   all: [],
   selected: [],
+}
+
+// An edit gives a service a new id, so the old id, still named by earlier history entries, leads to its latest copy.
+export function replacementOf(model: ProductsState, serviceId: string): string | undefined {
+  let id = model.replaced?.[serviceId]
+  while (id && model.replaced?.[id]) id = model.replaced[id]
+  return id
 }
 
 type ProductsAccountState = {
@@ -70,6 +94,11 @@ type ProductsAccountState = {
 // so a read that started before a rotation or revocation cannot land after it and put the old codes back.
 const codeRefreshes = new Map<string, number>()
 let codeRefreshCount = 0
+
+// A product read in flight while one of its services is edited can carry the replaced service back into the store, where
+// editing it again would add a duplicate; fetchSingle stores no read that an edit overlapped.
+const serviceEdits = new Map<string, number>()
+const markServiceEdit = (key: string) => serviceEdits.set(key, (serviceEdits.get(key) || 0) + 1)
 
 const defaultAccountState: ProductsAccountState = {
   default: { ...defaultState },
@@ -105,22 +134,18 @@ export default createModel<RootModel>()({
       }
     },
 
-    async fetchSingle(id: string, state) {
-      const accountId = selectActiveAccountId(state)
+    async fetchSingle(params: string | { id: string; accountId?: string }, state) {
+      const { id, accountId: owner } = typeof params === 'string' ? { id: params, accountId: undefined } : params
+      const accountId = owner || selectActiveAccountId(state)
+      const key = `${accountId}:${id}`
+      const edits = serviceEdits.get(key)
       dispatch.products.set({ fetching: true, accountId })
       const response = await graphQLDeviceProduct(id, accountId)
       if (response !== 'ERROR') {
         const items = response?.data?.data?.login?.account?.deviceProducts?.items || []
         const product = items[0]
         if (product) {
-          const productModel = getProductModel(state, accountId)
-          const exists = productModel.all.some(p => p.id === id)
-          dispatch.products.set({
-            all: exists
-              ? productModel.all.map(p => (p.id === id ? product : p))
-              : [...productModel.all, product],
-            accountId,
-          })
+          if (serviceEdits.get(key) === edits) dispatch.products.putProduct({ accountId, product })
           dispatch.products.set({ fetching: false, accountId })
           return product
         }
@@ -258,15 +283,7 @@ export default createModel<RootModel>()({
       const response = await graphQLAddDeviceProductService(productId, input)
       if (response !== 'ERROR') {
         const newService = response?.data?.data?.addDeviceProductService
-        if (newService) {
-          const productModel = getProductModel(state, accountId)
-          dispatch.products.set({
-            all: productModel.all.map(p =>
-              p.id === productId ? { ...p, services: [...p.services, newService] } : p
-            ),
-            accountId,
-          })
-        }
+        if (newService) dispatch.products.insertService({ accountId, productId, service: newService })
         return newService
       }
       return null
@@ -316,17 +333,51 @@ export default createModel<RootModel>()({
       return null
     },
 
-    async removeService({ productId, serviceId }: { productId: string; serviceId: string }, state) {
+    // graphql has no edit for a product's service, so the changed one is added before the old one is removed. A removal
+    // that seems to fail may still have gone through, so the added one is only taken back out while the old one remains.
+    async updateService(
+      { productId, serviceId, input }: { productId: string; serviceId: string; input: ProductServiceInput },
+      state
+    ) {
       const accountId = selectActiveAccountId(state)
-      const response = await graphQLRemoveDeviceProductService(serviceId)
-      if (response !== 'ERROR') {
-        const productModel = getProductModel(state, accountId)
-        dispatch.products.set({
-          all: productModel.all.map(p =>
-            p.id === productId ? { ...p, services: p.services.filter(s => s.id !== serviceId) } : p
-          ),
-          accountId,
-        })
+      if (getProductModel(state, accountId).updating?.includes(serviceId)) return null
+      const key = `${accountId}:${productId}`
+      dispatch.products.setUpdating({ accountId, serviceId, updating: true })
+      markServiceEdit(key)
+      try {
+        const added = await graphQLAddDeviceProductService(productId, input)
+        const service: IProductService | undefined =
+          added === 'ERROR' ? undefined : added?.data?.data?.addDeviceProductService
+        if (!service) return null
+        if (await removeProductService(serviceId)) {
+          dispatch.products.replaceService({ accountId, productId, serviceId, service })
+          return service
+        }
+        const product: IDeviceProduct | null = await dispatch.products.fetchSingle({ id: productId, accountId })
+        if (!product) {
+          dispatch.products.insertService({ accountId, productId, service })
+          return null
+        }
+        if (!product.services.some(s => s.id === serviceId)) {
+          dispatch.products.replaceService({ accountId, productId, serviceId, service })
+          return service
+        }
+        await dispatch.products.removeService({ productId, serviceId: service.id, accountId })
+        return null
+      } finally {
+        markServiceEdit(key)
+        dispatch.products.setUpdating({ accountId, serviceId, updating: false })
+      }
+    },
+
+    async removeService(
+      { productId, serviceId, accountId: owner }: { productId: string; serviceId: string; accountId?: string },
+      state
+    ) {
+      const accountId = owner || selectActiveAccountId(state)
+      if (getProductModel(state, accountId).updating?.includes(serviceId)) return false
+      if (await removeProductService(serviceId)) {
+        dispatch.products.dropService({ accountId, productId, serviceId })
         return true
       }
       return false
@@ -382,6 +433,88 @@ export default createModel<RootModel>()({
     rootSet(state: ProductsAccountState, params: ProductsAccountState) {
       Object.keys(params).forEach(key => (state[key] = params[key]))
       return state
+    },
+    setUpdating(
+      state: ProductsAccountState,
+      { accountId, serviceId, updating }: { accountId: string; serviceId: string; updating: boolean }
+    ) {
+      const model = state[accountId]
+      if (!model) return state
+      const others = (model.updating || []).filter(id => id !== serviceId)
+      return { ...state, [accountId]: { ...model, updating: updating ? [...others, serviceId] : others } }
+    },
+    putProduct(state: ProductsAccountState, { accountId, product }: { accountId: string; product: IDeviceProduct }) {
+      const model = state[accountId]
+      if (!model) return state
+      const exists = model.all.some(p => p.id === product.id)
+      return {
+        ...state,
+        [accountId]: {
+          ...model,
+          all: exists ? model.all.map(p => (p.id === product.id ? product : p)) : [...model.all, product],
+        },
+      }
+    },
+    insertService(
+      state: ProductsAccountState,
+      { accountId, productId, service }: { accountId: string; productId: string; service: IProductService }
+    ) {
+      const model = state[accountId]
+      if (!model) return state
+      return {
+        ...state,
+        [accountId]: {
+          ...model,
+          all: model.all.map(p =>
+            p.id === productId ? { ...p, services: [...p.services.filter(s => s.id !== service.id), service] } : p
+          ),
+        },
+      }
+    },
+    dropService(
+      state: ProductsAccountState,
+      { accountId, productId, serviceId }: { accountId: string; productId: string; serviceId: string }
+    ) {
+      const model = state[accountId]
+      if (!model) return state
+      return {
+        ...state,
+        [accountId]: {
+          ...model,
+          all: model.all.map(p =>
+            p.id === productId ? { ...p, services: p.services.filter(s => s.id !== serviceId) } : p
+          ),
+        },
+      }
+    },
+    replaceService(
+      state: ProductsAccountState,
+      {
+        accountId,
+        productId,
+        serviceId,
+        service,
+      }: { accountId: string; productId: string; serviceId: string; service: IProductService }
+    ) {
+      const model = state[accountId]
+      if (!model) return state
+      return {
+        ...state,
+        [accountId]: {
+          ...model,
+          replaced: { ...model.replaced, [serviceId]: service.id },
+          all: model.all.map(p => {
+            if (p.id !== productId) return p
+            const services = p.services.filter(s => s.id !== service.id)
+            return {
+              ...p,
+              services: services.some(s => s.id === serviceId)
+                ? services.map(s => (s.id === serviceId ? service : s))
+                : [...services, service],
+            }
+          }),
+        },
+      }
     },
     mergeCodes(
       state: ProductsAccountState,
