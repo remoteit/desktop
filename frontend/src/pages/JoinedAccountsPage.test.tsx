@@ -128,4 +128,20 @@ describe('JoinedAccountsPage', () => {
     expect(dispatch.accounts.fetch).toHaveBeenCalledTimes(1)
     expect(dispatch.organization.fetch).toHaveBeenCalledTimes(1)
   })
+
+  it('reads the organizations only once the memberships are in, so a newly reached one is asked for', async () => {
+    const order: string[] = []
+    let landed: () => void = () => {}
+    dispatch.accounts.fetch.mockImplementation(
+      () => new Promise<void>(resolve => (landed = () => (order.push('memberships'), resolve())))
+    )
+    dispatch.organization.fetch.mockImplementation(() => order.push('organizations'))
+    joins.readJoins.mockResolvedValue({ joined: [], joinedTo: null })
+    await render()
+    joins.readJoins.mockResolvedValue({ joined: [ACME], joinedTo: null })
+    await act(async () => window.dispatchEvent(new Event('focus')))
+    expect(dispatch.organization.fetch).not.toHaveBeenCalled()
+    await act(async () => landed())
+    expect(order).toEqual(['memberships', 'organizations'])
+  })
 })

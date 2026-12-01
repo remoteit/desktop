@@ -201,4 +201,21 @@ describe('cloudController — a share ended', () => {
 
     expect(cleanupFor).toHaveBeenCalledWith({ ids: ['MAC'], accountIds: ['org-a'] })
   })
+
+  it('and a share made reads the device into each account it was made with, not the one being looked at', () => {
+    cloudController.update({
+      type: 'DEVICE_SHARE',
+      action: 'add',
+      authUserId: 'me',
+      actor: { id: 'owner' },
+      timestamp: 14,
+      users: [{ id: 'org-a' }, { id: 'org-b' }],
+      target: [{ id: 'MAC', deviceId: 'MAC', typeID: 35, accountId: 'owner' }],
+    } as unknown as ICloudEvent)
+
+    expect(fetchSingleFull.mock.calls.map(([call]) => call)).toEqual([
+      { id: 'MAC', newDevice: true, accountId: 'org-a' },
+      { id: 'MAC', newDevice: true, accountId: 'org-b' },
+    ])
+  })
 })

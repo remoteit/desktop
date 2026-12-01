@@ -340,7 +340,7 @@ export default createModel<RootModel>()({
         connection.error = { message: 'An error occurred connecting. Please ensure that the device is online.' }
         setConnection(connection)
         dispatch.ui.clearAutoLaunch(connection.id)
-        if (connection.deviceID) dispatch.devices.fetchSingleFull({ id: connection.deviceID })
+        if (connection.deviceID) dispatch.devices.fetchSingleFull({ id: connection.deviceID, accountId: connection.accountId })
       } else {
         const data = result?.data?.data?.connect
         console.log('PROXY CONNECTED', data)
@@ -408,7 +408,7 @@ export default createModel<RootModel>()({
           error: { message: reason || 'Persistent connection update failed. Please contact support.' },
           updating: false,
         })
-        dispatch.devices.fetchSingleFull({ id: connection.id, isService: true })
+        dispatch.devices.fetchSingleFull({ id: connection.id, isService: true, accountId: connection.accountId })
         return
       }
 

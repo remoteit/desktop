@@ -118,7 +118,7 @@ export default createModel<RootModel>()({
         const fileId = result === NOT_ENABLED ? await dispatch.files.uploadForm({ form, accountId }) : result.fileId
         console.log('UPLOADED FILE', { name: form.name, direct: result !== NOT_ENABLED, fileId })
         if (!fileId) return ''
-        await dispatch.files.fetchSingle({ fileId })
+        await dispatch.files.fetchSingle({ fileId, accountId })
         return fileId
       } catch (error) {
         const uploadError = error instanceof UploadError ? error : undefined
@@ -187,8 +187,10 @@ export default createModel<RootModel>()({
 
       await dispatch.files.fetch()
     },
-    async updateMetadata(params: { fileId: string; name?: string; shortDesc?: string }) {
+    async updateMetadata(params: { fileId: string; name?: string; shortDesc?: string }, state) {
       console.log('UPDATE FILE METADATA', params)
+      // The account the file is in: another may be active by the time the answer comes back.
+      const accountId = selectActiveAccountId(state)
 
       const result = await graphQLModifyFile(params)
       if (result === 'ERROR') {
@@ -196,7 +198,7 @@ export default createModel<RootModel>()({
         return false
       }
 
-      await dispatch.files.fetchSingle({ fileId: params.fileId })
+      await dispatch.files.fetchSingle({ fileId: params.fileId, accountId })
       return true
     },
     async setFile({ accountId, file }: { accountId: string; file: IFile }, state) {

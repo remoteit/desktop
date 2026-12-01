@@ -52,8 +52,9 @@ export const JoinedAccountsPage: React.FC = () => {
     const now = reachOf(found)
     const before = reached.current
     reached.current = now
+    // Organizations second: their read asks for the accounts the memberships name, so the new ones must be in first.
     if (before !== undefined && before !== now) {
-      void accounts.fetch()
+      await accounts.fetch()
       void organization.fetch()
     }
   }, [])

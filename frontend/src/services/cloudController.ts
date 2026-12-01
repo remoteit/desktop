@@ -569,10 +569,13 @@ ${await productFullEventFields()}
         }
 
         // device shared or updated with me or my org
+        // — read into each of those accounts here, not whichever is being looked at
         else if (accountTo && ['add', 'update'].includes(event.action)) {
           event.target.forEach(target => {
             if (target.typeID === DEVICE_TYPE)
-              dispatch.devices.fetchSingleFull({ id: target.deviceId, newDevice: event.action === 'add' })
+              accountsTo.forEach(accountId =>
+                dispatch.devices.fetchSingleFull({ id: target.deviceId, newDevice: event.action === 'add', accountId })
+              )
           })
         }
         break

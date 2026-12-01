@@ -48,7 +48,7 @@ beforeEach(() => {
 })
 
 describe('files.upload', () => {
-  it('uploads directly with the form and the active account, then reads the file', async () => {
+  it('uploads directly with the form and the active account, then reads the file in that account', async () => {
     directUpload.mockResolvedValue({ fileId: 'f1' })
     expect(await effects().upload(form, {})).toBe('f1')
     expect(directUpload.mock.calls[0][0]).toEqual({
@@ -60,7 +60,7 @@ describe('files.upload', () => {
       arguments: form.argumentDefinitions,
     })
     expect(postFile).not.toHaveBeenCalled()
-    expect(dispatch.files.fetchSingle).toHaveBeenCalledWith({ fileId: 'f1' })
+    expect(dispatch.files.fetchSingle).toHaveBeenCalledWith({ fileId: 'f1', accountId: 'acct' })
     expect(dispatch.ui.set).toHaveBeenLastCalledWith({ fileUpload: undefined })
   })
 
@@ -96,7 +96,7 @@ describe('files.upload', () => {
       },
       '/file/upload'
     )
-    expect(dispatch.files.fetchSingle).toHaveBeenCalledWith({ fileId: 'f2' })
+    expect(dispatch.files.fetchSingle).toHaveBeenCalledWith({ fileId: 'f2', accountId: 'acct' })
   })
 
   it("shows the server's refusal", async () => {
