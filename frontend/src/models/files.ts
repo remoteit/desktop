@@ -176,8 +176,10 @@ export default createModel<RootModel>()({
         return
       }
     },
-    async delete(fileId: string) {
+    async delete(fileId: string, state) {
       console.log('DELETE FILE', fileId)
+      // The account the file is in: another may be active by the time the answer comes back.
+      const accountId = selectActiveAccountId(state)
 
       const result = await graphQLDeleteFile(fileId)
       if (result === 'ERROR') {
@@ -185,7 +187,7 @@ export default createModel<RootModel>()({
         return
       }
 
-      await dispatch.files.fetch()
+      await dispatch.files.fetch(accountId)
     },
     async updateMetadata(params: { fileId: string; name?: string; shortDesc?: string }, state) {
       console.log('UPDATE FILE METADATA', params)

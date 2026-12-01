@@ -56,8 +56,10 @@ export function saveLaunchTokens(serviceId: string | undefined, tokens: ILookup<
   store.dispatch.user.setAttribute({ launch: { ...launch, [serviceId]: { ...launch[serviceId], ...kept } } })
 }
 
+/** The connection an event is about: its service, or the session it names — only when it names one, or every connection
+ *  that has no session yet would match an event that has none. */
 export function findLocalConnection(state: State, id: string, sessionId: string | undefined) {
-  return state.connections.all.find(c => c.id === id || c.sessionId === sessionId)
+  return state.connections.all.find(c => c.id === id || (!!sessionId && c.sessionId === sessionId))
 }
 
 export function newConnection(service?: IService | null): IConnection {

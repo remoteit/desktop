@@ -14,7 +14,7 @@ vi.mock('../selectors/connections', () => ({}))
 vi.mock('../selectors/accounts', () => ({ selectActiveUser: () => ({ id: 'user-1', email: 'user@example.com' }) }))
 vi.mock('../selectors/devices', () => ({ getAllDevices: vi.fn(), selectById: () => [] }))
 
-import { newConnection, getRoute } from './connectionHelper'
+import { newConnection, getRoute, findLocalConnection } from './connectionHelper'
 
 const service = (route?: IRouteType): IService => ({
   ...DEFAULT_SERVICE,
@@ -52,5 +52,22 @@ describe('newConnection route defaults', () => {
     browser.hasBackend = false
     expect(getRoute(newConnection(service()))).toBe('public')
     expect(getRoute(newConnection(service('p2p')))).toBe('public')
+  })
+})
+
+describe('findLocalConnection', () => {
+  const all = [
+    { id: 'svc-a', sessionId: undefined },
+    { id: 'svc-b', sessionId: 's-1' },
+  ] as unknown as IConnection[]
+  const at = { connections: { all } } as any
+
+  it('finds the service, or the session the event names', () => {
+    expect(findLocalConnection(at, 'svc-a', undefined)?.id).toBe('svc-a')
+    expect(findLocalConnection(at, 'other', 's-1')?.id).toBe('svc-b')
+  })
+
+  it('never matches a connection with no session to an event that names none', () => {
+    expect(findLocalConnection(at, 'svc-c', undefined)).toBeUndefined()
   })
 })

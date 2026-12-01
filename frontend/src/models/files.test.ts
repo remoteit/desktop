@@ -15,7 +15,8 @@ const { directUpload, postFile, UploadError, NOT_ENABLED, CANCELLED } = vi.hoist
 vi.mock('../services/directUpload', () => ({ directUpload, UploadError, NOT_ENABLED, CANCELLED }))
 vi.mock('../services/post', () => ({ postFile }))
 vi.mock('../services/graphQLRequest', () => ({ graphQLFiles: vi.fn() }))
-vi.mock('../services/graphQLMutation', () => ({ graphQLDeleteFile: vi.fn(), graphQLModifyFile: vi.fn() }))
+const { graphQLDeleteFile } = vi.hoisted(() => ({ graphQLDeleteFile: vi.fn() }))
+vi.mock('../services/graphQLMutation', () => ({ graphQLDeleteFile, graphQLModifyFile: vi.fn() }))
 vi.mock('../services/get', () => ({ get: vi.fn() }))
 vi.mock('../services/fileStorage', () => ({ fetchFileSizes: vi.fn() }))
 vi.mock('../selectors/accounts', () => ({ selectActiveAccountId: () => 'acct' }))
@@ -131,5 +132,15 @@ describe('what each file stores', () => {
     expect(next.all.acct).toEqual([{ id: 'F1', storedSize: 5 }, { id: 'F2', storedSize: 7 }])
     expect(next.all.other).toEqual([{ id: 'F1' }])
     expect((files as any).reducers.setSizes({ all: {} }, { accountId: 'acct', sizes: { F1: 5 } }).all).toEqual({})
+  })
+})
+
+describe('files.delete', () => {
+  it('reads the files again in the account the file was deleted from', async () => {
+    dispatch = { ui: { set: vi.fn() }, files: { fetch: vi.fn() } }
+    graphQLDeleteFile.mockResolvedValue({ data: {} })
+    await effects().delete('f9', {})
+    expect(graphQLDeleteFile).toHaveBeenCalledWith('f9')
+    expect(dispatch.files.fetch).toHaveBeenCalledWith('acct')
   })
 })
