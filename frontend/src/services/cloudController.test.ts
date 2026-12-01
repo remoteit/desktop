@@ -1,8 +1,9 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { DEFAULT_CONNECTION } from '@common/constants'
 
-const { setConnection, setSession, selectById, fetchSingleFull, fetchDevices, setDevice, sortByState, state } =
+const { setConnection, setSession, selectById, fetchSingleFull, fetchDevices, setDevice, sortByState, cleanupFor, state } =
   vi.hoisted(() => ({
+    cleanupFor: vi.fn(),
     setConnection: vi.fn(),
     setSession: vi.fn(),
     selectById: vi.fn(),
@@ -24,7 +25,7 @@ vi.mock('../store', () => ({
     getState: () => state.current,
     dispatch: {
       sessions: { setSession, removeSession: vi.fn() },
-      devices: { fetchSingleFull, fetchDevices, sortByState },
+      devices: { fetchSingleFull, fetchDevices, sortByState, cleanupFor },
       accounts: { setDevice },
     },
   },
@@ -178,5 +179,26 @@ describe('cloudController — every account copy of a device', () => {
 
     expect(fetchDevices).toHaveBeenCalledWith({ ids: ['MAC'], accountId: 'me' })
     expect(fetchDevices).toHaveBeenCalledWith({ ids: ['MAC', 'PI'], accountId: 'org' })
+  })
+})
+
+describe('cloudController — a share ended', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    state.current = { accountIds: ['me', 'org-a', 'org-b'] }
+  })
+
+  it('takes the device from the accounts the share was with, here, and no others', () => {
+    cloudController.update({
+      type: 'DEVICE_SHARE',
+      action: 'remove',
+      authUserId: 'me',
+      actor: { id: 'owner' },
+      timestamp: 13,
+      users: [{ id: 'org-a' }, { id: 'someone-elsewhere' }],
+      target: [{ id: 'MAC', deviceId: 'MAC', typeID: 35, accountId: 'owner' }],
+    } as unknown as ICloudEvent)
+
+    expect(cleanupFor).toHaveBeenCalledWith({ ids: ['MAC'], accountIds: ['org-a'] })
   })
 })

@@ -1138,6 +1138,14 @@ export default createModel<RootModel>()({
       await dispatch.connections.fetch()
     },
 
+    /** A device gone from these accounts only (a share ended): out of their lists, and gone from here — connections,
+     *  networks — only when no other account here still has it. */
+    async cleanupFor({ ids, accountIds }: { ids: string[]; accountIds: string[] }) {
+      for (const id of ids) {
+        if (!(await dispatch.accounts.removeDeviceFrom({ id, accountIds }))) await dispatch.devices.cleanup([id])
+      }
+    },
+
     async cleanupService(serviceId: string) {
       await dispatch.devices.removeService(serviceId)
       await dispatch.connections.clear(serviceId)

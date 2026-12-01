@@ -584,7 +584,7 @@ export async function graphQLFetchGuests(accountId: string) {
 }
 
 export async function graphQLFetchSessions(ids: string[]) {
-  return await graphQLBasicRequest(
+  return await graphQLPartialRequest(
     ` query Sessions {
         login {
           ${ids

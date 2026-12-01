@@ -558,13 +558,14 @@ ${await productFullEventFields()}
 
         const state = store.getState()
         const accountIds = getAccountIds(state)
-        const accountTo = event.users.find(u => accountIds.includes(u.id))
+        const accountsTo = event.users.map(u => u.id).filter(id => accountIds.includes(id))
+        const accountTo = accountsTo.length > 0
 
-        // device unshared from me or my org
+        // device unshared from me or my org: out of those accounts' lists alone — whoever else here has it (its owner,
+        // another organization it is shared with) keeps it, and its connections; gone from here only when no one does
         if (accountTo && event.action === 'remove') {
-          event.target.forEach(target => {
-            if (target.typeID === DEVICE_TYPE) dispatch.devices.cleanup([target.id])
-          })
+          const ids = event.target.filter(target => target.typeID === DEVICE_TYPE).map(target => target.id)
+          if (ids.length) dispatch.devices.cleanupFor({ ids, accountIds: accountsTo })
         }
 
         // device shared or updated with me or my org

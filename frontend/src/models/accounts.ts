@@ -295,6 +295,26 @@ export default createModel<RootModel>()({
         }
       }
     },
+    /** Take a device out of these accounts' lists alone (a share with them ended). Answers whether another account
+     *  here still lists it — its owner's, another it is shared with — so its connections and networks stay. */
+    async removeDeviceFrom({ id, accountIds }: { id: string; accountIds: string[] }, state): Promise<boolean> {
+      const accounts = getAccountIds(state)
+      let kept = false
+      for (const accountId in state.devices) {
+        const all = state.devices[accountId].all
+        if (!accountIds.includes(accountId)) {
+          kept ||= accounts.includes(accountId) && all.some(d => d.id === id)
+          continue
+        }
+        const filtered = all.filter(d => d.id !== id)
+        if (filtered.length !== all.length) {
+          await dispatch.accounts.setDevices({ devices: filtered, accountId })
+          if (!all.find(d => d.id === id)?.disabled)
+            await dispatch.devices.set({ total: state.devices[accountId].total - 1, accountId })
+        }
+      }
+      return kept
+    },
   }),
   reducers: {
     addMembership(state: IAccountsState, member: IMembership) {

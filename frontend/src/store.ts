@@ -9,6 +9,7 @@ import { createTransform, PersistConfig } from 'redux-persist'
 import persistPlugin, { getPersistor } from '@rematch/persist'
 import DateTransform from './helpers/DateTransform'
 import { PERSISTED_MODELS } from './models/persistedModels'
+import { ROW_KEYED_MODELS, withoutSecondaryRows } from './helpers/secondaryRows'
 import immerPlugin from '@rematch/immer'
 import localForage from 'localforage'
 
@@ -42,6 +43,14 @@ const noopStorage = {
   removeItem: () => Promise.resolve(),
 }
 
+// Another sign-in's rows, kept by a build with several sign-ins at once, are dropped as stored state loads
+// (helpers/secondaryRows) — even when the stored state's owner is the person signing in now.
+const secondaryRowsTransform = createTransform(
+  (inbound: unknown) => inbound,
+  (outbound: unknown) => withoutSecondaryRows(outbound),
+  { whitelist: ROW_KEYED_MODELS }
+)
+
 export const persistsState = !isChatPopout && !oidcIsSupportTab()
 
 const persistConfig: PersistConfig<RootModel> = {
@@ -51,7 +60,7 @@ const persistConfig: PersistConfig<RootModel> = {
   storage: persistsState ? localForage : noopStorage,
   whitelist: [...PERSISTED_MODELS],
   throttle: 1000,
-  transforms: [DateTransform, chatTransform],
+  transforms: [DateTransform, chatTransform, secondaryRowsTransform],
 }
 
 export const store = init<RootModel>({

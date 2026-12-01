@@ -49,3 +49,32 @@ describe('the device selection belongs to the account it was made in', () => {
     expect(order).toEqual(['ui.set', 'accounts.set'])
   })
 })
+
+describe('a share ended with some accounts here', () => {
+  const devices = {
+    ORG_A: { all: [{ id: 'd1' }, { id: 'd2' }], total: 2 },
+    ORG_B: { all: [{ id: 'd1' }], total: 1 },
+  }
+  const shared = {
+    ...state,
+    accounts: { activeId: 'ORG_A', membership: [{ account: { id: 'ORG_A' } }, { account: { id: 'ORG_B' } }] },
+    devices,
+  }
+  const effects = () => {
+    const dispatch: any = { accounts: { setDevices: vi.fn() }, devices: { set: vi.fn() } }
+    return { dispatch, fx: (accounts as any).effects(dispatch) }
+  }
+
+  it('takes the device out of those accounts alone, and says another here still has it', async () => {
+    const { dispatch, fx } = effects()
+    expect(await fx.removeDeviceFrom({ id: 'd1', accountIds: ['ORG_A'] }, shared)).toBe(true)
+    expect(dispatch.accounts.setDevices).toHaveBeenCalledWith({ devices: [{ id: 'd2' }], accountId: 'ORG_A' })
+    expect(dispatch.accounts.setDevices).toHaveBeenCalledTimes(1)
+    expect(dispatch.devices.set).toHaveBeenCalledWith({ total: 1, accountId: 'ORG_A' })
+  })
+
+  it('and that nobody here has it once every account that had it lost it', async () => {
+    const { fx } = effects()
+    expect(await fx.removeDeviceFrom({ id: 'd1', accountIds: ['ORG_A', 'ORG_B'] }, shared)).toBe(false)
+  })
+})

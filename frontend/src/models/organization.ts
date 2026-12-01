@@ -257,10 +257,13 @@ export default createModel<RootModel>()({
     },
 
     async removeMember(member: IOrganizationMember, state) {
+      // The account it was asked of: another may be active by the time the answer comes back.
+      const accountId = selectActiveAccountId(state)
       const organization = selectOrganization(state)
       const result = await graphQLRemoveMembers([member.user.email], organization.id)
       if (result !== 'ERROR') {
         dispatch.organization.setActive({
+          id: accountId,
           members: organization.members.filter(m => m.user.email !== member.user.email),
         })
         dispatch.ui.set({
@@ -286,6 +289,8 @@ export default createModel<RootModel>()({
     },
 
     async setRole(role: IOrganizationRole, state) {
+      // The account it was asked of: another may be active by the time the answer comes back.
+      const accountId = selectActiveAccountId(state)
       let roles = [...selectOrganization(state).roles]
       const index = roles.findIndex(r => r.id === role.id)
       const permissions = deviceSessionPermissions(selectDeviceSessionsSetting(state))
@@ -296,7 +301,7 @@ export default createModel<RootModel>()({
         revoke: permissions.filter(p => !role.permissions.includes(p)),
         tag: role.tag,
         access: role.access,
-        accountId: selectActiveAccountId(state),
+        accountId,
       }
 
       let result
@@ -319,14 +324,15 @@ export default createModel<RootModel>()({
         successMessage: index > -1 ? `Successfully updated ${role.name}.` : `Successfully added ${role.name}.`,
       })
 
-      await dispatch.organization.setActive({ roles })
+      await dispatch.organization.setActive({ roles, id: accountId })
     },
 
     async removeRole(role: IOrganizationRole, state) {
       let roles = [...selectOrganization(state).roles]
       const index = roles.findIndex(r => r.id === role.id)
       if (index > -1) roles.splice(index, 1)
-      const result = await graphQLRemoveRole(role.id, selectActiveAccountId(state))
+      const accountId = selectActiveAccountId(state)
+      const result = await graphQLRemoveRole(role.id, accountId)
 
       if (result === 'ERROR') {
         dispatch.organization.fetch()
@@ -339,7 +345,7 @@ export default createModel<RootModel>()({
           defaultValue: 'Successfully removed “{{name}}”.',
         }),
       })
-      dispatch.organization.setActive({ roles })
+      dispatch.organization.setActive({ roles, id: accountId })
     },
 
     async clearActive() {
