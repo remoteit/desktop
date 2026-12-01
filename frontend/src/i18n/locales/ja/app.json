@@ -298,6 +298,10 @@
     "approve": "承認",
     "close": "閉じる",
     "closeChat": "チャットを閉じる",
+    "copied": "コピーしました!",
+    "copyConversation": "会話をコピー",
+    "copyFailed": "コピーできませんでした。もう一度お試しください。",
+    "copyReply": "コピー",
     "deleteConfirmAction": "削除",
     "deleteConfirmTitle": "この会話を削除しますか？",
     "deleteConversation": "削除",
@@ -315,6 +319,7 @@
     "interrupted": "中断されました",
     "introBody": "質問するだけで、デバイス、接続、サービスを管理できます。",
     "introTitle": "Remote.It Agent",
+    "missingGrant": "エージェントには、現在のサインインにまだ含まれていない権限が必要です。権限を更新してから、もう一度お試しください。",
     "newChat": "新しいチャット",
     "newPrompt1": "最初のデバイスを追加するには？",
     "newPrompt2": "デモデバイスで試してみる",
@@ -342,7 +347,8 @@
     "usageUnlimited": "上限なし",
     "usageWeekly": "今週",
     "waitingApproval": "承認を待っています…",
-    "windowTitle": "remote.it チャット"
+    "windowTitle": "remote.it チャット",
+    "you": "あなた"
   },
   "claimDevice": {
     "claim": "登録",
@@ -2195,6 +2201,7 @@
     "subscription": "サブスクリプション",
     "tags": "タグ",
     "testSettings": "テスト設定",
+    "timeZone": "タイムゾーン",
     "title": "設定",
     "uploadPicture": "画像をアップロード",
     "urlEndpoint": "URLエンドポイント",

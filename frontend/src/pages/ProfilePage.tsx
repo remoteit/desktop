@@ -5,7 +5,7 @@ import { Dispatch, State } from '../store'
 import { isPersonal } from '../models/plans'
 import { Typography, List } from '@mui/material'
 import { useTranslation } from 'react-i18next'
-import { useSelector, useDispatch } from 'react-redux'
+import { useSelector, useDispatch, shallowEqual } from 'react-redux'
 import { DeleteAccountSection } from '../components/DeleteAccountSection'
 import { SelectSetting } from '../components/SelectSetting'
 import { FormDisplay } from '../components/FormDisplay'
@@ -16,15 +16,30 @@ import { ProfilePicture } from '../components/ProfilePicture'
 import { Title } from '../components/Title'
 import { Icon } from '../components/Icon'
 import { spacing } from '../styling'
+import { getTimeZone } from '../helpers/dateHelper'
+
+// Older WebViews lack Intl.supportedValuesOf; the device's own zone is then the only choice offered.
+const supportedZones: string[] = Intl.supportedValuesOf?.('timeZone') ?? []
+
+const timeZones = (current: string | null): ISelect[] =>
+  // V8's supportedValuesOf leaves out UTC
+  [...new Set([...supportedZones, 'UTC', getTimeZone(), current ?? ''])]
+    .filter(Boolean)
+    .sort()
+    .map(zone => ({ key: zone, name: zone.replace(/_/g, ' ') }))
 
 export const ProfilePage: React.FC = () => {
-  const { paidPlan, user, deleteAccount } = useSelector((state: State) => ({
-    user: state.user,
-    paidPlan: !isPersonal(state),
-    deleteAccount: state.ui.deleteAccount,
-  }))
+  const { paidPlan, user, deleteAccount } = useSelector(
+    (state: State) => ({
+      user: state.user,
+      paidPlan: !isPersonal(state),
+      deleteAccount: state.ui.deleteAccount,
+    }),
+    shallowEqual
+  )
   const dispatch = useDispatch<Dispatch>()
   const { t } = useTranslation()
+  const zones = React.useMemo(() => timeZones(user?.timezone ?? null), [user?.timezone])
 
   if (!user) return null
 
@@ -78,6 +93,13 @@ export const ProfilePage: React.FC = () => {
             { key: 'ja', name: LANGUAGES.ja },
           ]}
           onChange={value => dispatch.user.changeLanguage(value)}
+        />
+        <SelectSetting
+          icon="clock"
+          label={t('settings.timeZone', 'Time zone')}
+          value={user.timezone ?? ''}
+          values={zones}
+          onChange={timezone => dispatch.user.setTimezone(timezone)}
         />
       </List>
       <Typography variant="subtitle1">{t('settings.accountDeletion', 'Account deletion')}</Typography>

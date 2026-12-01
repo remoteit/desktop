@@ -1,7 +1,12 @@
 import axios, { AxiosResponse } from 'axios'
 import { createModel } from '@rematch/core'
 import { API_URL, DEVELOPER_KEY, LANGUAGES } from '../constants'
-import { graphQLNotificationSettings, graphQLSetAttributes, graphQLLeaveReseller } from '../services/graphQLMutation'
+import {
+  graphQLNotificationSettings,
+  graphQLSetAttributes,
+  graphQLLeaveReseller,
+  graphQLUpdateAccount,
+} from '../services/graphQLMutation'
 import { graphQLUser } from '../services/graphQLRequest'
 import { RootModel } from '.'
 import i18n, { LanguageMode } from '../i18n'
@@ -9,6 +14,8 @@ import { apiAuthorized } from '../services/remoteit'
 import { store } from '../store'
 import { inOrder } from '../helpers/inOrder'
 import { latestWins } from '../helpers/latestWins'
+import { getTimeZone } from '../helpers/dateHelper'
+import { oidcIsSupportTab } from '../services/oidc'
 
 type IUserState = {
   id: string
@@ -17,12 +24,26 @@ type IUserState = {
   notificationSettings: INotificationSetting
   reseller: IResellerRef | null
   language: string
+  timezone: string | null
   attributes: ILookup<any>
   admin: boolean
 }
 
 const settingsWrites = inOrder(() => store.getState().auth.user?.id)
 const settingsTicket = latestWins()
+const timezoneTicket = latestWins()
+// user.fetch runs on every cloud sync, so a fill that fails must not retry on each one
+const timezoneFilled = new Set<string>()
+// A fetch that overlapped a zone write (a choice or a fill) read the zone it replaces: keep the written one
+let timezoneSaving = 0
+let timezoneSaved = 0
+const writeTimezone = <T>(write: () => Promise<T>) => {
+  timezoneSaving++
+  return settingsWrites(write).finally(() => {
+    timezoneSaving--
+    timezoneSaved++
+  })
+}
 
 const defaultState: IUserState = {
   id: '',
@@ -31,6 +52,7 @@ const defaultState: IUserState = {
   notificationSettings: {},
   reseller: null,
   language: 'en',
+  timezone: null,
   attributes: {},
   admin: false,
 }
@@ -41,15 +63,32 @@ export default createModel<RootModel>()({
     async fetch(_: void, state) {
       const account = state.auth.user?.id
       if (!account) return
+      const saved = timezoneSaved
       const result = await graphQLUser(account)
       if (result === 'ERROR') return
       const data = await dispatch.user.parse(result)
       if (data) {
-        dispatch.user.set(data)
+        const overlapped = timezoneSaving > 0 || saved !== timezoneSaved
+        dispatch.user.set(overlapped ? { ...data, timezone: store.getState().user.timezone } : data)
         // The account is the source of truth for the app-language override, so it
         // wins across devices. Absent override (null/undefined) means follow the OS.
         dispatch.ui.setLanguage((data.attributes?.language ?? 'system') as LanguageMode)
+        // A support tab runs on the operator's device, whose zone is not the account owner's.
+        if (!overlapped && !data.timezone && !oidcIsSupportTab() && !timezoneFilled.has(account)) {
+          timezoneFilled.add(account)
+          dispatch.user.set({ timezone: getTimeZone() })
+          writeTimezone(() => graphQLUpdateAccount(getTimeZone(), true)).catch(() => {})
+        }
       }
+    },
+    async setTimezone(timezone: string) {
+      const isLatest = timezoneTicket.take()
+      dispatch.user.set({ timezone })
+      const result = await writeTimezone(() => graphQLUpdateAccount(timezone))
+      if (result === 'ERROR')
+        await settingsWrites(async () => {
+          if (isLatest()) await dispatch.user.fetch()
+        })
     },
     async parse(result: AxiosResponse<any>) {
       const data = result.data?.data?.login?.account

@@ -2,10 +2,11 @@ import React from 'react'
 import Markdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import { useTranslation } from 'react-i18next'
-import { Box, Typography } from '@mui/material'
+import { alpha, Box, Typography } from '@mui/material'
 import { fontSizes, radius, scrollbarStyles, SCROLLBAR_WIDTH_NARROW } from '../../styling'
 import { ChatTranscriptMessage } from '../../models/chat'
 import { ChatToolCalls } from './ChatToolCalls'
+import { ChatCopyButton } from './ChatCopyButton'
 
 // Links open in a new tab: a bare anchor is a top-level navigation — will-navigate sends any
 // non-app origin to the system browser, but target=_blank routes through setWindowOpenHandler →
@@ -16,12 +17,13 @@ const markdownComponents = {
 
 type Props = {
   message: ChatTranscriptMessage
+  copyable?: boolean
 }
 
 // Memoized: immer keeps unchanged message refs stable, so during streaming
 // only the tail message re-renders instead of re-parsing every message's
 // markdown on each delta
-export const ChatMessageItem = React.memo<Props>(({ message }) => {
+export const ChatMessageItem = React.memo<Props>(({ message, copyable }) => {
   const { t } = useTranslation()
   if (message.role === 'user')
     return (
@@ -55,6 +57,7 @@ export const ChatMessageItem = React.memo<Props>(({ message }) => {
               // `& th, & td` backgrounds below — a stale color shows as a stray bar.
               '& pre': scrollbarStyles(theme, { background: 'grayLighter', width: SCROLLBAR_WIDTH_NARROW }),
               '& table': scrollbarStyles(theme, { background: 'grayLightest', width: SCROLLBAR_WIDTH_NARROW }),
+              '& .copyReply': { backgroundColor: alpha(theme.palette.grayLightest.main, 0.85) },
             }),
             {
               // No card: the agent's words sit on the panel itself, inset from the
@@ -62,6 +65,17 @@ export const ChatMessageItem = React.memo<Props>(({ message }) => {
               // only cards, which is what makes each of them stand out in a long thread.
               paddingX: 1.5,
               paddingY: 1,
+              position: 'relative',
+              // Over the text's bottom-right corner rather than on a row of its own, so a reply is
+              // no taller for it; shown on hover where something can hover, always on touch.
+              '& .copyReply': {
+                position: 'absolute',
+                right: 4,
+                bottom: 4,
+                borderRadius: `${radius.sm}px`,
+              },
+              '@media (hover: hover)': { '& .copyReply': { opacity: 0, transition: 'opacity 100ms' } },
+              '&:hover .copyReply, & .copyReply:has(:focus-visible)': { opacity: 1 },
               fontSize: fontSizes.base,
               lineHeight: 1.7,
               wordBreak: 'break-word',
@@ -135,6 +149,11 @@ export const ChatMessageItem = React.memo<Props>(({ message }) => {
           <Markdown remarkPlugins={[remarkGfm]} components={markdownComponents}>
             {message.text}
           </Markdown>
+          {copyable && (
+            <Box className="copyReply">
+              <ChatCopyButton value={message.text} size="sm" color="grayDark" title={t('chat.copyReply', 'Copy')} />
+            </Box>
+          )}
         </Box>
       )}
       {message.interrupted && (

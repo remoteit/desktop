@@ -8,6 +8,7 @@ import {
   OAUTH_MCP_RESOURCE,
   OAUTH_MCP_DETAIL,
   OAUTH_AGENT_ACTOR,
+  AGENT_ACTIONS,
   OAUTH_ACCOUNT_RESOURCE,
   PROTOCOL,
 } from '../constants'
@@ -409,10 +410,9 @@ async function redirectUri(): Promise<string> {
 // before every authorize. A pinned copy is exactly what broke on 2026-08-31: the AS retired
 // remoteit_mcp_dev for the stage-stable remoteit_mcp, the pinned request stopped resolving, and
 // the agent lane died with "needs permissions" / reauth loops. The SHAPE stays local on
-// purpose — the device-only action subset and the `actor` marker are this app's declaration
-// (deliberately narrower than the advertisement); only the name rides discovery. A discovered
-// RENAME flips declarationFingerprint(), so the existing stale-grant path heals it with one
-// silent re-authorize instead of an error screen.
+// purpose — the action list and the `actor` marker are this app's declaration; only the name
+// rides discovery. A discovered RENAME flips declarationFingerprint(), so the existing
+// stale-grant path heals it with one silent re-authorize instead of an error screen.
 const MCP_TYPE_KEY = 'r3.oauth.mcpDetailType'
 let mcpTypeMemo: string | undefined
 function mcpDetailType(): string {
@@ -524,7 +524,7 @@ const declared = (): Array<{
     resource: OAUTH_MCP_RESOURCE,
     type: mcpDetailType(),
     locations: [OAUTH_MCP_RESOURCE],
-    actions: ['device:read', 'device:write', 'device:connect', 'device:execute'],
+    actions: AGENT_ACTIONS,
     actor: OAUTH_AGENT_ACTOR,
   },
 ]

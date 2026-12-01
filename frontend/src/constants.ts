@@ -107,6 +107,21 @@ export const OAUTH_MCP_RESOURCE = env.VITE_OAUTH_MCP_RESOURCE || stage.mcp
 // retirement of the _dev names is exactly why a pinned copy can't be the source of truth.
 export const OAUTH_MCP_DETAIL = env.VITE_OAUTH_MCP_DETAIL || 'remoteit_mcp'
 export const OAUTH_AGENT_ACTOR = 'svc_ai_agent'
+// Chosen by this app, not discovered: today it matches graphql-api's standard catalog
+// (oauth-metadata REMOTEIT_ACTIONS). Device-only left the agent refused on connection history.
+export const AGENT_ACTIONS = [
+  'device:read',
+  'device:write',
+  'device:connect',
+  'device:execute',
+  'network:read',
+  'network:write',
+  'product:read',
+  'product:write',
+  'log:read',
+  'account:read',
+  'org:read',
+]
 // Dev rides the vite /agent proxy (same-origin, CSP-clean) even when VITE_AGENT_URL is set; an
 // unpinned build calls the stage's agent at its own audience, a pinned one keeps its /agent route.
 export const AGENT_URL = env.DEV ? '/agent' : env.VITE_AGENT_URL || (STAGE_PINNED ? '/agent' : OAUTH_AGENT_RESOURCE)

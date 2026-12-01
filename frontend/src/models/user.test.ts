@@ -1,13 +1,19 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 
-const { graphQLNotificationSettings, state } = vi.hoisted(() => ({
+const { graphQLNotificationSettings, graphQLUpdateAccount, graphQLUser, state } = vi.hoisted(() => ({
   graphQLNotificationSettings: vi.fn(),
-  state: { auth: { user: { id: 'user-1' } as { id: string } | undefined } },
+  graphQLUpdateAccount: vi.fn(),
+  graphQLUser: vi.fn(),
+  state: {
+    auth: { user: { id: 'user-1' } as { id: string } | undefined },
+    user: {} as { timezone?: string | null },
+  },
 }))
 
-vi.mock('../services/graphQLMutation', () => ({ graphQLNotificationSettings }))
-vi.mock('../services/graphQLRequest', () => ({}))
+vi.mock('../services/graphQLMutation', () => ({ graphQLNotificationSettings, graphQLUpdateAccount }))
+vi.mock('../services/graphQLRequest', () => ({ graphQLUser }))
 vi.mock('../services/remoteit', () => ({}))
+vi.mock('../services/oidc', () => ({ oidcIsSupportTab: () => false }))
 vi.mock('../constants', () => ({}))
 vi.mock('../i18n', () => ({ default: { t: (k: string) => k } }))
 vi.mock('../store', () => ({ store: { getState: () => state } }))
@@ -21,13 +27,24 @@ const deferred = () => {
   return { promise, resolve }
 }
 
-let dispatch: { user: { set: ReturnType<typeof vi.fn>; fetch: ReturnType<typeof vi.fn> } }
+let dispatch: {
+  user: {
+    set: ReturnType<typeof vi.fn>
+    fetch: ReturnType<typeof vi.fn>
+    parse: ReturnType<typeof vi.fn>
+  }
+  ui: { setLanguage: ReturnType<typeof vi.fn> }
+}
 const effects = () => (userModel as any).effects(dispatch)
 
 beforeEach(() => {
   vi.resetAllMocks()
   state.auth.user = { id: 'user-1' }
-  dispatch = { user: { set: vi.fn(), fetch: vi.fn() } }
+  state.user = {}
+  dispatch = {
+    user: { set: vi.fn(params => Object.assign(state.user, params)), fetch: vi.fn(), parse: vi.fn() },
+    ui: { setLanguage: vi.fn() },
+  }
   graphQLNotificationSettings.mockResolvedValue({ data: {} })
 })
 
@@ -96,5 +113,90 @@ describe('updateNotificationSettings', () => {
     first.resolve({ data: {} })
     await Promise.all([a, b])
     expect(graphQLNotificationSettings).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('time zone', () => {
+  const device = Intl.DateTimeFormat().resolvedOptions().timeZone
+
+  it('fills an unset account zone from this device, quietly, once per account', async () => {
+    graphQLUser.mockResolvedValue({})
+    graphQLUpdateAccount.mockResolvedValue('ERROR')
+    dispatch.user.parse.mockResolvedValue({ id: 'user-1', timezone: null })
+    await effects().fetch(undefined, state)
+    await effects().fetch(undefined, state)
+    await Promise.resolve()
+    expect(dispatch.user.set).toHaveBeenCalledWith({ timezone: device })
+    expect(graphQLUpdateAccount.mock.calls).toEqual([[device, true]])
+  })
+
+  it('leaves a zone the account already has', async () => {
+    state.auth.user = { id: 'user-2' }
+    graphQLUser.mockResolvedValue({})
+    dispatch.user.parse.mockResolvedValue({ id: 'user-2', timezone: 'Asia/Tokyo' })
+    await effects().fetch(undefined, state)
+    expect(graphQLUpdateAccount).not.toHaveBeenCalled()
+  })
+
+  it('refetches the account when a chosen zone fails to save', async () => {
+    graphQLUpdateAccount.mockResolvedValue('ERROR')
+    await effects().setTimezone('Asia/Tokyo')
+    expect(dispatch.user.set).toHaveBeenCalledWith({ timezone: 'Asia/Tokyo' })
+    expect(dispatch.user.fetch).toHaveBeenCalledTimes(1)
+  })
+
+  it('a fetch that read the account before a chosen zone saved keeps the choice, and fills nothing over it', async () => {
+    state.auth.user = { id: 'user-3' }
+    const read = deferred()
+    graphQLUser.mockReturnValue(read.promise)
+    graphQLUpdateAccount.mockResolvedValue({ data: {} })
+    dispatch.user.parse.mockResolvedValue({ id: 'user-3', timezone: null })
+    const fetching = effects().fetch(undefined, structuredClone(state))
+    await effects().setTimezone('Asia/Tokyo')
+    read.resolve({})
+    await fetching
+    expect(dispatch.user.set).toHaveBeenLastCalledWith({ id: 'user-3', timezone: 'Asia/Tokyo' })
+    expect(graphQLUpdateAccount.mock.calls).toEqual([['Asia/Tokyo']])
+  })
+
+  it('a fetch that lands while a chosen zone is still saving keeps the choice, and queues no fill behind it', async () => {
+    state.auth.user = { id: 'user-4' }
+    const read = deferred()
+    const save = deferred()
+    graphQLUser.mockReturnValue(read.promise)
+    graphQLUpdateAccount.mockReturnValue(save.promise)
+    dispatch.user.parse.mockResolvedValue({ id: 'user-4', timezone: null })
+    const fetching = effects().fetch(undefined, structuredClone(state))
+    const picking = effects().setTimezone('Asia/Tokyo')
+    read.resolve({})
+    await fetching
+    expect(state.user.timezone).toBe('Asia/Tokyo')
+    save.resolve({ data: {} })
+    await picking
+    await new Promise(resolve => setTimeout(resolve, 0))
+    expect(graphQLUpdateAccount.mock.calls).toEqual([['Asia/Tokyo']])
+  })
+
+  it('the refetch after a chosen zone fails to save restores the account zone', async () => {
+    state.auth.user = { id: 'user-5' }
+    graphQLUser.mockResolvedValue({})
+    graphQLUpdateAccount.mockResolvedValue('ERROR')
+    dispatch.user.parse.mockResolvedValue({ id: 'user-5', timezone: 'Europe/Paris' })
+    dispatch.user.fetch.mockImplementation(() => effects().fetch(undefined, structuredClone(state)))
+    await effects().setTimezone('Asia/Tokyo')
+    expect(state.user.timezone).toBe('Europe/Paris')
+  })
+
+  it('a fetch that read the account before the fill saved keeps the filled zone', async () => {
+    state.auth.user = { id: 'user-6' }
+    const fill = deferred()
+    graphQLUser.mockResolvedValue({})
+    graphQLUpdateAccount.mockReturnValue(fill.promise)
+    dispatch.user.parse.mockResolvedValue({ id: 'user-6', timezone: null })
+    await effects().fetch(undefined, structuredClone(state))
+    await effects().fetch(undefined, structuredClone(state))
+    expect(state.user.timezone).toBe(device)
+    fill.resolve({ data: {} })
+    await vi.waitFor(() => expect(graphQLUpdateAccount.mock.calls).toEqual([[device, true]]))
   })
 })

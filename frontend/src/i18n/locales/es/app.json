@@ -304,6 +304,10 @@
     "approve": "Aprobar",
     "close": "Cerrar",
     "closeChat": "Cerrar chat",
+    "copied": "¡Copiado!",
+    "copyConversation": "Copiar conversación",
+    "copyFailed": "No se pudo copiar. Inténtalo de nuevo.",
+    "copyReply": "Copiar",
     "deleteConfirmAction": "Eliminar",
     "deleteConfirmTitle": "¿Eliminar esta conversación?",
     "deleteConversation": "Eliminar",
@@ -321,6 +325,7 @@
     "interrupted": "Interrumpido",
     "introBody": "Administra tus dispositivos, conexiones y servicios: solo tienes que preguntar.",
     "introTitle": "Remote.It Agent",
+    "missingGrant": "El agente necesita un permiso que tu inicio de sesión aún no incluye. Actualiza los permisos y vuelve a preguntar.",
     "newChat": "Nuevo chat",
     "newPrompt1": "¿Cómo añado mi primer dispositivo?",
     "newPrompt2": "Pruébalo con el dispositivo de demostración",
@@ -350,7 +355,8 @@
     "usageUnlimited": "Sin límite",
     "usageWeekly": "Esta semana",
     "waitingApproval": "Esperando aprobación…",
-    "windowTitle": "chat de remote.it"
+    "windowTitle": "chat de remote.it",
+    "you": "Tú"
   },
   "claimDevice": {
     "claim": "Reclamar",
@@ -2269,6 +2275,7 @@
     "subscription": "Suscripción",
     "tags": "Etiquetas",
     "testSettings": "Configuración de prueba",
+    "timeZone": "Zona horaria",
     "title": "Configuración",
     "uploadPicture": "Subir imagen",
     "urlEndpoint": "Endpoint de URL",

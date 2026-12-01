@@ -26,6 +26,7 @@ const {
   storeState: { chat: {} as Record<string, unknown> },
 }))
 
+let grantStale = false
 vi.mock('../services/agent', () => ({
   fetchConversation,
   deleteConversation,
@@ -53,8 +54,9 @@ vi.mock('../selectors/accounts', () => ({
 }))
 vi.mock('../store', () => ({ store: { getState: () => storeState } }))
 vi.mock('../i18n', () => ({ default: { t: (k: string) => k } }))
+vi.mock('../services/oidc', () => ({ oidcGrantStale: () => grantStale, oidcIsSupportTab: () => false }))
 
-import chatModel from './chat'
+import chatModel, { conversationText, missingCapability, transcriptText } from './chat'
 // The mocked module's class — the same one chat.ts's instanceof sees
 import { AgentStreamEndedError, AgentNotLicensedError } from '../services/agent'
 
@@ -107,6 +109,7 @@ const remoteAsLocal = [
 ]
 
 beforeEach(() => {
+  grantStale = false
   fetchConversation.mockReset()
   deleteConversation.mockReset()
   streamChat.mockReset()
@@ -592,5 +595,87 @@ describe('chat model — the reply in flight lands once, when the turn ends', ()
     const untouched = reducers.turnEnded({ ...before, messages: [] }, { reply: null, error: 'x' })
     expect(untouched.messages).toEqual([])
     expect(untouched.error).toBe('x')
+  })
+})
+
+describe('chat model — a tool refused a capability offers Refresh permissions', () => {
+  it("reads both of graphql-api's phrasings", () => {
+    expect(missingCapability('Forbidden: this app was not granted the "log:read" capability')).toBe('log:read')
+    expect(
+      missingCapability(
+        'This app was not granted the "network:read" capability. The user can widen it when reconnecting.'
+      )
+    ).toBe('network:read')
+  })
+
+  it('reads a GraphQL field refusal inside the JSON graphql_query returns', () => {
+    const output = JSON.stringify({
+      data: { login: null },
+      errors: [{ message: 'Forbidden: this app was not granted the "log:read" capability', path: ['login'] }],
+    })
+    expect(missingCapability(output)).toBe('log:read')
+  })
+
+  it('ignores a capability this build never asks for, and ordinary output', () => {
+    expect(missingCapability('Forbidden: this app was not granted the "user:write" capability')).toBeUndefined()
+    expect(missingCapability('{"data":{"login":{"id":"u"}}}')).toBeUndefined()
+    expect(missingCapability(undefined)).toBeUndefined()
+  })
+
+  it('send() flags the refusal', async () => {
+    let onEvent!: (event: unknown) => void
+    streamChat.mockImplementation((options: any) => {
+      onEvent = options.onEvent
+      return new Promise(() => {})
+    })
+    const dispatch = makeDispatch()
+    effectsFor(dispatch).send('bandwidth last week?', sendable())
+    onEvent({
+      type: 'tool_call_result',
+      id: 't1',
+      name: 'graphql_query',
+      result: 'Forbidden: this app was not granted the "log:read" capability',
+      isError: true,
+    })
+    expect(dispatch.chat.set).toHaveBeenCalledWith({ missingGrant: true })
+  })
+
+  it('checkHealth raises the notice up front when the standing grant predates this build', async () => {
+    grantStale = true
+    const dispatch = makeDispatch()
+    await effectsFor(dispatch).checkHealth(undefined, { ui: { offline: true } })
+    expect(dispatch.chat.set).toHaveBeenCalledWith({ missingGrant: true })
+  })
+})
+
+describe('chat model — transcriptText', () => {
+  it('labels each turn and skips empty ones', () => {
+    const text = transcriptText(
+      [
+        { role: 'user', text: 'hi' },
+        { role: 'assistant', text: '', toolCalls: [] },
+        { role: 'assistant', text: ' **yo** ', toolCalls: [] },
+      ],
+      'You',
+      'Agent'
+    )
+    expect(text).toBe('**You:**\n\nhi\n\n**Agent:**\n\n**yo**')
+  })
+})
+
+describe('chat model — conversationText', () => {
+  it('copies the open conversation from the screen, and fetches any other', async () => {
+    ;(storeState as any).chat = { conversationId: 'a', messages: [{ role: 'user', text: 'on screen' }] }
+    expect(await conversationText('a', 'You', 'Agent')).toBe('**You:**\n\non screen')
+    expect(fetchConversation).not.toHaveBeenCalled()
+    fetchConversation.mockResolvedValue(remote)
+    expect(await conversationText('b', 'You', 'Agent')).toBe('**You:**\n\nhi\n\n**Agent:**\n\nyo')
+    expect(fetchConversation).toHaveBeenCalledWith('b')
+  })
+
+  it('refuses a conversation deleted elsewhere instead of copying nothing', async () => {
+    ;(storeState as any).chat = { conversationId: 'a', messages: [] }
+    fetchConversation.mockResolvedValue(null)
+    await expect(conversationText('gone', 'You', 'Agent')).rejects.toThrow()
   })
 })

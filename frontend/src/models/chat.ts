@@ -32,6 +32,8 @@ import { withTimeout } from '../helpers/sleep'
 import { latestWins } from '../helpers/latestWins'
 import { formatReset } from '../helpers/dateHelper'
 import { selectActiveAccountId, isUserAccount } from '../selectors/accounts'
+import { AGENT_ACTIONS } from '../constants'
+import { oidcGrantStale, oidcIsSupportTab } from '../services/oidc'
 
 export type ChatToolCall = {
   id: string
@@ -57,6 +59,8 @@ export type IChatState = {
   pendingConfirmation: { toolUseId: string; toolName: string; input: Record<string, unknown> } | null
   error: string | null
   health: 'unknown' | AgentHealth
+  /** A tool was refused a capability this build asks for but the standing grant lacks. */
+  missingGrant: boolean
 }
 
 export const defaultChatState: IChatState = {
@@ -71,6 +75,31 @@ export const defaultChatState: IChatState = {
   pendingConfirmation: null,
   error: null,
   health: 'unknown',
+  missingGrant: false,
+}
+
+/* graphql-api words a capability refusal two ways — the MCP tool's and a GraphQL field's — and
+   both name the capability in quotes. Only one this build asks for is worth a re-authorize. */
+export function missingCapability(result: unknown): string | undefined {
+  if (typeof result !== 'string') return undefined
+  // graphql_query returns its errors JSON-stringified, so the quotes there arrive escaped
+  const capability = result.match(/not granted the \\?"([a-z]+:[a-z]+)\\?" capability/i)?.[1]
+  return capability && AGENT_ACTIONS.includes(capability) ? capability : undefined
+}
+
+export async function conversationText(id: string, you: string, agent: string): Promise<string> {
+  const chat = store.getState().chat
+  if (id === chat.conversationId) return transcriptText(chat.messages, you, agent)
+  const remote = await fetchConversation(id)
+  if (!remote) throw new Error('Conversation not found')
+  return transcriptText(toTranscript(remote.messages), you, agent)
+}
+
+export function transcriptText(messages: ChatTranscriptMessage[], you: string, agent: string): string {
+  return messages
+    .filter(m => m.text?.trim())
+    .map(m => `**${m.role === 'user' ? you : agent}:**\n\n${m.text.trim()}`)
+    .join('\n\n')
 }
 
 /* The org the chat is scoped to (null = personal): the app's active account, read from the same
@@ -206,8 +235,10 @@ export default createModel<RootModel>()({
               // Buffered text must land before the next non-text event
               flushDeltas()
               if (event.type === 'tool_call_start') dispatch.chatLive.toolStart(event)
-              else if (event.type === 'tool_call_result') dispatch.chatLive.toolResult(event)
-              else if (event.type === 'confirmation_required')
+              else if (event.type === 'tool_call_result') {
+                dispatch.chatLive.toolResult(event)
+                if (missingCapability(event.result) && !oidcIsSupportTab()) dispatch.chat.set({ missingGrant: true })
+              } else if (event.type === 'confirmation_required')
                 dispatch.chat.set({
                   pendingConfirmation: { toolUseId: event.id, toolName: event.name, input: event.input },
                 })
@@ -342,6 +373,10 @@ export default createModel<RootModel>()({
       closePopoutWithHandback(toChatHandoff(store.getState().chat))
     },
     async checkHealth(_: void, state) {
+      // Desktop and mobile never re-authorize at launch (auth.init), so a grant this build has
+      // widened stays short until someone presses Refresh permissions.
+      // A support tab cannot refresh the session it acts in, so it is not told to.
+      if (oidcGrantStale() && !oidcIsSupportTab()) dispatch.chat.set({ missingGrant: true })
       /* Connectivity is the app's to detect and report — services/Network owns the
          online/offline events and raises the global notice. The same guard get.ts and
          post.ts use: probing while the app knows it is offline would relabel a network
@@ -404,6 +439,7 @@ export default createModel<RootModel>()({
       // authority. Without it the press reaches healGrant's one-attempt loop-breaker — already
       // spent by the boot heal, which runs first and is the very failure that put this button on
       // screen — and returns silently, leaving a control that does nothing.
+      dispatch.chat.set({ missingGrant: false })
       await dispatch.auth.healGrant({ force: true })
       await dispatch.chat.checkHealth()
     },
@@ -550,6 +586,7 @@ export default createModel<RootModel>()({
       state.pendingConfirmation = null
       state.error = null
       state.health = 'unknown'
+      state.missingGrant = false
       return state
     },
     /* Hand-off: replace the conversation with the other window's copy (adoptHandoff advances the
@@ -568,6 +605,7 @@ export default createModel<RootModel>()({
       state.streaming = false
       state.pendingConfirmation = null
       state.error = null
+      state.missingGrant = false
       return state
     },
     reset() {

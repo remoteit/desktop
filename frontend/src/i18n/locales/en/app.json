@@ -301,6 +301,10 @@
     "approve": "Approve",
     "close": "Close",
     "closeChat": "Close chat",
+    "copied": "Copied!",
+    "copyConversation": "Copy conversation",
+    "copyFailed": "Could not copy that — try again.",
+    "copyReply": "Copy",
     "deleteConfirmAction": "Delete",
     "deleteConfirmTitle": "Delete this conversation?",
     "deleteConversation": "Delete",
@@ -318,6 +322,7 @@
     "interrupted": "Interrupted",
     "introBody": "Manage your devices, connections, and services — just ask.",
     "introTitle": "Remote.It Agent",
+    "missingGrant": "The agent needs a permission your sign-in doesn’t carry yet. Refresh permissions, then ask again.",
     "newChat": "New Chat",
     "newPrompt1": "How do I add my first device?",
     "newPrompt2": "Try it out with the demo device",
@@ -346,7 +351,8 @@
     "usageUnlimited": "No limit",
     "usageWeekly": "This week",
     "waitingApproval": "Waiting for approval…",
-    "windowTitle": "remote.it chat"
+    "windowTitle": "remote.it chat",
+    "you": "You"
   },
   "claimDevice": {
     "claim": "Claim",
@@ -2232,6 +2238,7 @@
     "subscription": "Subscription",
     "tags": "Tags",
     "testSettings": "Test Settings",
+    "timeZone": "Time zone",
     "title": "Settings",
     "uploadPicture": "Upload picture",
     "urlEndpoint": "URL endpoint",
