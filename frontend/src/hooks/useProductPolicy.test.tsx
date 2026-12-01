@@ -115,6 +115,22 @@ describe('product policy’s reads', () => {
     expect(seen.v.state).toBeNull()
   })
 
+  it('a failed read is not kept: asked for again, it is read again', async () => {
+    productPolicy.mockResolvedValue('ERROR')
+    await render(<Product id="P1" name="a" />)
+    expect(seen.a.policy).toBeNull()
+    await act(() => root.unmount())
+
+    productPolicy.mockResolvedValue({ sync: 'synced' })
+    await render(<Product id="P1" name="a" />)
+    expect(productPolicy).toHaveBeenCalledTimes(2)
+    expect(seen.a.policy).toEqual({ sync: 'synced' })
+    await act(() => root.unmount())
+
+    await render(<Product id="P1" name="a" />)
+    expect(productPolicy).toHaveBeenCalledTimes(2)
+  })
+
   it('nothing read where the API serves no side of it', async () => {
     served.mockResolvedValue({ device: false, product: false })
     await render(

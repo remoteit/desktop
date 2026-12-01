@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState, useSyncExternalStore } from 'react'
 import { useSelector } from 'react-redux'
 import { selectActiveAccountId } from '../selectors/accounts'
 import { useDeviceSessions } from './useDeviceSessions'
+import { useAccountLocked } from './useAccountLocked'
 import {
   DeviceProductState,
   NOTHING_SERVED,
@@ -38,25 +39,29 @@ export function useProductPolicyServed(): ProductPolicyServed | undefined {
 }
 
 // A shared read: each key's answer, its listeners told when it changes. The latest read of a key wins: one started
-// before a change cannot land after the read that follows it.
+// before a change cannot land after the read that follows it. A failed read is shown (null) but not kept: it is read
+// again when next asked for, and when the account is let in (hooks/useAccountLocked).
 function shared<T>(load: (...args: string[]) => Promise<T | 'ERROR'>) {
   const answers = new Map<string, T | null>()
   const latest = new Map<string, number>()
+  const failed = new Set<string>()
   const listeners = new Set<() => void>()
   let count = 0
 
   const read = async (key: string, ...args: string[]) => {
     const request = ++count
     latest.set(key, request)
+    failed.delete(key)
     const answer = await load(...args)
     if (latest.get(key) !== request) return
+    if (answer === 'ERROR') failed.add(key)
     answers.set(key, answer === 'ERROR' ? null : answer)
     listeners.forEach(listener => listener())
   }
 
-  // Read once, by whichever part of the page asks first.
+  // Read once, by whichever part of the page asks first; again where that read failed.
   const first = (key: string, ...args: string[]) => {
-    if (!latest.has(key)) read(key, ...args)
+    if (!latest.has(key) || failed.has(key)) read(key, ...args)
   }
 
   const subscribe = (listener: () => void) => {
@@ -69,6 +74,7 @@ function shared<T>(load: (...args: string[]) => Promise<T | 'ERROR'>) {
   const clear = () => {
     answers.clear()
     latest.clear()
+    failed.clear()
   }
 
   return { answers, read, first, subscribe, clear }
@@ -88,11 +94,12 @@ export function useProductPolicy(productId?: string) {
   const accountId = useSelector(selectActiveAccountId)
   const key = `${accountId}:${productId}`
   const enabled = !!served?.product && !!productId
+  const locked = useAccountLocked(accountId)
   const policy = useSyncExternalStore(products.subscribe, () => (enabled ? products.answers.get(key) : null))
 
   useEffect(() => {
     if (enabled) products.first(key, productId!, accountId)
-  }, [enabled, key])
+  }, [enabled, key, locked])
 
   const reload = useCallback(
     () => (enabled ? products.read(key, productId!, accountId) : Promise.resolve()),
@@ -110,11 +117,12 @@ export function useDeviceProduct(device?: IDevice) {
   const deviceId = device && !device.virtual ? device.id : undefined
   const key = `${accountId}:${deviceId}`
   const enabled = !!served?.device && !!deviceId
+  const locked = useAccountLocked(accountId)
   const state = useSyncExternalStore(devices.subscribe, () => (enabled ? devices.answers.get(key) : null))
 
   useEffect(() => {
     if (enabled) devices.first(key, deviceId!, accountId)
-  }, [enabled, key])
+  }, [enabled, key, locked])
 
   const reload = useCallback(
     () => (enabled ? devices.read(key, deviceId!, accountId) : Promise.resolve()),
