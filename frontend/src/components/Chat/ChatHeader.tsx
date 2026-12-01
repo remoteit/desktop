@@ -234,19 +234,19 @@ export const HistoryButton: React.FC = () => {
             />
             {/* stopPropagation so the row's own onClick does not load the very
                 conversation we are about to delete. */}
-            <MuiIconButton
-              edge="end"
-              size="small"
+            <IconButton
+              icon="times"
+              size="sm"
+              buttonBaseSize="small"
               className="rowAction"
+              sx={{ marginRight: '-3px' }}
               title={t('chat.deleteConversation', 'Delete')}
               onClick={e => {
                 e.stopPropagation()
                 setDeleting(c)
                 close()
               }}
-            >
-              <Icon name="times" size="sm" />
-            </MuiIconButton>
+            />
           </MenuItem>
         ))}
       </Menu>
