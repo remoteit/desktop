@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react'
+import React, { useCallback, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useDispatch } from 'react-redux'
 import { Box, Button, Chip, List, ListItem, ListItemText, MenuItem, Stack, TextField, Typography } from '@mui/material'
@@ -21,9 +21,18 @@ import {
 
 /* Joined accounts (/account/joined): the accounts joined to this one, whose organizations this sign-in reaches; and the
    account this one is joined to, if any. Joining happens on Permitteer's own page, in the browser this person signs in
-   with (services/joins), and the list is read again when the page is looked at after it. */
+   with (services/joins), and the list is read again when the page is looked at after it — the switcher too, where what
+   the joins reach has changed. */
 
 type Ending = { id: string; email: string }
+
+const reachOf = (joins: Joins) =>
+  JSON.stringify([
+    joins.joinedTo?.id ?? null,
+    joins.joined
+      .map(j => [j.id, j.status ?? '', j.suspended, j.organizations.map(o => o.id).sort()])
+      .sort((a, b) => String(a[0]).localeCompare(String(b[0]))),
+  ])
 
 export const JoinedAccountsPage: React.FC = () => {
   const { t } = useTranslation()
@@ -33,9 +42,20 @@ export const JoinedAccountsPage: React.FC = () => {
   const [busy, setBusy] = useState(false)
   const [failed, setFailed] = useState('')
 
+  // What the joins reach, as last read: where it changes — a join made on Permitteer's page, one ended here or elsewhere
+  // — the memberships and organizations are read again, or the switcher keeps what it had.
+  const reached = useRef<string>()
   const read = useCallback(async () => {
     const found = await readJoins()
     setJoins(found ?? null)
+    if (!found) return
+    const now = reachOf(found)
+    const before = reached.current
+    reached.current = now
+    if (before !== undefined && before !== now) {
+      void accounts.fetch()
+      void organization.fetch()
+    }
   }, [])
 
   useEffect(() => {
@@ -59,9 +79,6 @@ export const JoinedAccountsPage: React.FC = () => {
     setEnding(undefined)
     if (!done) return setFailed(t('joinedAccounts.unjoinFailed', 'Could not unjoin the account. Try again.'))
     await read()
-    // What it reached is gone from the switcher.
-    void accounts.fetch()
-    void organization.fetch()
   }
 
   return (

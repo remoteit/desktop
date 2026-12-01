@@ -88,6 +88,7 @@ describe('JoinedAccountsPage', () => {
     joins.readJoins.mockResolvedValue({ joined: [ACME], joinedTo: null })
     joins.unjoin.mockResolvedValue(true)
     await render()
+    joins.readJoins.mockResolvedValue({ joined: [], joinedTo: null })
     await act(async () => button('Unjoin').click())
     expect(text()).toContain('Unjoin evan@acme.test?')
     expect(joins.unjoin).not.toHaveBeenCalled()
@@ -114,10 +115,17 @@ describe('JoinedAccountsPage', () => {
     expect(text()).toContain('Joined accounts could not be read.')
   })
 
-  it('reads them again when the page is looked at again: back from joining', async () => {
+  it('reads them again when the page is looked at again, and the switcher where a join was made', async () => {
     joins.readJoins.mockResolvedValue({ joined: [], joinedTo: null })
     await render()
     await act(async () => window.dispatchEvent(new Event('focus')))
     expect(joins.readJoins).toHaveBeenCalledTimes(2)
+    expect(dispatch.accounts.fetch).not.toHaveBeenCalled()
+
+    // Back from joining on Permitteer's page.
+    joins.readJoins.mockResolvedValue({ joined: [ACME], joinedTo: null })
+    await act(async () => window.dispatchEvent(new Event('focus')))
+    expect(dispatch.accounts.fetch).toHaveBeenCalledTimes(1)
+    expect(dispatch.organization.fetch).toHaveBeenCalledTimes(1)
   })
 })
