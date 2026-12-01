@@ -17,7 +17,7 @@ function startLog() {
    /  /   /  ___/  /  /  /  /_/  /  /  /  /  ___/__/  /  /  /    
   /__/   /_____/__/__/__/_______/  /__/  /_____/__/__/  /__/     
 
-  ${fullVersion()}
+  ${fullVersion(browser)}
   Set window.stateLogging = true to enable redux state logging
 
   `,

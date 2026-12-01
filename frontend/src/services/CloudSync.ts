@@ -5,6 +5,7 @@ import { selectRow } from '../selectors/accounts'
 
 class CloudSync {
   initialized = false
+  syncing = new Map<string, Promise<void>>()
 
   log(...args) {
     console.log(`%c${args[0]}`, 'color:magenta;font-weight:bold', ...args.slice(1))
@@ -70,7 +71,20 @@ class CloudSync {
     )
   }
 
-  all = async () => {
+  // Sign-in asks twice (the first network tick's 'active' and appReady): one sync per row at a time, and the sync
+  // the tick owes the window's first focus is this one.
+  all = () => {
+    const row = selectRow(store.getState())
+    let sync = this.syncing.get(row)
+    if (!sync) {
+      network.shouldSync = false
+      sync = this.sync().finally(() => this.syncing.delete(row))
+      this.syncing.set(row, sync)
+    }
+    return sync
+  }
+
+  sync = async () => {
     console.log('CLOUD SYNC ALL')
     await this.core()
     // Preserve pagination: re-fetch all loaded devices instead of resetting to first page

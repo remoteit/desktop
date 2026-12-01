@@ -4,6 +4,7 @@ import { ZENDESK_URL } from '../constants'
 import { RootModel } from '.'
 import { apiError } from '../helpers/apiHelper'
 import { fullVersion } from '../helpers/versionHelper'
+import browser from '../services/browser'
 import i18n from '../i18n'
 
 type FeedbackParams = { [key: string]: any }
@@ -32,7 +33,7 @@ export default createModel<RootModel>()({
         const env = await dispatch.backend.environment()
         let finalBody = body
         if (data) finalBody += '\n\n-- data\n\n' + JSON.stringify(data, null, 4)
-        finalBody += '\n\n--\n\n' + fullVersion()
+        finalBody += '\n\n--\n\n' + fullVersion(browser)
         finalBody += '\n\n' + env + '\n\n' + navigator.userAgent
         if (finalBody.trim().length === 0) return
         await createZendeskTicket({
@@ -78,7 +79,7 @@ async function createZendeskTicket(params: FeedbackParams) {
           name: params.name,
           email: params.email,
         },
-        custom_fields: [{ version: fullVersion() }],
+        custom_fields: [{ version: fullVersion(browser) }],
       },
     },
     {
