@@ -142,8 +142,7 @@ export const TagFilter: React.FC<Props> = ({
               onDelete={({ name }) => {
                 let tag = structuredClone(form.tag || DEFAULT_ROLE.tag) as ITagFilter
                 if (!tag.values) return
-                const index = tag.values.indexOf(name)
-                tag.values.splice(index, 1)
+                tag.values = tag.values.filter(value => value !== name)
                 form.tag = tag
                 onChange(form)
               }}

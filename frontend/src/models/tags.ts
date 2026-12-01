@@ -18,7 +18,7 @@ import {
 } from '../services/graphQLMutation'
 import { graphQLBasicRequest } from '../services/graphQL'
 import { State } from '../store'
-import { findTagIndex } from '../helpers/utilHelper'
+import { findTagIndex, tagsInclude } from '../helpers/utilHelper'
 import { getNextLabel } from './labels'
 import { RootModel } from '.'
 
@@ -197,7 +197,7 @@ export default createModel<RootModel>()({
           dispatch.tags.set({ updating: undefined })
           return
         }
-        tags.splice(index, 1)
+        if (index >= 0) tags.splice(index, 1)
         dispatch.ui.set({
           noticeMessage: i18n.t('notices:tag.merged', {
             name,
@@ -217,7 +217,7 @@ export default createModel<RootModel>()({
           dispatch.tags.set({ updating: undefined })
           return
         }
-        tags[index].name = name
+        if (index >= 0) tags[index].name = name
       }
       dispatch.tags.setTags({ tags, accountId })
       dispatch.tags.set({ updating: undefined })
@@ -225,15 +225,13 @@ export default createModel<RootModel>()({
     },
 
     async delete({ tag, accountId }: { tag: ITag; accountId: string }, state) {
-      const tags = [...selectTags(state)]
       dispatch.tags.set({ deleting: tag.name })
       const result = await graphQLDeleteTag(tag.name, accountId)
       if (result === 'ERROR') {
         dispatch.tags.set({ deleting: undefined })
         return
       }
-      const index = findTagIndex(tags, tag.name)
-      tags.splice(index, 1)
+      const tags = selectTags(state, accountId).filter(t => !tagsInclude([t], tag.name))
       dispatch.tags.setTags({ tags, accountId })
       dispatch.tags.set({ deleting: undefined })
       dispatch.devices.fetchList()
@@ -260,8 +258,7 @@ export default createModel<RootModel>()({
 
 function removeTag<T extends IInstance>(original: T, tag: ITag): T {
   const copy = structuredClone(original)
-  const index = findTagIndex(copy.tags, tag.name)
-  copy.tags.splice(index, 1)
+  copy.tags = copy.tags.filter(t => !tagsInclude([t], tag.name))
   return copy
 }
 

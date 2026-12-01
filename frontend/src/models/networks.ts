@@ -251,8 +251,7 @@ export default createModel<RootModel>()({
       if (!network.permissions.includes('MANAGE')) return
 
       let copy = structuredClone(network)
-      const index = copy.serviceIds.indexOf(serviceId)
-      copy.serviceIds.splice(index, 1)
+      copy.serviceIds = copy.serviceIds.filter(id => id !== serviceId)
       dispatch.networks.setNetwork(copy)
       if (networkId && !clearOnly) {
         const result = await graphQLRemoveConnection(networkId, serviceId)
@@ -293,10 +292,8 @@ export default createModel<RootModel>()({
       const id = selectActiveAccountId(state)
       const response = await graphQLDeleteNetwork(params.id)
       if (response === 'ERROR') return
-      let networks = [...state.networks.all[id]]
-      const index = networks.findIndex(network => network.id === params.id)
-      networks.splice(index, 1)
-      dispatch.networks.set({ all: { ...state.networks.all, [id]: [...networks] } })
+      const networks = (state.networks.all[id] || []).filter(network => network.id !== params.id)
+      dispatch.networks.set({ all: { ...state.networks.all, [id]: networks } })
     },
 
     async addNetwork(params: INetwork, state) {
@@ -333,8 +330,7 @@ export default createModel<RootModel>()({
       const response = await graphQLRemoveNetworkShare(networkId, email)
       if (response === 'ERROR' || !response?.data?.data?.removeNetworkShare) return
       const network = structuredClone(selectNetwork(state, networkId))
-      const index = network.access.findIndex(a => a.email === email)
-      network.access.splice(index, 1)
+      network.access = network.access.filter(a => a.email !== email)
       await dispatch.networks.setNetwork(network)
     },
 

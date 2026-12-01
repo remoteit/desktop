@@ -456,8 +456,7 @@ export default createModel<RootModel>()({
       let [_, device] = selectById(state, undefined, id)
       device = structuredClone(device)
       if (!device) return
-      const index = device.services.findIndex((s: IService) => s.id === id)
-      device.services.splice(index, 1)
+      device.services = device.services.filter((s: IService) => s.id !== id)
       dispatch.accounts.setDevice({ id: device.id, device })
     },
 
