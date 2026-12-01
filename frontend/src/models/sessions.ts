@@ -118,15 +118,17 @@ export default createModel<RootModel>()({
     },
   }),
   reducers: {
+    // One of a session for each account that holds its device: each account's list has its own (fetch reads them
+    // account by account), and the active account's is the one shown.
     setSession(state, session: ISession) {
-      const index = state.all.findIndex(s => s.id === session.id)
+      const index = state.all.findIndex(s => s.id === session.id && s.target.accountId === session.target.accountId)
       if (index > -1) state.all[index] = session
       else state.all.push(session)
       return state
     },
+    // Ended: out of every account's list. A session not held (already ended, or gone with a refresh) changes nothing.
     removeSession(state, sessionId: string) {
-      const index = state.all.findIndex(s => s.id === sessionId)
-      state.all.splice(index, 1)
+      state.all = state.all.filter(s => s.id !== sessionId)
       return state
     },
     reset(state: ISessionsState) {

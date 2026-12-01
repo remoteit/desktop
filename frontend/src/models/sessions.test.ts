@@ -37,3 +37,26 @@ describe('sessions — parseSessions', () => {
     expect(parsed[0].target).toMatchObject({ id: 'service-1', accountId: 'account-1', deviceId: 'device-1' })
   })
 })
+
+describe('sessions — reducers', () => {
+  const { setSession, removeSession } = (sessionsModel as any).reducers
+  const held = (id: string, accountId: string) => ({ id, target: { id: 'svc', accountId } } as any)
+
+  it('keeps a session for each account that holds it', () => {
+    let state = { all: [held('s1', 'me')] }
+    state = setSession(state, held('s1', 'org'))
+    state = setSession(state, { ...held('s1', 'me'), isP2P: true })
+
+    expect(state.all.map(s => s.target.accountId)).toEqual(['me', 'org'])
+    expect(state.all[0].isP2P).toBe(true)
+  })
+
+  it('ends a session in every account, and leaves others alone when it is not held', () => {
+    let state = { all: [held('s1', 'me'), held('s1', 'org'), held('s2', 'me')] }
+    state = removeSession(state, 's1')
+    expect(state.all.map(s => s.id)).toEqual(['s2'])
+
+    state = removeSession(state, 'unknown')
+    expect(state.all.map(s => s.id)).toEqual(['s2'])
+  })
+})
