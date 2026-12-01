@@ -58,7 +58,8 @@ beforeEach(() => {
   client.begun = 0
   client.ended = []
   used.value = true
-  graphql.mockReset().mockResolvedValue({ data: { data: { signInOnDevice: true } } })
+  // graphql's answer to a key the client has not said in a report yet: taken, and not active until it does.
+  graphql.mockReset().mockResolvedValue({ data: { data: { signInOnDevice: false } } })
 })
 
 describe('syncBrowserSignIn', () => {
@@ -110,6 +111,10 @@ describe('syncBrowserSignIn', () => {
     await syncBrowserSignIn(ME)
     expect(client.signIns).toEqual([])
     expect(client.ended).toEqual([await hex('key-1')])
+    // Refused with a GraphQL error: no answer, the same.
+    graphql.mockResolvedValue({ data: { data: null, errors: [{ message: 'NO_ACCESS' }] } })
+    await syncBrowserSignIn(ME)
+    expect(client.ended).toEqual([await hex('key-1'), await hex('key-2')])
   })
 
   it('does nothing where this browser has never run a client', async () => {

@@ -54,8 +54,9 @@ const signedIn = (on: ClientSignIn[], id: string) =>
       (signIn.state === 'pending' && same(made?.person, id) && made?.hash === signIn.key)
   )
 
-// The sign-in on the client, made with the page's own token. A key graphql did not take is ended, so none is left
-// waiting.
+// The sign-in on the client, made with the page's own token. graphql takes the key at once and answers whether the
+// client has said it yet — false until its next report, a moment later, which is a sign-in made and pending, not
+// refused. A key graphql did not take (an error) is ended, so none is left waiting.
 async function signInOnClient(id: string): Promise<boolean> {
   const { key, uid } = await ask<Begun>('begin')
   const result = uid
@@ -65,7 +66,7 @@ async function signInOnClient(id: string): Promise<boolean> {
         true
       )
     : 'ERROR'
-  if (result !== 'ERROR' && result?.data?.data?.signInOnDevice) {
+  if (result !== 'ERROR' && typeof result?.data?.data?.signInOnDevice === 'boolean') {
     made = { person: id, hash: await hashOf(key) }
     return true
   }
