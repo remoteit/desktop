@@ -12,7 +12,7 @@ import { usePanelDrag } from '../../hooks/usePanelDrag'
 import { PanelHandle } from '../PanelHandle'
 import { SidebarMenuButton } from '../../buttons/SidebarMenuButton'
 import { IconButton } from '../../buttons/IconButton'
-import { ChatHeader, CopyConversationButton, NewChatButton } from './ChatHeader'
+import { ChatHeader, NewChatButton } from './ChatHeader'
 import { ChatBody } from './ChatBody'
 import browser from '../../services/browser'
 import { chatPopoutSupported } from '../../services/chatPopout'
@@ -148,7 +148,6 @@ export const ChatPanel: React.FC = () => {
             onClick={() => dispatch.chat.popOut()}
           />
         )}
-        <CopyConversationButton />
         <NewChatButton />
         {/* "Close chat", not "Close": the title is this icon-only button's accessible name, and a
             bare "Close" is ambiguous beside every other close on the page — for a screen reader,

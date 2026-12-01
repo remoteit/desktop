@@ -56,7 +56,7 @@ vi.mock('../store', () => ({ store: { getState: () => storeState } }))
 vi.mock('../i18n', () => ({ default: { t: (k: string) => k } }))
 vi.mock('../services/oidc', () => ({ oidcGrantStale: () => grantStale, oidcIsSupportTab: () => false }))
 
-import chatModel, { missingCapability, transcriptText } from './chat'
+import chatModel, { conversationText, missingCapability, transcriptText } from './chat'
 // The mocked module's class — the same one chat.ts's instanceof sees
 import { AgentStreamEndedError, AgentNotLicensedError } from '../services/agent'
 
@@ -660,5 +660,16 @@ describe('chat model — transcriptText', () => {
       'Agent'
     )
     expect(text).toBe('**You:**\n\nhi\n\n**Agent:**\n\n**yo**')
+  })
+})
+
+describe('chat model — conversationText', () => {
+  it('copies the open conversation from the screen, and fetches any other', async () => {
+    ;(storeState as any).chat = { conversationId: 'a', messages: [{ role: 'user', text: 'on screen' }] }
+    expect(await conversationText('a', 'You', 'Agent')).toBe('**You:**\n\non screen')
+    expect(fetchConversation).not.toHaveBeenCalled()
+    fetchConversation.mockResolvedValue(remote)
+    expect(await conversationText('b', 'You', 'Agent')).toBe('**You:**\n\nhi\n\n**Agent:**\n\nyo')
+    expect(fetchConversation).toHaveBeenCalledWith('b')
   })
 })

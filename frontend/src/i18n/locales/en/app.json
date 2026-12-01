@@ -302,6 +302,7 @@
     "closeChat": "Close chat",
     "copied": "Copied!",
     "copyConversation": "Copy conversation",
+    "copyFailed": "Could not copy that — try again.",
     "copyReply": "Copy",
     "deleteConfirmAction": "Delete",
     "deleteConfirmTitle": "Delete this conversation?",

@@ -20,7 +20,7 @@ import { Confirm } from '../Confirm'
 import { Notice } from '../Notice'
 import { isChatPopout } from '../../services/chatPopout'
 import { ConversationSummary } from '../../services/agent'
-import { transcriptText } from '../../models/chat'
+import { conversationText } from '../../models/chat'
 import { CHAT_GUIDE_DATE } from '../../constants'
 import { useResizeMeasure } from '../../hooks/useResizeMeasure'
 
@@ -82,16 +82,6 @@ export const NewChatButton: React.FC = () => {
   return (
     <IconButton icon="plus" title={t('chat.newChat', 'New Chat')} onClick={() => dispatch.chat.newConversation()} />
   )
-}
-
-export const CopyConversationButton: React.FC = () => {
-  const { t } = useTranslation()
-  const messages = useSelector((state: State) => state.chat.messages)
-  const value = React.useMemo(
-    () => transcriptText(messages, t('chat.you', 'You'), t('chat.introTitle', 'Remote.It Agent')),
-    [messages, t]
-  )
-  return <ChatCopyButton value={value} disabled={!value} title={t('chat.copyConversation', 'Copy conversation')} />
 }
 
 /* History picker: the conversation's NAME is the control — the header carries no
@@ -218,13 +208,14 @@ export const HistoryButton: React.FC = () => {
                  an iPad on the web or a touch laptop needs the same treatment and is
                  not "mobile" by that measure. */
               '@media (hover: hover)': {
-                '& .remove': { opacity: 0, transition: 'opacity 100ms' },
+                '& .rowAction': { opacity: 0, transition: 'opacity 100ms' },
               },
               // Hover, or the button's own KEYBOARD focus. Not :focus-within — MUI
               // focuses the selected item when the menu opens, which would pin the X
               // on the active row. :focus-visible keeps it reachable by tab without
               // matching that programmatic focus.
-              '&:hover .remove, & .remove:focus-visible': { opacity: 1 },
+              '&:hover .rowAction, & .rowAction:focus-visible': { opacity: 1 },
+              '& .rowAction': { marginLeft: 0.5 },
             }}
             onClick={() => {
               dispatch.chat.openConversation(c.id)
@@ -235,13 +226,18 @@ export const HistoryButton: React.FC = () => {
               primary={c.title || t('chat.untitled', 'New conversation')}
               primaryTypographyProps={{ noWrap: true, sx: { maxWidth: 240 } }}
             />
+            <ChatCopyButton
+              className="rowAction"
+              size="sm"
+              title={t('chat.copyConversation', 'Copy conversation')}
+              value={() => conversationText(c.id, t('chat.you', 'You'), t('chat.introTitle', 'Remote.It Agent'))}
+            />
             {/* stopPropagation so the row's own onClick does not load the very
                 conversation we are about to delete. */}
             <MuiIconButton
               edge="end"
               size="small"
-              className="remove"
-              sx={{ marginLeft: 1 }}
+              className="rowAction"
               title={t('chat.deleteConversation', 'Delete')}
               onClick={e => {
                 e.stopPropagation()

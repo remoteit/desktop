@@ -299,6 +299,7 @@
     "closeChat": "チャットを閉じる",
     "copied": "コピーしました!",
     "copyConversation": "会話をコピー",
+    "copyFailed": "コピーできませんでした。もう一度お試しください。",
     "copyReply": "コピー",
     "deleteConfirmAction": "削除",
     "deleteConfirmTitle": "この会話を削除しますか？",

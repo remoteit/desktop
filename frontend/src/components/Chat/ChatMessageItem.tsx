@@ -2,7 +2,7 @@ import React from 'react'
 import Markdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import { useTranslation } from 'react-i18next'
-import { Box, Typography } from '@mui/material'
+import { alpha, Box, Typography } from '@mui/material'
 import { fontSizes, radius, scrollbarStyles, SCROLLBAR_WIDTH_NARROW } from '../../styling'
 import { ChatTranscriptMessage } from '../../models/chat'
 import { ChatToolCalls } from './ChatToolCalls'
@@ -57,6 +57,7 @@ export const ChatMessageItem = React.memo<Props>(({ message, copyable }) => {
               // `& th, & td` backgrounds below — a stale color shows as a stray bar.
               '& pre': scrollbarStyles(theme, { background: 'grayLighter', width: SCROLLBAR_WIDTH_NARROW }),
               '& table': scrollbarStyles(theme, { background: 'grayLightest', width: SCROLLBAR_WIDTH_NARROW }),
+              '& .copyReply': { backgroundColor: alpha(theme.palette.grayLightest.main, 0.85) },
             }),
             {
               // No card: the agent's words sit on the panel itself, inset from the
@@ -64,6 +65,17 @@ export const ChatMessageItem = React.memo<Props>(({ message, copyable }) => {
               // only cards, which is what makes each of them stand out in a long thread.
               paddingX: 1.5,
               paddingY: 1,
+              position: 'relative',
+              // Over the text's bottom-right corner rather than on a row of its own, so a reply is
+              // no taller for it; shown on hover where something can hover, always on touch.
+              '& .copyReply': {
+                position: 'absolute',
+                right: 4,
+                bottom: 4,
+                borderRadius: `${radius.sm}px`,
+              },
+              '@media (hover: hover)': { '& .copyReply': { opacity: 0, transition: 'opacity 100ms' } },
+              '&:hover .copyReply, & .copyReply:focus-within': { opacity: 1 },
               fontSize: fontSizes.base,
               lineHeight: 1.7,
               wordBreak: 'break-word',
@@ -137,10 +149,12 @@ export const ChatMessageItem = React.memo<Props>(({ message, copyable }) => {
           <Markdown remarkPlugins={[remarkGfm]} components={markdownComponents}>
             {message.text}
           </Markdown>
+          {copyable && (
+            <Box className="copyReply">
+              <ChatCopyButton value={message.text} size="sm" color="grayDark" title={t('chat.copyReply', 'Copy')} />
+            </Box>
+          )}
         </Box>
-      )}
-      {copyable && !!message.text && (
-        <ChatCopyButton value={message.text} size="sm" color="grayDark" title={t('chat.copyReply', 'Copy')} />
       )}
       {message.interrupted && (
         <Typography variant="caption" color="warning.main">

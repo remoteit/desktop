@@ -5,7 +5,7 @@ import { Box } from '@mui/material'
 import { Dispatch } from '../../store'
 import { IconButton } from '../../buttons/IconButton'
 import { useChatPopoutSync } from '../../hooks/useChatSync'
-import { ChatHeader, CopyConversationButton, NewChatButton } from './ChatHeader'
+import { ChatHeader, NewChatButton } from './ChatHeader'
 import { ChatBody } from './ChatBody'
 import { selectTurnActive } from '../../models/chat'
 
@@ -35,7 +35,6 @@ export const ChatWindow: React.FC = () => {
       }}
     >
       <ChatHeader>
-        <CopyConversationButton />
         <NewChatButton />
         <IconButton
           icon="arrow-up-right-from-square"
