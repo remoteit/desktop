@@ -604,7 +604,7 @@ describe("the browser's accounts", () => {
 
     expect(
       oidcAccounts()
-        .filter(account => account.saved)
+        .filter(account => !account.known)
         .map(account => account.sub)
         .sort()
     ).toEqual(['a', 'b'])

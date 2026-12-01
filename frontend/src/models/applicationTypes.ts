@@ -2,16 +2,13 @@ import { createModel } from '@rematch/core'
 import { DEFAULT_SERVICE } from '@common/constants'
 import { UDP_TYPES, getApplicationType } from '@common/applications'
 import { graphQLBasicRequest } from '../services/graphQL'
-import { rowSaid } from '../selectors/accounts'
-import { asRow, rowGone } from '../selectors/signIns'
-import { RowKey, withoutAccounts, withoutRows, rekeyed } from '../helpers/rowKey'
+import { selectActiveAccountId } from '../selectors/accounts'
 import { RootModel } from '.'
 import { State } from '../store'
 
 type IApplicationTypeState = {
   all: IApplicationType[]
   groups: Pick<IApplicationTypeGroup, 'ids' | 'name'>[]
-  // By ROW (helpers/rowKey): the types an account's services have, as each sign-in that belongs to it is given them.
   account: ILookup<IApplicationType[]>
 }
 
@@ -38,8 +35,7 @@ export default createModel<RootModel>()({
   state: { ...defaultState },
   effects: dispatch => ({
     async fetch(_: void, state) {
-      // The row they are read for: asked as its sign-in, and kept under it whichever row is looked at by then.
-      const { accountId, row } = rowSaid(state)
+      const accountId = selectActiveAccountId(state)
       const result = await graphQLBasicRequest(
         ` query ApplicationTypes($accountId: String) {
             login {
@@ -48,13 +44,13 @@ export default createModel<RootModel>()({
               }
             }
           }`,
-        { accountId },
-        false,
-        asRow(row)
+        { accountId }
       )
-      if (result === 'ERROR' || rowGone(state, row)) return
+      if (result === 'ERROR') return
       const applicationTypes: IApplicationType[] = result?.data?.data?.login?.account?.applicationTypes
-      dispatch.applicationTypes.setRow({ row, types: applicationTypes.sort(sortFunction) })
+      dispatch.applicationTypes.set({
+        account: { ...state.applicationTypes.account, [accountId]: applicationTypes.sort(sortFunction) },
+      })
     },
     async fetchAll(_: void) {
       const result = await graphQLBasicRequest(
@@ -71,23 +67,6 @@ export default createModel<RootModel>()({
   reducers: {
     reset(state: IApplicationTypeState) {
       state = { ...defaultState }
-      return state
-    },
-    /** An account's data dropped: its sign-in signed out, so it is no longer a row (models/accounts forgetData). */
-    forget(state: IApplicationTypeState, accountIds: string[]) {
-      state.account = withoutAccounts(state.account, accountIds)
-      return state
-    },
-    forgetRows(state: IApplicationTypeState, rows: string[]) {
-      state.account = withoutRows(state.account, rows)
-      return state
-    },
-    rekey(state: IApplicationTypeState, rows: ILookup<RowKey>) {
-      state.account = rekeyed(state.account, rows)
-      return state
-    },
-    setRow(state: IApplicationTypeState, { row, types }: { row: RowKey; types: IApplicationType[] }) {
-      state.account = { ...state.account, [row]: types }
       return state
     },
     set(state: IApplicationTypeState, params: Partial<IApplicationTypeState>) {

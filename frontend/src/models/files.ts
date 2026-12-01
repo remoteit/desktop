@@ -4,10 +4,7 @@ import { DEMO_SCRIPT_URL, BINARY_DATA_TOKEN } from '../constants'
 import { createModel } from '@rematch/core'
 import { graphQLFiles } from '../services/graphQLRequest'
 import { graphQLDeleteFile, graphQLModifyFile } from '../services/graphQLMutation'
-import { RowSaid, rowSaid, selectActiveAccountId } from '../selectors/accounts'
-import { asRow, rowGone, selectRowOf } from '../selectors/signIns'
-import { RowKey, rowKey, withoutAccounts, withoutRows, rekeyed } from '../helpers/rowKey'
-import { FAILED, findElsewhere } from '../services/elsewhere'
+import { selectActiveAccountId } from '../selectors/accounts'
 import { RootModel } from '.'
 import { postFile } from '../services/post'
 import { get } from '../services/get'
@@ -18,9 +15,8 @@ import i18n from '../i18n'
 type FilesState = {
   initialized: boolean
   fetching: boolean
-  // By ROW (helpers/rowKey): an account's files as each sign-in that belongs to it is given them.
   all: {
-    [row: string]: IFile[]
+    [accountId: string]: IFile[]
   }
 }
 
@@ -49,64 +45,44 @@ const defaultState: FilesState = {
 export default createModel<RootModel>()({
   state: { ...defaultState },
   effects: dispatch => ({
-    // Each read is made for a row — the account under `sub`'s sign-in where said (an event that sign-in was sent),
-    // else the row the account is looked at through when it is asked — and its answer is kept under that row.
-    async fetch(of: string | RowSaid | void, state) {
+    async fetch(accountId: string | void, state) {
       dispatch.files.set({ fetching: true })
-      const { accountId, row } = rowSaid(state, of)
-      const result = await graphQLFiles(accountId, undefined, asRow(row))
+      accountId = accountId || selectActiveAccountId(state)
+      const result = await graphQLFiles(accountId)
       if (result === 'ERROR') {
         dispatch.files.set({ fetching: false, initialized: true })
         return
       }
       const files = await dispatch.files.parse(result)
       console.log('LOADED FILES', accountId, files)
-      dispatch.files.setAccount({ accountId, row, files })
+      dispatch.files.setAccount({ accountId, files })
       dispatch.files.set({ fetching: false, initialized: true })
-      dispatch.files.fetchSizes({ accountId, row })
+      dispatch.files.fetchSizes(accountId)
     },
-    async fetchSingle({ fileId, ...of }: RowSaid & { fileId: string }, state) {
+    async fetchSingle({ accountId, fileId }: { accountId?: string; fileId: string }, state) {
       dispatch.files.set({ fetching: true })
-      const { accountId, row } = rowSaid(state, of)
-      const result = await graphQLFiles(accountId, [fileId], asRow(row))
+      accountId = accountId || selectActiveAccountId(state)
+      const result = await graphQLFiles(accountId, [fileId])
       if (result === 'ERROR') {
         dispatch.files.set({ fetching: false })
         return
       }
       const files = await dispatch.files.parse(result)
       if (files?.[0]) {
-        await dispatch.files.setFile({ accountId, row, file: files[0] })
-      } else if (!of.accountId && !of.row && of.sub === undefined) {
-        // Opened at its address, the caller naming no row, and not this row's: another sign-in's here to see, maybe —
-        // whose row is then selected, and the file put in it (services/elsewhere).
-        const found = await findElsewhere<IFile>({
-          ids: [fileId],
-          asked: row,
-          byAccount: true,
-          read: async (id, requestFor) => {
-            const answer = await graphQLFiles(id, [fileId], requestFor)
-            return answer === 'ERROR' ? FAILED : (await dispatch.files.parse(answer))?.[0]
-          },
-        })
-        if (found)
-          await dispatch.files.setFile({
-            accountId: found.accountId,
-            row: rowKey(found.accountId, found.sub),
-            file: found.answer,
-          })
+        await dispatch.files.setFile({ accountId, file: files[0] })
       }
       dispatch.files.set({ fetching: false })
-      dispatch.files.fetchSizes({ accountId, row })
+      dispatch.files.fetchSizes(accountId)
     },
     // What each file stores, all its versions (services/fileStorage): read on its own and silently, so an API without
     // it lists files as before.
-    async fetchSizes({ accountId, row }: { accountId: string; row: RowKey }) {
-      const sizes = await fetchFileSizes(accountId, asRow(row))
-      if (sizes && typeof sizes === 'object') dispatch.files.setSizes({ row, sizes })
+    async fetchSizes(accountId: string) {
+      const sizes = await fetchFileSizes(accountId)
+      if (sizes && typeof sizes === 'object') dispatch.files.setSizes({ accountId, sizes })
     },
     async fetchIfEmpty(accountId: string | void, state) {
       accountId = accountId || selectActiveAccountId(state)
-      if (!state.files.all[selectRowOf(state, accountId)]) dispatch.files.fetch(accountId)
+      if (!state.files.all[accountId]) dispatch.files.fetch(accountId)
     },
     async parse(result: AxiosResponse<any>): Promise<IFile[]> {
       const data = result.data?.data?.login?.account
@@ -116,8 +92,6 @@ export default createModel<RootModel>()({
       if (!form.file) return ''
 
       const accountId = selectActiveAccountId(state)
-      // The row it is uploaded from: where the file is put once it is up, whichever row is looked at by then.
-      const row = selectRowOf(state, accountId)
       const controller = new AbortController()
       uploads.add(controller)
 
@@ -144,7 +118,7 @@ export default createModel<RootModel>()({
         const fileId = result === NOT_ENABLED ? await dispatch.files.uploadForm({ form, accountId }) : result.fileId
         console.log('UPLOADED FILE', { name: form.name, direct: result !== NOT_ENABLED, fileId })
         if (!fileId) return ''
-        await dispatch.files.fetchSingle({ fileId, accountId, row })
+        await dispatch.files.fetchSingle({ fileId })
         return fileId
       } catch (error) {
         const uploadError = error instanceof UploadError ? error : undefined
@@ -174,7 +148,7 @@ export default createModel<RootModel>()({
       if (form.argumentDefinitions?.length) data.arguments = JSON.stringify(form.argumentDefinitions)
 
       dispatch.ui.set({ fileUpload: { phase: 'uploading' } })
-      const result = await postFile(form.file, data, `/file/upload`, { account: accountId })
+      const result = await postFile(form.file, data, `/file/upload`)
       if (result === 'ERROR') return ''
       return result?.data.fileId
     },
@@ -182,7 +156,7 @@ export default createModel<RootModel>()({
       uploads.forEach(controller => controller.abort())
     },
     async download(fileId: string) {
-      const result = await get(`/file/download/${fileId}`, { about: [fileId] })
+      const result = await get(`/file/download/${fileId}`)
       if (result === 'ERROR') return
 
       const contentType = result.headers['content-type']
@@ -202,77 +176,51 @@ export default createModel<RootModel>()({
         return
       }
     },
-    async delete(fileId: string, state) {
+    async delete(fileId: string) {
       console.log('DELETE FILE', fileId)
 
-      // The row it is deleted in: the one read again, whichever row is looked at by then.
-      const at = rowSaid(state)
       const result = await graphQLDeleteFile(fileId)
       if (result === 'ERROR') {
         dispatch.ui.set({ errorMessage: i18n.t('notices:file.deleteError', { defaultValue: 'Error deleting file' }) })
         return
       }
 
-      await dispatch.files.fetch(at)
+      await dispatch.files.fetch()
     },
-    async updateMetadata(params: { fileId: string; name?: string; shortDesc?: string }, state) {
+    async updateMetadata(params: { fileId: string; name?: string; shortDesc?: string }) {
       console.log('UPDATE FILE METADATA', params)
 
-      const at = rowSaid(state)
       const result = await graphQLModifyFile(params)
       if (result === 'ERROR') {
         dispatch.ui.set({ errorMessage: i18n.t('notices:file.updateError', { defaultValue: 'Error updating file' }) })
         return false
       }
 
-      await dispatch.files.fetchSingle({ fileId: params.fileId, ...at })
+      await dispatch.files.fetchSingle({ fileId: params.fileId })
       return true
     },
-    async setFile({ accountId, row: said, file }: { accountId: string; row?: RowKey; file: IFile }, state) {
-      const row = said ?? selectRowOf(state, accountId)
-      const files = structuredClone(state.files.all[row] || [])
+    async setFile({ accountId, file }: { accountId: string; file: IFile }, state) {
+      const files = structuredClone(state.files.all[accountId] || [])
       const index = files.findIndex(f => f.id === file.id)
       if (index === -1) files.unshift(file)
       else files[index] = file
-      dispatch.files.setAccount({ accountId, row, files })
+      dispatch.files.setAccount({ accountId, files })
     },
-    /* The one write of a row's files. `row` is the key (helpers/rowKey): the row said — the one a read was made for —
-       else the one the account is looked at through. */
-    async setAccount(params: { files: IFile[]; accountId: string; row?: RowKey }, state) {
-      // An answer for a row whose sign-in has left since it was asked: the row is gone, and is not put back.
-      if (params.row && rowGone(state, params.row)) return
-      dispatch.files.setRow({ row: params.row ?? selectRowOf(state, params.accountId), files: params.files })
+    async setAccount(params: { files: IFile[]; accountId: string }, state) {
+      let all = structuredClone(state.files.all)
+      all[params.accountId] = params.files
+      dispatch.files.set({ all })
     },
   }),
   reducers: {
-    setSizes(state, { row, sizes }: { row: RowKey; sizes: ILookup<number> }) {
-      const files = state.all[row]
+    setSizes(state, { accountId, sizes }: { accountId: string; sizes: ILookup<number> }) {
+      const files = state.all[accountId]
       if (!files) return state
-      state.all = {
-        ...state.all,
-        [row]: files.map(file => (file.id in sizes ? { ...file, storedSize: sizes[file.id] } : file)),
-      }
-      return state
-    },
-    setRow(state, { row, files }: { row: RowKey; files: IFile[] }) {
-      state.all = { ...state.all, [row]: files }
+      state.all = { ...state.all, [accountId]: files.map(file => (file.id in sizes ? { ...file, storedSize: sizes[file.id] } : file)) }
       return state
     },
     reset(state) {
       state = { ...defaultState }
-      return state
-    },
-    /** An account's data dropped: its sign-in signed out, so it is no longer a row (models/accounts forgetData). */
-    forget(state, accountIds: string[]) {
-      state.all = withoutAccounts(state.all, accountIds)
-      return state
-    },
-    forgetRows(state, rows: string[]) {
-      state.all = withoutRows(state.all, rows)
-      return state
-    },
-    rekey(state, rows: ILookup<RowKey>) {
-      state.all = rekeyed(state.all, rows)
       return state
     },
     set(state, params: Partial<FilesState>) {

@@ -1,5 +1,4 @@
 import { useCallback, useEffect, useState } from 'react'
-import { useReadCallback, useReadEffect } from './useReadAgain'
 import {
   DeviceSetting,
   DeviceSettingName,
@@ -7,10 +6,19 @@ import {
   graphQLSetDeviceSetting,
 } from '../services/graphQLDeviceSettings'
 import { useDeviceSessions } from './useDeviceSessions'
-import { sharedRead } from '../services/accountCaches'
+
+type Read = ReturnType<typeof graphQLDeviceSettings>
 
 // One read per device for every row that asks in the same moment: a page shows several of its settings.
-const read = sharedRead(graphQLDeviceSettings)
+const reading = new Map<string, Read>()
+function read(deviceId: string): Read {
+  let answer = reading.get(deviceId)
+  if (!answer) {
+    answer = graphQLDeviceSettings(deviceId).finally(() => reading.delete(deviceId))
+    reading.set(deviceId, answer)
+  }
+  return answer
+}
 
 // Every part of a page showing a device's settings, told to read them again after graphql changed them by something
 // else: the device moved to another product, or detached from one.
@@ -31,23 +39,20 @@ export function useDeviceSettings(deviceId?: string): DeviceSettings {
   const enabled = useDeviceSessions()
   const [settings, setSettings] = useState<DeviceSetting[] | null>()
 
-  useReadEffect(
-    again => {
-      if (!enabled || !deviceId) {
-        setSettings(null)
-        return
-      }
-      if (!again) setSettings(undefined)
-      let current = true
-      read(deviceId).then(result => {
-        if (current) setSettings(Array.isArray(result) ? result : null)
-      })
-      return () => {
-        current = false
-      }
-    },
-    [enabled, deviceId]
-  )
+  useEffect(() => {
+    if (!enabled || !deviceId) {
+      setSettings(null)
+      return
+    }
+    setSettings(undefined)
+    let current = true
+    read(deviceId).then(result => {
+      if (current) setSettings(Array.isArray(result) ? result : null)
+    })
+    return () => {
+      current = false
+    }
+  }, [enabled, deviceId])
 
   const setting = useCallback((name: DeviceSettingName) => settings?.find(s => s.name === name), [settings])
 
@@ -62,7 +67,7 @@ export function useDeviceSettings(deviceId?: string): DeviceSettings {
     [deviceId]
   )
 
-  const reload = useReadCallback(async () => {
+  const reload = useCallback(async () => {
     if (!enabled || !deviceId) return
     const result = await read(deviceId)
     setSettings(Array.isArray(result) ? result : null)

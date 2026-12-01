@@ -10,7 +10,6 @@ import {
   requestDuplicateCopies,
   subscribeDuplicateCopies,
 } from '../services/deviceIdentity'
-import { useReadEffect } from './useReadAgain'
 
 /* What this API serves of device identity (services/deviceIdentity): undefined until it has answered. */
 export function useDeviceIdentity(): IdentityServed | undefined {
@@ -62,7 +61,7 @@ export function useDuplicateCopies(
   ).join(' ')
   const read = useRef<string>()
 
-  useReadEffect(() => {
+  useEffect(() => {
     if (!served || !accountId || reading) return
     const key = counted ? `${accountId} ${originals}` : accountId
     const again = read.current === key

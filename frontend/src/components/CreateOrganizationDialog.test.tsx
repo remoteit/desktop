@@ -2,8 +2,7 @@ import React, { act } from 'react'
 import { createRoot, Root } from 'react-dom/client'
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 
-// Whoever creates an organization owns it: with several signed in here the dialog asks which, starting on the page's
-// own person; with one it says who.
+// Whoever creates an organization owns it: the page's own person, which the dialog says.
 
 // The store's state is a new object whenever it changes (the selector it is read with is memoized by it): each test's
 // is its own.
@@ -11,8 +10,7 @@ const { store, accounts } = vi.hoisted(() => ({
   store: { state: {} as any },
   accounts: { createOrganization: vi.fn() },
 }))
-const signedIn = (signIns: object) =>
-  (store.state = { user: { email: 'a@x.test' }, auth: { user: { email: 'a@x.test' } }, accounts: { signIns } })
+const signedIn = () => (store.state = { user: { email: 'a@x.test' }, auth: { user: { email: 'a@x.test' } } })
 vi.mock('react-redux', () => ({
   useSelector: (select: (s: any) => unknown) => select(store.state),
   useDispatch: () => ({ accounts }),
@@ -31,7 +29,6 @@ import { CreateOrganizationDialog } from './CreateOrganizationDialog'
 let root: Root
 let container: HTMLElement
 const render = () => act(() => root.render(<CreateOrganizationDialog onClose={vi.fn()} />))
-const owner = () => document.body.querySelector<HTMLElement>('[aria-haspopup="listbox"]')
 const type = async (value: string) => {
   const input = document.body.querySelector<HTMLInputElement>('input:not([aria-hidden])')!
   const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!
@@ -49,7 +46,7 @@ beforeEach(() => {
   container = document.createElement('div')
   document.body.appendChild(container)
   root = createRoot(container)
-  signedIn({})
+  signedIn()
   accounts.createOrganization.mockReset().mockResolvedValue(undefined)
 })
 afterEach(() => {
@@ -59,41 +56,25 @@ afterEach(() => {
 })
 
 describe('CreateOrganizationDialog owner', () => {
-  it('with one signed in, says who will own it and creates it as them', async () => {
+  it('says who will own it and creates it as them', async () => {
     render()
-    expect(owner()).toBeNull()
+    expect(document.body.querySelector('[aria-haspopup="listbox"]')).toBeNull()
     expect(document.body.textContent).toContain('Owner: a@x.test')
     await type('Field ops')
     await submit()
-    expect(accounts.createOrganization).toHaveBeenCalledWith(expect.objectContaining({ name: 'Field ops', owner: '' }))
+    expect(accounts.createOrganization).toHaveBeenCalledWith({ name: 'Field ops', submissionId: expect.any(String) })
   })
 
-  it('with several signed in, starts on the page’s own person', async () => {
-    signedIn({ b: { sub: 'b', id: 'B', email: 'b@x.test', membership: [] } })
-    render()
-    expect(owner()?.textContent).toBe('a@x.test')
-    await type('Field ops')
-    await submit()
-    expect(accounts.createOrganization).toHaveBeenCalledWith(expect.objectContaining({ owner: '' }))
-  })
-
-  it('creates it as the account chosen, as a new request', async () => {
-    signedIn({ b: { sub: 'b', id: 'B', email: 'b@x.test', membership: [] } })
-    accounts.createOrganization.mockResolvedValueOnce('Try again')
+  it('keeps the request id for a retry of the same name, and makes a new one for another name', async () => {
+    accounts.createOrganization.mockResolvedValueOnce('Try again').mockResolvedValueOnce('Try again')
     render()
     await type('Field ops')
     await submit()
-    await act(async () => {
-      owner()!.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, button: 0 }))
-    })
-    const option = [...document.body.querySelectorAll<HTMLElement>('[role="option"]')].find(
-      o => o.textContent === 'b@x.test'
-    )
-    await act(async () => option!.click())
-    expect(owner()?.textContent).toBe('b@x.test')
     await submit()
-    const [first, second] = accounts.createOrganization.mock.calls.map(([args]) => args)
-    expect(second).toMatchObject({ name: 'Field ops', owner: 'b' })
-    expect(second.submissionId).not.toBe(first.submissionId)
+    await type('Field ops 2')
+    await submit()
+    const [first, again, other] = accounts.createOrganization.mock.calls.map(([args]) => args)
+    expect(again.submissionId).toBe(first.submissionId)
+    expect(other.submissionId).not.toBe(first.submissionId)
   })
 })

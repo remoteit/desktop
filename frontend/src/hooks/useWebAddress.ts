@@ -19,7 +19,6 @@ import {
   webTarget,
 } from '../services/webAddress'
 import { useDeviceSessions } from './useDeviceSessions'
-import { useReadAgain, useReadEffect } from './useReadAgain'
 
 // A service as the web address is decided of it (services/webAddress webTarget).
 export function useWebTarget(service?: IService, connection?: IConnection): WebTarget | undefined {
@@ -38,9 +37,8 @@ export function useWebTarget(service?: IService, connection?: IConnection): WebT
 
 /* Whether a service is opened at its web address rather than by a proxy connection (services/webAddress): undefined while
    that is read, which is asked for here; UNCHECKED where it could not be, until it is known after all — by whoever tries
-   again (useRecheck). Looked at again when who serves its account changes, and when the Test setting does. */
+   again (useRecheck). Looked at again when the Test setting changes. */
 export function useWebAddress(target: WebTarget | undefined): boolean | undefined | Unchecked {
-  const dropped = useReadAgain()
   useDeviceSessions()
   const fleet = useSelector((state: State) => state.ui.proxyFleet)
   useSyncExternalStore(subscribeWebAddresses, webAddressGate)
@@ -50,7 +48,7 @@ export function useWebAddress(target: WebTarget | undefined): boolean | undefine
   const allowed = webAddressAllowed(target)
   const now = opensAtWebAddress(target)
   // What was asked of, and answered or given up on.
-  const asked = allowed && target ? `${target.id} ${target.deviceID} ${target.web} ${fleet} ${dropped}` : ''
+  const asked = allowed && target ? `${target.id} ${target.deviceID} ${target.web} ${fleet}` : ''
   const [answered, setAnswered] = useState<{ asked: string; is?: boolean }>()
 
   useEffect(() => {
@@ -83,7 +81,7 @@ export function useRecheck(target: WebTarget | undefined) {
 export function useKnownWebAddress(target: WebTarget | undefined, on: boolean): string | undefined {
   const address = useSyncExternalStore(subscribeWebAddresses, () => knownWebAddress(target?.id))
 
-  useReadEffect(() => {
+  useEffect(() => {
     if (on && target) requestWebAddress(target)
   }, [on, target?.id, target?.deviceID])
 
@@ -98,9 +96,8 @@ export function useOpenWebAddress(
 ) {
   const [opening, setOpening] = useState(false)
   const [opened, setOpened] = useState<WebAddressOpened>(true)
-  // Said of the service, and of the sign-in serving it then: not left up for another.
-  const dropped = useReadAgain()
-  useEffect(() => setOpened(true), [dropped, serviceId])
+  // Said of the service: not left up for another.
+  useEffect(() => setOpened(true), [serviceId])
 
   const open = async (): Promise<WebAddressOpened> => {
     if (!serviceId || opening) return true

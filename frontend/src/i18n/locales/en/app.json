@@ -1005,7 +1005,6 @@
   "createOrganization": {
     "error": "Could not create the organization. Try again.",
     "name": "Organization name",
-    "owner": "Owner",
     "ownerIs": "Owner: {{email}}",
     "submit": "Create organization",
     "title": "Create organization"
@@ -2798,20 +2797,16 @@
     "services": "Services",
     "settings": "Settings",
     "signedInOnBrowser": "Signed in on this browser",
-    "signInOnDevice": "Sign in on this device",
     "signOut": "Sign out",
     "signOutConfirm": "Signing out will allow this device to be transferred or another user to sign in. It will stop all connections.",
     "support": "Support",
     "supportForum": "Support Forum",
+    "switchAccount": "Switch account",
     "testUI": "Test UI",
     "testUIConfirm": "Enabling alpha features may be unstable. It is only intended for testing and development.",
     "thisDevice": "This Device",
     "totalDevices": "Total Devices",
-    "totalNetworks": "Total Networks",
-    "useSeveral": "Use several at once",
-    "useSeveralOffAction": "Turn off",
-    "useSeveralOffConfirm": "This signs out {{accounts}} here. You stay signed in as {{keep}}, and the others stay saved so you can switch to them.",
-    "useSeveralOffTitle": "Use one account at a time?"
+    "totalNetworks": "Total Networks"
   },
   "network": {
     "active": "Active",
@@ -3260,8 +3255,7 @@
     "memberLabel": "{{name}} - {{role}}",
     "organizations": "Organizations",
     "ownerLabel": "{{name}} - Owner",
-    "personalAccount": "Personal Account",
-    "via": "Via {{account}}"
+    "personalAccount": "Personal Account"
   },
   "organizationSelectList": {
     "membershipSettings": "Membership Settings",

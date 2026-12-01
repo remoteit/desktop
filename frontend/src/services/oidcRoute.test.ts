@@ -140,25 +140,13 @@ describe('the route a sign-in leaves from', () => {
     expect(location.hash).toBe('#/account/connected/some-app')
   })
 
-  it('is not where another account lands when it replaces the one signed in (one used at a time): its start', async () => {
+  it('is not where another account arriving lands: that starts at the app’s start, as activating one does', async () => {
     signedInAs('sub-a')
     const { state, nonce } = await startFrom('#/devices/DEVICE-OF-A')
     tokenReply = issued({ sub: 'sub-b', nonce })
     const oidc = await callback(`code=the-code&state=${state}`)
     expect(await oidc.oidcCompleteFromUrl()).toMatchObject({ sub: 'sub-b' })
-    expect(oidc.oidcClaims()?.sub).toBe('sub-b')
-    expect(location.hash).not.toBe('#/devices/DEVICE-OF-A')
-  })
-
-  it('is where the person lands when another account joins them: they stay the page’s person, on their route', async () => {
-    localStorage.setItem('oidc.several', '1')
-    signedInAs('sub-a')
-    const { state, nonce } = await startFrom('#/devices/DEVICE-OF-A')
-    tokenReply = issued({ sub: 'sub-b', nonce })
-    const oidc = await callback(`code=the-code&state=${state}`)
-    expect(await oidc.oidcCompleteFromUrl()).toMatchObject({ sub: 'sub-b' })
-    expect(oidc.oidcClaims()?.sub).toBe('sub-a')
-    expect(location.hash).toBe('#/devices/DEVICE-OF-A')
+    expect(location.hash).toBe('')
   })
 
   it.each([
@@ -225,31 +213,5 @@ describe('after the sign-in', () => {
     expect(post.mock.calls[0][0].query).toContain('endpointTicket')
     expect(post.mock.calls[0][0].variables).toEqual({ endpointId: 'EP-1', returnUrl: RETURN })
     expect(container.textContent).toBe('You do not have access to this endpoint.')
-  })
-})
-
-describe('a bookmark of an endpoint, opened with nothing in memory', () => {
-  // No account has been read for anyone then: who is signed in is what this browser keeps.
-  it.each([
-    ['1', ['', 'sub-b', 'sub-c']],
-    ['0', ['']],
-  ])('asks every sign-in this browser keeps in use (several: %s)', async (several, subs) => {
-    localStorage.setItem('oidc.several', several)
-    signedInAs('sub-a')
-    const saved = (sub: string) => ({ email: `${sub}@x.test`, refresh_token: `rt-${sub}`, id_token: jwt({ sub }) })
-    localStorage.setItem(
-      'oidc.accounts',
-      JSON.stringify({
-        'sub-a': saved('sub-a'),
-        'sub-b': saved('sub-b'),
-        'sub-c': saved('sub-c'),
-        'sub-idle': { ...saved('sub-idle'), idle: true },
-      })
-    )
-    vi.resetModules()
-    post.mockResolvedValue({ data: { errors: [{ extensions: { code: 'NO_ACCESS' } }] } })
-    const { endpointTicket } = await import('./endpointTicket')
-    expect(await endpointTicket('EP-1', RETURN)).toBe('REFUSED')
-    expect(post.mock.calls.map(args => args[4].sub)).toEqual(subs)
   })
 })

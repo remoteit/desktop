@@ -1,22 +1,29 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useSelector } from 'react-redux'
 import { State } from '../store'
-import { selectRow } from '../selectors/accounts'
 import { fetchFileStorage, FileStorage } from '../services/fileStorage'
-import { useReadEffect } from './useReadAgain'
-import { sharedRead } from '../services/accountCaches'
+
+type Read = ReturnType<typeof fetchFileStorage>
 
 // One read per account for every part of a page that asks in the same moment (the bar and the upload form).
-const read = sharedRead(fetchFileStorage)
+const reading = new Map<string, Read>()
+function read(accountId: string): Read {
+  let answer = reading.get(accountId)
+  if (!answer) {
+    answer = fetchFileStorage(accountId).finally(() => reading.delete(accountId))
+    reading.set(accountId, answer)
+  }
+  return answer
+}
 
 /* An account's file storage (services/fileStorage): undefined while read; null where there is none to show — an API
    without it, one the person may not script, or direct uploads off (its numbers are not kept then). Read again
    whenever the account's files are, so an upload or a delete shows in it. */
 export function useFileStorage(accountId?: string): FileStorage | null | undefined {
-  const files = useSelector((state: State) => (accountId ? state.files.all[selectRow(state, accountId)] : undefined))
+  const files = useSelector((state: State) => (accountId ? state.files.all[accountId] : undefined))
   const [storage, setStorage] = useState<FileStorage | null>()
 
-  useReadEffect(() => {
+  useEffect(() => {
     if (!accountId) return setStorage(null)
     let current = true
     read(accountId).then(result => {

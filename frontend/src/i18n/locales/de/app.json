@@ -1005,7 +1005,6 @@
   "createOrganization": {
     "error": "",
     "name": "",
-    "owner": "",
     "ownerIs": "",
     "submit": "",
     "title": ""
@@ -2798,20 +2797,16 @@
     "services": "Dienste",
     "settings": "Einstellungen",
     "signedInOnBrowser": "In diesem Browser angemeldet",
-    "signInOnDevice": "Auf diesem Gerät anmelden",
     "signOut": "Abmelden",
     "signOutConfirm": "Durch das Abmelden kann dieses Gerät übertragen oder ein anderer Benutzer angemeldet werden. Dadurch werden alle Verbindungen beendet.",
     "support": "Support",
     "supportForum": "Support-Forum",
+    "switchAccount": "Konto wechseln",
     "testUI": "Test-UI",
     "testUIConfirm": "Das Aktivieren von Alpha-Funktionen kann zu Instabilität führen. Dies ist nur für Test- und Entwicklungszwecke vorgesehen.",
     "thisDevice": "Dieses Gerät",
     "totalDevices": "Geräte insgesamt",
-    "totalNetworks": "Netzwerke insgesamt",
-    "useSeveral": "Mehrere gleichzeitig verwenden",
-    "useSeveralOffAction": "Ausschalten",
-    "useSeveralOffConfirm": "Dadurch wird {{accounts}} hier abgemeldet. Sie bleiben als {{keep}} angemeldet, und die anderen bleiben gespeichert, sodass Sie zu ihnen wechseln können.",
-    "useSeveralOffTitle": "Jeweils nur ein Konto verwenden?"
+    "totalNetworks": "Netzwerke insgesamt"
   },
   "network": {
     "active": "Aktiv",
@@ -3260,8 +3255,7 @@
     "memberLabel": "{{name}} - {{role}}",
     "organizations": "Organisationen",
     "ownerLabel": "{{name}} - Inhaber",
-    "personalAccount": "Persönliches Konto",
-    "via": "Über {{account}}"
+    "personalAccount": "Persönliches Konto"
   },
   "organizationSelectList": {
     "membershipSettings": "Mitgliedschaftseinstellungen",

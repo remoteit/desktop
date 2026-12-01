@@ -1,24 +1,26 @@
 import { createSelector } from 'reselect'
 import { State } from '../store'
-import { selectRow } from './accounts'
-import { RowKey } from '../helpers/rowKey'
+import { selectActiveAccountId } from './accounts'
 import { defaultState, IDeviceProduct, ProductsState } from '../models/products'
 
 const getProductsState = (state: State) => state.products
 
-// `row`: the key the store keeps a row's products by (helpers/rowKey).
-export function getProductModelFn(products: State['products'], row: RowKey): ProductsState {
-  return products[row] || products.default || defaultState
+export function getProductModelFn(
+  products: State['products'],
+  activeAccountId: string,
+  accountId?: string
+): ProductsState {
+  return products[accountId || activeAccountId] || products.default || defaultState
 }
 
-// The products of the row an account is looked at through: the selected row's where none is named.
-export const getProductModel = createSelector([getProductsState, selectRow], (products, row) =>
-  getProductModelFn(products, row)
+export const getProductModel = createSelector(
+  [getProductsState, selectActiveAccountId],
+  (products, activeAccountId) => getProductModelFn(products, activeAccountId)
 )
 
 export const getProducts = createSelector(
-  [getProductsState, selectRow],
-  (products, row): IDeviceProduct[] => getProductModelFn(products, row).all || []
+  [getProductsState, selectActiveAccountId],
+  (products, activeAccountId): IDeviceProduct[] => getProductModelFn(products, activeAccountId).all || []
 )
 
 export const getHasProducts = createSelector([getProducts], products => products.length > 0)

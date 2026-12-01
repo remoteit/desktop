@@ -4,7 +4,6 @@ import { graphQLBasicRequest, graphQLGetErrors, graphQLPartialRequest } from './
 import { withoutDeviceSessions } from './graphQLDaemon'
 import { jobRunsPaged, setJobRunsPaged } from './jobDevices'
 import { JOB_PREVIEW_RUNS } from '../helpers/jobHelper'
-import { RequestFor } from '../selectors/signIns'
 
 export async function graphQLLogin() {
   return await graphQLBasicRequest(
@@ -20,7 +19,7 @@ export async function graphQLLogin() {
   )
 }
 
-export async function graphQLFiles(accountId: string, ids?: string[], requestFor?: RequestFor) {
+export async function graphQLFiles(accountId: string, ids?: string[]) {
   return await graphQLBasicRequest(
     ` query Files($accountId: String, $ids: [ID!]) {
         login {
@@ -49,9 +48,7 @@ export async function graphQLFiles(accountId: string, ids?: string[], requestFor
           }
         }
       }`,
-    { accountId, ids },
-    false,
-    requestFor
+    { accountId, ids }
   )
 }
 
@@ -62,9 +59,8 @@ export async function graphQLJobs(args: {
   from?: number
   size?: number
   sort?: string
-  requestFor?: RequestFor
 }): Promise<AxiosResponse | 'ERROR'> {
-  const { accountId, fileIds, ids, from, size, sort = '-updated', requestFor } = args
+  const { accountId, fileIds, ids, from, size, sort = '-updated' } = args
   const paged = jobRunsPaged()
   const query = `${jobsQueryHead(paged)}${paged ? JOB_RUNS_PREVIEW : JOB_RUNS_ALL}
               }
@@ -73,7 +69,7 @@ export async function graphQLJobs(args: {
         }
       }`
   const variables = { accountId, fileIds, ids, from, size, sort, ...(paged ? { preview: JOB_PREVIEW_RUNS } : {}) }
-  const response = await post({ query, variables }, '', false, false, requestFor)
+  const response = await post({ query, variables })
   if (response === 'ERROR') return response
   // An API without runCounts reads every run with its job, as it always has.
   if (paged && withoutDeviceSessions(response.data?.errors, 'runCounts')) {
@@ -259,7 +255,7 @@ export async function graphQLRestoreDevice(props: { id: string; accountId: strin
   )
 }
 
-export async function graphQLPreloadNetworks(accountId: string, requestFor?: RequestFor) {
+export async function graphQLPreloadNetworks(accountId: string) {
   return await graphQLBasicRequest(
     ` query Networks($accountId: String) {
       login {
@@ -300,16 +296,14 @@ export async function graphQLPreloadNetworks(accountId: string, requestFor?: Req
         }
       }
     }`,
-    { accountId },
-    false,
-    requestFor
+    { accountId }
   )
 }
 
 /* 
   Fetches single network across shared accounts by id
 */
-export async function graphQLFetchNetworkSingle(id: string, requestFor?: RequestFor) {
+export async function graphQLFetchNetworkSingle(id: string) {
   return await graphQLBasicRequest(
     ` query NetworkServices($id: String!) {
         login {
@@ -325,9 +319,7 @@ export async function graphQLFetchNetworkSingle(id: string, requestFor?: Request
           }
         }
       }`,
-    { id },
-    false,
-    requestFor
+    { id }
   )
 }
 
@@ -413,7 +405,7 @@ export async function graphQLFetchPlans() {
   )
 }
 
-export async function graphQLFetchOrganizations(ids: string[], requestFor?: RequestFor) {
+export async function graphQLFetchOrganizations(ids: string[]) {
   return await graphQLPartialRequest(
     ` query Organizations {
         login {
@@ -493,9 +485,7 @@ export async function graphQLFetchOrganizations(ids: string[], requestFor?: Requ
       )
       .join('\n')}
         }
-      }`,
-    {},
-    requestFor
+      }`
   )
 }
 
@@ -532,9 +522,7 @@ export async function graphQLAdminUsers(
       accountId: filters?.accountId,
       admin: filters?.admin,
       sort,
-    },
-    false,
-    { sub: '' }
+    }
   )
 }
 
@@ -565,14 +553,12 @@ export async function graphQLAdminUser(accountId: string) {
           }
         }
       }`,
-    { accountId },
-    false,
-    { sub: '' }
+    { accountId }
   )
 }
 
 
-export async function graphQLFetchGuests(accountId: string, requestFor?: RequestFor) {
+export async function graphQLFetchGuests(accountId: string) {
   return await graphQLBasicRequest(
     ` query Guests($accountId: String) {
         login {
@@ -593,13 +579,11 @@ export async function graphQLFetchGuests(accountId: string, requestFor?: Request
           }
         }
       }`,
-    { accountId },
-    false,
-    requestFor
+    { accountId }
   )
 }
 
-export async function graphQLFetchSessions(ids: string[], requestFor?: RequestFor) {
+export async function graphQLFetchSessions(ids: string[]) {
   return await graphQLBasicRequest(
     ` query Sessions {
         login {
@@ -643,10 +627,7 @@ export async function graphQLFetchSessions(ids: string[], requestFor?: RequestFo
       )
       .join('\n')}
         }
-      }`,
-    {},
-    false,
-    requestFor
+      }`
   )
 }
 
@@ -702,9 +683,7 @@ export async function graphQLAdminUserDevices(
           }
         }
       }`,
-    { accountId, from: options.from || 0, size: options.size || 100 },
-    false,
-    { sub: '' }
+    { accountId, from: options.from || 0, size: options.size || 100 }
   )
 }
 
@@ -730,9 +709,7 @@ export async function graphQLAdminEnterpriseCustomers(
           }
         }
       }`,
-    { from: options.from || 0, size: options.size || 50, search: search || undefined },
-    false,
-    { sub: '' }
+    { from: options.from || 0, size: options.size || 50, search: search || undefined }
   )
 }
 
@@ -749,10 +726,7 @@ export async function graphQLAdminAddonProducts() {
             enabled
           }
         }
-      }`,
-    {},
-    false,
-    { sub: '' }
+      }`
   )
 }
 
@@ -781,9 +755,7 @@ export async function graphQLAdminAddonCustomers(
           }
         }
       }`,
-    { product, from: options.from || 0, size: options.size || 50, search: search || undefined },
-    false,
-    { sub: '' }
+    { product, from: options.from || 0, size: options.size || 50, search: search || undefined }
   )
 }
 
@@ -853,10 +825,7 @@ export async function graphQLAdminPartners() {
             }
           }
         }
-      }`,
-    {},
-    false,
-    { sub: '' }
+      }`
   )
 }
 
@@ -927,9 +896,7 @@ export async function graphQLAdminPartner(id: string) {
           }
         }
       }`,
-    { id },
-    false,
-    { sub: '' }
+    { id }
   )
 }
 
@@ -946,9 +913,7 @@ export async function graphQLCreatePartner(name: string, parentId?: string) {
         updated
       }
     }`,
-    { name, parentId },
-    false,
-    { sub: '' }
+    { name, parentId }
   )
 }
 
@@ -960,9 +925,7 @@ export async function graphQLUpdatePartner(id: string, name: string) {
         name
       }
     }`,
-    { id, name },
-    false,
-    { sub: '' }
+    { id, name }
   )
 }
 
@@ -971,9 +934,7 @@ export async function graphQLDeletePartner(id: string) {
     `mutation DeletePartner($id: String!) {
       deletePartner(id: $id)
     }`,
-    { id },
-    false,
-    { sub: '' }
+    { id }
   )
 }
 
@@ -982,9 +943,7 @@ export async function graphQLAddPartnerChild(parentId: string, childId: string) 
     `mutation AddPartnerChild($parentId: String!, $childId: String!) {
       addPartnerChild(parentId: $parentId, childId: $childId)
     }`,
-    { parentId, childId },
-    false,
-    { sub: '' }
+    { parentId, childId }
   )
 }
 
@@ -993,9 +952,7 @@ export async function graphQLRemovePartnerChild(childId: string) {
     `mutation RemovePartnerChild($childId: String!) {
       removePartnerChild(childId: $childId)
     }`,
-    { childId },
-    false,
-    { sub: '' }
+    { childId }
   )
 }
 
@@ -1004,9 +961,7 @@ export async function graphQLAddPartnerAdmin(entityId: string, email: string) {
     `mutation AddPartnerAdmin($entityId: String!, $email: String!) {
       addPartnerAdmin(entityId: $entityId, email: $email)
     }`,
-    { entityId, email },
-    false,
-    { sub: '' }
+    { entityId, email }
   )
 }
 
@@ -1015,9 +970,7 @@ export async function graphQLRemovePartnerAdmin(entityId: string, userId: string
     `mutation RemovePartnerAdmin($entityId: String!, $userId: String!) {
       removePartnerAdmin(entityId: $entityId, userId: $userId)
     }`,
-    { entityId, userId },
-    false,
-    { sub: '' }
+    { entityId, userId }
   )
 }
 
@@ -1026,9 +979,7 @@ export async function graphQLAddPartnerRegistrant(entityId: string, email: strin
     `mutation AddPartnerRegistrant($entityId: String!, $email: String!) {
       addPartnerRegistrant(entityId: $entityId, email: $email)
     }`,
-    { entityId, email },
-    false,
-    { sub: '' }
+    { entityId, email }
   )
 }
 
@@ -1037,9 +988,7 @@ export async function graphQLRemovePartnerRegistrant(entityId: string, userId: s
     `mutation RemovePartnerRegistrant($entityId: String!, $userId: String!) {
       removePartnerRegistrant(entityId: $entityId, userId: $userId)
     }`,
-    { entityId, userId },
-    false,
-    { sub: '' }
+    { entityId, userId }
   )
 }
 
@@ -1048,13 +997,11 @@ export async function graphQLExportPartnerDevices(entityId: string) {
     `query ExportPartnerDevices($entityId: String!) {
       exportPartnerDevices(entityId: $entityId)
     }`,
-    { entityId },
-    false,
-    { sub: '' }
+    { entityId }
   )
 }
 
-export async function graphQLPartnerEntities(accountId?: string, requestFor?: RequestFor) {
+export async function graphQLPartnerEntities(accountId?: string) {
   return await graphQLBasicRequest(
     `query PartnerEntities($accountId: String) {
       login {
@@ -1131,9 +1078,7 @@ export async function graphQLPartnerEntities(accountId?: string, requestFor?: Re
         }
       }
     }`,
-    { accountId },
-    false,
-    requestFor
+    { accountId }
   )
 }
 
@@ -1155,10 +1100,7 @@ export async function graphQLAllNotices() {
           until
           modified
         }
-      }`,
-    {},
-    false,
-    { sub: '' }
+      }`
   )
 }
 
@@ -1205,9 +1147,7 @@ export async function graphQLAdminDevices(
       accountId: filters?.accountId,
       hardwareId: filters?.hardwareId,
       sort,
-    },
-    false,
-    { sub: '' }
+    }
   )
 }
 
@@ -1268,8 +1208,6 @@ export async function graphQLAdminDevice(deviceId: string) {
           }
         }
       }`,
-    { deviceId },
-    false,
-    { sub: '' }
+    { deviceId }
   )
 }
