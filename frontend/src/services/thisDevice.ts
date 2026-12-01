@@ -98,9 +98,16 @@
    the owner's exits and the one it runs with its checks, a join or a new exit, each confirmed by the machine's
    administrator first (a no is 'cancelled'), refused while held (exitNode.held). exitNode.leave takes the machine out
    of the exit it runs: no administrator asked, and refused by the cloud while the exit serves others through it —
-   drained and retired first, the account's, on the device's page. */
+   drained and retired first, the account's, on the device's page.
 
-export const BRIDGE_VERSION = '1.12.0'
+   1.13.0 was several sign-ins at once (auth.mode, auth.setMode, `several`, AuthAccount.signedIn, auth.accessToken's
+   `sub`); it is gone (multi-account design: one account in use, others joined to it), and nothing here asks for it.
+
+   1.14.0 (additive): sign-in rules (multi-account contract §1.4, §2.5). auth.upgrade opens an org's session upgrade
+   in the surface the shell signs in with, so the session upgraded is the shell's; auth.accessToken's `fresh` asks for
+   a new token after the API called the one it had stale. */
+
+export const BRIDGE_VERSION = '1.14.0'
 
 export type Capability =
   | 'status' // status() and the 'status' event
