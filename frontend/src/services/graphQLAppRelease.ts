@@ -7,7 +7,11 @@ import { ReleaseFile } from '../helpers/appRelease'
    Cache-Control the URL is signed for, then setAppRelease with the hosted manifest URL — which reads the manifest and
    its signature back, takes them only if the signature is one of the publisher's standing keys', catalogues a new app
    private, and makes the release its stable one. What is sent: the manifest, its signature and the archives — all
-   public once published —, never a key: the signature is made in the signer (components/SignerFrame). */
+   public once published —, never a key: the signature is made in the signer (components/SignerFrame).
+
+   `accountId`: the account whose publisher's app it is, where that is not the person's own (an organization's). The
+   uploads name it: graphql authorizes them by that account's publisher, so without it they are refused as the person's
+   own publisher's. setAppRelease needs none — graphql finds the publisher's account from the app's id. */
 
 export type Upload = { name: string; url: string; served: string }
 
@@ -17,11 +21,12 @@ export type Step<T> = { ok: T } | { reason: string }
 export async function graphQLReleaseUploads(
   app: string,
   version: string,
-  files: { name: string; size: number }[]
+  files: { name: string; size: number }[],
+  accountId?: string
 ): Promise<Step<Upload[]>> {
   const result = await graphQLRequestWithReason(
-    'mutation AppReleaseUploads($app: String!, $version: String!, $files: [AppReleaseFileInput!]!) { appReleaseUploads(app: $app, version: $version, files: $files) { name url served } }',
-    { app, version, files }
+    'mutation AppReleaseUploads($app: String!, $version: String!, $files: [AppReleaseFileInput!]!, $accountId: String) { appReleaseUploads(app: $app, version: $version, files: $files, accountId: $accountId) { name url served } }',
+    { app, version, files, accountId }
   )
   const reason = refusalOf(result)
   if (reason !== undefined) return { reason }
@@ -71,19 +76,21 @@ export async function putFile(url: string, file: ReleaseFile, fetchImpl: typeof 
 export type Progress = (name: string) => void
 
 // The whole publish: every file uploaded (those already up skipped, so a retry resumes), then the release set.
-// done: the files uploaded before, by name. The hosted manifest URL, and the devices it was given to.
+// done: the files uploaded before, by name. accountId: as for the uploads, above. The hosted manifest URL, and the devices it was given to.
 export async function publishRelease(
   app: string,
   version: string,
   files: ReleaseFile[],
   done: Set<string>,
   progress: Progress = () => {},
-  fetchImpl: typeof fetch = fetch
+  fetchImpl: typeof fetch = fetch,
+  accountId?: string
 ): Promise<Step<{ manifest: string; devices: number }>> {
   const uploads = await graphQLReleaseUploads(
     app,
     version,
-    files.map(file => ({ name: file.name, size: file.data.length }))
+    files.map(file => ({ name: file.name, size: file.data.length })),
+    accountId
   )
   if ('reason' in uploads) return uploads
   const byName = new Map(uploads.ok.map(upload => [upload.name, upload]))

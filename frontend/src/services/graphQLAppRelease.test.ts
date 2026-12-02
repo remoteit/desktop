@@ -146,3 +146,21 @@ describe('publishing a release', () => {
     expect(urls).toEqual(['a.tar.gz', 'manifest.json', 'manifest.json', 'manifest.json.sig'])
   })
 })
+
+/* An organization's publisher: graphql authorizes the uploads by the publisher of the account they name, so they name
+   the selected account; without it they are asked of the person's own publisher, and refused for the org's app. */
+describe('a release of an organization’s publisher', () => {
+  it('names the account for its uploads; the release itself names none (graphql reads it from the app)', async () => {
+    const files = [{ name: 'manifest.json', data: new Uint8Array([1]) }]
+    const put = vi.fn(async () => new Response(null, { status: 200 }))
+    await publishRelease('acme.panel', '1.0.0', files, new Set(), undefined, put as any, 'ACME')
+    expect(requests[0].query).toContain('accountId: $accountId')
+    expect(requests[0].variables.accountId).toBe('ACME')
+    expect(requests[1].query).toContain('setAppRelease')
+
+    // The person's own: nothing named.
+    requests.length = 0
+    await publishRelease('me.panel', '1.0.0', files, new Set(), undefined, put as any)
+    expect(requests[0].variables.accountId).toBeUndefined()
+  })
+})
