@@ -337,6 +337,23 @@ describe('a stale session', () => {
     expect(urls()).toEqual([TOKEN, `${graph}/graphql`])
   })
 
+  it('sends no retry once another account is signed in while its new token is got', async () => {
+    signedIn()
+    const graph = 'https://graph.test'
+    answer = (url, __, n) => {
+      if (url !== TOKEN) return Promise.resolve(n === 1 ? stale() : json({ ok: true }))
+      // The second token is got as another tab switches account.
+      if (n === 2) {
+        const tokens = { refresh_token: 'rb', id_token: idToken('b', ISSUER) }
+        window.localStorage.setItem('oidc.tokens', JSON.stringify(tokens))
+      }
+      return Promise.resolve(bound())
+    }
+
+    expect(await oidc.oidcResourceRequest(graph, '/graphql')).toMatchObject({ status: 401 })
+    expect(urls()).toEqual([TOKEN, `${graph}/graphql`, TOKEN])
+  })
+
   it('leaves any other 401 to the caller, with no new token', async () => {
     signedIn()
     const graph = 'https://graph.test'

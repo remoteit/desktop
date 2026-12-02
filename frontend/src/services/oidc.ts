@@ -1626,8 +1626,14 @@ export async function oidcAuthorized<T>(
   const sub = oidcClaims()?.sub
   let nonceRetried = false
   let staleRetried = false
+  let last: { outcome: unknown; failed: boolean } | undefined
   for (;;) {
     const { headers, proof } = await authHeaders(method, url, resource)
+    // Asked again once more: the token got may be another account's, switched to while it was got.
+    if (last && oidcClaims()?.sub !== sub) {
+      if (last.failed) throw last.outcome
+      return last.outcome as T
+    }
     let outcome: unknown
     let failed = false
     try {
@@ -1642,6 +1648,7 @@ export async function oidcAuthorized<T>(
     const newNonce = !!proof && !!reply && asksForNonce(reply) && dpopNonces.get(originOf(url)) !== proof.nonce
     const stale = !staleRetried && reply?.status === 401 && (await reply.code?.()) === STALE_SESSION
     const sameAccount = oidcClaims()?.sub === sub
+    last = { outcome, failed }
     if (stale && sameAccount) {
       staleRetried = true
       dropStaleToken(resource)
