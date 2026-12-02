@@ -106,6 +106,8 @@ describe('AgentPage', () => {
     render([conversation('a', 'Router check')], '', { poppedOut: true })
     expect(row('New chat').classList.contains('Mui-disabled')).toBe(true)
     expect(row('Router check').classList.contains('Mui-disabled')).toBe(true)
+    // The row's disabled state does not reach the button inside it, which a keyboard could still reach
+    expect(row('Router check').querySelector<HTMLButtonElement>('.remove')!.disabled).toBe(true)
   })
 
   it('asks before deleting, and does not open the conversation it deletes', () => {

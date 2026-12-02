@@ -75,7 +75,7 @@ export const AgentPage: React.FC = () => {
               secondary={conversation.updatedAt && <Timestamp date={new Date(conversation.updatedAt)} />}
               primaryTypographyProps={{ noWrap: true }}
             />
-            <RemoveConversationButton onClick={() => setDeleting(conversation)} />
+            <RemoveConversationButton disabled={poppedOut} onClick={() => setDeleting(conversation)} />
           </ListItemButton>
         ))}
       </List>

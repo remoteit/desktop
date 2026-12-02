@@ -40,13 +40,18 @@ export const removeOnHover = {
   '&:hover .remove, & .remove:focus-visible': { opacity: 1 },
 }
 
-export const RemoveConversationButton: React.FC<{ onClick: () => void; sx?: SxProps<Theme> }> = ({ onClick, sx }) => {
+export const RemoveConversationButton: React.FC<{ onClick: () => void; disabled?: boolean; sx?: SxProps<Theme> }> = ({
+  onClick,
+  disabled,
+  sx,
+}) => {
   const { t } = useTranslation()
   return (
     <MuiIconButton
       edge="end"
       size="small"
       className="remove"
+      disabled={disabled}
       sx={sx}
       title={t('chat.deleteConversation', 'Delete')}
       onClick={event => {
