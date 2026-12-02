@@ -139,6 +139,8 @@ export default createModel<RootModel>()({
       return jobId
     },
     async save(form: IFileForm, state): Promise<string> {
+      // The account the job is saved in: another may be active by the time the answer comes back.
+      const accountId = selectActiveAccountId(state)
       const job = selectJobs(state).find(j => j.id === form.jobId)
       if (job?.status !== 'READY') delete form.jobId
       const data = formAdaptor(form)
@@ -146,7 +148,7 @@ export default createModel<RootModel>()({
       if (result === 'ERROR') return '-'
       console.log('SAVED JOB', form, result?.data)
       const jobId: string = result?.data.data.setJob
-      await dispatch.jobs.fetchSingle({ jobId })
+      await dispatch.jobs.fetchSingle({ jobId, accountId })
       dispatch.ui.set({ redirect: `/script/${form.fileId}/latest` })
       return jobId
     },
@@ -222,16 +224,15 @@ export default createModel<RootModel>()({
       console.log('CANCELED JOB', { result, jobId })
     },
     async delete({ jobId, fileId }: { jobId: string; fileId: string }, state) {
+      const accountId = selectActiveAccountId(state)
       const result = await graphQLDeleteJob(jobId)
       if (result === 'ERROR') {
         dispatch.ui.set({ errorMessage: i18n.t('notices:job.deleteError', { defaultValue: 'Error deleting job' }) })
         return false
       }
       console.log('DELETED JOB', { result, jobId })
-      // Remove from local state
-      const accountId = selectActiveAccountId(state)
-      const jobs = state.jobs.all[accountId]?.filter(j => j.id !== jobId) || []
-      dispatch.jobs.setAccount({ accountId, jobs })
+      // Out of its account's list as the list is now — jobs read or refreshed while the deletion was on its way stay.
+      dispatch.jobs.removeJob({ accountId, jobId })
       // Redirect to script page
       dispatch.ui.set({ redirect: `/script/${fileId}` })
       return true
@@ -261,6 +262,10 @@ export default createModel<RootModel>()({
     },
     set(state, params: Partial<ScriptsState>) {
       Object.keys(params).forEach(key => (state[key] = params[key]))
+      return state
+    },
+    removeJob(state, { accountId, jobId }: { accountId: string; jobId: string }) {
+      if (state.all[accountId]) state.all[accountId] = state.all[accountId].filter(job => job.id !== jobId)
       return state
     },
   },
