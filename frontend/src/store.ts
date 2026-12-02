@@ -11,6 +11,7 @@ import DateTransform from './helpers/DateTransform'
 import { PERSISTED_MODELS } from './models/persistedModels'
 import { ROW_KEYED_MODELS, withoutSecondaryRows } from './helpers/secondaryRows'
 import immerPlugin from '@rematch/immer'
+import { withoutReads } from './models/accountScope'
 import localForage from 'localforage'
 
 const loggerConfig: ReduxLoggerOptions = {
@@ -51,6 +52,14 @@ const secondaryRowsTransform = createTransform(
   { whitelist: ROW_KEYED_MODELS }
 )
 
+// Reads in flight (models/accountScope) are this run's alone: never stored, and none restored — not even one a build
+// before this kept.
+export const readsTransform = createTransform(
+  (inbound: unknown) => withoutReads(inbound),
+  (outbound: unknown) => withoutReads(outbound),
+  { whitelist: [...PERSISTED_MODELS] }
+)
+
 export const persistsState = !isChatPopout && !oidcIsSupportTab()
 
 const persistConfig: PersistConfig<RootModel> = {
@@ -60,7 +69,7 @@ const persistConfig: PersistConfig<RootModel> = {
   storage: persistsState ? localForage : noopStorage,
   whitelist: [...PERSISTED_MODELS],
   throttle: 1000,
-  transforms: [DateTransform, chatTransform, secondaryRowsTransform],
+  transforms: [DateTransform, chatTransform, secondaryRowsTransform, readsTransform],
 }
 
 export const store = init<RootModel>({
