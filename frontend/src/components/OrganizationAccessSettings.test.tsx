@@ -70,7 +70,7 @@ beforeEach(() => {
   needs.continueUpgrade.mockReset().mockResolvedValue(true)
   needs.stopWatchingUpgrade.mockReset()
   store.state = {
-    organization: { id: 'ACME', name: 'Acme', verified: true },
+    organization: { id: 'ACME', name: 'Acme', verified: true, accounts: {} },
     accounts: { membership: [{ account: { id: 'ACME' }, name: 'Acme' }, { account: { id: 'BIG' }, name: 'Big Co' }] },
   }
 })
@@ -248,7 +248,10 @@ describe('OrganizationAccessSettings', () => {
       { account: { id: 'ACME' }, name: 'Acme', roleId: 'OWNER' },
       { account: { id: 'BIG' }, name: 'Big Co', roleId: 'ADMIN' },
       { account: { id: 'SMALL' }, name: 'Small Co', roleId: 'MEMBER' },
+      { account: { id: 'OPS' }, name: 'Ops Co', roleId: 'R-VIEW' },
     ]
+    // A custom role without ADMIN is no admin there.
+    store.state.organization.accounts = { OPS: { roles: [{ id: 'R-VIEW', permissions: ['VIEW', 'CONNECT'] }] } }
     api.readOrganizationAccess.mockResolvedValue(ACCESS)
     await render()
     expect(text()).toContain('Only an admin of both organizations can link them.')
