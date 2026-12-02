@@ -31,7 +31,7 @@ import i18n from '../i18n'
 import { withTimeout } from '../helpers/sleep'
 import { latestWins } from '../helpers/latestWins'
 import { formatReset } from '../helpers/dateHelper'
-import { selectActiveAccountId, isUserAccount } from '../selectors/accounts'
+import { selectChatOrgMembership } from '../selectors/accounts'
 import { AGENT_ACTIONS } from '../constants'
 import { oidcGrantStale, oidcIsSupportTab } from '../services/oidc'
 
@@ -108,10 +108,9 @@ export function transcriptText(messages: ChatTranscriptMessage[], you: string, a
    org sent with each turn can never disagree; the name falls back to the membership record when
    organization.accounts hasn't loaded. */
 export function resolveChatOrg(state: State): OrgSelection | null {
-  if (isUserAccount(state)) return null
-  const orgId = selectActiveAccountId(state)
-  const membership = state.accounts.membership.find(m => m.account.id === orgId)
+  const membership = selectChatOrgMembership(state)
   if (!membership) return null
+  const orgId = membership.account.id
   const name = (state.organization.accounts[orgId]?.name || membership.name || '').trim()
   return { id: orgId, name }
 }

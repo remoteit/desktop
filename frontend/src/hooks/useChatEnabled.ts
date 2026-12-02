@@ -1,11 +1,10 @@
 import { useMemo } from 'react'
 import { useSelector, useDispatch } from 'react-redux'
 import { State, Dispatch } from '../store'
-import { selectUserLimitsLookup } from '../selectors/organizations'
+import { selectChatLicensed } from '../selectors/organizations'
 import browser from '../services/browser'
 import { useViewportSelect, useViewportWiderThan } from './useViewportWidth'
 import {
-  CHAT_FEATURE,
   CHAT_AGENT_GUIDE,
   CHAT_PANEL_WIDTH_MIN,
   CHAT_PANEL_WIDTH_MAX,
@@ -22,14 +21,13 @@ import {
    button, the docked column and everything the panel loads hang off. Nothing chat-related
    mounts without it, so a user without the feature makes no agent requests.
 
-   It is a LICENSE feature, but unlike tagging/saml/roles it follows the SIGNED-IN USER,
-   not the account you are viewing: the ai-agent add-on licence (Admin → Add-ons) is
-   granted to a person, so switching to an organization neither grants nor takes away the
-   chat. Nothing skips this gate — not a dev build, not the AI portal. A user holding it
-   can still switch the feature off in Test Settings → Features, and one without it has
-   no row there. */
-export const useChatEnabled = (): boolean =>
-  useSelector((state: State) => !!selectUserLimitsLookup(state)[CHAT_FEATURE])
+   It is a LICENSE feature held by the signed-in user OR by the organization they are
+   working in (selectChatLicensed): the ai-agent add-on (Admin → Add-ons) is granted to a
+   person and works in every account, and an organization's plan covers its members while
+   they work in it. Nothing skips this gate — not a dev build, not the AI portal. A user
+   holding it personally can switch their own grant off in Test Settings → Features; an
+   organization's is never faked. */
+export const useChatEnabled = (): boolean => useSelector(selectChatLicensed)
 
 /* The chat is showing in this window: the person hasn't closed it, and it isn't popped out into its own. */
 export const useChatOpen = (): boolean => useSelector((state: State) => state.ui.chatOpen && !state.ui.chatPoppedOut)
