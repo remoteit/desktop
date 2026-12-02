@@ -36,6 +36,9 @@ const defaultState: ScriptsState = {
 
 const REFRESH_MS = 2000
 const refreshing: ILookup<ReturnType<typeof setTimeout>> = {}
+// The list's paging (total, from) is the latest read's: an earlier read — of another account, chosen before — answering
+// later puts its jobs in its own account and leaves the paging shown alone.
+let listReads = 0
 
 export default createModel<RootModel>()({
   state: { ...defaultState },
@@ -44,11 +47,13 @@ export default createModel<RootModel>()({
       const { accountId, fileID } = args
       const from = args.from ?? 0
       const size = state.jobs.size || defaultState.size
+      const read = ++listReads
       dispatch.jobs.set({ fetching: true })
       const fileIds = fileID ? [fileID] : undefined
       const result = await graphQLJobs({ accountId, fileIds, from, size })
+      const latest = read === listReads
       if (result === 'ERROR') {
-        dispatch.jobs.set({ fetching: false })
+        if (latest) dispatch.jobs.set({ fetching: false })
         return
       }
       const total = result?.data?.data?.login?.account?.jobs?.total ?? 0
@@ -57,7 +62,7 @@ export default createModel<RootModel>()({
       const merge = from > 0 || !!fileID
       if (merge) dispatch.jobs.appendJobs({ accountId, jobs })
       else dispatch.jobs.setAccount({ accountId, jobs })
-      dispatch.jobs.set({ fetching: false, initialized: true, total, from })
+      if (latest) dispatch.jobs.set({ fetching: false, initialized: true, total, from })
     },
     async loadMore({ fileID, accountId }: { fileID?: string; accountId: string }, state) {
       if (state.jobs.fetching) return
