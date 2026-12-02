@@ -1,4 +1,4 @@
-import React, { useState } from 'react'
+import React, { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useSelector } from 'react-redux'
 import {
@@ -58,15 +58,9 @@ export const OrganizationAccessSettings: React.FC = () => {
   const { t } = useTranslation()
   const organization = useSelector(selectOrganization)
   const memberships = useSelector((state: State) => state.accounts.membership)
-  const organizations = useSelector((state: State) => state.organization.accounts)
-  // The other organizations this person may administer: an owner or admin, or a custom role with ADMIN — one whose
-  // roles are not read yet is offered, and graphql decides.
-  const others = memberships.filter(m => {
-    if (m.account.id === organization.id || m.roleId === 'MEMBER') return false
-    if (m.roleId === 'OWNER' || m.roleId === 'ADMIN') return true
-    const role = organizations[m.account.id]?.roles?.find(r => r.id === m.roleId)
-    return !role || role.permissions.includes('ADMIN')
-  })
+  // Every other organization this person reaches: whether they administer it (a role, a custom one, or through a joined
+  // account) is graphql's to say, and its refusal is said like any other.
+  const others = memberships.filter(m => m.account.id !== organization.id)
   const accountId = organization.id
   const [access, read] = useReadOf(accountId || undefined, readOrganizationAccess)
   const [busy, setBusy] = useState(false)
@@ -383,10 +377,13 @@ function ChildOrganizations({ access, busy, run, accountId, others }: Section & 
   const { t } = useTranslation()
   const [parent, setParent] = useState('')
   // A link is made only by an admin of both organizations, active at once — there is no request for the other side to
-  // approve. Offered: the other organizations this person may administer; graphql decides, and its refusal is said where
-  // any refusal is (run). The choice is one still offered, or none.
+  // approve. graphql decides who administers both, and its refusal is said where any refusal is (run). A choice that drops
+  // out of the list is cleared, never kept to come back unasked.
   const candidates = others.filter(m => !access.children.some(c => c.id === m.account.id))
   const chosen = candidates.some(m => m.account.id === parent) ? parent : ''
+  useEffect(() => {
+    if (parent && !chosen) setParent('')
+  }, [parent, chosen])
 
   return (
     <>

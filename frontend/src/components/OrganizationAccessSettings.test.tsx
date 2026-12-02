@@ -70,7 +70,7 @@ beforeEach(() => {
   needs.continueUpgrade.mockReset().mockResolvedValue(true)
   needs.stopWatchingUpgrade.mockReset()
   store.state = {
-    organization: { id: 'ACME', name: 'Acme', verified: true, accounts: {} },
+    organization: { id: 'ACME', name: 'Acme', verified: true },
     accounts: { membership: [{ account: { id: 'ACME' }, name: 'Acme' }, { account: { id: 'BIG' }, name: 'Big Co' }] },
   }
 })
@@ -243,39 +243,56 @@ describe('OrganizationAccessSettings', () => {
     expect(api.unlinkChild).toHaveBeenCalledWith('ACME', 'ACME')
   })
 
-  it('offers to link only organizations this person may administer, and says a link needs an admin of both', async () => {
-    store.state.accounts.membership = [
-      { account: { id: 'ACME' }, name: 'Acme', roleId: 'OWNER' },
-      { account: { id: 'BIG' }, name: 'Big Co', roleId: 'ADMIN' },
-      { account: { id: 'SMALL' }, name: 'Small Co', roleId: 'MEMBER' },
-      { account: { id: 'OPS' }, name: 'Ops Co', roleId: 'R-VIEW' },
-    ]
-    // A custom role without ADMIN is no admin there.
-    store.state.organization.accounts = { OPS: { roles: [{ id: 'R-VIEW', permissions: ['VIEW', 'CONNECT'] }] } }
-    api.readOrganizationAccess.mockResolvedValue(ACCESS)
-    await render()
-    expect(text()).toContain('Only an admin of both organizations can link them.')
-    // Big Co picked and linked: graphql refuses anybody who is not an admin of both, and its words are said.
-    api.linkChild.mockResolvedValueOnce(
-      'Not an organization admin: You need to be an admin of both organizations to link them.'
-    )
+  const openParents = async () => {
     await act(async () =>
       container
         .querySelector('[data-link-parent]')!
         .parentElement!.querySelector('[role="combobox"]')!
         .dispatchEvent(new MouseEvent('mousedown', { bubbles: true, button: 0 }))
     )
-    const options = [...document.querySelectorAll<HTMLElement>('[role="option"]')]
+    return [...document.querySelectorAll<HTMLElement>('[role="option"]')]
+  }
+  const linkButton = () => container.querySelector<HTMLButtonElement>('[data-link-parent]')!
+
+  it('links to another organization, says a link needs an admin of both, and shows graphql\'s refusal', async () => {
+    api.readOrganizationAccess.mockResolvedValue(ACCESS)
+    api.linkChild.mockResolvedValueOnce(
+      'Not an organization admin: You need to be an admin of both organizations to link them.'
+    )
+    await render()
+    expect(text()).toContain('Only an admin of both organizations can link them.')
+    expect(linkButton().disabled).toBe(true)
+    const options = await openParents()
     expect(options.map(o => o.textContent)).toEqual(['Big Co'])
     await act(async () => options[0].click())
-    await act(async () => container.querySelector<HTMLButtonElement>('[data-link-parent]')!.click())
+    await act(async () => linkButton().click())
     expect(api.linkChild).toHaveBeenCalledWith('ACME', 'BIG')
     expect(text()).toContain('You need to be an admin of both organizations to link them.')
+  })
+
+  it('a choice that drops out of the list is cleared, and does not come back unasked', async () => {
+    api.readOrganizationAccess.mockResolvedValue(ACCESS)
     store.state.accounts.membership = [
-      { account: { id: 'ACME' }, name: 'Acme', roleId: 'OWNER' },
-      { account: { id: 'SMALL' }, name: 'Small Co', roleId: 'MEMBER' },
+      { account: { id: 'ACME' }, name: 'Acme' },
+      { account: { id: 'BIG' }, name: 'Big Co' },
+      { account: { id: 'OPS' }, name: 'Ops Co' },
     ]
     await render()
-    expect(container.querySelector('[data-link-parent]')).toBeNull()
+    const options = await openParents()
+    await act(async () => options[0].click())
+    expect(linkButton().disabled).toBe(false)
+    store.state.accounts.membership = [
+      { account: { id: 'ACME' }, name: 'Acme' },
+      { account: { id: 'OPS' }, name: 'Ops Co' },
+    ]
+    await render()
+    expect(linkButton().disabled).toBe(true)
+    store.state.accounts.membership = [
+      { account: { id: 'ACME' }, name: 'Acme' },
+      { account: { id: 'BIG' }, name: 'Big Co' },
+      { account: { id: 'OPS' }, name: 'Ops Co' },
+    ]
+    await render()
+    expect(linkButton().disabled).toBe(true)
   })
 })
