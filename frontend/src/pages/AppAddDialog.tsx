@@ -94,7 +94,7 @@ export const AppAddDialog: React.FC = () => {
       answer => current && setApp(answer === 'UNSERVED' ? 'ERROR' : answer)
     )
     dispatch.tags.fetchIfEmpty(accountId)
-    dispatch.products.fetchIfEmpty()
+    dispatch.products.fetchIfEmpty(accountId)
     return () => {
       current = false
     }

@@ -32,8 +32,8 @@ export const NetworkTagEditor: React.FC<Props> = ({ network, button }) => {
         tags={network.tags}
         onDelete={canEdit ? tag => dispatch.tags.removeNetwork({ tag, network }) : undefined}
         onClick={tag => {
-          dispatch.devices.set({ tag: { values: [tag.name], operator: tag.operator } })
-          dispatch.devices.fetchList()
+          dispatch.devices.set({ tag: { values: [tag.name], operator: tag.operator }, accountId })
+          dispatch.devices.fetchList({ accountId })
           history.push('/devices')
         }}
       />

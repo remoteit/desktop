@@ -9,6 +9,7 @@ import { useSelector, useDispatch } from 'react-redux'
 import { spacing } from '../styling'
 import { Gutters } from '../components/Gutters'
 import { Body } from '../components/Body'
+import { selectActiveAccountId } from '../selectors/accounts'
 
 export const OrganizationEmptyPage: React.FC = () => {
   const { t } = useTranslation()
@@ -19,6 +20,7 @@ export const OrganizationEmptyPage: React.FC = () => {
   const [name, setName] = React.useState<string>(`${username}'s org`)
   const history = useHistory()
   const dispatch = useDispatch<Dispatch>()
+  const accountId = useSelector(selectActiveAccountId)
 
   if (hasOrganization) return <Redirect to={{ pathname: '/organization', state: { isRedirect: true } }} />
 
@@ -42,7 +44,7 @@ export const OrganizationEmptyPage: React.FC = () => {
           }}
           onSubmit={async event => {
             event.preventDefault()
-            await dispatch.organization.setOrganization({ name })
+            await dispatch.organization.setOrganization({ name, accountId })
             history.push('/organization')
           }}
         >

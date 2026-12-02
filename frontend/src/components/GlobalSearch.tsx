@@ -12,6 +12,7 @@ import { spacing, fontSizes } from '../styling'
 import { TargetPlatform } from './TargetPlatform'
 import { useHistory } from 'react-router-dom'
 import { Icon } from './Icon'
+import { selectActiveAccountId } from '../selectors/accounts'
 
 type Props = { inputRef?: React.RefObject<HTMLInputElement>; onClose?: () => void }
 
@@ -33,6 +34,7 @@ export const GlobalSearch: React.FC<Props> = ({ inputRef, onClose }) => {
   const data = sortSearch([...search])
   const history = useHistory()
   const dispatch = useDispatch<Dispatch>()
+  const accountId = useSelector(selectActiveAccountId)
   const [query, setQuery] = useState<string>(queryDefault)
 
   const fetch = useMemo(
@@ -50,8 +52,8 @@ export const GlobalSearch: React.FC<Props> = ({ inputRef, onClose }) => {
 
   const clear = () => {
     setQuery('')
-    dispatch.devices.set({ query: '', searched: false, from: 0 })
-    dispatch.devices.fetchList()
+    dispatch.devices.set({ query: '', searched: false, from: 0, accountId })
+    dispatch.devices.fetchList({ accountId })
   }
 
   const select = (selection: ISearch) => {
@@ -66,8 +68,8 @@ export const GlobalSearch: React.FC<Props> = ({ inputRef, onClose }) => {
 
   const submit = () => {
     console.log('SUBMIT', query)
-    dispatch.devices.set({ query, searched: true, from: 0 })
-    dispatch.devices.fetchList()
+    dispatch.devices.set({ query, searched: true, from: 0, accountId })
+    dispatch.devices.fetchList({ accountId })
     onClose?.()
     history.push(`/devices`)
   }

@@ -14,9 +14,11 @@ import { removeObject } from '../../helpers/utilHelper'
 import { dispatch, State } from '../../store'
 import { getProductModel } from '../../selectors/products'
 import { selectPermissions } from '../../selectors/organizations'
+import { selectActiveAccountId } from '../../selectors/accounts'
 
 export const ProductsPage: React.FC<{ select?: boolean }> = ({ select }) => {
   const history = useHistory()
+  const accountId = useSelector(selectActiveAccountId)
   const { t } = useTranslation()
   const { productId } = useParams<{ productId?: string }>()
   const admin = useSelector(selectPermissions).includes('ADMIN')
@@ -32,22 +34,22 @@ export const ProductsPage: React.FC<{ select?: boolean }> = ({ select }) => {
   )
 
   useEffect(() => {
-    dispatch.products.fetchIfEmpty()
+    dispatch.products.fetchIfEmpty(accountId)
   }, [])
 
   // Clear selection when leaving select mode
   useEffect(() => {
     if (!select && selected.length > 0) {
-      dispatch.products.clearSelection()
+      dispatch.products.clearSelection(accountId)
     }
   }, [select])
 
   const handleSelect = (id: string) => {
-    dispatch.products.select(id)
+    dispatch.products.select({ id, accountId })
   }
 
   const handleSelectAll = (checked: boolean) => {
-    dispatch.products.selectAll(checked)
+    dispatch.products.selectAll({ checked, accountId })
   }
 
   return (

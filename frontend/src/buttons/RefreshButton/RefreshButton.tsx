@@ -12,10 +12,12 @@ import { useDispatch, useSelector } from 'react-redux'
 import { IconButton, ButtonProps } from '../IconButton'
 import { GuideBubble } from '../../components/GuideBubble'
 import { Typography } from '@mui/material'
+import { selectActiveAccountId } from '../../selectors/accounts'
 
 export const RefreshButton: React.FC<ButtonProps> = props => {
   const { t } = useTranslation()
   const dispatch = useDispatch<Dispatch>()
+  const accountId = useSelector(selectActiveAccountId)
   const { deviceID, fileID, jobID, userId, partnerId } = useParams<{
     deviceID?: string
     fileID?: string
@@ -58,22 +60,22 @@ export const RefreshButton: React.FC<ButtonProps> = props => {
     // network pages
   } else if (networkPage) {
     title = t('refreshButton.networks', 'Refresh networks')
-    methods.push(dispatch.networks.fetchAll)
+    methods.push(() => dispatch.networks.fetchAll(accountId))
 
     // scripting pages
   } else if (scriptingPage) {
     title = t('refreshButton.scripts', 'Refresh scripts')
-    methods.push(dispatch.files.fetch)
+    methods.push(() => dispatch.files.fetch(accountId))
     const runsFileID = runsPage?.params.fileID
-    methods.push(async () => await dispatch.jobs.fetch({ fileID: runsFileID }))
+    methods.push(async () => await dispatch.jobs.fetch({ fileID: runsFileID, accountId }))
 
     // script pages
   } else if (scriptPage) {
     title = t('refreshButton.script', 'Refresh script')
-    if (fileID) methods.push(async () => await dispatch.files.fetchSingle({ fileId: fileID }))
+    if (fileID) methods.push(async () => await dispatch.files.fetchSingle({ fileId: fileID, accountId }))
     if (jobID && jobID.length >= VALID_JOB_ID_LENGTH)
-      methods.push(async () => await dispatch.jobs.fetchSingle({ jobId: jobID }))
-    else if (fileID) methods.push(async () => await dispatch.jobs.fetchByFileIds({ fileIds: [fileID] }))
+      methods.push(async () => await dispatch.jobs.fetchSingle({ jobId: jobID, accountId }))
+    else if (fileID) methods.push(async () => await dispatch.jobs.fetchByFileIds({ fileIds: [fileID], accountId }))
 
     // log pages
   } else if (logsPage) {
@@ -81,9 +83,9 @@ export const RefreshButton: React.FC<ButtonProps> = props => {
       ? t('refreshButton.deviceLogs', { name: device.name, defaultValue: 'Refresh {{name}} logs' })
       : t('refreshButton.logs', 'Refresh logs')
     methods.push(async () => {
-      if (device) await dispatch.devices.fetchSingleFull({ id: device.id })
+      if (device) await dispatch.devices.fetchSingleFull({ id: device.id, accountId: device.accountId })
       await dispatch.logs.set({ after: undefined, maxDate: undefined })
-      await dispatch.logs.fetch({ deviceId: device?.id })
+      await dispatch.logs.fetch({ deviceId: device?.id, accountId })
     })
 
     // device pages, and the add device pages and sub pages - those carry no
@@ -95,16 +97,16 @@ export const RefreshButton: React.FC<ButtonProps> = props => {
       : t('refreshButton.devices', 'Refresh devices')
     methods.push(async () => {
       if (device) {
-        await dispatch.devices.fetchSingleFull({ id: device.id })
+        await dispatch.devices.fetchSingleFull({ id: device.id, accountId: device.accountId })
       } else {
-        await dispatch.devices.fetchPage({ from: 0 })
+        await dispatch.devices.fetchPage({ from: 0, accountId })
       }
     })
 
     // products pages
   } else if (productsPage) {
     title = t('refreshButton.products', 'Refresh products')
-    methods.push(dispatch.products.fetch)
+    methods.push(() => dispatch.products.fetch(accountId))
 
     // account section (any /account/* page) — refresh the connected apps the section owns
   } else if (accountPage) {
@@ -114,7 +116,7 @@ export const RefreshButton: React.FC<ButtonProps> = props => {
     // partner stats pages
   } else if (partnerStatsPage) {
     title = t('refreshButton.partnerStats', 'Refresh partner stats')
-    methods.push(dispatch.partnerStats.fetch)
+    methods.push(() => dispatch.partnerStats.fetch(accountId))
 
     // admin users pages
   } else if (adminUsersPage) {
@@ -155,7 +157,7 @@ export const RefreshButton: React.FC<ButtonProps> = props => {
   const refresh = async () => {
     if (fetching) {
       await cloudSync.cancel()
-      await dispatch.devices.set({ fetching: false })
+      await dispatch.devices.set({ fetching: false, accountId })
       return
     }
     await cloudSync.call(methods)

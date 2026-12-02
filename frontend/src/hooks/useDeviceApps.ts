@@ -99,7 +99,9 @@ export function useDeviceApps(
   }, [deviceId])
 
   const readDevice = useCallback(async () => {
-    if (deviceId) await dispatch.devices.fetchSingleFull({ id: deviceId, accountId, hidden: true, silent: true })
+    // Read again in the account it is listed in; a device no list here holds (this one's own, unlisted) is not read.
+    if (deviceId && accountId)
+      await dispatch.devices.fetchSingleFull({ id: deviceId, accountId, hidden: true, silent: true })
   }, [dispatch, deviceId, accountId])
 
   // A change, then what the device says of it, every part of the page told; then the device, its services as they are.

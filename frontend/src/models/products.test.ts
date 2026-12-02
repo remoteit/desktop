@@ -45,7 +45,7 @@ const state = { products: { acct: { initialized: true, fetching: false, all: [pu
 const ok = { data: { data: {} } }
 
 let dispatch: {
-  products: Record<'set' | 'refreshCredentials' | 'mergeCredentials', ReturnType<typeof vi.fn>>
+  products: Record<'set' | 'refreshCredentials' | 'mergeCredentials' | 'dropProducts', ReturnType<typeof vi.fn>>
   ui: { set: ReturnType<typeof vi.fn> }
 }
 const effects = () => (products as any).effects(dispatch)
@@ -77,7 +77,7 @@ const productRead = (fields: object) => ({
 beforeEach(() => {
   vi.resetAllMocks()
   dispatch = {
-    products: { set: vi.fn(), refreshCredentials: vi.fn(), mergeCredentials: vi.fn() },
+    products: { set: vi.fn(), refreshCredentials: vi.fn(), mergeCredentials: vi.fn(), dropProducts: vi.fn() },
     ui: { set: vi.fn() },
   }
 })
@@ -85,32 +85,35 @@ beforeEach(() => {
 describe('a failed product request is not treated as a success', () => {
   it('delete keeps the product and reports failure', async () => {
     graphQLDeleteDeviceProduct.mockResolvedValue('ERROR')
-    expect(await effects().delete('p1', state)).toBe(false)
+    expect(await effects().delete({ id: 'p1', accountId: 'acct' })).toBe(false)
     expect(dispatch.products.set).not.toHaveBeenCalled()
   })
 
   it('deleteSelected removes only the products whose delete succeeded', async () => {
     graphQLDeleteDeviceProduct.mockImplementation(async (id: string) => (id === 'p1' ? 'ERROR' : ok))
-    await effects().deleteSelected(undefined, state)
-    expect(dispatch.products.set).toHaveBeenCalledWith({ all: [pump], selected: [], accountId: 'acct' })
+    await effects().deleteSelected('acct', state)
+    expect(dispatch.products.dropProducts).toHaveBeenCalledWith({ accountId: 'acct', ids: ['p2'] })
+    expect(dispatch.products.set).toHaveBeenCalledWith({ selected: [], accountId: 'acct' })
   })
 
   it('removeService keeps the service and reports failure', async () => {
     graphQLRemoveDeviceProductService.mockResolvedValue('ERROR')
-    expect(await effects().removeService({ productId: 'p1', serviceId: 's1' }, state)).toBe(false)
+    expect(await effects().removeService({ productId: 'p1', serviceId: 's1', accountId: 'acct' }, state)).toBe(false)
     expect(dispatch.products.set).not.toHaveBeenCalled()
   })
 
   it('transferProduct keeps the product, shows no success and clears transferring', async () => {
     graphQLTransferDeviceProduct.mockResolvedValue('ERROR')
-    expect(await effects().transferProduct({ productId: 'p1', email: 'a@example.com' }, state)).toBe(false)
+    expect(await effects().transferProduct({ productId: 'p1', email: 'a@example.com', accountId: 'acct' }, state)).toBe(
+      false
+    )
     expect(dispatch.products.set).not.toHaveBeenCalled()
     expect(dispatch.ui.set.mock.calls).toEqual([[{ transferring: true }], [{ transferring: false }]])
   })
 
   it('revokeJoinKey reports failure and reads nothing again', async () => {
     graphQLRevokeDeviceProductJoinKey.mockResolvedValue('ERROR')
-    expect(await effects().revokeJoinKey({ productId: 'p1', id: 'AAAA' }, state)).toBe(false)
+    expect(await effects().revokeJoinKey({ productId: 'p1', id: 'AAAA', accountId: 'acct' }, state)).toBe(false)
     expect(dispatch.products.refreshCredentials).not.toHaveBeenCalled()
   })
 })
@@ -121,7 +124,7 @@ describe('join keys', () => {
       data: { data: { createDeviceProductJoinKey: { key: SECRET, joinKey: { id: 'AAAA' } } } },
     })
     const input = { productId: 'p1', name: 'Fleet', joinRate: 5 }
-    expect(await effects().createJoinKey(input, state)).toEqual({ key: SECRET })
+    expect(await effects().createJoinKey({ ...input, accountId: 'acct' }, state)).toEqual({ key: SECRET })
     expect(graphQLCreateDeviceProductJoinKey).toHaveBeenCalledWith(input)
     expect(dispatch.products.refreshCredentials).toHaveBeenCalledWith({ productId: 'p1', accountId: 'acct' })
     // Nothing the store is given carries the key.
@@ -132,7 +135,7 @@ describe('join keys', () => {
 
   it("passes graphql's refusal back for the form, and reads nothing again", async () => {
     graphQLCreateDeviceProductJoinKey.mockResolvedValue({ reason: 'A time in the future' })
-    expect(await effects().createJoinKey({ productId: 'p1', name: 'Fleet' }, state)).toEqual({
+    expect(await effects().createJoinKey({ productId: 'p1', name: 'Fleet', accountId: 'acct' }, state)).toEqual({
       reason: 'A time in the future',
     })
     expect(dispatch.products.refreshCredentials).not.toHaveBeenCalled()
@@ -140,14 +143,14 @@ describe('join keys', () => {
 
   it('answers nothing when the request failed', async () => {
     graphQLCreateDeviceProductJoinKey.mockResolvedValue('ERROR')
-    expect(await effects().createJoinKey({ productId: 'p1', name: 'Fleet' }, state)).toEqual({})
+    expect(await effects().createJoinKey({ productId: 'p1', name: 'Fleet', accountId: 'acct' }, state)).toEqual({})
   })
 
   it('reads the credentials again after a revocation', async () => {
     graphQLRevokeDeviceProductJoinKey.mockResolvedValue({
       data: { data: { revokeDeviceProductJoinKey: { id: 'AAAA' } } },
     })
-    expect(await effects().revokeJoinKey({ productId: 'p1', id: 'AAAA' }, state)).toBe(true)
+    expect(await effects().revokeJoinKey({ productId: 'p1', id: 'AAAA', accountId: 'acct' }, state)).toBe(true)
     expect(graphQLRevokeDeviceProductJoinKey).toHaveBeenCalledWith('p1', 'AAAA')
     expect(dispatch.products.refreshCredentials).toHaveBeenCalledWith({ productId: 'p1', accountId: 'acct' })
   })
@@ -159,13 +162,13 @@ describe('one-time codes', () => {
     graphQLCreateDeviceProductOneTimeCode.mockResolvedValue({
       data: { data: { createDeviceProductOneTimeCode: code } },
     })
-    expect(await effects().createOneTimeCode('p1', state)).toEqual(code)
+    expect(await effects().createOneTimeCode({ productId: 'p1', accountId: 'acct' })).toEqual(code)
     expect(dispatch.products.refreshCredentials).toHaveBeenCalledWith({ productId: 'p1', accountId: 'acct' })
   })
 
   it('answers nothing when the request failed', async () => {
     graphQLCreateDeviceProductOneTimeCode.mockResolvedValue('ERROR')
-    expect(await effects().createOneTimeCode('p1', state)).toBeUndefined()
+    expect(await effects().createOneTimeCode({ productId: 'p1', accountId: 'acct' })).toBeUndefined()
     expect(dispatch.products.refreshCredentials).not.toHaveBeenCalled()
   })
 })
@@ -175,18 +178,24 @@ describe('lifecycle', () => {
     graphQLSetDeviceProductLifecycle.mockResolvedValue({
       data: { data: { setDeviceProductLifecycle: { id: 'p1', lifecycle: 'ephemeral' } } },
     })
-    expect(await effects().setLifecycle({ productId: 'p1', lifecycle: 'ephemeral' }, state)).toEqual({})
+    expect(await effects().setLifecycle({ productId: 'p1', lifecycle: 'ephemeral', accountId: 'acct' }, state)).toEqual(
+      {}
+    )
     expect(graphQLSetDeviceProductLifecycle).toHaveBeenCalledWith('p1', 'ephemeral')
     expect(dispatch.products.refreshCredentials).toHaveBeenCalledWith({ productId: 'p1', accountId: 'acct' })
   })
 
   it("refused, graphql's words are answered and nothing is read again; a failed request has none", async () => {
     graphQLSetDeviceProductLifecycle.mockResolvedValue({ reason: '2 devices run a daemon that cannot' })
-    expect(await effects().setLifecycle({ productId: 'p1', lifecycle: 'ephemeral' }, state)).toEqual({
-      reason: '2 devices run a daemon that cannot',
-    })
+    expect(await effects().setLifecycle({ productId: 'p1', lifecycle: 'ephemeral', accountId: 'acct' }, state)).toEqual(
+      {
+        reason: '2 devices run a daemon that cannot',
+      }
+    )
     graphQLSetDeviceProductLifecycle.mockResolvedValue('ERROR')
-    expect(await effects().setLifecycle({ productId: 'p1', lifecycle: 'ephemeral' }, state)).toEqual({ reason: '' })
+    expect(await effects().setLifecycle({ productId: 'p1', lifecycle: 'ephemeral', accountId: 'acct' }, state)).toEqual(
+      { reason: '' }
+    )
     expect(dispatch.products.refreshCredentials).not.toHaveBeenCalled()
   })
 })
@@ -256,7 +265,7 @@ describe('replacing a registration code keeps at most two in use', () => {
     graphQLRotateDeviceProductCode.mockResolvedValue(rotated)
     graphQLRevokeDeviceProductCode.mockResolvedValue(revoked)
 
-    expect(await effects().rotateCode({ productId: 'p3' }, codedState)).toBe(true)
+    expect(await effects().rotateCode({ productId: 'p3', accountId: 'acct' }, codedState)).toBe(true)
     expect(graphQLRevokeDeviceProductCode.mock.calls).toEqual([
       ['p3', 'C2'],
       ['p3', 'C1'],
@@ -268,7 +277,7 @@ describe('replacing a registration code keeps at most two in use', () => {
     graphQLRotateDeviceProductCode.mockResolvedValue(rotated)
     graphQLRevokeDeviceProductCode.mockResolvedValue(revoked)
 
-    await effects().rotateCode({ productId: 'p3', revokePrevious: true }, codedState)
+    await effects().rotateCode({ productId: 'p3', revokePrevious: true, accountId: 'acct' }, codedState)
 
     expect(graphQLRevokeDeviceProductCode.mock.calls.map(([, code]) => code)).toEqual(['C3', 'C2', 'C1'])
   })
@@ -276,7 +285,9 @@ describe('replacing a registration code keeps at most two in use', () => {
   it('revokes nothing when the new code was not issued', async () => {
     graphQLRotateDeviceProductCode.mockResolvedValue('ERROR')
 
-    expect(await effects().rotateCode({ productId: 'p3', revokePrevious: true }, codedState)).toBe(false)
+    expect(await effects().rotateCode({ productId: 'p3', revokePrevious: true, accountId: 'acct' }, codedState)).toBe(
+      false
+    )
     expect(graphQLRevokeDeviceProductCode).not.toHaveBeenCalled()
   })
 })
@@ -290,7 +301,7 @@ describe('rotating a product with join keys leaves earlier reusable codes active
   it('keeps every earlier code active by default', async () => {
     graphQLRotateDeviceProductCode.mockResolvedValue({ data: { data: { rotateDeviceProductCode: { code: 'C4' } } } })
 
-    expect(await effects().rotateCode({ productId: pump.id }, codedState)).toBe(true)
+    expect(await effects().rotateCode({ productId: pump.id, accountId: 'acct' }, codedState)).toBe(true)
     expect(graphQLRevokeDeviceProductCode).not.toHaveBeenCalled()
     expect(dispatch.products.refreshCredentials).toHaveBeenCalledWith({ productId: pump.id, accountId: 'acct' })
   })
@@ -299,7 +310,9 @@ describe('rotating a product with join keys leaves earlier reusable codes active
     graphQLRotateDeviceProductCode.mockResolvedValue({ data: { data: { rotateDeviceProductCode: { code: 'C4' } } } })
     graphQLRevokeDeviceProductCode.mockResolvedValue({ data: { data: { revokeDeviceProductCode: { code: 'C3' } } } })
 
-    expect(await effects().rotateCode({ productId: pump.id, revokePrevious: true }, codedState)).toBe(true)
+    expect(
+      await effects().rotateCode({ productId: pump.id, revokePrevious: true, accountId: 'acct' }, codedState)
+    ).toBe(true)
     expect(graphQLRevokeDeviceProductCode.mock.calls).toEqual([[pump.id, 'C3']])
   })
 })

@@ -11,9 +11,11 @@ import { ResellerLogo } from '../components/ResellerLogo'
 import { IconButton } from '../buttons/IconButton'
 import { Container } from '../components/Container'
 import { Title } from '../components/Title'
+import { selectActiveAccountId } from '../selectors/accounts'
 
 export const ResellerPage: React.FC = () => {
   const dispatch = useDispatch<Dispatch>()
+  const accountId = useSelector(selectActiveAccountId)
   const organization = useSelector(selectOrganization)
   const reseller = useSelector(selectOrganizationReseller)
   const { t } = useTranslation()
@@ -28,7 +30,7 @@ export const ResellerPage: React.FC = () => {
         <>
           <Typography variant="h1">
             <Title>{t('resellerPage.title', 'Customers')}</Title>
-            <CSVDownloadButton fetchUrl={dispatch.organization.resellerReportUrl} />
+            <CSVDownloadButton fetchUrl={() => dispatch.organization.resellerReportUrl(accountId)} />
             {organization?.id && (
               <IconButton
                 title={t('resellerPage.addCustomer', 'Add customer')}

@@ -5,6 +5,7 @@ import { useDispatch, useSelector } from 'react-redux'
 import { State, Dispatch } from '../store'
 import { byName } from '../helpers/utilHelper'
 import { Icon } from './Icon'
+import { selectActiveAccountId } from '../selectors/accounts'
 
 export function getSortOptions(key: ISortServiceType) {
   const option = optionSortServices[key]
@@ -37,6 +38,7 @@ const optionSortServices: IOptionServiceSort = {
 export const SortServices: React.FC = () => {
   const [anchorEl, setAnchorEl] = React.useState<null | HTMLElement>(null)
   const { devices } = useDispatch<Dispatch>()
+  const accountId = useSelector(selectActiveAccountId)
   const sortService = useSelector((state: State) => selectDeviceModelAttributes(state).sortServiceOption)
   const option = getSortOptions(sortService)
   const open = Boolean(anchorEl)
@@ -50,7 +52,7 @@ export const SortServices: React.FC = () => {
   }
 
   const servicesSort = async (option?: ISortServiceType) => {
-    devices.set({ sortServiceOption: option })
+    devices.set({ sortServiceOption: option, accountId })
     handleClose()
   }
 

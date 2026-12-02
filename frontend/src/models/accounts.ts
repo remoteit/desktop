@@ -156,8 +156,9 @@ export default createModel<RootModel>()({
       const data = result.data?.data?.createOrganization
       if (!data) return ''
       const member = membershipFrom(data)
-      await dispatch.organization.setActive({ id: member.account.id, name: member.name })
+      // A member first: an account's details are written only while it is reached (accountScope).
       dispatch.accounts.addMembership(member)
+      await dispatch.organization.setActive({ id: member.account.id, name: member.name })
       void dispatch.organization.fetch()
     },
     async organizationClosed(id: string, state) {
@@ -179,12 +180,12 @@ export default createModel<RootModel>()({
       if (accountId !== selectActiveAccountId(state))
         await dispatch.ui.set({ selected: [], selectionAnchor: undefined })
       await dispatch.accounts.set({ activeId: accountId })
-      dispatch.networks.fetchIfEmpty()
-      dispatch.devices.fetchIfEmpty()
-      dispatch.files.fetchIfEmpty()
-      dispatch.tags.fetchIfEmpty()
-      dispatch.products.fetchIfEmpty()
-      dispatch.partnerStats.fetchIfEmpty()
+      dispatch.networks.fetchIfEmpty(accountId)
+      dispatch.devices.fetchIfEmpty(accountId)
+      dispatch.files.fetchIfEmpty(accountId)
+      dispatch.tags.fetchIfEmpty(accountId)
+      dispatch.products.fetchIfEmpty(accountId)
+      dispatch.partnerStats.fetchIfEmpty(accountId)
     },
     async leaveMembership(id: string, state) {
       const { membership } = state.accounts
@@ -201,7 +202,7 @@ export default createModel<RootModel>()({
         })
       }
     },
-    async setDevices({ devices, accountId }: { devices: IDevice[]; accountId?: string }) {
+    async setDevices({ devices, accountId }: { devices: IDevice[]; accountId: string }) {
       await dispatch.devices.set({ all: devices, accountId })
     },
     /*
@@ -248,10 +249,6 @@ export default createModel<RootModel>()({
     */
     async appendUniqueDevices({ devices, accountId }: { devices?: IDevice[]; accountId: string }, state) {
       if (!devices?.length) return
-
-      accountId = accountId || devices[0]?.accountId
-      if (!accountId) return console.error('APPEND DEVICES WITH MISSING ACCOUNT ID', { accountId, devices })
-
       const devicesMap = new Map(devices.map(device => [device.id, device]))
       const existingDevices = getDevices(state, accountId).filter(ed => !devicesMap.has(ed.id))
 
@@ -267,12 +264,9 @@ export default createModel<RootModel>()({
         device,
         prepend,
         suppressAdd,
-      }: { id: string; accountId?: string; device?: IDevice; prepend?: boolean; suppressAdd?: boolean },
+      }: { id: string; accountId: string; device?: IDevice; prepend?: boolean; suppressAdd?: boolean },
       state
     ) {
-      accountId = accountId || device?.accountId
-      if (!accountId) return console.error('SET DEVICE WITH MISSING ACCOUNT ID', { id, accountId, device })
-
       const previousDevices = getDevices(state, accountId)
       let updated = false
 
@@ -305,7 +299,8 @@ export default createModel<RootModel>()({
         }
       }
     },
-    /** Drop what was read of these accounts: their devices, networks, tags, files, jobs and organization details. */
+    /** Drop what was read of these accounts: their devices, networks, tags, files, jobs, products, partner stats,
+     *  application types and organization details. Nothing read for them after comes back (accountScope). */
     async forget(accountIds: string[], state) {
       const without = <T>(lookup: ILookup<T>) => Object.fromEntries(Object.entries(lookup).filter(([id]) => !accountIds.includes(id)))
       dispatch.devices.forgetAccounts(accountIds)
@@ -314,6 +309,9 @@ export default createModel<RootModel>()({
       dispatch.files.set({ all: without(state.files.all) })
       dispatch.jobs.set({ all: without(state.jobs.all) })
       dispatch.organization.set({ accounts: without(state.organization.accounts) })
+      dispatch.products.forgetAccounts(accountIds)
+      dispatch.partnerStats.forgetAccounts(accountIds)
+      dispatch.applicationTypes.set({ account: without(state.applicationTypes.account) })
     },
     /** Take a device out of these accounts' lists alone (a share with them ended). Answers whether another account
      *  here still lists it — its owner's, another it is shared with — so its connections and networks stay. */

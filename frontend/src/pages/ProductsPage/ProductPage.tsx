@@ -18,9 +18,11 @@ import { dispatch } from '../../store'
 import { getProductModel } from '../../selectors/products'
 import { spacing } from '../../styling'
 import { Gutters } from '../../components/Gutters'
+import { selectActiveAccountId } from '../../selectors/accounts'
 
 export const ProductPage: React.FC = () => {
   const { t } = useTranslation()
+  const accountId = useSelector(selectActiveAccountId)
   const { productId } = useParams<{ productId: string }>()
   const history = useHistory()
   const { all: products, fetching, initialized } = useSelector(getProductModel)
@@ -28,12 +30,12 @@ export const ProductPage: React.FC = () => {
 
   useEffect(() => {
     if (productId) {
-      dispatch.products.fetchSingle(productId)
+      dispatch.products.fetchSingle({ id: productId, accountId })
     }
   }, [productId])
 
   useEffect(() => {
-    dispatch.tags.fetchIfEmpty()
+    dispatch.tags.fetchIfEmpty(accountId)
   }, [])
 
   if (fetching && !initialized) {

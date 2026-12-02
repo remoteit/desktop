@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { useDispatch } from 'react-redux'
+import { useDispatch, useSelector } from 'react-redux'
 import { useHistory, useParams } from 'react-router-dom'
 import { Typography } from '@mui/material'
 import { Dispatch } from '../store'
@@ -9,6 +9,7 @@ import { Gutters } from '../components/Gutters'
 import { Title } from '../components/Title'
 import { VirtualDeviceForm, VirtualDevicePrefill } from '../components/VirtualDeviceForm'
 import { takeVirtualDevicePrefill } from '../components/HostedDevices'
+import { selectActiveAccountId } from '../selectors/accounts'
 
 /* /add/virtual/:gatewayID? — making a virtual device. Reached from Add device (no gateway yet: the form asks), from a
    gateway's Hosted devices, from discovery and from a jump service's menu, each handing over what it knows
@@ -17,6 +18,7 @@ import { takeVirtualDevicePrefill } from '../components/HostedDevices'
 export const VirtualDeviceAddPage: React.FC = () => {
   const { t } = useTranslation()
   const dispatch = useDispatch<Dispatch>()
+  const accountId = useSelector(selectActiveAccountId)
   const history = useHistory()
   const { gatewayID } = useParams<{ gatewayID?: string }>()
   const [handedOver] = useState(takeVirtualDevicePrefill)
@@ -24,7 +26,7 @@ export const VirtualDeviceAddPage: React.FC = () => {
 
   // The gateways it can go on are the devices loaded so far.
   useEffect(() => {
-    dispatch.devices.fetchIfEmpty()
+    dispatch.devices.fetchIfEmpty(accountId)
   }, [])
 
   return (

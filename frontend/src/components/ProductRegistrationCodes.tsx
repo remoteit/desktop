@@ -14,6 +14,7 @@ import { Timestamp } from './Timestamp'
 import { Notice } from './Notice'
 import { Gutters } from './Gutters'
 import { dispatch } from '../store'
+import { selectActiveAccountId } from '../selectors/accounts'
 
 type Props = { product: IDeviceProduct }
 
@@ -48,6 +49,7 @@ const chipColumn = (label: string, color: Color) => (
 // active until an administrator explicitly revokes them.
 export const ProductRegistrationCodes: React.FC<Props> = ({ product }) => {
   const { t } = useTranslation()
+  const accountId = useSelector(selectActiveAccountId)
   const admin = useSelector(selectPermissions).includes('ADMIN')
   const [replacing, setReplacing] = useState(false)
   const [revoking, setRevoking] = useState<string>()
@@ -71,13 +73,13 @@ export const ProductRegistrationCodes: React.FC<Props> = ({ product }) => {
 
   const replace = async () => {
     setReplacing(true)
-    await dispatch.products.rotateCode({ productId: product.id, revokePrevious })
+    await dispatch.products.rotateCode({ productId: product.id, revokePrevious, accountId })
     setReplacing(false)
   }
 
   const revoke = async (code: string) => {
     setRevoking(code)
-    await dispatch.products.revokeCode({ productId: product.id, code })
+    await dispatch.products.revokeCode({ productId: product.id, code, accountId })
     setRevoking(undefined)
   }
 

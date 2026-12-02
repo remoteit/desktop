@@ -220,7 +220,7 @@ export default createModel<RootModel>()({
       dispatch.plans.set({ purchasing: undefined })
     },
 
-    async unsubscribe({ planId, licenseId }: IPurchase) {
+    async unsubscribe({ planId, licenseId, accountId }: IPurchase & { accountId: string }) {
       dispatch.plans.set({ purchasing: planId })
       const result = await graphQLUnsubscribe(licenseId)
       if (result === 'ERROR' || !result?.data?.data?.cancelSubscription) {
@@ -232,7 +232,7 @@ export default createModel<RootModel>()({
         dispatch.plans.set({ purchasing: undefined })
         return
       }
-      dispatch.devices.fetchList()
+      dispatch.devices.fetchList({ accountId })
       dispatch.plans.set({ purchasing: undefined })
       console.log('UNSUBSCRIBE')
     },
@@ -254,7 +254,11 @@ export default createModel<RootModel>()({
     async updated(event: { owner?: IUserRef; planName?: string; quantity?: number }, state) {
       const isOwnPlan = event.owner?.id === state.user.id
       const planName = event.planName?.toLowerCase()
-      await cloudSync.call([dispatch.plans.fetch, dispatch.organization.fetch, dispatch.devices.fetchList], true)
+      const accountId = selectActiveAccountId(state)
+      await cloudSync.call(
+        [dispatch.plans.fetch, dispatch.organization.fetch, () => dispatch.devices.fetchList({ accountId })],
+        true
+      )
       dispatch.plans.set({ purchasing: undefined, updating: undefined })
       dispatch.ui.set({
         successMessage: isOwnPlan
@@ -280,7 +284,8 @@ export default createModel<RootModel>()({
         'EXEMPT',
         'LEGACY',
       ]
-      const devices = getDevices(state)
+      const accountId = selectActiveAccountId(state)
+      const devices = getDevices(state, accountId)
       const updated = devices.map((device, index) => ({
         ...device,
         services: device.services.map(service => ({
@@ -288,7 +293,7 @@ export default createModel<RootModel>()({
           license: states[index % 6],
         })),
       }))
-      dispatch.accounts.setDevices({ devices: updated })
+      dispatch.accounts.setDevices({ devices: updated, accountId })
     },
   }),
   reducers: {

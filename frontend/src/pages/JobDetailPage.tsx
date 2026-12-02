@@ -73,7 +73,7 @@ export const JobDetailPage: React.FC<Props> = () => {
       const key = `file:${file.id}`
       if (fetching || jobsFetching || attempted.current.has(key)) return
       attempted.current.add(key)
-      dispatch.jobs.fetchByFileIds({ fileIds: [file.id] })
+      dispatch.jobs.fetchByFileIds({ fileIds: [file.id], accountId })
       return
     }
 
@@ -83,12 +83,12 @@ export const JobDetailPage: React.FC<Props> = () => {
     const key = `job:${jobID}`
     if (attempted.current.has(key)) return
     attempted.current.add(key)
-    dispatch.jobs.fetchSingle({ jobId: jobID })
+    dispatch.jobs.fetchSingle({ jobId: jobID, accountId })
   }, [file, job, fetching, fileID, jobID, jobsFetching])
 
   // Ensure files are loaded for file argument display
   useEffect(() => {
-    dispatch.files.fetchIfEmpty()
+    dispatch.files.fetchIfEmpty(accountId)
   }, [])
 
   const scriptArguments = script?.versions?.[0]?.arguments || []
@@ -132,7 +132,7 @@ export const JobDetailPage: React.FC<Props> = () => {
   const handleNewRun = async () => {
     if (!job || !scriptFileRef) return
 
-    const targets = await dispatch.jobs.fetchTargets(job)
+    const targets = await dispatch.jobs.fetchTargets({ job, accountId })
     if (!targets) return
     const deviceIds = targets.map(d => d.id)
     const tagValues = job.tag?.values || []
@@ -222,7 +222,7 @@ export const JobDetailPage: React.FC<Props> = () => {
                 )}
                 disabled={isActive}
                 onDelete={async () => {
-                  await dispatch.jobs.delete({ jobId: job.id, fileId: scriptFileRef.id })
+                  await dispatch.jobs.delete({ jobId: job.id, fileId: scriptFileRef.id, accountId })
                 }}
               />
             )}

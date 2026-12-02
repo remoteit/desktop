@@ -68,7 +68,7 @@ describe('connections — public proxy lifecycle', () => {
   it('drops the intent when the proxy connect fails', async () => {
     graphQLConnect.mockResolvedValueOnce('ERROR')
 
-    await effects.proxyConnect(connection)
+    await effects.proxyConnect(connection, { auth: { user: { id: 'USER' } } })
 
     expect(dispatch.ui.clearAutoLaunch).toHaveBeenCalledWith(connection.id)
   })
@@ -76,7 +76,7 @@ describe('connections — public proxy lifecycle', () => {
   it('keeps the intent when the proxy connect succeeds, which delivers ready with the host', async () => {
     graphQLConnect.mockResolvedValueOnce({ data: { data: { connect: { id: 's', host: 'h', timeout: 60 } } } })
 
-    await effects.proxyConnect(connection)
+    await effects.proxyConnect(connection, { auth: { user: { id: 'USER' } } })
 
     expect(dispatch.ui.clearAutoLaunch).not.toHaveBeenCalled()
     expect(setConnection).toHaveBeenLastCalledWith(expect.objectContaining({ ready: true, connected: true, host: 'h' }))
@@ -116,7 +116,7 @@ describe('connections — persistent links', () => {
         'A password protects web (HTTPS) links only — this service is not a web one, so its link cannot have a password',
     })
 
-    await effects.setConnectLink({ ...connection, enabled: true, password: 'secret' })
+    await effects.setConnectLink({ ...connection, enabled: true, password: 'secret' }, { auth: { user: { id: 'USER' } } })
 
     expect(dispatch.connections.patchConnection).toHaveBeenCalledWith({
       id: connection.id,
@@ -131,7 +131,7 @@ describe('connections — persistent links', () => {
   it('falls back to the generic failure when there is no reason', async () => {
     graphQLSetLink.mockResolvedValueOnce('ERROR')
 
-    await effects.setConnectLink({ ...connection, enabled: true })
+    await effects.setConnectLink({ ...connection, enabled: true }, { auth: { user: { id: 'USER' } } })
 
     expect(dispatch.connections.patchConnection).toHaveBeenCalledWith(
       expect.objectContaining({ error: { message: 'Persistent connection update failed. Please contact support.' } })

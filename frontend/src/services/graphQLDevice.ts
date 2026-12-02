@@ -444,7 +444,7 @@ export function graphQLDeviceAdaptor({
       ...protectAdaptor(d),
     }
   })
-  store.dispatch.devices.customAttributes(customAttributes)
+  store.dispatch.devices.customAttributes({ attributes: customAttributes, accountId })
   store.dispatch.connections.updateFromServices({ devices: data, accountId })
   return data
 }

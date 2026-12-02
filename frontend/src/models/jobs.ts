@@ -2,7 +2,6 @@
 import structuredClone from '@ungap/structured-clone'
 import { selectJobs } from '../selectors/scripting'
 import { getDevices } from '../selectors/devices'
-import { selectActiveAccountId } from '../selectors/accounts'
 import { graphQLSetJob, graphQLStartJob, graphQLCancelJob, graphQLDeleteJob } from '../services/graphQLMutation'
 import { jobRunOptionFields, JobRunOptions, parseJobRunOptions } from '../services/jobRunOptions'
 import { AxiosResponse } from 'axios'
@@ -12,6 +11,7 @@ import { getJobLogs, triggerBrowserDownload } from '../services/jobLogs'
 import { fetchJobTargets, parseJobDevice } from '../services/jobDevices'
 import { jobRunsComplete } from '../helpers/jobHelper'
 import { RootModel } from '.'
+import { accountReached } from './accountScope'
 import i18n from '../i18n'
 
 type ScriptsState = {
@@ -40,10 +40,9 @@ const refreshing: ILookup<ReturnType<typeof setTimeout>> = {}
 export default createModel<RootModel>()({
   state: { ...defaultState },
   effects: dispatch => ({
-    async fetch(args: { accountId?: string; fileID?: string; from?: number } | void, state) {
-      const accountId = args?.accountId || selectActiveAccountId(state)
-      const fileID = args?.fileID
-      const from = args?.from ?? 0
+    async fetch(args: { accountId: string; fileID?: string; from?: number }, state) {
+      const { accountId, fileID } = args
+      const from = args.from ?? 0
       const size = state.jobs.size || defaultState.size
       dispatch.jobs.set({ fetching: true })
       const fileIds = fileID ? [fileID] : undefined
@@ -60,13 +59,13 @@ export default createModel<RootModel>()({
       else dispatch.jobs.setAccount({ accountId, jobs })
       dispatch.jobs.set({ fetching: false, initialized: true, total, from })
     },
-    async loadMore(args: { fileID?: string } | void, state) {
+    async loadMore({ fileID, accountId }: { fileID?: string; accountId: string }, state) {
       if (state.jobs.fetching) return
       const from = state.jobs.from ?? 0
       const size = state.jobs.size || defaultState.size
-      await dispatch.jobs.fetch({ fileID: args?.fileID, from: from + size })
+      await dispatch.jobs.fetch({ fileID, from: from + size, accountId })
     },
-    async fetchSingle({ accountId, jobId }: { accountId?: string; jobId: string }, state) {
+    async fetchSingle({ accountId, jobId }: { accountId: string; jobId: string }) {
       dispatch.jobs.set({ fetching: true })
 
       // // Find latest job by fileId if jobId is not valid
@@ -75,7 +74,6 @@ export default createModel<RootModel>()({
       //   jobId = selectJobs(state).find(j => j.file?.id === fileId)?.id || jobId
       // }
 
-      accountId = accountId || selectActiveAccountId(state)
       const result = await graphQLJobs({ accountId, ids: [jobId] })
       if (result === 'ERROR') {
         dispatch.jobs.set({ fetching: false })
@@ -86,9 +84,8 @@ export default createModel<RootModel>()({
       dispatch.jobs.setJobs({ accountId, jobs })
       dispatch.jobs.set({ fetching: false })
     },
-    async fetchByFileIds({ accountId, fileIds }: { accountId?: string; fileIds: string[] }, state) {
+    async fetchByFileIds({ accountId, fileIds }: { accountId: string; fileIds: string[] }) {
       dispatch.jobs.set({ fetching: true })
-      accountId = accountId || selectActiveAccountId(state)
 
       const result = await graphQLJobs({ accountId, fileIds })
       if (result === 'ERROR') {
@@ -102,8 +99,7 @@ export default createModel<RootModel>()({
       dispatch.jobs.appendJobs({ accountId, jobs })
       dispatch.jobs.set({ fetching: false })
     },
-    async fetchIfEmpty(accountId: string | void, state) {
-      accountId = accountId || selectActiveAccountId(state)
+    async fetchIfEmpty(accountId: string, state) {
       if (!state.jobs.all[accountId]) dispatch.jobs.fetch({ accountId })
     },
     async parse(result: AxiosResponse<any>): Promise<IJob[]> {
@@ -122,26 +118,24 @@ export default createModel<RootModel>()({
     },
     // Every device a job ran on, for a new run made from it: those it holds where they are all of them, else read.
     // None where they cannot be read: a new run of only the first few would be a different run.
-    async fetchTargets(job: IJob, state): Promise<IJobDevice['device'][] | undefined> {
+    async fetchTargets({ job, accountId }: { job: IJob; accountId: string }): Promise<IJobDevice['device'][] | undefined> {
       if (jobRunsComplete(job)) return job.jobDevices.map(jd => jd.device)
-      const targets = await fetchJobTargets(selectActiveAccountId(state), job.id)
+      const targets = await fetchJobTargets(accountId, job.id)
       if (targets !== 'ERROR') return targets
       dispatch.ui.set({
         errorMessage: i18n.t('notices:job.loadTargetsError', { defaultValue: 'Couldn’t load the devices of this run' }),
       })
     },
-    async saveRun(form: IFileForm): Promise<string> {
+    async saveRun({ form, accountId }: { form: IFileForm; accountId: string }): Promise<string> {
       console.log('SAVE AND RUN JOB', form)
       // The run's options (Advanced), only those this API takes: none, and startJob is asked as before.
       const { options } = parseJobRunOptions(i18n.t, form.runOptions, await jobRunOptionFields())
-      const jobId = await dispatch.jobs.save(form)
+      const jobId = await dispatch.jobs.save({ form, accountId })
       await dispatch.jobs.run({ jobId, fileId: form.fileId, options })
       return jobId
     },
-    async save(form: IFileForm, state): Promise<string> {
-      // The account the job is saved in: another may be active by the time the answer comes back.
-      const accountId = selectActiveAccountId(state)
-      const job = selectJobs(state).find(j => j.id === form.jobId)
+    async save({ form, accountId }: { form: IFileForm; accountId: string }, state): Promise<string> {
+      const job = selectJobs(state, accountId).find(j => j.id === form.jobId)
       if (job?.status !== 'READY') delete form.jobId
       const data = formAdaptor(form)
       const result = await graphQLSetJob(data)
@@ -223,22 +217,20 @@ export default createModel<RootModel>()({
       if (result === 'ERROR') return
       console.log('CANCELED JOB', { result, jobId })
     },
-    async delete({ jobId, fileId }: { jobId: string; fileId: string }, state) {
-      const accountId = selectActiveAccountId(state)
+    async delete({ jobId, fileId, accountId }: { jobId: string; fileId: string; accountId: string }) {
       const result = await graphQLDeleteJob(jobId)
       if (result === 'ERROR') {
         dispatch.ui.set({ errorMessage: i18n.t('notices:job.deleteError', { defaultValue: 'Error deleting job' }) })
         return false
       }
       console.log('DELETED JOB', { result, jobId })
-      // Out of its account's list as the list is now — jobs read or refreshed while the deletion was on its way stay.
       dispatch.jobs.removeJob({ accountId, jobId })
       // Redirect to script page
       dispatch.ui.set({ redirect: `/script/${fileId}` })
       return true
     },
-    async unauthorized(deviceIds: string[], state) {
-      return getDevices(state).filter(
+    async unauthorized({ deviceIds, accountId }: { deviceIds: string[]; accountId: string }, state) {
+      return getDevices(state, accountId).filter(
         d => deviceIds.includes(d.id) && (!d.permissions.includes('SCRIPTING') || !d.scriptable)
       )
     },
@@ -250,13 +242,17 @@ export default createModel<RootModel>()({
       // Appends new entries — preserves server order for paginated and filtered fetches.
       dispatch.jobs.setAccount({ accountId, jobs: upsertJobs(state.jobs.all[accountId], jobs, 'end') })
     },
-    async setAccount(params: { jobs: IJob[]; accountId: string }, state) {
-      let all = structuredClone(state.jobs.all)
-      all[params.accountId] = params.jobs
-      dispatch.jobs.set({ all })
+    // An account's jobs: to that account, while it is reached (accountScope).
+    async setAccount({ jobs, accountId }: { jobs: IJob[]; accountId: string }, state) {
+      if (!accountReached(state, accountId)) return
+      dispatch.jobs.putAccount({ jobs, accountId })
     },
   }),
   reducers: {
+    putAccount(state, { jobs, accountId }: { jobs: IJob[]; accountId: string }) {
+      state.all = { ...state.all, [accountId]: jobs }
+      return state
+    },
     reset() {
       return { ...defaultState }
     },

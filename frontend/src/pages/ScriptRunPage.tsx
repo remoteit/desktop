@@ -10,6 +10,7 @@ import { initialForm } from '../models/files'
 import { jobRunsComplete } from '../helpers/jobHelper'
 import { ScriptRunForm } from '../components/ScriptRunForm'
 import { Container } from '../components/Container'
+import { selectActiveAccountId } from '../selectors/accounts'
 
 type Props = {
   isNew?: boolean
@@ -17,6 +18,7 @@ type Props = {
 
 export const ScriptRunPage: React.FC<Props> = ({ isNew }) => {
   const dispatch = useDispatch<Dispatch>()
+  const accountId = useSelector(selectActiveAccountId)
   const history = useHistory()
   const { fileID, jobID } = useParams<{ fileID?: string; jobID?: string }>()
 
@@ -80,7 +82,7 @@ export const ScriptRunPage: React.FC<Props> = ({ isNew }) => {
 
   // Ensure files are loaded (needed for FileSelect arguments)
   useEffect(() => {
-    dispatch.files.fetchIfEmpty()
+    dispatch.files.fetchIfEmpty(accountId)
   }, [])
 
   // Initialize run form from scriptFormFromState or prepared job (existing only)
@@ -114,7 +116,7 @@ export const ScriptRunPage: React.FC<Props> = ({ isNew }) => {
       }
       // The job holds only its first runs where it has more: every one is read for the form.
       if (!job || jobRunsComplete(job)) prefill(job?.jobDevices.map(jd => jd.device) || [])
-      else dispatch.jobs.fetchTargets(job).then(targets => targets && jobIDRef.current === jobID && prefill(targets))
+      else dispatch.jobs.fetchTargets({ job, accountId }).then(targets => targets && jobIDRef.current === jobID && prefill(targets))
     } else if (!jobID && !hasConsumedScriptForm.current && scriptRunForms[script.id]) {
       hasConsumedScriptForm.current = true
       setRunForm({ ...role, ...initialForm, ...scriptRunForms[script.id] })
@@ -143,7 +145,7 @@ export const ScriptRunPage: React.FC<Props> = ({ isNew }) => {
   useEffect(() => {
     if (!selectedIds.length && runForm.access !== 'CUSTOM') return
     const deviceIds = runForm.access === 'SELECTED' ? selectedIds : runForm.deviceIds
-    dispatch.jobs.unauthorized(deviceIds).then(result => setUnauthorized(result.length ? result : undefined))
+    dispatch.jobs.unauthorized({ deviceIds, accountId }).then(result => setUnauthorized(result.length ? result : undefined))
   }, [selectedIds, runForm.deviceIds, runForm.access])
 
   // Get arguments from server (existing) or from the edit form snapshot (new)
@@ -184,7 +186,7 @@ export const ScriptRunPage: React.FC<Props> = ({ isNew }) => {
     const snapshot = editFormSnapshotRef.current
     if (!snapshot) return undefined
     snapshot.file = new File([snapshot.script ?? ''], snapshot.name, { type: snapshot.file?.type ?? 'text/plain' })
-    return await dispatch.files.upload(snapshot)
+    return await dispatch.files.upload({ form: snapshot, accountId })
   }
 
   const handleRun = async () => {
@@ -193,10 +195,10 @@ export const ScriptRunPage: React.FC<Props> = ({ isNew }) => {
     if (runForm.access === 'SELECTED' || runForm.access === 'CUSTOM') form.deviceIds = resolvedDevices.map(d => d.id)
     if (isNew) {
       const newFileId = await uploadScript()
-      if (newFileId) { form.fileId = newFileId; await dispatch.jobs.saveRun(form) }
+      if (newFileId) { form.fileId = newFileId; await dispatch.jobs.saveRun({ form, accountId }) }
       dispatch.ui.set({ selected: [], scriptForm: undefined })
     } else {
-      await dispatch.jobs.saveRun(form)
+      await dispatch.jobs.saveRun({ form, accountId })
       dispatch.ui.set({ selected: [] })
     }
     setRunning(false)
@@ -208,10 +210,10 @@ export const ScriptRunPage: React.FC<Props> = ({ isNew }) => {
     if (runForm.access === 'SELECTED' || runForm.access === 'CUSTOM') form.deviceIds = resolvedDevices.map(d => d.id)
     if (isNew) {
       const newFileId = await uploadScript()
-      if (newFileId) { form.fileId = newFileId; await dispatch.jobs.save(form) }
+      if (newFileId) { form.fileId = newFileId; await dispatch.jobs.save({ form, accountId }) }
       dispatch.ui.set({ selected: [], scriptForm: undefined })
     } else {
-      await dispatch.jobs.save(form)
+      await dispatch.jobs.save({ form, accountId })
       dispatch.ui.set({ selected: [] })
     }
     setRunning(false)

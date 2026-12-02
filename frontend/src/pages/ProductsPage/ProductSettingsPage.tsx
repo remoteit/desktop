@@ -38,7 +38,7 @@ export const ProductSettingsPage: React.FC = () => {
     if (!productId) return
     if (fetched.current !== productId) {
       fetched.current = productId
-      dispatch.products.fetchSingle(productId)
+      dispatch.products.fetchSingle({ id: productId, accountId })
     } else if (product && !detailed) {
       dispatch.products.refreshCredentials({ productId, accountId })
     }

@@ -96,7 +96,7 @@ export const ServiceEditPage: React.FC<Props> = ({ device }) => {
               await dispatch.devices.cloudUpdateService({ form, deviceId: device.id, ports: form.ports })
             } else {
               await dispatch.devices.rename({ id: service.id, name: form.name })
-              await dispatch.devices.fetchSingleFull({ id: device.id, hidden: true })
+              await dispatch.devices.fetchSingleFull({ id: device.id, hidden: true, accountId: device.accountId })
             }
           }
           dispatch.ui.set({ setupServiceBusy: undefined })

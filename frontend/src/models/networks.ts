@@ -19,6 +19,7 @@ import {
 } from '../services/graphQLMutation'
 import { AxiosResponse } from 'axios'
 import { RootModel } from '.'
+import { accountReached } from './accountScope'
 import i18n from '../i18n'
 
 export const DEFAULT_ID = 'local'
@@ -109,9 +110,7 @@ export default createModel<RootModel>()({
       dispatch.networks.set({ default: defaultNetwork(state) })
     },
 
-    async fetch(fetchAll: boolean | void, state) {
-      const accountId = selectActiveAccountId(state)
-
+    async fetch({ accountId, fetchAll }: { accountId: string; fetchAll?: boolean }) {
       dispatch.networks.set({ loading: true })
       const response = await graphQLPreloadNetworks(accountId)
 
@@ -132,14 +131,14 @@ export default createModel<RootModel>()({
       dispatch.networks.set({ loading: false, initialized: true })
     },
 
-    async fetchAll() {
-      await dispatch.networks.fetch(true)
+    async fetchAll(accountId: string) {
+      await dispatch.networks.fetch({ accountId, fetchAll: true })
     },
 
-    async fetchSingle({ network, redirect }: { network: INetwork; redirect?: string }, state) {
+    async fetchSingle({ network, redirect }: { network: INetwork; redirect?: string }) {
       if (!network || !network.cloud) return
 
-      const accountId = selectActiveAccountId(state)
+      const { accountId } = network
       await dispatch.devices.set({ fetching: true, accountId })
       const gqlResponse = await graphQLFetchNetworkSingle(network.id)
 
@@ -156,11 +155,10 @@ export default createModel<RootModel>()({
       dispatch.devices.set({ fetching: false, accountId })
     },
 
-    async fetchIfEmpty(_: void, state) {
-      const accountId = selectActiveAccountId(state)
+    async fetchIfEmpty(accountId: string, state) {
       if (!state.networks.all[accountId]) {
         await dispatch.networks.set({ initialized: false })
-        await dispatch.networks.fetch()
+        await dispatch.networks.fetch({ accountId })
         await dispatch.networks.set({ initialized: true })
       }
     },
@@ -210,9 +208,9 @@ export default createModel<RootModel>()({
       return parsed
     },
 
-    async fetchCount(role: Partial<IOrganizationRole>, state) {
+    async fetchCount({ accountId, ...role }: Partial<IOrganizationRole> & { accountId: string }, state) {
       if (role.access === 'NONE') return 0
-      const networks: INetwork[] = selectNetworks(state).filter(n => canRoleView(role, n))
+      const networks: INetwork[] = selectNetworks(state, accountId).filter(n => canRoleView(role, n))
       return networks.length
     },
 
@@ -288,37 +286,33 @@ export default createModel<RootModel>()({
       })
     },
 
-    async deleteNetwork(params: INetwork, state) {
-      const id = selectActiveAccountId(state)
+    async deleteNetwork(params: INetwork) {
       const response = await graphQLDeleteNetwork(params.id)
       if (response === 'ERROR') return
-      // That account's list alone: others may have been read while the deletion was on its way.
-      const networks = (state.networks.all[id] || []).filter(network => network.id !== params.id)
-      dispatch.networks.setNetworks({ networks, accountId: id })
+      dispatch.networks.removeNetwork({ accountId: params.accountId, id: params.id })
     },
 
-    async addNetwork(params: INetwork, state) {
-      const id = selectActiveAccountId(state)
-      const response = await graphQLAddNetwork(params.name, id)
+    async addNetwork(params: INetwork) {
+      const { accountId } = params
+      const response = await graphQLAddNetwork(params.name, accountId)
       if (response === 'ERROR') return
       params.id = response?.data?.data?.createNetwork?.id
       console.log('ADDING NETWORK', params)
-      await dispatch.networks.setNetwork(params)
-      await dispatch.networks.fetch()
+      await dispatch.networks.fetch({ accountId })
       dispatch.ui.set({ redirect: `/networks/${params.id}` })
     },
 
     async updateNetwork(network: INetwork) {
       await dispatch.networks.setNetwork(network)
       await graphQLUpdateNetwork(network)
-      await dispatch.networks.fetch()
+      await dispatch.networks.fetch({ accountId: network.accountId })
     },
 
     async shareNetwork({ id, emails }: { id: string; emails: string[] }, state) {
+      const network = selectNetwork(state, id)
       const response = await graphQLAddNetworkShare(id, emails)
       if (response === 'ERROR' || !response?.data?.data?.addNetworkShare) return
-      const network = selectNetwork(state, id)
-      await dispatch.networks.fetch()
+      await dispatch.networks.fetch({ accountId: network.accountId })
       dispatch.ui.set({
         successMessage:
           emails.length > 1
@@ -335,25 +329,38 @@ export default createModel<RootModel>()({
       await dispatch.networks.setNetwork(network)
     },
 
-    async setNetwork(params: INetwork, state) {
-      const id = selectActiveAccountId(state)
+    // A network changed in the account it is of: only where that account's list has it.
+    async setNetwork(params: INetwork) {
       if (params.id === DEFAULT_ID) return
-
-      let networks: INetwork[] = [...(state.networks.all[id] || [])]
-      const index = networks.findIndex(network => network.id === params.id)
-
-      if (index >= 0) {
-        networks[index] = { ...networks[index], ...params }
-        dispatch.networks.setNetworks({ networks, accountId: id })
-      }
+      dispatch.networks.updateNetworkIn(params)
     },
 
-    async setNetworks(props: { networks: INetwork[]; accountId?: string }, state) {
-      const id = props.accountId || selectActiveAccountId(state)
-      dispatch.networks.set({ all: { ...state.networks.all, [id]: [...props.networks] } })
+    // An account's networks as read: to that account, while it is reached (accountScope).
+    async setNetworks({ networks, accountId }: { networks: INetwork[]; accountId: string }, state) {
+      if (!accountReached(state, accountId)) return
+      dispatch.networks.putAccount({ accountId, networks })
     },
   }),
   reducers: {
+    putAccount(state: INetworksAccountState, { accountId, networks }: { accountId: string; networks: INetwork[] }) {
+      state.all = { ...state.all, [accountId]: [...networks] }
+      return state
+    },
+    updateNetworkIn(state: INetworksAccountState, network: INetwork) {
+      const networks = state.all[network.accountId]
+      if (!networks?.some(each => each.id === network.id)) return state
+      state.all = {
+        ...state.all,
+        [network.accountId]: networks.map(each => (each.id === network.id ? { ...each, ...network } : each)),
+      }
+      return state
+    },
+    removeNetwork(state: INetworksAccountState, { accountId, id }: { accountId: string; id: string }) {
+      const networks = state.all[accountId]
+      if (!networks) return state
+      state.all = { ...state.all, [accountId]: networks.filter(network => network.id !== id) }
+      return state
+    },
     reset(state: INetworksAccountState) {
       state = { ...defaultAccountState }
       return state

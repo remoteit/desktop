@@ -23,6 +23,7 @@ import {
 import { registrationCodesToRetire } from '../helpers/productCredentials'
 import { selectActiveAccountId } from '../selectors/accounts'
 import { State } from '../store'
+import { accountReached } from './accountScope'
 
 export interface IProductService {
   id: string
@@ -138,8 +139,7 @@ export function getProductModel(state: State, accountId?: string): ProductsState
 export default createModel<RootModel>()({
   state: { ...defaultAccountState },
   effects: dispatch => ({
-    async fetch(_: void, state) {
-      const accountId = selectActiveAccountId(state)
+    async fetch(accountId: string) {
       dispatch.products.set({ fetching: true, accountId })
       const response = await graphQLDeviceProducts({ accountId })
       if (response !== 'ERROR') {
@@ -150,60 +150,35 @@ export default createModel<RootModel>()({
       dispatch.products.set({ fetching: false, accountId })
     },
 
-    async fetchIfEmpty(_: void, state) {
-      const accountId = selectActiveAccountId(state)
-      const productModel = getProductModel(state, accountId)
-      // Only fetch if not initialized for this account
-      if (!productModel.initialized) {
-        await dispatch.products.fetch()
-      }
+    async fetchIfEmpty(accountId: string, state) {
+      if (!getProductModel(state, accountId).initialized) await dispatch.products.fetch(accountId)
     },
 
-    async fetchSingle(id: string, state) {
-      const accountId = selectActiveAccountId(state)
+    async fetchSingle({ id, accountId }: { id: string; accountId: string }) {
       dispatch.products.set({ fetching: true, accountId })
       const response = await graphQLDeviceProduct(id, accountId)
-      if (response !== 'ERROR') {
-        const items = response?.data?.data?.login?.account?.deviceProducts?.items || []
-        const product = items[0]
-        if (product) {
-          const productModel = getProductModel(state, accountId)
-          const exists = productModel.all.some(p => p.id === id)
-          dispatch.products.set({
-            all: exists
-              ? productModel.all.map(p => (p.id === id ? product : p))
-              : [...productModel.all, product],
-            accountId,
-          })
-          dispatch.products.set({ fetching: false, accountId })
-          return product
-        }
-      }
+      const product = response !== 'ERROR' ? response?.data?.data?.login?.account?.deviceProducts?.items?.[0] : undefined
+      if (product) dispatch.products.storeProduct({ accountId, product })
       dispatch.products.set({ fetching: false, accountId })
-      return null
+      return product || null
     },
 
-    async create(input: { name: string; platform: string }, state) {
-      const accountId = selectActiveAccountId(state)
-      const response = await graphQLCreateDeviceProduct({ ...input, accountId })
-      if (response !== 'ERROR') {
-        const newProduct = response?.data?.data?.createDeviceProduct
-        if (newProduct) {
-          const productModel = getProductModel(state, accountId)
-          dispatch.products.set({
-            all: [...productModel.all, newProduct],
-            accountId,
-          })
-          return newProduct
-        }
-      }
-      return null
+    // Each answer below changes the account's products as they are when it comes (the reducers), never a copy read
+    // before the request: products read meanwhile stay.
+    async create(input: { name: string; platform: string; accountId: string }) {
+      const response = await graphQLCreateDeviceProduct(input)
+      const product = response !== 'ERROR' ? response?.data?.data?.createDeviceProduct : undefined
+      if (!product) return null
+      dispatch.products.storeProduct({ accountId: input.accountId, product })
+      return product
     },
 
     // The legacy portal keeps two codes in use. A product with join keys keeps its earlier reusable codes
     // until an admin explicitly revokes them.
-    async rotateCode({ productId, revokePrevious }: { productId: string; revokePrevious?: boolean }, state) {
-      const accountId = selectActiveAccountId(state)
+    async rotateCode(
+      { productId, revokePrevious, accountId }: { productId: string; revokePrevious?: boolean; accountId: string },
+      state
+    ) {
       const product = getProductModel(state, accountId).all.find(p => p.id === productId)
       const retired = product ? registrationCodesToRetire(product, revokePrevious) : []
       const response = await graphQLRotateDeviceProductCode(productId)
@@ -218,8 +193,7 @@ export default createModel<RootModel>()({
     },
 
     // A reusable code or a one-time code: graphql revokes either.
-    async revokeCode({ productId, code }: { productId: string; code: string }, state) {
-      const accountId = selectActiveAccountId(state)
+    async revokeCode({ productId, code, accountId }: { productId: string; code: string; accountId: string }) {
       const response = await graphQLRevokeDeviceProductCode(productId, code)
       if (response === 'ERROR' || !response?.data?.data?.revokeDeviceProductCode) return false
       await dispatch.products.refreshCredentials({ productId, accountId })
@@ -228,8 +202,13 @@ export default createModel<RootModel>()({
 
     // "Add one device": a code that registers one device within 24 hours. One-time codes stay readable in the product's
     // list, so the new one is also answered for the dialog that shows it.
-    async createOneTimeCode(productId: string, state): Promise<IDeviceProductCode | undefined> {
-      const accountId = selectActiveAccountId(state)
+    async createOneTimeCode({
+      productId,
+      accountId,
+    }: {
+      productId: string
+      accountId: string
+    }): Promise<IDeviceProductCode | undefined> {
       const response = await graphQLCreateDeviceProductOneTimeCode(productId)
       const code: IDeviceProductCode | undefined =
         response === 'ERROR' ? undefined : response?.data?.data?.createDeviceProductOneTimeCode
@@ -240,8 +219,10 @@ export default createModel<RootModel>()({
 
     // The key itself is answered to the caller alone, the dialog that shows it once: it goes into no action, no state
     // and no log. What the store keeps of the new key comes from the product's list, which never carries it.
-    async createJoinKey(input: IJoinKeyInput, state): Promise<{ key?: string; reason?: string }> {
-      const accountId = selectActiveAccountId(state)
+    async createJoinKey({
+      accountId,
+      ...input
+    }: IJoinKeyInput & { accountId: string }): Promise<{ key?: string; reason?: string }> {
       const response = await graphQLCreateDeviceProductJoinKey(input)
       if (response === 'ERROR') return {}
       if ('reason' in response) return { reason: response.reason }
@@ -251,8 +232,7 @@ export default createModel<RootModel>()({
       return { key }
     },
 
-    async revokeJoinKey({ productId, id }: { productId: string; id: string }, state) {
-      const accountId = selectActiveAccountId(state)
+    async revokeJoinKey({ productId, id, accountId }: { productId: string; id: string; accountId: string }) {
       const response = await graphQLRevokeDeviceProductJoinKey(productId, id)
       if (response === 'ERROR' || !response?.data?.data?.revokeDeviceProductJoinKey) return false
       await dispatch.products.refreshCredentials({ productId, accountId })
@@ -261,11 +241,15 @@ export default createModel<RootModel>()({
 
     // Persistent or ephemeral: refused, in graphql's words, while one of its devices runs a daemon that cannot keep its
     // identity in memory. Read again as a credential change is.
-    async setLifecycle(
-      { productId, lifecycle }: { productId: string; lifecycle: ProductLifecycle },
-      state
-    ): Promise<{ reason?: string }> {
-      const accountId = selectActiveAccountId(state)
+    async setLifecycle({
+      productId,
+      lifecycle,
+      accountId,
+    }: {
+      productId: string
+      lifecycle: ProductLifecycle
+      accountId: string
+    }): Promise<{ reason?: string }> {
       const response = await graphQLSetDeviceProductLifecycle(productId, lifecycle)
       if (response === 'ERROR') return { reason: '' }
       if ('reason' in response) return { reason: response.reason }
@@ -273,11 +257,10 @@ export default createModel<RootModel>()({
       return {}
     },
 
-    // A product's credentials as graphql has them after one changed, in the account the change was made in: the active
-    // account can change while the mutation runs. Only the credential fields are merged, into the store as it is when
-    // the read returns (mergeCredentials), so a change made meanwhile is kept. When the read fails they are cleared
-    // rather than left stale (a revoked code must not stay on screen as the one to register with); the settings page
-    // reads them again.
+    // A product's credentials as graphql has them after one changed, in the account the change was made in. Only the
+    // credential fields are merged, into the store as it is when the read returns (mergeCredentials), so a change made
+    // meanwhile is kept. When the read fails they are cleared rather than left stale (a revoked code must not stay on
+    // screen as the one to register with); the settings page reads them again.
     async refreshCredentials({ productId, accountId }: { productId: string; accountId: string }) {
       const key = `${accountId}:${productId}`
       const request = ++credentialRefreshCount
@@ -292,42 +275,26 @@ export default createModel<RootModel>()({
       })
     },
 
-    async delete(id: string, state) {
-      const accountId = selectActiveAccountId(state)
+    async delete({ id, accountId }: { id: string; accountId: string }) {
       const response = await graphQLDeleteDeviceProduct(id)
       if (response === 'ERROR') return false
-      const productModel = getProductModel(state, accountId)
-      dispatch.products.set({
-        all: productModel.all.filter(p => p.id !== id),
-        selected: productModel.selected.filter(s => s !== id),
-        accountId,
-      })
+      dispatch.products.dropProducts({ accountId, ids: [id] })
       return true
     },
 
-    async deleteSelected(_: void, state) {
-      const accountId = selectActiveAccountId(state)
-      const productModel = getProductModel(state, accountId)
-      const { selected, all } = productModel
+    async deleteSelected(accountId: string, state) {
+      const { selected } = getProductModel(state, accountId)
       if (!selected.length) return
 
-      const results = await Promise.all(
-        selected.map(id => graphQLDeleteDeviceProduct(id))
-      )
+      const results = await Promise.all(selected.map(id => graphQLDeleteDeviceProduct(id)))
 
       const successIds = selected.filter((_id, i) => results[i] !== 'ERROR')
-
-      dispatch.products.set({
-        all: all.filter(p => !successIds.includes(p.id)),
-        selected: [],
-        accountId,
-      })
+      dispatch.products.dropProducts({ accountId, ids: successIds })
+      dispatch.products.set({ selected: [], accountId })
     },
 
-    select(id: string, state) {
-      const accountId = selectActiveAccountId(state)
-      const productModel = getProductModel(state, accountId)
-      const { selected } = productModel
+    select({ id, accountId }: { id: string; accountId: string }, state) {
+      const { selected } = getProductModel(state, accountId)
       if (selected.includes(id)) {
         dispatch.products.set({ selected: selected.filter(s => s !== id), accountId })
       } else {
@@ -335,106 +302,63 @@ export default createModel<RootModel>()({
       }
     },
 
-    selectAll(checked: boolean, state) {
-      const accountId = selectActiveAccountId(state)
-      const productModel = getProductModel(state, accountId)
+    selectAll({ checked, accountId }: { checked: boolean; accountId: string }, state) {
       dispatch.products.set({
-        selected: checked ? productModel.all.map(p => p.id) : [],
+        selected: checked ? getProductModel(state, accountId).all.map(p => p.id) : [],
         accountId,
       })
     },
 
-    clearSelection(_: void, state) {
-      const accountId = selectActiveAccountId(state)
+    clearSelection(accountId: string) {
       dispatch.products.set({ selected: [], accountId })
     },
 
-    async addService(
-      { productId, input }: { productId: string; input: ProductServiceInput },
-      state
-    ) {
-      const accountId = selectActiveAccountId(state)
+    async addService({ productId, input, accountId }: { productId: string; input: ProductServiceInput; accountId: string }) {
       const response = await graphQLAddDeviceProductService(productId, input)
-      if (response !== 'ERROR') {
-        const newService = response?.data?.data?.addDeviceProductService
-        if (newService) {
-          const productModel = getProductModel(state, accountId)
-          dispatch.products.set({
-            all: productModel.all.map(p =>
-              p.id === productId ? { ...p, services: [...p.services, newService] } : p
-            ),
-            accountId,
-          })
-        }
-        return newService
-      }
-      return null
+      if (response === 'ERROR') return null
+      const service: IProductService | undefined = response?.data?.data?.addDeviceProductService
+      if (service) dispatch.products.addProductService({ accountId, productId, service })
+      return service
     },
 
-    async createFromRegistration(
-      input: {
-        platform: number
-        tags?: string[]
-        services: ProductRegistrationService[]
-      },
-      state
-    ) {
-      const accountId = selectActiveAccountId(state)
-      const response = await graphQLCreateDeviceProductFromRegistration({ ...input, accountId })
-      if (response !== 'ERROR') {
-        const newProduct = response?.data?.data?.createDeviceProductFromRegistration
-        if (newProduct) {
-          const productModel = getProductModel(state, accountId)
-          dispatch.products.set({
-            all: [...productModel.all, newProduct],
-            accountId,
-          })
-          return newProduct
-        }
-      }
-      return null
+    async createFromRegistration(input: {
+      platform: number
+      tags?: string[]
+      services: ProductRegistrationService[]
+      accountId: string
+    }) {
+      const response = await graphQLCreateDeviceProductFromRegistration(input)
+      const product = response !== 'ERROR' ? response?.data?.data?.createDeviceProductFromRegistration : undefined
+      if (!product) return null
+      dispatch.products.storeProduct({ accountId: input.accountId, product })
+      return product
     },
 
-    async updateProduct(
-      { id, input }: { id: string; input: { name?: string; platform?: number; tags?: string[] } },
-      state
-    ) {
-      const accountId = selectActiveAccountId(state)
+    async updateProduct({
+      id,
+      input,
+      accountId,
+    }: {
+      id: string
+      input: { name?: string; platform?: number; tags?: string[] }
+      accountId: string
+    }) {
       const response = await graphQLUpdateDeviceProduct(id, input)
-      if (response !== 'ERROR') {
-        const updatedProduct = response?.data?.data?.updateDeviceProduct
-        if (updatedProduct) {
-          const productModel = getProductModel(state, accountId)
-          dispatch.products.set({
-            all: productModel.all.map(p => (p.id === id ? updatedProduct : p)),
-            accountId,
-          })
-        }
-        return updatedProduct
-      }
-      return null
+      if (response === 'ERROR') return null
+      const product = response?.data?.data?.updateDeviceProduct
+      if (product) dispatch.products.storeProduct({ accountId, product })
+      return product
     },
 
-    async removeService({ productId, serviceId }: { productId: string; serviceId: string }, state) {
-      const accountId = selectActiveAccountId(state)
+    async removeService({ productId, serviceId, accountId }: { productId: string; serviceId: string; accountId: string }) {
       const response = await graphQLRemoveDeviceProductService(serviceId)
-      if (response !== 'ERROR') {
-        const productModel = getProductModel(state, accountId)
-        dispatch.products.set({
-          all: productModel.all.map(p =>
-            p.id === productId ? { ...p, services: p.services.filter(s => s.id !== serviceId) } : p
-          ),
-          accountId,
-        })
-        return true
-      }
-      return false
+      if (response === 'ERROR') return false
+      dispatch.products.removeProductService({ accountId, productId, serviceId })
+      return true
     },
 
-    async transferProduct({ productId, email }: { productId: string; email: string }, state) {
-      const accountId = selectActiveAccountId(state)
-      const productModel = getProductModel(state, accountId)
-      const product = productModel.all.find(p => p.id === productId)
+    async transferProduct({ productId, email, accountId }: { productId: string; email: string; accountId: string }, state) {
+      const product = getProductModel(state, accountId).all.find(p => p.id === productId)
 
       if (!product) return false
 
@@ -442,12 +366,7 @@ export default createModel<RootModel>()({
       const response = await graphQLTransferDeviceProduct(productId, email)
 
       if (response !== 'ERROR') {
-        // Remove product from local state
-        dispatch.products.set({
-          all: productModel.all.filter(p => p.id !== productId),
-          selected: productModel.selected.filter(s => s !== productId),
-          accountId,
-        })
+        dispatch.products.dropProducts({ accountId, ids: [productId] })
         dispatch.ui.set({
           successMessage: `"${product.name}" was successfully transferred to ${email}.`,
         })
@@ -459,18 +378,17 @@ export default createModel<RootModel>()({
       return false
     },
 
-    // Set effect that updates state for a specific account
-    async set(params: Partial<ProductsState> & { accountId?: string }, state) {
-      const accountId = params.accountId || selectActiveAccountId(state)
-      const productState = { ...getProductModel(state, accountId) }
+    // A product as read: into its account's list, made where it was not read yet, while the account is reached.
+    async storeProduct({ accountId, product }: { accountId: string; product: IDeviceProduct }, state) {
+      if (!accountReached(state, accountId)) return
+      dispatch.products.putProduct({ accountId, product })
+    },
 
-      Object.keys(params).forEach(key => {
-        if (key !== 'accountId') {
-          productState[key] = params[key]
-        }
-      })
-
-      await dispatch.products.rootSet({ [accountId]: productState })
+    // An account's products and their view: to that account, while it is reached (accountScope).
+    async set(params: Partial<ProductsState> & { accountId: string }, state) {
+      const { accountId, ...values } = params
+      if (!accountReached(state, accountId)) return
+      await dispatch.products.rootSet({ [accountId]: { ...getProductModel(state, accountId), ...values } })
     },
   }),
   reducers: {
@@ -481,6 +399,50 @@ export default createModel<RootModel>()({
     rootSet(state: ProductsAccountState, params: ProductsAccountState) {
       Object.keys(params).forEach(key => (state[key] = params[key]))
       return state
+    },
+    /** Accounts no longer reached go (accounts.forget). */
+    forgetAccounts(state: ProductsAccountState, accountIds: string[]) {
+      return Object.fromEntries(Object.entries(state).filter(([id]) => !accountIds.includes(id)))
+    },
+    // Through storeProduct alone, which asks that the account is reached.
+    putProduct(state: ProductsAccountState, { accountId, product }: { accountId: string; product: IDeviceProduct }) {
+      const model = state[accountId] || defaultState
+      const exists = model.all.some(p => p.id === product.id)
+      const all = exists ? model.all.map(p => (p.id === product.id ? product : p)) : [...model.all, product]
+      return { ...state, [accountId]: { ...model, all } }
+    },
+    // These change only an account's products already read: they never make its list.
+    dropProducts(state: ProductsAccountState, { accountId, ids }: { accountId: string; ids: string[] }) {
+      const model = state[accountId]
+      if (!model) return state
+      return {
+        ...state,
+        [accountId]: {
+          ...model,
+          all: model.all.filter(p => !ids.includes(p.id)),
+          selected: model.selected.filter(id => !ids.includes(id)),
+        },
+      }
+    },
+    addProductService(
+      state: ProductsAccountState,
+      { accountId, productId, service }: { accountId: string; productId: string; service: IProductService }
+    ) {
+      const model = state[accountId]
+      if (!model) return state
+      const all = model.all.map(p => (p.id === productId ? { ...p, services: [...p.services, service] } : p))
+      return { ...state, [accountId]: { ...model, all } }
+    },
+    removeProductService(
+      state: ProductsAccountState,
+      { accountId, productId, serviceId }: { accountId: string; productId: string; serviceId: string }
+    ) {
+      const model = state[accountId]
+      if (!model) return state
+      const all = model.all.map(p =>
+        p.id === productId ? { ...p, services: p.services.filter(s => s.id !== serviceId) } : p
+      )
+      return { ...state, [accountId]: { ...model, all } }
     },
     mergeCredentials(
       state: ProductsAccountState,

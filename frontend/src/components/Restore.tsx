@@ -1,12 +1,13 @@
 import React, { useState, useEffect } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Dialog } from '@mui/material'
-import { useDispatch } from 'react-redux'
+import { useDispatch, useSelector } from 'react-redux'
 import { useParams } from 'react-router-dom'
 import { Dispatch } from '../store'
 import { Confirm } from '../components/Confirm'
 import { Notice } from '../components/Notice'
 import { emit } from '../services/Controller'
+import { selectActiveAccountId } from '../selectors/accounts'
 
 interface Props {
   deviceId: string
@@ -19,11 +20,12 @@ export const Restore: React.FC<Props> = ({ deviceId, restore, onComplete }) => {
   const { platform } = useParams<{ platform?: string }>()
   const [open, setOpen] = useState<boolean>(false)
   const dispatch = useDispatch<Dispatch>()
+  const accountId = useSelector(selectActiveAccountId)
 
   const onRestore = async () => {
     setOpen(true)
     if (platform === 'pi') {
-      const result = await dispatch.devices.getRestoreCommand(deviceId)
+      const result = await dispatch.devices.getRestoreCommand({ deviceId, accountId })
       if (result?.restoreCode) await dispatch.bluetooth.writeRegistrationCode(result.restoreCode)
       dispatch.ui.set({ redirect: '/onboard/raspberrypi/configuring' })
     }

@@ -14,9 +14,9 @@ import {
 import { getAccountIds } from './accounts'
 import { graphQLFetchOrganizations, graphQLFetchGuests, graphQLGetResellerReportUrl } from '../services/graphQLRequest'
 import { selectOrganization, selectOrganizationReseller } from '../selectors/organizations'
-import { selectActiveAccountId } from '../selectors/accounts'
 import { AxiosResponse } from 'axios'
 import { RootModel } from '.'
+import { accountReached } from './accountScope'
 import { State } from '../store'
 import i18n from '../i18n'
 import { selectDeviceSessionsSetting } from '../hooks/useDeviceSessions'
@@ -158,16 +158,13 @@ export default createModel<RootModel>()({
       const result = await graphQLFetchOrganizations(ids)
       if (result === 'ERROR') return
       const accounts = await dispatch.organization.parse({ result, ids })
-      ids.forEach(id => {
-        if (!accounts[id] && state.organization.accounts[id]) accounts[id] = state.organization.accounts[id]
-      })
       console.log('ORGANIZATION FETCH', accounts)
-      if (accounts) await dispatch.organization.set({ accounts, initialized: true })
-      else await dispatch.organization.clearActive()
+      // Each account read, into the details as they are now: one that failed keeps what was read of it before.
+      await dispatch.organization.setAccounts(accounts)
+      await dispatch.organization.set({ initialized: true })
     },
 
-    async fetchGuests(_: void, state) {
-      const accountId = selectActiveAccountId(state)
+    async fetchGuests(accountId: string) {
       const result = await graphQLFetchGuests(accountId)
       if (result === 'ERROR') {
         // Without guestsLoaded, OrganizationGuestList shows its spinner until remount.
@@ -192,9 +189,9 @@ export default createModel<RootModel>()({
       return orgs
     },
 
-    async setOrganization(params: IOrganizationSettings, state) {
-      let organization = selectOrganization(state)
-      await dispatch.organization.setActive({ ...params, id: organization.id || state.auth.user?.id })
+    async setOrganization({ accountId, ...params }: IOrganizationSettings & { accountId: string }, state) {
+      const organization = selectOrganization(state, accountId)
+      await dispatch.organization.setActive({ ...params, id: accountId })
       const result = await graphQLSetOrganization({ ...params, accountId: organization.id })
       if (result !== 'ERROR') {
         if (!organization.id)
@@ -207,9 +204,9 @@ export default createModel<RootModel>()({
       await dispatch.organization.fetch()
     },
 
-    async setIdentityProvider(params: IIdentityProviderSettings, state) {
+    async setIdentityProvider(params: IIdentityProviderSettings & { accountId: string }) {
       dispatch.organization.set({ updating: true })
-      const result = await graphQLSetIdentityProvider({ ...params, accountId: selectActiveAccountId(state) })
+      const result = await graphQLSetIdentityProvider(params)
       if (result !== 'ERROR') {
         dispatch.ui.set({
           successMessage: params.enabled ? `${params.type} enabled.` : `${params.type} disabled.`,
@@ -226,8 +223,8 @@ export default createModel<RootModel>()({
       dispatch.organization.set({ updating: false })
     },
 
-    async setMembers(members: IOrganizationMember[] = [], state) {
-      const organization = selectOrganization(state)
+    async setMembers({ members, accountId }: { members: IOrganizationMember[]; accountId: string }, state) {
+      const organization = selectOrganization(state, accountId)
       let updated = [...organization.members]
 
       members.forEach(m => {
@@ -235,7 +232,7 @@ export default createModel<RootModel>()({
         if (index > -1) updated[index] = m
         else updated.push(m)
       })
-      await dispatch.organization.setActive({ members: updated })
+      await dispatch.organization.setActive({ members: updated, id: accountId })
 
       const action = updated.length > organization.members.length ? 'added' : 'updated'
       const member = members[0]
@@ -256,16 +253,11 @@ export default createModel<RootModel>()({
       dispatch.organization.fetch()
     },
 
-    async removeMember(member: IOrganizationMember, state) {
-      // The account it was asked of: another may be active by the time the answer comes back.
-      const accountId = selectActiveAccountId(state)
-      const organization = selectOrganization(state)
+    async removeMember({ member, accountId }: { member: IOrganizationMember; accountId: string }, state) {
+      const organization = selectOrganization(state, accountId)
       const result = await graphQLRemoveMembers([member.user.email], organization.id)
       if (result !== 'ERROR') {
-        dispatch.organization.setActive({
-          id: accountId,
-          members: organization.members.filter(m => m.user.email !== member.user.email),
-        })
+        dispatch.organization.dropMember({ id: accountId, email: member.user.email })
         dispatch.ui.set({
           successMessage: i18n.t('notices:organization.removedNamed', {
             name: member.user?.email,
@@ -276,10 +268,10 @@ export default createModel<RootModel>()({
       }
     },
 
-    async removeOrganization(_: void) {
+    async removeOrganization(accountId: string) {
       const result = await graphQLRemoveOrganization()
       if (result !== 'ERROR') {
-        dispatch.organization.clearActive()
+        dispatch.organization.clearActive(accountId)
         dispatch.ui.set({
           successMessage: i18n.t('notices:organization.removed', {
             defaultValue: 'Your organization has been removed.',
@@ -288,10 +280,8 @@ export default createModel<RootModel>()({
       }
     },
 
-    async setRole(role: IOrganizationRole, state) {
-      // The account it was asked of: another may be active by the time the answer comes back.
-      const accountId = selectActiveAccountId(state)
-      let roles = [...selectOrganization(state).roles]
+    async setRole({ role, accountId }: { role: IOrganizationRole; accountId: string }, state) {
+      let roles = [...selectOrganization(state, accountId).roles]
       const index = roles.findIndex(r => r.id === role.id)
       const permissions = deviceSessionPermissions(selectDeviceSessionsSetting(state))
       const data = {
@@ -327,11 +317,10 @@ export default createModel<RootModel>()({
       await dispatch.organization.setActive({ roles, id: accountId })
     },
 
-    async removeRole(role: IOrganizationRole, state) {
-      let roles = [...selectOrganization(state).roles]
+    async removeRole({ role, accountId }: { role: IOrganizationRole; accountId: string }, state) {
+      let roles = [...selectOrganization(state, accountId).roles]
       const index = roles.findIndex(r => r.id === role.id)
       if (index > -1) roles.splice(index, 1)
-      const accountId = selectActiveAccountId(state)
       const result = await graphQLRemoveRole(role.id, accountId)
 
       if (result === 'ERROR') {
@@ -348,15 +337,15 @@ export default createModel<RootModel>()({
       dispatch.organization.setActive({ roles, id: accountId })
     },
 
-    async clearActive() {
-      dispatch.organization.setActive({ ...defaultState })
+    async clearActive(accountId: string) {
+      dispatch.organization.dropAccount(accountId)
     },
 
-    async setReseller(params: Partial<IReseller>, state) {
-      const previousReseller = selectOrganizationReseller(state) || { ...DEFAULT_RESELLER }
+    async setReseller({ accountId, ...params }: Partial<IReseller> & { accountId: string }, state) {
+      const previousReseller = selectOrganizationReseller(state, accountId) || { ...DEFAULT_RESELLER }
       const reseller = { ...previousReseller, ...params }
-      dispatch.organization.setActive({ reseller })
-      await dispatch.organization.setOrganization({ ...params })
+      dispatch.organization.setActive({ reseller, id: accountId })
+      await dispatch.organization.setOrganization({ ...params, accountId })
     },
 
     async addCustomer({ id, emails }: { id: string; emails: string[] }) {
@@ -405,8 +394,7 @@ export default createModel<RootModel>()({
       await dispatch.organization.fetch()
     },
 
-    async resellerReportUrl(_: void, state): Promise<string | undefined> {
-      const accountId = selectActiveAccountId(state)
+    async resellerReportUrl(accountId: string): Promise<string | undefined> {
       const response = await graphQLGetResellerReportUrl(accountId)
       console.log('RESPONSE', response)
       if (response === 'ERROR') {
@@ -422,16 +410,40 @@ export default createModel<RootModel>()({
       return result?.reportUrl
     },
 
-    async setActive(params: Partial<IOrganizationState>, state) {
-      const id = params.id || selectActiveAccountId(state)
-      let org = { ...selectOrganization(state, id) }
-      Object.keys(params).forEach(key => (org[key] = params[key]))
-      const accounts = { ...state.organization.accounts }
-      accounts[id] = org
-      dispatch.organization.set({ accounts })
+    // An account's details: to that account, while it is reached (accountScope).
+    async setActive(params: Partial<IOrganizationState> & { id: string }, state) {
+      const { id } = params
+      if (!accountReached(state, id)) return
+      dispatch.organization.putAccount({ id, organization: { ...selectOrganization(state, id), ...params } })
+    },
+
+    // Accounts' details as read: each to its account, while it is reached.
+    async setAccounts(accounts: ILookup<IOrganizationState>, state) {
+      for (const id in accounts)
+        if (accountReached(state, id)) dispatch.organization.putAccount({ id, organization: accounts[id] })
     },
   }),
   reducers: {
+    putAccount(
+      state: IOrganizationAccountState,
+      { id, organization }: { id: string; organization: IOrganizationState }
+    ) {
+      state.accounts = { ...state.accounts, [id]: organization }
+      return state
+    },
+    dropAccount(state: IOrganizationAccountState, id: string) {
+      const { [id]: _, ...accounts } = state.accounts
+      state.accounts = accounts
+      return state
+    },
+    // A member gone from an account's details already read; nothing where they were not.
+    dropMember(state: IOrganizationAccountState, { id, email }: { id: string; email: string }) {
+      const organization = state.accounts[id]
+      if (!organization) return state
+      const members = organization.members.filter(m => m.user.email !== email)
+      state.accounts = { ...state.accounts, [id]: { ...organization, members } }
+      return state
+    },
     set(state: IOrganizationAccountState, params: Partial<IOrganizationAccountState>) {
       Object.keys(params).forEach(key => (state[key] = params[key]))
       return state

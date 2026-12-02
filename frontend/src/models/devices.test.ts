@@ -76,7 +76,7 @@ describe('a failed device list fetch keeps the held list', () => {
     'writes no devices, totals, initialized or appliedName and reports failure ($response, $over)',
     async ({ response, over }) => {
       graphQLFetchDeviceList.mockResolvedValue(response)
-      expect(await effects().fetchList(undefined, stateWith(over))).toBe(false)
+      expect(await effects().fetchList({ accountId: 'acct' }, stateWith(over))).toBe(false)
       expect(dispatch.devices.set.mock.calls).toEqual([
         [{ fetching: true, accountId: 'acct' }],
         [{ fetching: false, append: false, accountId: 'acct' }],
@@ -91,7 +91,7 @@ describe('a failed device list fetch keeps the held list', () => {
     const fetched = { id: 'd1' }
     graphQLFetchDeviceList.mockResolvedValue({ data: { data: { login: { account: { devices: { total: 1 } } } } } })
     graphQLDeviceAdaptor.mockReturnValue([fetched])
-    expect(await effects().fetchList(undefined, stateWith({ query: 'new' }))).toBe(true)
+    expect(await effects().fetchList({ accountId: 'acct' }, stateWith({ query: 'new' }))).toBe(true)
     expect(dispatch.accounts.truncateMergeDevices).toHaveBeenCalledWith({ devices: [fetched], accountId: 'acct' })
     expect(dispatch.devices.set.mock.calls).toEqual([
       [{ fetching: true, accountId: 'acct' }],
@@ -102,7 +102,7 @@ describe('a failed device list fetch keeps the held list', () => {
 
   it('fetchPage puts the held page back only when its fetch fails', async () => {
     dispatch.devices.fetchList.mockResolvedValue(false)
-    await effects().fetchPage({ from: 100, append: true }, stateWith({ from: 50 }))
+    await effects().fetchPage({ from: 100, append: true, accountId: 'acct' }, stateWith({ from: 50 }))
     expect(dispatch.devices.set.mock.calls).toEqual([
       [{ from: 100, append: true, accountId: 'acct' }],
       [{ from: 50, accountId: 'acct' }],
@@ -110,7 +110,7 @@ describe('a failed device list fetch keeps the held list', () => {
 
     dispatch.devices.set.mockClear()
     dispatch.devices.fetchList.mockResolvedValue(true)
-    await effects().fetchPage({ from: 100, append: true }, stateWith({ from: 50 }))
+    await effects().fetchPage({ from: 100, append: true, accountId: 'acct' }, stateWith({ from: 50 }))
     expect(dispatch.devices.set.mock.calls).toEqual([[{ from: 100, append: true, accountId: 'acct' }]])
   })
 })
@@ -169,7 +169,7 @@ describe('disable, restore, decommission (graphql-api docs/DEVICE-DISABLE.md)', 
     expect(await effects().disable({ ids: ['g1'], keepHosted: true }, stateWith({ all, total: 4 }))).toBe(true)
     expect(graphQLDisableDevices).toHaveBeenLastCalledWith(['g1'], true)
     expect(dispatch.accounts.setDevice.mock.calls.map(([a]: any) => a.id)).toEqual(['g1'])
-    expect(dispatch.devices.fetchDevices).toHaveBeenCalledWith({ ids: ['v1', 'v2'] })
+    expect(dispatch.devices.fetchDevices).toHaveBeenCalledWith({ ids: ['v1', 'v2'], accountId: 'acct' })
   })
 
   it('one without MANAGE is refused before the API is asked', async () => {
@@ -197,12 +197,12 @@ describe('disable, restore, decommission (graphql-api docs/DEVICE-DISABLE.md)', 
   it('restore unmarks the device and reads the list again', async () => {
     graphQLRestoreDevices.mockResolvedValue({ data: {} })
     const disabled = device('d1', { disabled: true, disabledReason: 'person' })
-    expect(await effects().restore(['d1'], stateWith({ all: [disabled] }))).toBe(true)
+    expect(await effects().restore({ ids: ['d1'], accountId: 'acct' }, stateWith({ all: [disabled] }))).toBe(true)
     expect(dispatch.accounts.setDevice.mock.calls[0][0].device).toMatchObject({
       disabled: false,
       disabledReason: undefined,
     })
-    expect(dispatch.devices.fetchList).toHaveBeenCalled()
+    expect(dispatch.devices.fetchList).toHaveBeenCalledWith({ accountId: 'acct' })
   })
 
   it('decommission forgets the devices', async () => {
@@ -214,7 +214,6 @@ describe('disable, restore, decommission (graphql-api docs/DEVICE-DISABLE.md)', 
 })
 
 describe('duplicates (graphql-api docs/PROXY-GROUPS.md §11, wave 3)', () => {
-  const copy = (id: string) => ({ id, name: id, accountId: 'org', disabled: true, permissions: ['MANAGE'] } as IDevice)
 
   beforeEach(() => {
     dispatch.ui = { set: vi.fn() }
@@ -223,20 +222,19 @@ describe('duplicates (graphql-api docs/PROXY-GROUPS.md §11, wave 3)', () => {
 
   it('one copy is kept from its original’s setup or not; the device, the list and the copies read again', async () => {
     graphQLKeepDuplicate.mockResolvedValue(undefined)
-    const state = stateWith({ all: [copy('Y1')] })
-    expect(await effects().keepDuplicates({ ids: ['Y1'], fromOriginal: false }, state)).toBeUndefined()
+    expect(await effects().keepDuplicates({ ids: ['Y1'], fromOriginal: false, accountId: 'org' })).toBeUndefined()
     expect(graphQLKeepDuplicate).toHaveBeenCalledWith('Y1', false)
     expect(dispatch.devices.fetchSingleFull).toHaveBeenCalledWith({ id: 'Y1', accountId: 'org', silent: true })
-    expect(dispatch.devices.fetchList).toHaveBeenCalled()
+    expect(dispatch.devices.fetchList).toHaveBeenCalledWith({ accountId: 'org' })
     expect(requestDuplicateCopies).toHaveBeenCalledWith('org', true)
 
-    await effects().keepDuplicates({ ids: ['Y1'] }, state)
+    await effects().keepDuplicates({ ids: ['Y1'], accountId: 'org' })
     expect(graphQLKeepDuplicate).toHaveBeenLastCalledWith('Y1', true)
   })
 
   it('several are kept together', async () => {
     graphQLKeepDuplicates.mockResolvedValue(undefined)
-    expect(await effects().keepDuplicates({ ids: ['Y1', 'Y2'] }, stateWith({ all: [] }))).toBeUndefined()
+    expect(await effects().keepDuplicates({ ids: ['Y1', 'Y2'], accountId: 'acct' })).toBeUndefined()
     expect(graphQLKeepDuplicates).toHaveBeenCalledWith(['Y1', 'Y2'])
     expect(graphQLKeepDuplicate).not.toHaveBeenCalled()
     expect(requestDuplicateCopies).toHaveBeenCalledWith('acct', true)
@@ -244,7 +242,7 @@ describe('duplicates (graphql-api docs/PROXY-GROUPS.md §11, wave 3)', () => {
 
   it("a refusal is answered in graphql's words, and nothing is read again", async () => {
     graphQLKeepDuplicates.mockResolvedValue('Licence limit reached')
-    expect(await effects().keepDuplicates({ ids: ['Y1', 'Y2'] }, stateWith({ all: [] }))).toBe('Licence limit reached')
+    expect(await effects().keepDuplicates({ ids: ['Y1', 'Y2'], accountId: 'acct' })).toBe('Licence limit reached')
     expect(dispatch.devices.fetchList).not.toHaveBeenCalled()
     expect(requestDuplicateCopies).not.toHaveBeenCalled()
   })
@@ -252,7 +250,7 @@ describe('duplicates (graphql-api docs/PROXY-GROUPS.md §11, wave 3)', () => {
   it('making a copy the original reads both devices again', async () => {
     graphQLMakeOriginal.mockResolvedValue(undefined)
     expect(
-      await effects().makeOriginal({ id: 'Y1', originalId: 'X1' }, stateWith({ all: [copy('Y1')] }))
+      await effects().makeOriginal({ id: 'Y1', originalId: 'X1', accountId: 'org' })
     ).toBeUndefined()
     expect(graphQLMakeOriginal).toHaveBeenCalledWith('Y1')
     expect(dispatch.devices.fetchSingleFull.mock.calls.map((c: any) => c[0].id)).toEqual(['Y1', 'X1'])

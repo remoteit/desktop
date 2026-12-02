@@ -25,6 +25,7 @@ import { ColorChip } from './ColorChip'
 import { Notice } from './Notice'
 import { Icon } from './Icon'
 import { Link } from './Link'
+import { selectActiveAccountId } from '../selectors/accounts'
 
 export const OrganizationSAMLSettings: React.FC = () => {
   const organization = useSelector(selectOrganization)
@@ -33,6 +34,7 @@ export const OrganizationSAMLSettings: React.FC = () => {
   const limits = useSelector(selectLimitsLookup)
   const permissions = useSelector(selectPermissions)
   const dispatch = useDispatch<Dispatch>()
+  const accountId = useSelector(selectActiveAccountId)
   const { t } = useTranslation()
   const [checking, setChecking] = useState<boolean>(false)
   const [form, setForm] = useState<IIdentityProviderSettings>({
@@ -46,11 +48,11 @@ export const OrganizationSAMLSettings: React.FC = () => {
     (form.type === 'SAML' && !form.metadata) ||
     (form.type === 'OIDC' && !(form.clientId && form.clientSecret && form.issuer))
 
-  const disable = () => dispatch.organization.setIdentityProvider({ type: form.type, enabled: false })
+  const disable = () => dispatch.organization.setIdentityProvider({ type: form.type, enabled: false, accountId })
 
   const enable = () => {
     if (incomplete) return
-    dispatch.organization.setIdentityProvider({ ...form, enabled: true })
+    dispatch.organization.setIdentityProvider({ ...form, enabled: true, accountId })
   }
 
   React.useEffect(() => {
@@ -73,7 +75,7 @@ export const OrganizationSAMLSettings: React.FC = () => {
           resetValue={defaultDomain}
           filter={REGEX_DOMAIN_SAFE}
           onSave={async value => {
-            await dispatch.organization.setOrganization({ domain: value.toString() })
+            await dispatch.organization.setOrganization({ domain: value.toString(), accountId })
             setTimeout(() => dispatch.organization.fetch(), 1000)
           }}
         />

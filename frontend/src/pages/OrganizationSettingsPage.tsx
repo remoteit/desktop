@@ -5,7 +5,7 @@ import { useDispatch, useSelector } from 'react-redux'
 import { Dispatch, State } from '../store'
 import { Button, Typography, List, ListSubheader } from '@mui/material'
 import { selectPermissions, selectOrganization } from '../selectors/organizations'
-import { selectMembership } from '../selectors/accounts'
+import { selectMembership, selectActiveAccountId } from '../selectors/accounts'
 import { OrganizationSAMLSettings } from '../components/OrganizationSAMLSettings'
 import { OrganizationAccessSettings } from '../components/OrganizationAccessSettings'
 import { InlineTextFieldSetting } from '../components/InlineTextFieldSetting'
@@ -28,6 +28,7 @@ export const OrganizationSettingsPage: React.FC = () => {
   const standalone = useSelector((state: State) => selectMembership(state).standalone)
   const isOrgOwner = useSelector((state: State) => organization.id === state.user.id)
   const dispatch = useDispatch<Dispatch>()
+  const accountId = useSelector(selectActiveAccountId)
   const [closing, setClosing] = React.useState<PendingOrganizationClosure>()
 
   if (!permissions.includes('ADMIN'))
@@ -55,7 +56,7 @@ export const OrganizationSettingsPage: React.FC = () => {
                   )}
                 </>
               }
-              onDelete={async () => await dispatch.organization.removeOrganization()}
+              onDelete={async () => await dispatch.organization.removeOrganization(accountId)}
             />
           )}
         </Typography>
@@ -69,7 +70,7 @@ export const OrganizationSettingsPage: React.FC = () => {
           value={organization.name}
           label={t('organizationSettingsPage.organizationName', 'Organization Name')}
           resetValue={organization.name}
-          onSave={name => dispatch.organization.setOrganization({ name: name.toString() })}
+          onSave={name => dispatch.organization.setOrganization({ name: name.toString(), accountId })}
         />
       </List>
       <OrganizationSAMLSettings />

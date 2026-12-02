@@ -25,6 +25,7 @@ const retentionStartDate = (allowedDays: number, device?: IDevice): Date | undef
 export const EventHeader: React.FC<{ device?: IDevice }> = ({ device }) => {
   const dispatch = useDispatch<Dispatch>()
   const { fetch, set } = dispatch.logs
+  const accountId = useSelector(selectActiveAccountId)
   const { setLogsFilter } = dispatch.ui
 
   const logLimit = useSelector((state: State) => selectLimit(state, undefined, 'log-limit'))
@@ -51,7 +52,7 @@ export const EventHeader: React.FC<{ device?: IDevice }> = ({ device }) => {
       planUpgrade: false,
       minDate: undefined,
     })
-    fetch({ deviceId: device?.id })
+    fetch({ deviceId: device?.id, accountId })
   }, [activeAccount, device?.id])
 
   const handleChangeDate = (date: Date | null | undefined) => {
@@ -65,10 +66,10 @@ export const EventHeader: React.FC<{ device?: IDevice }> = ({ device }) => {
       events: { ...events, items: [] },
       planUpgrade: false,
     })
-    fetch({ deviceId: device?.id })
+    fetch({ deviceId: device?.id, accountId })
   }
 
-  const fetchCsvUrl = () => dispatch.logs.fetchUrl(device?.id)
+  const fetchCsvUrl = () => dispatch.logs.fetchUrl({ deviceId: device?.id, accountId })
 
   const handleChangeEventTypes = (nextEventTypes?: IEventType[]) => {
     set({
@@ -78,7 +79,7 @@ export const EventHeader: React.FC<{ device?: IDevice }> = ({ device }) => {
       planUpgrade: false,
     })
     setLogsFilter({ accountId: activeAccount, context: logsFilterContext, eventTypes: nextEventTypes })
-    fetch({ deviceId: device?.id })
+    fetch({ deviceId: device?.id, accountId })
   }
 
   return (

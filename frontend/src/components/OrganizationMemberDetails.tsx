@@ -15,6 +15,7 @@ import { RoleSelect } from './RoleSelect'
 import { Timestamp } from './Timestamp'
 import { Gutters } from './Gutters'
 import { Icon } from './Icon'
+import { selectActiveAccountId } from '../selectors/accounts'
 
 type Props = {
   member?: IOrganizationMember
@@ -24,6 +25,7 @@ type Props = {
 export const OrganizationMemberDetails: React.FC<Props> = ({ member, organization }) => {
   const { t } = useTranslation()
   const dispatch = useDispatch<Dispatch>()
+  const accountId = useSelector(selectActiveAccountId)
   const license = useSelector(selectRemoteitLicense)
   const permissions = useSelector(selectPermissions)
   const availableUsers = useSelector(selectAvailableUsers)
@@ -45,7 +47,7 @@ export const OrganizationMemberDetails: React.FC<Props> = ({ member, organizatio
                   size="medium"
                   roles={organization.roles}
                   roleId={member.roleId}
-                  onSelect={(roleId: string) => dispatch.organization.setMembers([{ ...member, roleId }])}
+                  onSelect={(roleId: string) => dispatch.organization.setMembers({ members: [{ ...member, roleId }], accountId })}
                   disabled={disabled}
                 />
                 {!enterprise && (

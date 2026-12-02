@@ -6,6 +6,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 // its drawer the rest — Exits and Proxies among them, where the device-session API's pages are on.
 const flags = vi.hoisted(() => ({ mobile: false, deviceSessions: true, services: false }))
 
+vi.mock('../selectors/accounts', () => ({ selectActiveAccountId: () => 'A1' }))
 vi.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string, text?: unknown) => (typeof text === 'string' ? text : key) }) }))
 vi.mock('react-redux', () => ({
   useSelector: (select: (s: any) => any) => select({ user: { reseller: null }, ui: { layout: { insets: {}, hideSidebar: false } } }),

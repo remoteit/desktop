@@ -16,6 +16,7 @@ import { List } from '@mui/material'
 import { useTranslation } from 'react-i18next'
 import { ListItemLocation } from './ListItemLocation'
 import { useDeviceDisable, useDisabledDevicesAccess } from '../hooks/useDeviceDisable'
+import { selectActiveAccountId } from '../selectors/accounts'
 
 const sortFilters = [
   { value: 'name', name: 'Name' },
@@ -47,6 +48,7 @@ const browserFilters = [
 
 export const FilterDrawer: React.FC = () => {
   const { devices } = useDispatch<Dispatch>()
+  const accountId = useSelector(selectActiveAccountId)
   const getColor = useLabel()
   const feature = useSelector(selectLimitsLookup)
   const state = useSelector(selectDeviceModelAttributes)
@@ -59,8 +61,8 @@ export const FilterDrawer: React.FC = () => {
 
   const update = values => {
     values = { ...values, from: defaultState.from }
-    devices.set(values)
-    devices.fetchList()
+    devices.set({ ...values, accountId })
+    devices.fetchList({ accountId })
   }
 
   const onSort = value => {

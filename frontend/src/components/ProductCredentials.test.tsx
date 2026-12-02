@@ -19,6 +19,7 @@ vi.mock('react-redux', () => ({
   useDispatch: () => ({ ui: { set: vi.fn() } }),
 }))
 vi.mock('../selectors/organizations', () => ({ selectPermissions: () => permissions.current }))
+vi.mock('../selectors/accounts', () => ({ selectActiveAccountId: () => 'A1' }))
 vi.mock('../platforms', () => ({
   platforms: {
     codeCommand: (type: number, code: string) =>
@@ -164,7 +165,7 @@ describe('ProductJoinKeys', () => {
       b.textContent?.includes('Revoke Key')
     ) as HTMLButtonElement
     await act(async () => confirm.click())
-    expect(products.revokeJoinKey).toHaveBeenCalledWith({ productId: 'p1', id: 'K1' })
+    expect(products.revokeJoinKey).toHaveBeenCalledWith({ productId: 'p1', id: 'K1', accountId: 'A1' })
   })
 
   it('creates nothing without admin permission', async () => {
@@ -205,7 +206,7 @@ describe('ProductOneTimeCodes', () => {
     products.createOneTimeCode.mockResolvedValue({ code: 'OTC-NEW', created: at(0), expires: at(24 * HOUR), used: 0 })
     await render(<ProductOneTimeCodes product={product({})} />)
     await act(async () => button('Add One Device')!.click())
-    expect(products.createOneTimeCode).toHaveBeenCalledWith('p1')
+    expect(products.createOneTimeCode).toHaveBeenCalledWith({ productId: 'p1', accountId: 'A1' })
     const block = document.body.querySelector('[data-block]')!
     // No template for the product's platform: the code alone, and where it goes.
     expect(block.getAttribute('data-block')).toBe('OTC-NEW')
@@ -248,7 +249,7 @@ describe('ProductOneTimeCodes', () => {
       b.textContent?.includes('Revoke Code')
     ) as HTMLButtonElement
     await act(async () => confirm.click())
-    expect(products.revokeCode).toHaveBeenCalledWith({ productId: 'p1', code: 'OTC-LIVE' })
+    expect(products.revokeCode).toHaveBeenCalledWith({ productId: 'p1', code: 'OTC-LIVE', accountId: 'A1' })
   })
 })
 

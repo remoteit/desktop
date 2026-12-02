@@ -38,6 +38,7 @@ import { accountFromDevice } from './accounts'
 import { selectConnection } from '../selectors/connections'
 import { selectById } from '../selectors/devices'
 import { RootModel } from '.'
+import { State } from '../store'
 import { emit } from '../services/Controller'
 import heartbeat from '../services/Heartbeat'
 import i18n from '../i18n'
@@ -325,7 +326,8 @@ export default createModel<RootModel>()({
       setTimeout(dispatch.connections.checkQueue, 200)
     },
 
-    async proxyConnect(connection: IConnection): Promise<any> {
+    async proxyConnect(connection: IConnection, state): Promise<any> {
+      const accountId = connectionAccount(state, connection)
       const proxyConnection = {
         ...connection,
         createdTime: Date.now(),
@@ -340,7 +342,7 @@ export default createModel<RootModel>()({
         connection.error = { message: 'An error occurred connecting. Please ensure that the device is online.' }
         setConnection(connection)
         dispatch.ui.clearAutoLaunch(connection.id)
-        if (connection.deviceID) dispatch.devices.fetchSingleFull({ id: connection.deviceID, accountId: connection.accountId })
+        if (connection.deviceID) dispatch.devices.fetchSingleFull({ id: connection.deviceID, accountId })
       } else {
         const data = result?.data?.data?.connect
         console.log('PROXY CONNECTED', data)
@@ -387,7 +389,8 @@ export default createModel<RootModel>()({
       }
     },
 
-    async setConnectLink(connection: IConnection) {
+    async setConnectLink(connection: IConnection, state) {
+      const accountId = connectionAccount(state, connection)
       const creating: IConnection = { ...connection, connectLink: connection.enabled, updating: true }
 
       console.log('SET CONNECT LINK', connection)
@@ -408,7 +411,7 @@ export default createModel<RootModel>()({
           error: { message: reason || 'Persistent connection update failed. Please contact support.' },
           updating: false,
         })
-        dispatch.devices.fetchSingleFull({ id: connection.id, isService: true, accountId: connection.accountId })
+        dispatch.devices.fetchSingleFull({ id: connection.id, isService: true, accountId })
         return
       }
 
@@ -440,8 +443,9 @@ export default createModel<RootModel>()({
       dispatch.connections.set({ updating: false })
     },
 
-    async removeConnectLink(connection?: IConnection) {
+    async removeConnectLink(connection: IConnection | undefined, state) {
       if (!connection) return console.warn('No connection to disconnect')
+      const accountId = connectionAccount(state, connection)
 
       dispatch.connections.setConnectLink({ ...connection, enabled: false })
       dispatch.devices.updateService({ id: connection.id, set: { link: undefined } })
@@ -454,7 +458,7 @@ export default createModel<RootModel>()({
         })
       }
 
-      await dispatch.devices.fetchSingleFull({ id: connection.id, isService: true })
+      await dispatch.devices.fetchSingleFull({ id: connection.id, isService: true, accountId })
     },
 
     async connect(connection: IConnection, state) {
@@ -642,3 +646,8 @@ export default createModel<RootModel>()({
   },
 })
 
+/** The account a connection's device is read in: the one it was made in, else the signed-in person's own — where
+ *  accountFromDevice puts a device no account here owns or is shared. */
+function connectionAccount(state: State, connection: IConnection): string {
+  return connection.accountId || state.auth.user?.id || ''
+}

@@ -2,8 +2,8 @@ import { createModel } from '@rematch/core'
 import { DEFAULT_SERVICE } from '@common/constants'
 import { UDP_TYPES, getApplicationType } from '@common/applications'
 import { graphQLBasicRequest } from '../services/graphQL'
-import { selectActiveAccountId } from '../selectors/accounts'
 import { RootModel } from '.'
+import { accountReached } from './accountScope'
 import { State } from '../store'
 
 type IApplicationTypeState = {
@@ -34,8 +34,7 @@ const APPLICATION_TYPES_QUERY = `
 export default createModel<RootModel>()({
   state: { ...defaultState },
   effects: dispatch => ({
-    async fetch(_: void, state) {
-      const accountId = selectActiveAccountId(state)
+    async fetch(accountId: string) {
       const result = await graphQLBasicRequest(
         ` query ApplicationTypes($accountId: String) {
             login {
@@ -48,9 +47,16 @@ export default createModel<RootModel>()({
       )
       if (result === 'ERROR') return
       const applicationTypes: IApplicationType[] = result?.data?.data?.login?.account?.applicationTypes
-      dispatch.applicationTypes.set({
-        account: { ...state.applicationTypes.account, [accountId]: applicationTypes.sort(sortFunction) },
-      })
+      if (applicationTypes)
+        dispatch.applicationTypes.setAccount({ accountId, applicationTypes: applicationTypes.sort(sortFunction) })
+    },
+    // An account's application types: to that account, while it is reached (accountScope).
+    async setAccount(
+      { accountId, applicationTypes }: { accountId: string; applicationTypes: IApplicationType[] },
+      state
+    ) {
+      if (!accountReached(state, accountId)) return
+      dispatch.applicationTypes.putAccount({ accountId, applicationTypes })
     },
     async fetchAll(_: void) {
       const result = await graphQLBasicRequest(
@@ -65,6 +71,13 @@ export default createModel<RootModel>()({
     },
   }),
   reducers: {
+    putAccount(
+      state: IApplicationTypeState,
+      { accountId, applicationTypes }: { accountId: string; applicationTypes: IApplicationType[] }
+    ) {
+      state.account = { ...state.account, [accountId]: applicationTypes }
+      return state
+    },
     reset(state: IApplicationTypeState) {
       state = { ...defaultState }
       return state

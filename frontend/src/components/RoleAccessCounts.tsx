@@ -1,8 +1,9 @@
 import React, { useEffect, useState } from 'react'
 import { Stack, Chip } from '@mui/material'
 import { Dispatch } from '../store'
-import { useDispatch } from 'react-redux'
+import { useDispatch, useSelector } from 'react-redux'
 import { useTranslation } from 'react-i18next'
+import { selectActiveAccountId } from '../selectors/accounts'
 
 type Props = {
   role: Partial<IOrganizationRole>
@@ -10,6 +11,7 @@ type Props = {
 
 export const RoleAccessCounts: React.FC<Props> = ({ role }) => {
   const dispatch = useDispatch<Dispatch>()
+  const accountId = useSelector(selectActiveAccountId)
   const { t } = useTranslation()
   const [loading, setLoading] = useState<boolean>(true)
   const [counts, setCounts] = useState<{ devices: number; networks: number } | null>(null)
@@ -17,8 +19,8 @@ export const RoleAccessCounts: React.FC<Props> = ({ role }) => {
   useEffect(() => {
     ;(async () => {
       setLoading(true)
-      const devices = await dispatch.devices.fetchCount(role)
-      const networks = await dispatch.networks.fetchCount(role)
+      const devices = await dispatch.devices.fetchCount({ ...role, accountId })
+      const networks = await dispatch.networks.fetchCount({ ...role, accountId })
       setCounts({ devices, networks })
       setLoading(false)
     })()

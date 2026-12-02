@@ -10,6 +10,7 @@ import { selectSharedNetwork } from '../models/networks'
 import { selectConnection } from '../selectors/connections'
 import { selectDeviceModelAttributes } from '../selectors/devices'
 import { isRemoteUI } from '../helpers/uiHelper'
+import { selectActiveAccountId } from '../selectors/accounts'
 
 export const DeviceContextWrapper: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   let { deviceID, serviceID, networkID } = useParams<{ deviceID?: string; serviceID?: string; networkID?: string }>()
@@ -30,15 +31,19 @@ export const DeviceContextWrapper: React.FC<{ children: React.ReactNode }> = ({ 
   const waiting = fetching || !initialized
 
   const dispatch = useDispatch<Dispatch>()
+
+  const activeAccountId = useSelector(selectActiveAccountId)
   const location = useLocation()
   const instance: IInstance | undefined = network || device
 
   useEffect(() => {
     if ((instance?.loaded && device?.loaded) || waiting) return
+    // Read in the account it is listed in, else the one in use.
+    const accountId = device?.accountId || activeAccountId
 
     if (deviceID && !(remoteUI && thisId)) {
       console.log('LOADING DEVICE DATA', deviceID)
-      dispatch.devices.fetchSingleFull({ id: deviceID, hidden: true, redirect: '/devices' })
+      dispatch.devices.fetchSingleFull({ id: deviceID, hidden: true, redirect: '/devices', accountId })
     } else if (serviceID) {
       const redirect = location.pathname.match(REGEX_FIRST_PATH)?.[0]
       if (network && network.cloud && !network.loaded) {
@@ -46,7 +51,7 @@ export const DeviceContextWrapper: React.FC<{ children: React.ReactNode }> = ({ 
         dispatch.networks.fetchSingle({ network, redirect })
       } else {
         console.log('LOADING SERVICE DATA', serviceID, redirect)
-        dispatch.devices.fetchSingleFull({ id: serviceID, hidden: true, redirect, isService: true })
+        dispatch.devices.fetchSingleFull({ id: serviceID, hidden: true, redirect, isService: true, accountId })
       }
     }
   }, [deviceID, serviceID, waiting, thisId, instance?.loaded, device?.loaded])

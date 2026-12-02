@@ -4,8 +4,8 @@ import { DEMO_SCRIPT_URL, BINARY_DATA_TOKEN } from '../constants'
 import { createModel } from '@rematch/core'
 import { graphQLFiles } from '../services/graphQLRequest'
 import { graphQLDeleteFile, graphQLModifyFile } from '../services/graphQLMutation'
-import { selectActiveAccountId } from '../selectors/accounts'
 import { RootModel } from '.'
+import { accountReached } from './accountScope'
 import { postFile } from '../services/post'
 import { get } from '../services/get'
 import { fetchFileSizes } from '../services/fileStorage'
@@ -45,9 +45,8 @@ const defaultState: FilesState = {
 export default createModel<RootModel>()({
   state: { ...defaultState },
   effects: dispatch => ({
-    async fetch(accountId: string | void, state) {
+    async fetch(accountId: string) {
       dispatch.files.set({ fetching: true })
-      accountId = accountId || selectActiveAccountId(state)
       const result = await graphQLFiles(accountId)
       if (result === 'ERROR') {
         dispatch.files.set({ fetching: false, initialized: true })
@@ -59,9 +58,8 @@ export default createModel<RootModel>()({
       dispatch.files.set({ fetching: false, initialized: true })
       dispatch.files.fetchSizes(accountId)
     },
-    async fetchSingle({ accountId, fileId }: { accountId?: string; fileId: string }, state) {
+    async fetchSingle({ accountId, fileId }: { accountId: string; fileId: string }) {
       dispatch.files.set({ fetching: true })
-      accountId = accountId || selectActiveAccountId(state)
       const result = await graphQLFiles(accountId, [fileId])
       if (result === 'ERROR') {
         dispatch.files.set({ fetching: false })
@@ -80,18 +78,16 @@ export default createModel<RootModel>()({
       const sizes = await fetchFileSizes(accountId)
       if (sizes && typeof sizes === 'object') dispatch.files.setSizes({ accountId, sizes })
     },
-    async fetchIfEmpty(accountId: string | void, state) {
-      accountId = accountId || selectActiveAccountId(state)
+    async fetchIfEmpty(accountId: string, state) {
       if (!state.files.all[accountId]) dispatch.files.fetch(accountId)
     },
     async parse(result: AxiosResponse<any>): Promise<IFile[]> {
       const data = result.data?.data?.login?.account
       return data?.files.map(file => ({ ...file, versions: file.versions.items }))
     },
-    async upload(form: IFileForm, state): Promise<string> {
+    async upload({ form, accountId }: { form: IFileForm; accountId: string }): Promise<string> {
       if (!form.file) return ''
 
-      const accountId = selectActiveAccountId(state)
       const controller = new AbortController()
       uploads.add(controller)
 
@@ -176,10 +172,8 @@ export default createModel<RootModel>()({
         return
       }
     },
-    async delete(fileId: string, state) {
+    async delete({ fileId, accountId }: { fileId: string; accountId: string }) {
       console.log('DELETE FILE', fileId)
-      // The account the file is in: another may be active by the time the answer comes back.
-      const accountId = selectActiveAccountId(state)
 
       const result = await graphQLDeleteFile(fileId)
       if (result === 'ERROR') {
@@ -189,11 +183,16 @@ export default createModel<RootModel>()({
 
       await dispatch.files.fetch(accountId)
     },
-    async updateMetadata(params: { fileId: string; name?: string; shortDesc?: string }, state) {
+    async updateMetadata({
+      accountId,
+      ...params
+    }: {
+      fileId: string
+      name?: string
+      shortDesc?: string
+      accountId: string
+    }) {
       console.log('UPDATE FILE METADATA', params)
-      // The account the file is in: another may be active by the time the answer comes back.
-      const accountId = selectActiveAccountId(state)
-
       const result = await graphQLModifyFile(params)
       if (result === 'ERROR') {
         dispatch.ui.set({ errorMessage: i18n.t('notices:file.updateError', { defaultValue: 'Error updating file' }) })
@@ -210,13 +209,17 @@ export default createModel<RootModel>()({
       else files[index] = file
       dispatch.files.setAccount({ accountId, files })
     },
-    async setAccount(params: { files: IFile[]; accountId: string }, state) {
-      let all = structuredClone(state.files.all)
-      all[params.accountId] = params.files
-      dispatch.files.set({ all })
+    // An account's files: to that account, while it is reached (accountScope).
+    async setAccount({ files, accountId }: { files: IFile[]; accountId: string }, state) {
+      if (!accountReached(state, accountId)) return
+      dispatch.files.putAccount({ files, accountId })
     },
   }),
   reducers: {
+    putAccount(state, { files, accountId }: { files: IFile[]; accountId: string }) {
+      state.all = { ...state.all, [accountId]: files }
+      return state
+    },
     setSizes(state, { accountId, sizes }: { accountId: string; sizes: ILookup<number> }) {
       const files = state.all[accountId]
       if (!files) return state

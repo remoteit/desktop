@@ -51,7 +51,7 @@ beforeEach(() => {
 describe('files.upload', () => {
   it('uploads directly with the form and the active account, then reads the file in that account', async () => {
     directUpload.mockResolvedValue({ fileId: 'f1' })
-    expect(await effects().upload(form, {})).toBe('f1')
+    expect(await effects().upload({ form, accountId: 'acct' })).toBe('f1')
     expect(directUpload.mock.calls[0][0]).toEqual({
       file: form.file,
       name: 'run.sh',
@@ -73,7 +73,7 @@ describe('files.upload', () => {
       onProgress({ phase: 'uploading', loaded: 100, total: 200 })
       return { fileId: 'f1' }
     })
-    await effects().upload(form, {})
+    await effects().upload({ form, accountId: 'acct' })
     expect(dispatch.ui.set.mock.calls.map(call => call[0].fileUpload)).toEqual([
       { phase: 'hashing', percent: 0 },
       { phase: 'hashing', percent: 100 },
@@ -85,7 +85,7 @@ describe('files.upload', () => {
   it('falls back to /file/upload when the API does not offer direct uploads', async () => {
     directUpload.mockResolvedValue(NOT_ENABLED)
     postFile.mockResolvedValue({ data: { fileId: 'f2' } })
-    expect(await effects().upload(form, {})).toBe('f2')
+    expect(await effects().upload({ form, accountId: 'acct' })).toBe('f2')
     expect(postFile).toHaveBeenCalledWith(
       form.file,
       {
@@ -104,7 +104,7 @@ describe('files.upload', () => {
     directUpload.mockRejectedValue(
       new UploadError('Storage quota exceeded: delete old versions', 'STORAGE_QUOTA_EXCEEDED')
     )
-    expect(await effects().upload(form, {})).toBe('')
+    expect(await effects().upload({ form, accountId: 'acct' })).toBe('')
     expect(dispatch.ui.set).toHaveBeenCalledWith({
       errorMessage: 'Error uploading file: Storage quota exceeded: delete old versions',
     })
@@ -118,7 +118,7 @@ describe('files.upload', () => {
           signal.addEventListener('abort', () => reject(new UploadError('Upload cancelled', CANCELLED)))
         )
     )
-    const result = effects().upload(form, {})
+    const result = effects().upload({ form, accountId: 'acct' })
     await effects().cancelUpload()
     expect(await result).toBe('')
     expect(dispatch.ui.set).not.toHaveBeenCalledWith(expect.objectContaining({ errorMessage: expect.anything() }))
@@ -139,7 +139,7 @@ describe('files.delete', () => {
   it('reads the files again in the account the file was deleted from', async () => {
     dispatch = { ui: { set: vi.fn() }, files: { fetch: vi.fn() } }
     graphQLDeleteFile.mockResolvedValue({ data: {} })
-    await effects().delete('f9', {})
+    await effects().delete({ fileId: 'f9', accountId: 'acct' })
     expect(graphQLDeleteFile).toHaveBeenCalledWith('f9')
     expect(dispatch.files.fetch).toHaveBeenCalledWith('acct')
   })

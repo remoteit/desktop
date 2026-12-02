@@ -6,12 +6,14 @@ import { useDispatch, useSelector } from 'react-redux'
 import { useTranslation } from 'react-i18next'
 import { spacing } from '../../styling'
 import { Icon } from '../Icon'
+import { selectActiveAccountId } from '../../selectors/accounts'
 
 export const SearchField: React.FC = () => {
   const { total, results, query, searched, fetching, filter } = useSelector((state: State) =>
     selectDeviceModelAttributes(state)
   )
   const { devices } = useDispatch<Dispatch>()
+  const accountId = useSelector(selectActiveAccountId)
   const { t } = useTranslation()
 
   // not compatible with DESK-648
@@ -28,8 +30,8 @@ export const SearchField: React.FC = () => {
       sx={{ width: '100%', display: 'flex', alignItems: 'center', position: 'relative' }}
       onSubmit={e => {
         e.preventDefault()
-        devices.set({ searched: true, from: 0 })
-        devices.fetchList()
+        devices.set({ searched: true, from: 0, accountId })
+        devices.fetchList({ accountId })
       }}
     >
       <TextField
@@ -39,11 +41,11 @@ export const SearchField: React.FC = () => {
         sx={{ marginRight: `${spacing.sm}px` }}
         onKeyPress={e => {
           if (e.key === 'Enter' && query.trim().length < 2) {
-            devices.set({ query: '', searched: false, from: 0 })
-            devices.fetchList()
+            devices.set({ query: '', searched: false, from: 0, accountId })
+            devices.fetchList({ accountId })
           }
         }}
-        onChange={e => devices.set({ query: e.target.value })}
+        onChange={e => devices.set({ query: e.target.value, accountId })}
         placeholder={t('searchField.placeholder', 'Search devices and services...')}
       />
       <Box sx={{ position: 'absolute', right: `${spacing.lg}px` }}>
@@ -57,8 +59,8 @@ export const SearchField: React.FC = () => {
             <IconButton
               type="button"
               onClick={() => {
-                devices.set({ query: '', searched: false, from: 0 })
-                devices.fetchList()
+                devices.set({ query: '', searched: false, from: 0, accountId })
+                devices.fetchList({ accountId })
               }}
               size="large"
             >

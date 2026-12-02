@@ -1,5 +1,6 @@
 import { createModel } from '@rematch/core'
 import { RootModel } from '.'
+import { accountReached } from './accountScope'
 import { graphQLPartnerEntities } from '../services/graphQLRequest'
 import { selectActiveAccountId } from '../selectors/accounts'
 import { State } from '../store'
@@ -130,8 +131,7 @@ function flattenPartners(entities: IPartnerEntity[]): IPartnerEntity[] {
 export default createModel<RootModel>()({
   state: { ...defaultAccountState },
   effects: dispatch => ({
-    async fetch(_: void, state) {
-      const accountId = selectActiveAccountId(state)
+    async fetch(accountId: string) {
       dispatch.partnerStats.set({ fetching: true, accountId })
       const response = await graphQLPartnerEntities(accountId)
       if (response !== 'ERROR') {
@@ -142,27 +142,15 @@ export default createModel<RootModel>()({
       dispatch.partnerStats.set({ fetching: false, accountId })
     },
 
-    async fetchIfEmpty(_: void, state) {
-      const accountId = selectActiveAccountId(state)
-      const ps = getPartnerStats(state, accountId)
-      // Only fetch if not initialized for this account
-      if (!ps.initialized) {
-        await dispatch.partnerStats.fetch()
-      }
+    async fetchIfEmpty(accountId: string, state) {
+      if (!getPartnerStats(state, accountId).initialized) await dispatch.partnerStats.fetch(accountId)
     },
 
-    // Set effect that updates state for a specific account
-    async set(params: Partial<PartnerStatsState> & { accountId?: string }, state) {
-      const accountId = params.accountId || selectActiveAccountId(state)
-      const partnerStatsState = { ...getPartnerStats(state, accountId) }
-
-      Object.keys(params).forEach(key => {
-        if (key !== 'accountId') {
-          partnerStatsState[key] = params[key]
-        }
-      })
-
-      await dispatch.partnerStats.rootSet({ [accountId]: partnerStatsState })
+    // An account's partner stats: to that account, while it is reached (accountScope).
+    async set(params: Partial<PartnerStatsState> & { accountId: string }, state) {
+      const { accountId, ...values } = params
+      if (!accountReached(state, accountId)) return
+      await dispatch.partnerStats.rootSet({ [accountId]: { ...getPartnerStats(state, accountId), ...values } })
     },
   }),
   reducers: {
@@ -173,6 +161,10 @@ export default createModel<RootModel>()({
     rootSet(state: PartnerStatsAccountState, params: PartnerStatsAccountState) {
       Object.keys(params).forEach(key => (state[key] = params[key]))
       return state
+    },
+    /** Accounts no longer reached go (accounts.forget). */
+    forgetAccounts(state: PartnerStatsAccountState, accountIds: string[]) {
+      return Object.fromEntries(Object.entries(state).filter(([id]) => !accountIds.includes(id)))
     },
   },
 })

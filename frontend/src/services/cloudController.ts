@@ -486,15 +486,17 @@ ${await productFullEventFields()}
           // New unknown device discovered
           if (!target.device && target.id === target.deviceId && onlineState === 'active') {
             const state = store.getState()
+            const ownerId = target.owner?.id
 
             // Device created within one minute of the event
             if (
-              target.owner?.id === selectActiveAccountId(state) &&
+              ownerId &&
+              ownerId === selectActiveAccountId(state) &&
               event.timestamp - target.deviceCreated.getTime() < 1000 * 60
             ) {
               if (state.ui.registrationCommand) dispatch.ui.set({ redirect: `/devices/${target.deviceId}` })
               dispatch.ui.set({ successMessage: `${target.name} registered successfully!` })
-              dispatch.devices.fetchSingleFull({ id: target.deviceId, newDevice: true })
+              dispatch.devices.fetchSingleFull({ id: target.deviceId, newDevice: true, accountId: ownerId })
             }
           }
         })
@@ -657,7 +659,7 @@ ${await productFullEventFields()}
           if (isReceiving) {
             // NEW OWNER: Refresh device list to show transferred device
             dispatch.ui.set({ successMessage: `${target.name} was transferred to you!` })
-            dispatch.devices.fetchSingleFull({ id: target.deviceId, newDevice: true })
+            dispatch.devices.fetchSingleFull({ id: target.deviceId, newDevice: true, accountId: newOwnerId })
           } else {
             // OLD OWNER or ORG MEMBER: Remove from local list
             if (target.device) {

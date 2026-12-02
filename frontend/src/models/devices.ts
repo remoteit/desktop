@@ -61,6 +61,7 @@ import { createModel } from '@rematch/core'
 import { RootModel } from '.'
 import { State, store } from '../store'
 import { inOrder } from '../helpers/inOrder'
+import { accountReached } from './accountScope'
 
 export type IDeviceState = {
   all: IDevice[]
@@ -128,8 +129,7 @@ const defaultAccountState: IDeviceAccountState = {
 export default createModel<RootModel>()({
   state: { ...defaultAccountState },
   effects: dispatch => ({
-    async fetchList(_: void, state) {
-      const accountId = selectActiveAccountId(state)
+    async fetchList({ accountId }: { accountId: string }, state) {
       const deviceModel = selectDeviceModelAttributes(state, accountId)
       const columns = selectActiveColumns(state, accountId)
       const { set, graphQLListProcessor } = dispatch.devices
@@ -181,23 +181,21 @@ export default createModel<RootModel>()({
       return true
     },
 
-    async fetchPage({ from, append = false }: { from: number; append?: boolean }, state) {
-      const accountId = selectActiveAccountId(state)
+    async fetchPage({ from, append = false, accountId }: { from: number; append?: boolean; accountId: string }, state) {
       const previous = selectDeviceModelAttributes(state, accountId).from
       await dispatch.devices.set({ from, append, accountId })
-      if (!(await dispatch.devices.fetchList())) await dispatch.devices.set({ from: previous, accountId })
+      if (!(await dispatch.devices.fetchList({ accountId }))) await dispatch.devices.set({ from: previous, accountId })
     },
 
-    async fetchIfEmpty(_: void, state) {
-      const deviceModel = selectDeviceModelAttributes(state)
+    async fetchIfEmpty(accountId: string, state) {
+      const deviceModel = selectDeviceModelAttributes(state, accountId)
       if (!deviceModel.initialized) {
-        await dispatch.devices.fetchList()
-        await dispatch.applicationTypes.fetch()
+        await dispatch.devices.fetchList({ accountId })
+        await dispatch.applicationTypes.fetch(accountId)
       }
     },
 
-    async fetchDevices({ ids, hidden, accountId }: { ids: string[]; hidden?: boolean; accountId?: string }, state) {
-      accountId = accountId || selectActiveAccountId(state)
+    async fetchDevices({ ids, hidden, accountId }: { ids: string[]; hidden?: boolean; accountId: string }, state) {
       const timeSeries = selectTimeSeries(state)
       const gqlResponse = await graphQLPreloadDevices({
         ids,
@@ -233,14 +231,13 @@ export default createModel<RootModel>()({
         thisDevice?: boolean
         newDevice?: boolean
         isService?: boolean
-        accountId?: string
+        accountId: string
         silent?: boolean
       },
       state
     ) {
       if (!id) return
 
-      accountId = accountId || selectActiveAccountId(state)
       let result: IDevice | undefined
 
       if (!silent) dispatch.devices.set({ fetching: true, accountId })
@@ -297,22 +294,23 @@ export default createModel<RootModel>()({
                 }),
           })
         if (redirect) dispatch.ui.set({ redirect })
+        // Not in this account: out of its list alone — another account here that has it keeps it, and its connections.
         if (gqlResponse !== 'ERROR') {
           if (isService) dispatch.connections.forget(id)
-          else dispatch.devices.cleanup([id])
+          else dispatch.devices.cleanupFor({ ids: [id], accountIds: [accountId] })
         }
       }
 
       if (!silent) dispatch.devices.set({ fetching: false, accountId })
     },
 
-    async fetchCount(params: Partial<IOrganizationRole>, state) {
+    async fetchCount({ accountId, ...params }: Partial<IOrganizationRole> & { accountId: string }) {
       const options: gqlOptions = {
         size: 0,
         from: 0,
         owner: true,
         columns: [],
-        accountId: selectActiveAccountId(state),
+        accountId,
         tag: params.tag?.values.length ? params.tag : undefined,
       }
 
@@ -324,8 +322,7 @@ export default createModel<RootModel>()({
       return count
     },
 
-    async sortByState(accountId: string | void, state) {
-      accountId = accountId || selectActiveAccountId(state)
+    async sortByState(accountId: string, state) {
       const deviceModel = getDeviceModel(state, accountId)
       const all = [...deviceModel.all]
 
@@ -378,23 +375,35 @@ export default createModel<RootModel>()({
 
     // Re-scopes against the plan's log limit here, so a caller doesn't reach
     // into billing state just to flip a chart between bars and a heat map.
-    async setTimeSeriesStyle({ variant, style }: { variant: 'device' | 'service'; style: ITimeSeriesStyle }, state) {
+    async setTimeSeriesStyle(
+      { variant, style, accountId }: { variant: 'device' | 'service'; style: ITimeSeriesStyle; accountId: string },
+      state
+    ) {
       const options = selectTimeSeries(state)[`${variant}TimeSeries`]
-      const logLimit = selectLimit(state, undefined, 'log-limit')
+      const logLimit = selectLimit(state, accountId, 'log-limit')
       await dispatch.devices.setTimeSeries({
         variant,
+        accountId,
         options: timeSeriesWithStyle(options, style, Duration.fromISO(logLimit?.value)),
       })
     },
 
-    async setTimeSeries({ variant, options }: { variant: 'device' | 'service'; options: ITimeSeriesOptions }, state) {
+    async setTimeSeries(
+      {
+        variant,
+        options,
+        accountId,
+      }: { variant: 'device' | 'service'; options: ITimeSeriesOptions; accountId: string },
+      state
+    ) {
       const previous = selectTimeSeries(state)[`${variant}TimeSeries`]
-      const devices = getDevices(state)
+      const devices = getDevices(state, accountId)
       await dispatch.ui.setPersistent({ [`${variant}TimeSeries`]: options })
 
       // A style change over the same span resolves to the query the list already
       // ran; refetching would drop every device back to unloaded for nothing.
-      if (listTimeSeriesKey(previous) !== listTimeSeriesKey(options)) return await dispatch.devices.fetchList()
+      if (listTimeSeriesKey(previous) !== listTimeSeriesKey(options))
+        return await dispatch.devices.fetchList({ accountId })
 
       // Only the details view can then be short: hourly buckets fold down into
       // daily bars, but not the reverse. Each variant judges its own series —
@@ -403,11 +412,11 @@ export default createModel<RootModel>()({
         variant === 'service'
           ? devices.flatMap(device => device.services.map(service => service.timeSeries))
           : devices.map(device => device.timeSeries)
-      if (series.some(timeSeries => timeSeriesLoading(timeSeries, options))) await dispatch.devices.clearLoaded()
+      if (series.some(timeSeries => timeSeriesLoading(timeSeries, options)))
+        await dispatch.devices.clearLoaded(accountId)
     },
 
-    async clearLoaded(_: void, state) {
-      const accountId = selectActiveAccountId(state)
+    async clearLoaded(accountId: string, state) {
       const all = [...getDeviceModel(state, accountId).all]
       for (const id in all) {
         if (all[id].loaded) all[id] = { ...all[id], loaded: false }
@@ -439,7 +448,7 @@ export default createModel<RootModel>()({
       device = structuredClone(device)
       if (!device) return
       device.services.push({ ...service, deviceID: deviceId })
-      dispatch.accounts.setDevice({ id: deviceId, device })
+      dispatch.accounts.setDevice({ id: deviceId, device, accountId: device.accountId })
     },
 
     async updateService({ id, set }: { id: string; set: Partial<IService> }, state) {
@@ -449,7 +458,7 @@ export default createModel<RootModel>()({
       const index = device.services.findIndex((s: IService) => s.id === id)
       if (index === -1) return
       for (const key in set) device.services[index][key] = set[key]
-      dispatch.accounts.setDevice({ id: device.id, device })
+      dispatch.accounts.setDevice({ id: device.id, device, accountId: device.accountId })
     },
 
     async removeService(id: string, state) {
@@ -457,12 +466,12 @@ export default createModel<RootModel>()({
       device = structuredClone(device)
       if (!device) return
       device.services = device.services.filter((s: IService) => s.id !== id)
-      dispatch.accounts.setDevice({ id: device.id, device })
+      dispatch.accounts.setDevice({ id: device.id, device, accountId: device.accountId })
     },
 
     async setAttributes(device: IDevice) {
       graphQLSetAttributes(device.attributes, device.id)
-      dispatch.accounts.setDevice({ id: device.id, device })
+      dispatch.accounts.setDevice({ id: device.id, device, accountId: device.accountId })
     },
 
     async setNotificationDevice({ device, settings }: { device: IDevice; settings: IDevice['notificationSettings'] }) {
@@ -471,6 +480,7 @@ export default createModel<RootModel>()({
       )
       dispatch.accounts.setDevice({
         id: device.id,
+        accountId: device.accountId,
         device: { ...device, notificationSettings: { ...device.notificationSettings, ...settings } },
       })
     },
@@ -483,13 +493,14 @@ export default createModel<RootModel>()({
       if (index === -1) return
       device.services[index].attributes = service.attributes
       graphQLSetAttributes(service.attributes, service.id)
-      dispatch.accounts.setDevice({ id: device.id, device })
+      dispatch.accounts.setDevice({ id: device.id, device, accountId: device.accountId })
     },
 
     // `ports`, a multi-port service's list, only from the service form where the account has them
     // (services/multiPortServices): a caller changing the port alone leaves the rest of the list as it is.
-    async cloudAddService({ form, deviceId, ports }: { form: IService; deviceId: string; ports?: string[] }) {
+    async cloudAddService({ form, deviceId, ports }: { form: IService; deviceId: string; ports?: string[] }, state) {
       if (!form.host || !form.port) return
+      const accountId = selectDevice(state, undefined, deviceId)?.accountId
       const result = await graphQLAddService({
         deviceId,
         name: form.name,
@@ -508,7 +519,7 @@ export default createModel<RootModel>()({
           dispatch.ui.set({ redirect: `/devices/${deviceId}/${id}/connect` })
           // The form is not the service: read the device for its state — online already when its daemon took it up
           // before the service was here to be marked — and its name in device subnets.
-          dispatch.devices.fetchSingleFull({ id: deviceId, hidden: true, silent: true })
+          if (accountId) dispatch.devices.fetchSingleFull({ id: deviceId, hidden: true, silent: true, accountId })
           requestServiceSessionInfo(deviceId, id)
         }
         // ScreenView is an app now (remoteit.screenview, turned on in the device's Apps): adding a service never installs
@@ -520,7 +531,7 @@ export default createModel<RootModel>()({
       let device = structuredClone(selectDevice(state, undefined, id))
       if (!device) return
       for (const key in set) device[key] = set[key]
-      dispatch.accounts.setDevice({ id: device.id, device })
+      dispatch.accounts.setDevice({ id: device.id, device, accountId: device.accountId })
       await graphQLUpdateService({ id, presenceAddress: set.presenceAddress })
     },
 
@@ -587,7 +598,8 @@ export default createModel<RootModel>()({
       })
     },
 
-    async removeLink(id: string) {
+    async removeLink(id: string, state) {
+      const [_, device] = selectById(state, undefined, id)
       await dispatch.devices.updateService({ id, set: { link: undefined } })
       const result = await graphQLRemoveLink(id)
 
@@ -597,24 +609,21 @@ export default createModel<RootModel>()({
             defaultValue: 'An error occurred when trying to remove the service link.',
           }),
         })
-        await dispatch.devices.fetchSingleFull({ id, isService: true })
+        if (device) await dispatch.devices.fetchSingleFull({ id, isService: true, accountId: device.accountId })
       }
     },
 
-    async claimDevice({ code, redirect }: { code: string; redirect?: boolean }, state) {
-      const accountId = selectActiveAccountId(state)
-
+    async claimDevice({ code, redirect, accountId }: { code: string; redirect?: boolean; accountId: string }) {
       dispatch.ui.set({ claiming: true })
 
       const result = await graphQLClaimDevice(code, accountId)
-      await dispatch.accounts.set({ activeId: accountId })
 
       if (result !== 'ERROR') {
         const device = result?.data?.data?.claimDevice
         if (device?.id) {
           // fixme should fetch single and in memory sort
-          await dispatch.devices.fetchList() // fetch all so that the sorting is correct
-          await dispatch.applicationTypes.fetch()
+          await dispatch.devices.fetchList({ accountId }) // fetch all so that the sorting is correct
+          await dispatch.applicationTypes.fetch(accountId)
           dispatch.ui.set({
             redirect: redirect ? `/devices/${device.id}` : undefined,
             successMessage: i18n.t('notices:device.registered', {
@@ -669,8 +678,13 @@ export default createModel<RootModel>()({
       }
     },
 
-    async getRestoreCommand(deviceId, state): Promise<{ restoreCommand?: string; restoreCode?: string }> {
-      const accountId = selectActiveAccountId(state)
+    async getRestoreCommand({
+      deviceId,
+      accountId,
+    }: {
+      deviceId: string
+      accountId: string
+    }): Promise<{ restoreCommand?: string; restoreCode?: string }> {
       const result = await graphQLRestoreDevice({ id: deviceId, accountId })
       if (result !== 'ERROR') {
         // Never logged: a restore code re-keys the device for whoever holds it.
@@ -689,7 +703,8 @@ export default createModel<RootModel>()({
       if (sample || hosted.some(isSampleId)) deleteSampleDevice(device.id, keepHosted ?? true)
       if (result !== 'ERROR') {
         await dispatch.devices.cleanup(keepHosted === false ? [device.id, ...hosted] : [device.id])
-        if (keepHosted !== false && hosted.length) await dispatch.devices.fetchDevices({ ids: hosted })
+        if (keepHosted !== false && hosted.length)
+          await dispatch.devices.fetchDevices({ ids: hosted, accountId: device.accountId })
         dispatch.ui.set({
           successMessage: i18n.t('notices:device.deleted', {
             name: device.name,
@@ -792,12 +807,13 @@ export default createModel<RootModel>()({
         }
       }
 
-      // The virtual devices these gateways host, as far as the store knows them: disabled with them, or read again.
-      const hosted = new Set<string>()
+      // The virtual devices these gateways host, as far as the store knows them, by the account each is read in:
+      // disabled with them, or read again there.
+      const hosted = new Map<string, string>()
       for (const accountId in state.devices)
         for (const device of state.devices[accountId].all) {
-          if (deviceIds.includes(device.id)) device.hostedDevices?.forEach(h => hosted.add(h.id))
-          else if (device.hostedBy?.id && deviceIds.includes(device.hostedBy.id)) hosted.add(device.id)
+          if (deviceIds.includes(device.id)) device.hostedDevices?.forEach(h => hosted.set(h.id, accountId))
+          else if (device.hostedBy?.id && deviceIds.includes(device.hostedBy.id)) hosted.set(device.id, accountId)
         }
       deviceIds.forEach(id => hosted.delete(id))
 
@@ -806,7 +822,7 @@ export default createModel<RootModel>()({
       if (result !== 'ERROR') {
         const disabledAt = new Date()
         const by = state.auth?.user?.email
-        const disabling = keepHosted === false ? [...deviceIds, ...hosted] : deviceIds
+        const disabling = keepHosted === false ? [...deviceIds, ...hosted.keys()] : deviceIds
         for (const id of disabling) {
           await dispatch.connections.clearByDevice(id)
           await dispatch.networks.clearById(id)
@@ -826,7 +842,11 @@ export default createModel<RootModel>()({
             await dispatch.devices.set({ total: Math.max(0, state.devices[accountId].total - listed), accountId })
         }
         // Kept, a hosted device is unhosted now: it is read again.
-        if (keepHosted !== false && hosted.size) await dispatch.devices.fetchDevices({ ids: [...hosted] })
+        if (keepHosted !== false)
+          for (const accountId of new Set(hosted.values())) {
+            const ids = [...hosted].filter(([, account]) => account === accountId).map(([id]) => id)
+            await dispatch.devices.fetchDevices({ ids, accountId })
+          }
         dispatch.ui.set({
           selected: [],
           successMessage:
@@ -847,7 +867,7 @@ export default createModel<RootModel>()({
     },
 
     // The list is read again: a restored device takes its place in it, and in its total, by graphql's sort.
-    async restore(deviceIds: string[], state) {
+    async restore({ ids: deviceIds, accountId }: { ids: string[]; accountId: string }, state) {
       if (!deviceIds.length) return false
       dispatch.ui.set({ destroying: true })
       const result = await graphQLRestoreDevices(deviceIds)
@@ -868,7 +888,7 @@ export default createModel<RootModel>()({
                 },
               })
           }
-        await dispatch.devices.fetchList()
+        await dispatch.devices.fetchList({ accountId })
         dispatch.ui.set({
           successMessage: i18n.t('notices:device.restoredCount', {
             count: deviceIds.length,
@@ -905,18 +925,22 @@ export default createModel<RootModel>()({
        the page to show, or nothing; done, the devices are read again, and the account's copies with them. */
 
     // One copy kept from its original's setup (services, tags, product) or not; several, each from its original's.
-    async keepDuplicates(
-      { ids, fromOriginal = true }: { ids: string[]; fromOriginal?: boolean },
-      state
-    ): Promise<string | undefined> {
+    async keepDuplicates({
+      ids,
+      fromOriginal = true,
+      accountId,
+    }: {
+      ids: string[]
+      fromOriginal?: boolean
+      accountId: string
+    }): Promise<string | undefined> {
       if (!ids.length) return
-      const accountId = selectDevice(state, undefined, ids[0])?.accountId || selectActiveAccountId(state)
       dispatch.ui.set({ destroying: true })
       const refused =
         ids.length === 1 ? await graphQLKeepDuplicate(ids[0], fromOriginal) : await graphQLKeepDuplicates(ids)
       if (refused === undefined) {
         if (ids.length === 1) await dispatch.devices.fetchSingleFull({ id: ids[0], accountId, silent: true })
-        await dispatch.devices.fetchList()
+        await dispatch.devices.fetchList({ accountId })
         await requestDuplicateCopies(accountId, true)
         dispatch.ui.set({
           successMessage: i18n.t('notices:device.duplicatesKept', {
@@ -932,8 +956,15 @@ export default createModel<RootModel>()({
 
     // The two machines swap: the copy's becomes the original, the original's becomes the copy and stays disabled — at
     // once where both are online, else as each next signs in. Both devices are read again.
-    async makeOriginal({ id, originalId }: { id: string; originalId?: string }, state): Promise<string | undefined> {
-      const accountId = selectDevice(state, undefined, id)?.accountId || selectActiveAccountId(state)
+    async makeOriginal({
+      id,
+      originalId,
+      accountId,
+    }: {
+      id: string
+      originalId?: string
+      accountId: string
+    }): Promise<string | undefined> {
       dispatch.ui.set({ destroying: true })
       const refused = await graphQLMakeOriginal(id)
       if (refused === undefined) {
@@ -964,10 +995,12 @@ export default createModel<RootModel>()({
       platform?: number
       services?: IVirtualServiceInput[]
     }): Promise<string | undefined> {
+      // In the gateway's account, as the device is made: another may be chosen while the request is out.
+      const { accountId } = gateway
       const result = await addVirtualDevice(gateway, input)
       if (result === 'ERROR') return
-      await dispatch.devices.fetchSingleFull({ id: result.id, newDevice: true, silent: true })
-      await dispatch.devices.fetchSingleFull({ id: gateway.id, silent: true })
+      await dispatch.devices.fetchSingleFull({ id: result.id, newDevice: true, silent: true, accountId })
+      await dispatch.devices.fetchSingleFull({ id: gateway.id, silent: true, accountId })
       dispatch.ui.set({
         successMessage: i18n.t('notices:device.virtualAdded', {
           name: input.name,
@@ -980,8 +1013,10 @@ export default createModel<RootModel>()({
     async updateVirtualDevice({ device, set }: { device: IDevice; set: { host?: string; platform?: number } }) {
       // At once, as graphql will: services on the old address move with it.
       const host = set.host ?? device.host
+      const { accountId } = device
       dispatch.accounts.setDevice({
         id: device.id,
+        accountId,
         device: {
           ...device,
           host,
@@ -990,16 +1025,18 @@ export default createModel<RootModel>()({
         },
       })
       const result = await updateVirtualDevice(device.id, set)
-      await dispatch.devices.fetchSingleFull({ id: device.id, silent: true })
+      await dispatch.devices.fetchSingleFull({ id: device.id, silent: true, accountId })
       return result !== 'ERROR'
     },
 
     async moveVirtualDevice({ device, gateway }: { device: IDevice; gateway: IDevice }) {
+      const { accountId } = device
       const result = await moveVirtualDevice(device.id, gateway)
       if (result === 'ERROR') return false
-      await dispatch.devices.fetchSingleFull({ id: device.id, silent: true })
-      await dispatch.devices.fetchSingleFull({ id: gateway.id, silent: true })
-      if (device.hostedBy?.id) await dispatch.devices.fetchSingleFull({ id: device.hostedBy.id, silent: true })
+      await dispatch.devices.fetchSingleFull({ id: device.id, silent: true, accountId })
+      await dispatch.devices.fetchSingleFull({ id: gateway.id, silent: true, accountId: gateway.accountId })
+      if (device.hostedBy?.id)
+        await dispatch.devices.fetchSingleFull({ id: device.hostedBy.id, silent: true, accountId })
       dispatch.ui.set({
         successMessage: i18n.t('notices:device.virtualMoved', {
           name: device.name,
@@ -1021,10 +1058,11 @@ export default createModel<RootModel>()({
       name: string
       platform?: number
     }): Promise<string | undefined> {
+      const { accountId } = gateway
       const result = await convertJumpService(gateway, service, name, platform)
       if (result === 'ERROR') return
-      await dispatch.devices.fetchSingleFull({ id: result.id, newDevice: true, silent: true })
-      await dispatch.devices.fetchSingleFull({ id: gateway.id, silent: true })
+      await dispatch.devices.fetchSingleFull({ id: result.id, newDevice: true, silent: true, accountId })
+      await dispatch.devices.fetchSingleFull({ id: gateway.id, silent: true, accountId })
       return result.id
     },
 
@@ -1048,9 +1086,9 @@ export default createModel<RootModel>()({
       dispatch.ui.set({ destroying: false })
     },
 
-    async customAttributes(customAttributes: Set<string>, state) {
-      const unique = new Set([...customAttributes, ...selectDeviceModelAttributes(state).customAttributes])
-      dispatch.devices.set({ customAttributes: [...Array.from(unique)].sort() })
+    async customAttributes({ attributes, accountId }: { attributes: Set<string>; accountId: string }, state) {
+      const unique = new Set([...attributes, ...selectDeviceModelAttributes(state, accountId).customAttributes])
+      dispatch.devices.set({ customAttributes: [...Array.from(unique)].sort(), accountId })
     },
 
     async transferDevice(data: ITransferProps) {
@@ -1071,8 +1109,8 @@ export default createModel<RootModel>()({
       }
     },
 
-    async transferSelected(data: { deviceIds: string[]; email: string }, state): Promise<boolean> {
-      const { deviceIds, email } = data
+    async transferSelected(data: { deviceIds: string[]; email: string; accountId: string }, state): Promise<boolean> {
+      const { deviceIds, email, accountId } = data
       if (!deviceIds.length || !email) return false
 
       // Pre-validate locally for friendlier messaging; the API re-checks each device's permission
@@ -1124,7 +1162,7 @@ export default createModel<RootModel>()({
       } else {
         // The transfer is not atomic server-side, so a failure may have still moved
         // some devices. Resync the list so any partial transfer is reflected locally.
-        await dispatch.devices.fetchList()
+        await dispatch.devices.fetchList({ accountId })
       }
       dispatch.ui.set({ transferring: false })
       return success
@@ -1154,14 +1192,15 @@ export default createModel<RootModel>()({
     },
 
     async incrementTotal(accountId: string, state) {
-      accountId = accountId || selectActiveAccountId(state)
       const total = selectDeviceModelAttributes(state, accountId).total + 1
       console.log('INCREMENT TOTAL', { total, accountId })
       await dispatch.devices.set({ total, accountId })
     },
 
-    async set(params: Partial<IDeviceState>, state) {
-      const accountId = params.accountId || selectActiveAccountId(state)
+    // Every write of an account's device list and its view: to the account named, while it is reached (accountScope).
+    async set(params: Partial<IDeviceState> & { accountId: string }, state) {
+      const { accountId } = params
+      if (!accountReached(state, accountId)) return
       const deviceState = { ...getDeviceModel(state, accountId) }
 
       Object.keys(params).forEach(key => {

@@ -66,7 +66,7 @@ export const FileVersions: React.FC<{ fileId: string; canDelete?: boolean }> = (
                 onDelete={async () => {
                   if (await deleteFileVersion(version.id)) {
                     await load()
-                    await dispatch.files.fetchSingle({ fileId })
+                    await dispatch.files.fetchSingle({ fileId, accountId })
                   }
                 }}
               />

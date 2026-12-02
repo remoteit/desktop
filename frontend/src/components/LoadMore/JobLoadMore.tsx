@@ -3,6 +3,7 @@ import { useParams } from 'react-router-dom'
 import { useDispatch, useSelector } from 'react-redux'
 import { Dispatch, State } from '../../store'
 import { LoadMore } from './LoadMore'
+import { selectActiveAccountId } from '../../selectors/accounts'
 
 export const JobLoadMore: React.FC = () => {
   const { fileID } = useParams<{ fileID?: string }>()
@@ -12,12 +13,13 @@ export const JobLoadMore: React.FC = () => {
   const total = useSelector((state: State) => state.jobs.total ?? 0)
   const fetching = useSelector((state: State) => state.jobs.fetching ?? false)
   const dispatch = useDispatch<Dispatch>()
+  const accountId = useSelector(selectActiveAccountId)
 
   return (
     <LoadMore
       {...{ from, size, fetching }}
       count={total}
-      onLoadMore={() => dispatch.jobs.loadMore({ fileID })}
+      onLoadMore={() => dispatch.jobs.loadMore({ fileID, accountId })}
     />
   )
 }

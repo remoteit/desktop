@@ -87,6 +87,7 @@ const ArgumentInput: React.FC<ArgumentInputProps> = ({ argument, value, onChange
   const { t } = useTranslation()
   const { name, desc, argumentType, options } = argument
   const dispatch = useDispatch<Dispatch>()
+  const accountId = useSelector(selectActiveAccountId)
   const [uploading, setUploading] = useState(false)
 
   switch (argumentType) {
@@ -187,13 +188,16 @@ const ArgumentInput: React.FC<ArgumentInputProps> = ({ argument, value, onChange
               if (!file) return
               setUploading(true)
               const fileId = await dispatch.files.upload({
-                name: file.name,
-                description: '',
-                executable: false,
-                deviceIds: [],
-                access: 'NONE',
-                fileId: '',
-                file,
+                form: {
+                  name: file.name,
+                  description: '',
+                  executable: false,
+                  deviceIds: [],
+                  access: 'NONE',
+                  fileId: '',
+                  file,
+                },
+                accountId,
               })
               setUploading(false)
               if (fileId) onChange(fileId)

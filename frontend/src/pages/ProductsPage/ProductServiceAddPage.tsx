@@ -12,9 +12,11 @@ import { Body } from '../../components/Body'
 import { Gutters } from '../../components/Gutters'
 import { dispatch } from '../../store'
 import { getProductModel } from '../../selectors/products'
+import { selectActiveAccountId } from '../../selectors/accounts'
 
 export const ProductServiceAddPage: React.FC = () => {
   const { t } = useTranslation()
+  const accountId = useSelector(selectActiveAccountId)
   const { productId } = useParams<{ productId: string }>()
   const history = useHistory()
   const { all: products } = useSelector(getProductModel)
@@ -69,6 +71,7 @@ export const ProductServiceAddPage: React.FC = () => {
           setError(undefined)
           setCreating(true)
           const service = await dispatch.products.addService({
+            accountId,
             productId,
             input: {
               name: (form.name || '').trim(),

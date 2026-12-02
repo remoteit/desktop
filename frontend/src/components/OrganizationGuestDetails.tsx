@@ -10,6 +10,7 @@ import { TargetPlatform } from './TargetPlatform'
 import { ShareDetails } from './ShareDetails'
 import { Gutters } from './Gutters'
 import { Icon } from './Icon'
+import { selectActiveAccountId } from '../selectors/accounts'
 
 type Props = {
   guest?: IGuest
@@ -19,6 +20,7 @@ type Props = {
 export const OrganizationGuestDetails: React.FC<Props> = ({ guest, loaded }) => {
   const { t } = useTranslation()
   const dispatch = useDispatch<Dispatch>()
+  const accountId = useSelector(selectActiveAccountId)
   const [fetched, setFetched] = useState<boolean>(false)
 
   const networks = useSelector((state: State) => selectNetworks(state))
@@ -31,14 +33,14 @@ export const OrganizationGuestDetails: React.FC<Props> = ({ guest, loaded }) => 
     const missing = guest?.deviceIds.filter(id => !devices.find(device => device.id === id))
     if (missing?.length && !fetched) {
       ;(async () => {
-        await dispatch.devices.fetchDevices({ ids: missing, hidden: true })
+        await dispatch.devices.fetchDevices({ ids: missing, hidden: true, accountId })
         setFetched(true)
       })()
     }
   }, [guest])
 
   useEffect(() => {
-    if (!loaded) dispatch.organization.fetchGuests()
+    if (!loaded) dispatch.organization.fetchGuests(accountId)
   }, [guest, loaded])
 
   if (!loaded) return <LinearProgress color="info" sx={{ marginTop: 5, marginX: 5, width: 150, height: '1px' }} />

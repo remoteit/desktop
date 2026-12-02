@@ -1,0 +1,308 @@
+import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { init } from '@rematch/core'
+import immerPlugin from '@rematch/immer'
+
+/* Every effect that reads an account's data names the account at its start, and its answer lands only in that
+   account's slice — while the account is still reached (accountScope). One table across the effects, on a real store:
+   a request starts for A; the person switches to B, or A is forgotten (left, unjoined); then the answer comes. */
+
+const pending: { key: string; resolve: (value: unknown) => void }[] = []
+const later = (key: string) => vi.fn(() => new Promise(resolve => pending.push({ key, resolve })))
+
+const api = vi.hoisted(() => ({} as Record<string, any>))
+vi.mock('../services/graphQLDevice', () => ({
+  graphQLFetchDeviceList: (...a: any[]) => api.list(...a),
+  graphQLFetchFullDevice: (...a: any[]) => api.full(...a),
+  graphQLPreloadDevices: (...a: any[]) => api.preload(...a),
+  graphQLFetchDeviceCount: vi.fn(),
+  graphQLFetchConnections: vi.fn(),
+  graphQLDeviceAdaptor: ({ gqlDevices, accountId }: any) =>
+    (gqlDevices || []).map((d: any) => ({ id: d.id, name: d.id, accountId, services: [], tags: [], permissions: [] })),
+}))
+vi.mock('../services/graphQLVirtualDevices', () => ({
+  addVirtualDevice: (...a: any[]) => api.addVirtual(...a),
+  convertJumpService: vi.fn(),
+  deleteSampleDevice: vi.fn(),
+  moveVirtualDevice: vi.fn(),
+  updateVirtualDevice: vi.fn(),
+}))
+vi.mock('../services/graphQLRequest', () => ({
+  graphQLPreloadNetworks: (...a: any[]) => api.networks(...a),
+  graphQLFetchNetworkSingle: vi.fn(),
+  graphQLFiles: (...a: any[]) => api.files(...a),
+  graphQLJobs: (...a: any[]) => api.jobs(...a),
+  graphQLPartnerEntities: (...a: any[]) => api.partners(...a),
+  graphQLFetchOrganizations: (...a: any[]) => api.organizations(...a),
+  graphQLFetchGuests: vi.fn(),
+  graphQLGetResellerReportUrl: vi.fn(),
+  graphQLRegistration: vi.fn(),
+  graphQLRestoreDevice: vi.fn(),
+}))
+vi.mock('../services/graphQL', () => ({
+  graphQLBasicRequest: (...a: any[]) => api.basic(...a),
+  refusalOf: vi.fn(),
+}))
+vi.mock('../services/graphQLDeviceProducts', () => ({
+  graphQLDeviceProducts: (...a: any[]) => api.products(...a),
+  graphQLDeviceProduct: vi.fn(),
+}))
+vi.mock('../services/fileStorage', () => ({ fetchFileSizes: async () => undefined }))
+vi.mock('../services/jobDevices', () => ({ fetchJobTargets: vi.fn(), parseJobDevice: (d: any) => d }))
+vi.mock('../services/graphQLMutation', () => ({}))
+vi.mock('../services/Controller', () => ({ emit: vi.fn() }))
+vi.mock('../i18n', () => ({ default: { t: (k: string) => k } }))
+vi.mock('../store', () => ({ store: { getState: () => ({ auth: {} }) } }))
+
+import accounts from './accounts'
+import devices from './devices'
+import networks from './networks'
+import tags from './tags'
+import files from './files'
+import jobs from './jobs'
+import products from './products'
+import partnerStats from './partnerStats'
+import applicationTypes from './applicationTypes'
+import organization from './organization'
+
+const stub = (state: object = {}, effects: string[] = []) => ({
+  state,
+  reducers: { set: (s: any, p: any) => ({ ...s, ...p }) },
+  effects: () => Object.fromEntries(effects.map(name => [name, async () => undefined])),
+})
+
+const member = (id: string) => ({ account: { id, email: `${id}@x` }, name: id, roleId: 'r', roleName: 'r' })
+
+function makeStore() {
+  const store = init({
+    models: {
+      accounts,
+      devices,
+      networks,
+      tags,
+      files,
+      jobs,
+      products,
+      partnerStats,
+      applicationTypes,
+      organization,
+      auth: stub({ user: { id: 'ME', email: 'me@x' } }),
+      user: stub({ id: 'ME' }),
+      ui: stub({ columns: [], deviceTimeSeries: undefined, serviceTimeSeries: undefined, silent: undefined }),
+      connections: stub({ all: [] }, [
+        'updateConnectionState',
+        'updateFromServices',
+        'forget',
+        'clearByDevice',
+        'fetch',
+      ]),
+      search: stub({}, ['updateSearch']),
+      logs: stub({}, ['reset']),
+    } as any,
+    plugins: [immerPlugin()],
+  })
+  const dispatch = store.dispatch as any
+  dispatch.accounts.set({ membership: [member('A'), member('B')], activeId: 'A' })
+  // Each account holds something already: what an answer must not reach.
+  for (const id of ['A', 'B']) {
+    dispatch.devices.set({ all: [{ id: `${id}-held`, accountId: id, services: [] }], initialized: true, accountId: id })
+    dispatch.networks.putAccount({ accountId: id, networks: [] })
+    dispatch.tags.putAccount({ accountId: id, tags: [] })
+    dispatch.files.putAccount({ accountId: id, files: [] })
+    dispatch.jobs.putAccount({ accountId: id, jobs: [] })
+    dispatch.products.set({ all: [], accountId: id })
+    dispatch.partnerStats.set({ all: [], accountId: id })
+    dispatch.applicationTypes.putAccount({ accountId: id, applicationTypes: [] })
+    dispatch.organization.putAccount({ id, organization: { id, name: `${id} held` } })
+  }
+  return store
+}
+
+const login = (account: object) => ({ data: { data: { login: { account } } } })
+
+// Each effect: how it is started for A, what graphql answers, and what of A's slice the answer is.
+type Row = {
+  name: string
+  start: (dispatch: any) => Promise<unknown>
+  answers: Record<string, unknown | unknown[]> // an array: one answer a request, in turn
+  slice: (state: any, id: string) => unknown
+  answered: unknown
+  // B's slice after: as it was, unless the effect reads B too.
+  bAfter?: unknown
+}
+
+const rows: Row[] = [
+  {
+    name: 'devices.fetchList',
+    start: d => d.devices.fetchList({ accountId: 'A' }),
+    answers: { list: login({ devices: { items: [{ id: 'new' }], total: 1 } }) },
+    slice: (s, id) => s.devices[id]?.all.map((d: any) => d.id),
+    answered: ['new'],
+  },
+  {
+    name: 'devices.fetchSingleFull',
+    start: d => d.devices.fetchSingleFull({ id: 'new', accountId: 'A' }),
+    answers: { full: { data: { data: { login: { device: [{ id: 'new' }] } } } } },
+    slice: (s, id) => s.devices[id]?.all.map((d: any) => d.id),
+    answered: ['A-held', 'new'],
+  },
+  {
+    name: 'devices.fetchDevices',
+    start: d => d.devices.fetchDevices({ ids: ['new'], accountId: 'A' }),
+    answers: { preload: login({ device: [{ id: 'new' }] }) },
+    slice: (s, id) => s.devices[id]?.all.map((d: any) => d.id),
+    answered: ['A-held', 'new'],
+  },
+  {
+    name: 'devices.addVirtualDevice (in the gateway’s account)',
+    start: d =>
+      d.devices.addVirtualDevice({ gateway: { id: 'A-held', accountId: 'A', services: [] }, name: 'v', host: 'h' }),
+    answers: {
+      addVirtual: { id: 'virtual' },
+      full: [
+        { data: { data: { login: { device: [{ id: 'virtual' }] } } } },
+        { data: { data: { login: { device: [{ id: 'A-held' }] } } } },
+      ],
+    },
+    slice: (s, id) => s.devices[id]?.all.map((d: any) => d.id),
+    answered: ['virtual', 'A-held'],
+  },
+  {
+    name: 'networks.fetch',
+    start: d => d.networks.fetch({ accountId: 'A' }),
+    answers: {
+      networks: login({
+        networks: [
+          {
+            id: 'n1',
+            name: 'n1',
+            owner: { id: 'A' },
+            permissions: [],
+            created: 0,
+            connections: [],
+            access: [],
+            tags: [],
+          },
+        ],
+      }),
+    },
+    slice: (s, id) => s.networks.all[id]?.map((n: any) => n.id),
+    answered: ['n1'],
+  },
+  {
+    name: 'tags.fetch',
+    start: d => d.tags.fetch('A'),
+    answers: { basic: login({ tags: [{ name: 't1', color: 1, created: 0 }] }) },
+    slice: (s, id) => s.tags.all[id]?.map((t: any) => t.name),
+    answered: ['t1'],
+  },
+  {
+    name: 'files.fetch',
+    start: d => d.files.fetch('A'),
+    answers: { files: login({ files: [{ id: 'f1', versions: { items: [] } }] }) },
+    slice: (s, id) => s.files.all[id]?.map((f: any) => f.id),
+    answered: ['f1'],
+  },
+  {
+    name: 'jobs.fetch',
+    start: d => d.jobs.fetch({ accountId: 'A' }),
+    answers: { jobs: login({ jobs: { items: [{ id: 'j1' }], total: 1 } }) },
+    slice: (s, id) => s.jobs.all[id]?.map((j: any) => j.id),
+    answered: ['j1'],
+  },
+  {
+    name: 'products.fetch',
+    start: d => d.products.fetch('A'),
+    answers: { products: login({ deviceProducts: { items: [{ id: 'p1' }] } }) },
+    slice: (s, id) => s.products[id]?.all.map((p: any) => p.id),
+    answered: ['p1'],
+  },
+  {
+    name: 'partnerStats.fetch',
+    start: d => d.partnerStats.fetch('A'),
+    answers: { partners: login({ partnerEntities: [{ id: 'e1' }] }) },
+    slice: (s, id) => s.partnerStats[id]?.all.map((e: any) => e.id),
+    answered: ['e1'],
+  },
+  {
+    name: 'applicationTypes.fetch',
+    start: d => d.applicationTypes.fetch('A'),
+    answers: { basic: login({ applicationTypes: [{ id: 1, name: 'one' }] }) },
+    slice: (s, id) => s.applicationTypes.account[id]?.map((t: any) => t.id),
+    answered: [1],
+  },
+  {
+    name: 'organization.fetch',
+    start: d => d.organization.fetch(),
+    answers: {
+      organizations: {
+        data: {
+          data: {
+            login: {
+              _1: { organization: { id: 'A', name: 'A read', created: 0, members: [], roles: [] } },
+              _2: { organization: { id: 'B', name: 'B read', created: 0, members: [], roles: [] } },
+            },
+          },
+        },
+      },
+    },
+    slice: (s, id) => s.organization.accounts[id]?.name,
+    answered: 'A read',
+    bAfter: 'B read',
+  },
+]
+
+const scenarios = {
+  // Another account chosen while the request is out: A's slice takes the answer, B's is as it was.
+  switched: (dispatch: any) => dispatch.accounts.set({ activeId: 'B' }),
+  // A no longer reached (left, a join ended): forgotten, and the answer makes nothing of it again.
+  forgotten: async (dispatch: any, state: any) => {
+    dispatch.accounts.set({ membership: state.accounts.membership.filter((m: any) => m.account.id !== 'A') })
+    await dispatch.accounts.forget(['A'])
+  },
+}
+
+beforeEach(() => {
+  pending.length = 0
+  for (const key of [
+    'list',
+    'full',
+    'preload',
+    'addVirtual',
+    'networks',
+    'files',
+    'jobs',
+    'partners',
+    'organizations',
+    'basic',
+    'products',
+  ])
+    api[key] = later(key)
+})
+
+describe.each(Object.entries(scenarios))('an answer for A, after A is %s', (scenario, act) => {
+  it.each(rows)('$name', async row => {
+    const store = makeStore()
+    const dispatch = store.dispatch as any
+    const bBefore = row.slice(store.getState(), 'B')
+
+    const running = row.start(dispatch)
+    await act(dispatch, store.getState())
+    // Answer every request as it is asked (a read can follow another's answer).
+    const answers = Object.fromEntries(
+      Object.entries(row.answers).map(([k, v]) => [k, Array.isArray(v) ? [...v] : [v]])
+    )
+    for (let i = 0; i < 10; i++) {
+      await new Promise(resolve => setTimeout(resolve, 0))
+      const request = pending.shift()
+      if (!request) break
+      const queue = answers[request.key]
+      request.resolve(queue.length > 1 ? queue.shift() : queue[0])
+    }
+    await running
+
+    const state = store.getState()
+    expect(row.slice(state, 'B')).toEqual('bAfter' in row ? row.bAfter : bBefore)
+    if (scenario === 'switched') expect(row.slice(state, 'A')).toEqual(row.answered)
+    else expect(row.slice(state, 'A')).toBeUndefined()
+  })
+})

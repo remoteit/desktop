@@ -26,7 +26,7 @@ export const JobsPage: React.FC = () => {
   const fetching = useSelector((state: State) => state.ui.fetching || state.jobs.fetching)
 
   useEffect(() => {
-    dispatch.jobs.fetch({ fileID })
+    dispatch.jobs.fetch({ fileID, accountId })
   }, [accountId, fileID])
 
   return (

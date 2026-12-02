@@ -48,7 +48,7 @@ export const AddDeviceAheadDialog: React.FC<Props> = ({ onClose }) => {
   const [added, setAdded] = useState<Added>()
 
   useEffect(() => {
-    dispatch.products.fetchIfEmpty()
+    dispatch.products.fetchIfEmpty(accountId)
   }, [])
 
   const add = async (event: React.FormEvent) => {
@@ -66,7 +66,8 @@ export const AddDeviceAheadDialog: React.FC<Props> = ({ onClose }) => {
     if (result.reason !== undefined || (!result.deviceId && !result.key))
       return setReason(result.reason || t('addDeviceAhead.notAdded', 'The device could not be added.'))
     setAdded({ deviceId: result.deviceId, name: result.name || trimmed, key: result.key })
-    if (result.deviceId) dispatch.devices.fetchSingleFull({ id: result.deviceId, newDevice: true, silent: true })
+    if (result.deviceId)
+      dispatch.devices.fetchSingleFull({ id: result.deviceId, newDevice: true, silent: true, accountId })
   }
 
   const open = () => {

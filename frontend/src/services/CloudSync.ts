@@ -52,32 +52,33 @@ class CloudSync {
     await dispatch.ui.set({ fetching: false })
   }
 
-  async core(spinner: boolean = false) {
-    // Account first because organization depends on it
+  /** Memberships first — they say which accounts are reached, and organization depends on them — then the account in
+   *  use, read once, named to every read of it: another may be chosen while they are out, and each answer lands in the
+   *  account it was read for (models/accountScope). Answers that account. */
+  async core(spinner: boolean = false): Promise<string> {
     await this.call([dispatch.accounts.fetch], false, spinner)
+    const accountId = selectActiveAccountId(store.getState())
     await this.call(
       [
         dispatch.user.fetch,
         dispatch.organization.fetch,
         dispatch.sessions.fetch,
-        dispatch.tags.fetch,
+        () => dispatch.tags.fetch(accountId),
         dispatch.plans.fetch,
         dispatch.announcements.fetch,
-        dispatch.applicationTypes.fetch,
+        () => dispatch.applicationTypes.fetch(accountId),
       ],
       true,
       spinner
     )
+    return accountId
   }
 
   all = async () => {
     console.log('CLOUD SYNC ALL')
-    await this.core()
-    // Preserve pagination: re-fetch all loaded devices instead of resetting to first page. Each write names the account
-    // read here: another may be chosen while the reads are out, and its list must not take this one's paging.
-    const state = store.getState()
-    const accountId = selectActiveAccountId(state)
-    const deviceModel = selectDeviceModelAttributes(state, accountId)
+    const accountId = await this.core()
+    // Preserve pagination: re-fetch all loaded devices instead of resetting to first page.
+    const deviceModel = selectDeviceModelAttributes(store.getState(), accountId)
     const loadedCount = deviceModel.from + deviceModel.size
     if (loadedCount > deviceModel.size) {
       await dispatch.devices.set({ from: 0, size: loadedCount, accountId })
@@ -85,13 +86,13 @@ class CloudSync {
       await dispatch.devices.set({ from: 0, accountId })
     }
     await this.call([
-      dispatch.files.fetch,
-      dispatch.jobs.fetch,
-      dispatch.devices.fetchList,
-      dispatch.networks.fetch,
+      () => dispatch.files.fetch(accountId),
+      () => dispatch.jobs.fetch({ accountId }),
+      () => dispatch.devices.fetchList({ accountId }),
+      () => dispatch.networks.fetch({ accountId }),
       dispatch.connections.fetch,
-      dispatch.products.fetch,
-      dispatch.partnerStats.fetch,
+      () => dispatch.products.fetch(accountId),
+      () => dispatch.partnerStats.fetch(accountId),
     ])
     // Restore original pagination position after refresh
     if (loadedCount > deviceModel.size) {

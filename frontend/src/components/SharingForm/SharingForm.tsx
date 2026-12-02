@@ -58,7 +58,7 @@ export function SharingForm({ device, user }: { device: IDevice; user?: IUser })
   const handleShare = async (share: SharingDetails, isNew: boolean) => {
     const shareData = mapShareData(share, isNew)
     if (!shareData) return
-    await dispatch.shares.share(shareData)
+    await dispatch.shares.share({ ...shareData, accountId: device.accountId })
     history.goBack()
   }
 

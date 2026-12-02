@@ -48,7 +48,7 @@ export const SharePage: React.FC = () => {
   }, [device?.loaded, service, email, userID])
 
   const handleUnshare = async () => {
-    if (device) await dispatch.shares.delete({ deviceId: device.id, email })
+    if (device) await dispatch.shares.delete({ deviceId: device.id, email, accountId: device.accountId })
     history.goBack()
   }
 
