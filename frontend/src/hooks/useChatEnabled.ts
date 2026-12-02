@@ -60,9 +60,10 @@ export const useChatOpen = (): boolean => {
    aimed at it: the bottom-bar bubble wraps only the icon, so taps beside it never reached its dismiss. */
 export const useChatToggle = () => {
   const enabled = useChatEnabled()
-  const open = useChatOpen()
   const page = useAgentPage()
   const poppedOut = useSelector((state: State) => state.ui.chatPoppedOut)
+  // Still open while it stands aside for the Agent page: a phone tab picked from there must close it, or it returns over that tab.
+  const open = useSelector((state: State) => state.ui.chatOpen) && enabled && !poppedOut
   const dispatch = useDispatch<Dispatch>()
   const toggle = () => {
     dispatch.ui.pop(CHAT_AGENT_GUIDE)

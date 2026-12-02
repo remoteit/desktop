@@ -44,11 +44,13 @@ describe('the side panel and the Agent page', () => {
   const read = (pathname: string, ui: { chatOpen?: boolean; chatPoppedOut?: boolean }) => {
     view.pathname = pathname
     view.state = { ui: { chatOpen: false, chatPoppedOut: false, ...ui }, limits: { 'ai-agent': true } }
-    const seen: { shown?: boolean; open?: boolean; button?: boolean } = {}
+    const seen: { shown?: boolean; open?: boolean; button?: boolean; held?: boolean } = {}
     const Probe = () => {
+      const toggle = useChatToggle()
       seen.shown = useChatShown()
       seen.open = useChatOpen()
-      seen.button = useChatToggle().show
+      seen.button = toggle.show
+      seen.held = toggle.open
       return null
     }
     const root = createRoot(document.createElement('div'))
@@ -58,18 +60,18 @@ describe('the side panel and the Agent page', () => {
   }
 
   it('stands the side panel and its button aside on the Agent page, where the chat still shows', () => {
-    expect(read('/agent', {})).toEqual({ shown: true, open: false, button: false })
-    expect(read('/agent/chat', { chatOpen: true })).toEqual({ shown: true, open: false, button: false })
+    expect(read('/agent', {})).toEqual({ shown: true, open: false, button: false, held: false })
+    expect(read('/agent/chat', { chatOpen: true })).toEqual({ shown: true, open: false, button: false, held: true })
   })
 
   it('shows the side panel elsewhere only once it is opened', () => {
-    expect(read('/devices', {})).toEqual({ shown: false, open: false, button: true })
-    expect(read('/devices', { chatOpen: true })).toEqual({ shown: true, open: true, button: true })
-    expect(read('/agents', { chatOpen: true })).toEqual({ shown: true, open: true, button: true })
+    expect(read('/devices', {})).toEqual({ shown: false, open: false, button: true, held: false })
+    expect(read('/devices', { chatOpen: true })).toEqual({ shown: true, open: true, button: true, held: true })
+    expect(read('/agents', { chatOpen: true })).toEqual({ shown: true, open: true, button: true, held: true })
   })
 
   it('shows the chat nowhere in this window while it is popped out', () => {
-    const hidden = { shown: false, open: false, button: false }
+    const hidden = { shown: false, open: false, button: false, held: false }
     expect(read('/agent/chat', { chatOpen: true, chatPoppedOut: true })).toEqual(hidden)
     expect(read('/devices', { chatOpen: true, chatPoppedOut: true })).toEqual(hidden)
   })

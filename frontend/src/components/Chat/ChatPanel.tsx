@@ -138,7 +138,11 @@ export const ChatPanel: React.FC = () => {
         <IconButton
           icon="expand"
           title={t('chat.openPage', 'Open full page')}
-          onClick={() => history.push(AGENT_CHAT_PATH)}
+          onClick={() => {
+            // The page takes the chat over; left open, the panel came back over whatever was picked next.
+            dispatch.ui.setPersistent({ chatOpen: false })
+            history.push(AGENT_CHAT_PATH)
+          }}
         />
         <PopOutButton />
         <NewChatButton />

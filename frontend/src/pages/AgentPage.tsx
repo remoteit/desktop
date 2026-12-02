@@ -1,9 +1,9 @@
 import React, { useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { useDispatch } from 'react-redux'
-import { useHistory } from 'react-router-dom'
+import { useDispatch, useSelector } from 'react-redux'
+import { useHistory, useLocation } from 'react-router-dom'
 import { List, ListItemButton, ListItemIcon, ListItemText } from '@mui/material'
-import { Dispatch } from '../store'
+import { Dispatch, State } from '../store'
 import { ConversationSummary } from '../services/agent'
 import {
   useConversationList,
@@ -21,8 +21,15 @@ export const AgentPage: React.FC = () => {
   const { t } = useTranslation()
   const dispatch = useDispatch<Dispatch>()
   const history = useHistory()
+  const { pathname } = useLocation()
+  // The popout owns the conversation while it is open, and its handback would overwrite a pick made here.
+  const poppedOut = useSelector((state: State) => state.ui.chatPoppedOut)
   const { items, currentId } = useConversationList()
   const [deleting, setDeleting] = useState<ConversationSummary | null>(null)
+
+  const showChat = () => {
+    if (pathname !== AGENT_CHAT_PATH) history.push(AGENT_CHAT_PATH)
+  }
 
   useReadEffect(() => {
     dispatch.chat.loadConversations()
@@ -32,9 +39,10 @@ export const AgentPage: React.FC = () => {
     <Container gutterBottom bodyProps={{ verticalOverflow: true }}>
       <List>
         <ListItemButton
+          disabled={poppedOut}
           onClick={() => {
             dispatch.chat.newConversation()
-            history.push(AGENT_CHAT_PATH)
+            showChat()
           }}
         >
           <ListItemIcon>
@@ -52,9 +60,10 @@ export const AgentPage: React.FC = () => {
           <ListItemButton
             key={conversation.id}
             selected={conversation.id === currentId}
+            disabled={poppedOut}
             onClick={() => {
               if (conversation.id !== currentId) dispatch.chat.openConversation(conversation.id)
-              history.push(AGENT_CHAT_PATH)
+              showChat()
             }}
             sx={removeOnHover}
           >

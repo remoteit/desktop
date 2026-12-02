@@ -7,13 +7,17 @@ const list = vi.hoisted(() => ({
   currentId: '',
 }))
 const push = vi.hoisted(() => vi.fn())
+const view = vi.hoisted(() => ({ pathname: '/agent', poppedOut: false }))
 const chat = vi.hoisted(() => ({ loadConversations: vi.fn(), newConversation: vi.fn(), openConversation: vi.fn() }))
 
 vi.mock('react-i18next', () => ({
   useTranslation: () => ({ t: (key: string, text?: unknown) => (typeof text === 'string' ? text : key) }),
 }))
-vi.mock('react-redux', () => ({ useDispatch: () => ({ chat }) }))
-vi.mock('react-router-dom', () => ({ useHistory: () => ({ push }) }))
+vi.mock('react-redux', () => ({
+  useDispatch: () => ({ chat }),
+  useSelector: (select: (state: any) => any) => select({ ui: { chatPoppedOut: view.poppedOut } }),
+}))
+vi.mock('react-router-dom', () => ({ useHistory: () => ({ push }), useLocation: () => ({ pathname: view.pathname }) }))
 vi.mock('../components/Chat/Conversations', async importOriginal => ({
   ...(await importOriginal<object>()),
   useConversationList: () => list,
@@ -39,8 +43,9 @@ describe('AgentPage', () => {
   let root: Root
   let container: HTMLDivElement
 
-  const render = (items = list.items, currentId = '') => {
+  const render = (items = list.items, currentId = '', at: Partial<typeof view> = {}) => {
     Object.assign(list, { items, currentId })
+    Object.assign(view, { pathname: '/agent', poppedOut: false }, at)
     act(() => root.render(<AgentPage />))
   }
   const row = (label: string) =>
@@ -88,6 +93,19 @@ describe('AgentPage', () => {
     act(() => row('Router check').click())
     expect(chat.openConversation).not.toHaveBeenCalled()
     expect(push).toHaveBeenCalledWith('/agent/chat')
+  })
+
+  it('switches conversations in place when the chat already shows beside the list', () => {
+    render([conversation('a', 'Router check'), conversation('b', null)], 'b', { pathname: '/agent/chat' })
+    act(() => row('Router check').click())
+    expect(chat.openConversation).toHaveBeenCalledWith('a')
+    expect(push).not.toHaveBeenCalled()
+  })
+
+  it('offers nothing to open while the chat is popped out into its own window', () => {
+    render([conversation('a', 'Router check')], '', { poppedOut: true })
+    expect(row('New chat').classList.contains('Mui-disabled')).toBe(true)
+    expect(row('Router check').classList.contains('Mui-disabled')).toBe(true)
   })
 
   it('asks before deleting, and does not open the conversation it deletes', () => {
