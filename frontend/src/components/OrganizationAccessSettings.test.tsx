@@ -259,6 +259,11 @@ describe('OrganizationAccessSettings', () => {
     api.linkChild.mockResolvedValueOnce(
       'Not an organization admin: You need to be an admin of both organizations to link them.'
     )
+    // A plain member of Big Co is still offered it: graphql, not the picker, says who administers both.
+    store.state.accounts.membership = [
+      { account: { id: 'ACME' }, name: 'Acme', roleId: 'OWNER' },
+      { account: { id: 'BIG' }, name: 'Big Co', roleId: 'MEMBER' },
+    ]
     await render()
     expect(text()).toContain('Only an admin of both organizations can link them.')
     expect(linkButton().disabled).toBe(true)
