@@ -92,6 +92,14 @@ describe('changes', () => {
     expect(await unjoin('j1')).toBe(false)
   })
 
+  it('says it could not when Permitteer is out of reach, rather than leaving the page waiting', async () => {
+    resource.mockRejectedValueOnce(new Error('offline'))
+    expect(await unjoin('j1')).toBe(false)
+    resource.mockRejectedValueOnce(new Error('offline'))
+    graphql.mockResolvedValue('ERROR')
+    expect(await readJoins()).toBeUndefined()
+  })
+
   it('sets where a joined account’s notifications go, in graphql', async () => {
     graphql.mockResolvedValue({ data: { data: { setJoinNotifications: true } } })
     expect(await setJoinNotifications('evan@acme.test', 'PRIMARY')).toBe(true)

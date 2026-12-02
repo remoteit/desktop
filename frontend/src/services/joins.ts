@@ -37,7 +37,7 @@ const same = (a?: string, b?: string) => !!a && !!b && a.toLowerCase() === b.toL
 /** Both read and put together; undefined where Permitteer could not be read (graphql's half is optional). */
 export async function readJoins(): Promise<Joins | undefined> {
   const [permitteer, reached] = await Promise.all([
-    oidcResourceRequest<PermitteerJoins>(OAUTH_ACCOUNT_RESOURCE, '/joins'),
+    unreached(oidcResourceRequest<PermitteerJoins>(OAUTH_ACCOUNT_RESOURCE, '/joins')),
     graphQLJoinedAccounts(),
   ])
   if (permitteer.status !== 200 || !permitteer.body) return undefined
@@ -89,8 +89,21 @@ async function graphQLJoinedAccounts(): Promise<Reached[]> {
 
 /** A join ended, from either side. */
 export async function unjoin(id: string): Promise<boolean> {
-  const r = await oidcResourceRequest(OAUTH_ACCOUNT_RESOURCE, `/joins/${encodeURIComponent(id)}`, { method: 'DELETE' })
+  const r = await unreached(
+    oidcResourceRequest(OAUTH_ACCOUNT_RESOURCE, `/joins/${encodeURIComponent(id)}`, { method: 'DELETE' })
+  )
   return r.status >= 200 && r.status < 300
+}
+
+/** Permitteer out of reach (offline, a request that never got an answer) is an answer like any refusal: the callers say
+ *  "could not" and let the person try again, rather than being left waiting on a rejection nobody catches. */
+async function unreached<T>(request: Promise<{ status: number; body?: T }>): Promise<{ status: number; body?: T }> {
+  try {
+    return await request
+  } catch (error) {
+    console.warn('JOINS: Permitteer not reached —', error instanceof Error ? error.message : error)
+    return { status: 0 }
+  }
 }
 
 /** Where a joined account's notifications go: both, the joined account only, or the primary only. */

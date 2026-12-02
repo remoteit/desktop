@@ -1036,7 +1036,8 @@ export default createModel<RootModel>()({
         email: [auth.user?.email || ''],
       })
       if (result !== 'ERROR') {
-        await dispatch.devices.cleanup([device.id])
+        // Only this person's own share ended: an organization here it is also shared with keeps it, and its connections.
+        await dispatch.devices.cleanupFor({ ids: [device.id], accountIds: [auth.user?.id || ''] })
         dispatch.ui.set({
           successMessage: i18n.t('notices:device.removed', {
             name: device.name,

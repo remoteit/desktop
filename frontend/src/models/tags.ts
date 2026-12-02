@@ -162,7 +162,7 @@ export default createModel<RootModel>()({
 
     async create({ tag, accountId }: { tag: ITag; accountId?: string }, state) {
       accountId = accountId || selectActiveAccountId(state)
-      const tags = selectTags(state)
+      const tags = selectTags(state, accountId)
       dispatch.tags.set({ creating: true })
       tag.color = tag.color || getNextLabel(state)
       const result = await graphQLSetTag({ name: tag.name, color: tag.color }, accountId)

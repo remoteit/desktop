@@ -33,7 +33,8 @@ vi.mock('../services/deviceIdentity', () => ({
   graphQLMakeOriginal,
   requestDuplicateCopies,
 }))
-vi.mock('../services/graphQLMutation', () => ({}))
+const { graphQLUnShareDevice } = vi.hoisted(() => ({ graphQLUnShareDevice: vi.fn() }))
+vi.mock('../services/graphQLMutation', () => ({ graphQLUnShareDevice }))
 vi.mock('../services/graphQLRequest', () => ({}))
 vi.mock('../services/graphQLVirtualDevices', () => ({}))
 vi.mock('../selectors/accounts', () => ({ selectActiveAccountId: () => 'acct' }))
@@ -256,5 +257,16 @@ describe('duplicates (graphql-api docs/PROXY-GROUPS.md §11, wave 3)', () => {
     expect(graphQLMakeOriginal).toHaveBeenCalledWith('Y1')
     expect(dispatch.devices.fetchSingleFull.mock.calls.map((c: any) => c[0].id)).toEqual(['Y1', 'X1'])
     expect(requestDuplicateCopies).toHaveBeenCalledWith('org', true)
+  })
+})
+
+describe('leaving a device shared with me', () => {
+  it('takes it out of my own account only: an organization it is also shared with keeps it', async () => {
+    graphQLUnShareDevice.mockResolvedValue({ data: {} })
+    const dispatch: any = { ui: { set: vi.fn() }, devices: { cleanupFor: vi.fn(), cleanup: vi.fn() } }
+    await (devices as any).effects(dispatch).leave({ id: 'MAC', name: 'Mac' }, { auth: { user: { id: 'me', email: 'me@x.test' } } })
+    expect(graphQLUnShareDevice).toHaveBeenCalledWith({ deviceId: 'MAC', email: ['me@x.test'] })
+    expect(dispatch.devices.cleanupFor).toHaveBeenCalledWith({ ids: ['MAC'], accountIds: ['me'] })
+    expect(dispatch.devices.cleanup).not.toHaveBeenCalled()
   })
 })
