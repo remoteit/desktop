@@ -11,7 +11,6 @@ const { api, store, needs } = vi.hoisted(() => ({
     setExternalMember: vi.fn(),
     removeExternalMember: vi.fn(),
     linkChild: vi.fn(),
-    approveChild: vi.fn(),
     unlinkChild: vi.fn(),
   },
   store: { state: {} as any },
@@ -216,28 +215,64 @@ describe('OrganizationAccessSettings', () => {
     expect(api.setExternalMember).toHaveBeenCalledWith('ACME', 'au@audit.test', 'PASSKEY', undefined)
   })
 
-  it('a parent approves a child that asks, and unlinks one', async () => {
+  it('a parent lists its children and unlinks one; there is nothing to approve', async () => {
     api.readOrganizationAccess.mockResolvedValue({
       ...ACCESS,
       children: [
-        { id: 'KID', name: 'Acme Kids', status: 'pending' },
+        { id: 'KID', name: 'Acme Kids' },
         { id: 'LAB', name: 'Acme Labs' },
       ],
     })
     await render()
-    expect(text()).toContain('Asks to use this organization’s sign-in')
-    await act(async () => button('Approve')!.click())
-    expect(api.approveChild).toHaveBeenCalledWith('ACME', 'KID')
-    await act(async () => button('Unlink')!.click())
+    expect(text()).toContain('Uses this organization’s sign-in')
+    expect(button('Approve')).toBeUndefined()
+    expect(text()).not.toContain('Asks to use')
+    const unlinks = [...container.querySelectorAll<HTMLButtonElement>('button')].filter(b => b.textContent === 'Unlink')
+    expect(unlinks).toHaveLength(2)
+    await act(async () => unlinks[1].click())
     expect(api.unlinkChild).toHaveBeenCalledWith('ACME', 'LAB')
   })
 
-  it('a child says its parent, and the wait for approval', async () => {
-    api.readOrganizationAccess.mockResolvedValue({ ...ACCESS, parent: { id: 'BIG', name: 'Big Co', status: 'pending' } })
+  it('a child says its parent, linked — never waiting — and unlinks', async () => {
+    api.readOrganizationAccess.mockResolvedValue({ ...ACCESS, parent: { id: 'BIG', name: 'Big Co' } })
     await render()
     expect(text()).toContain('Uses Big Co’s sign-in')
-    expect(text()).toContain('Waiting for Big Co’s admin to approve')
+    expect(text()).toContain('its minimum rule applies')
+    expect(text()).not.toContain('Waiting for')
     await act(async () => button('Unlink')!.click())
     expect(api.unlinkChild).toHaveBeenCalledWith('ACME', 'ACME')
+  })
+
+  it('offers to link only organizations this person may administer, and says a link needs an admin of both', async () => {
+    store.state.accounts.membership = [
+      { account: { id: 'ACME' }, name: 'Acme', roleId: 'OWNER' },
+      { account: { id: 'BIG' }, name: 'Big Co', roleId: 'ADMIN' },
+      { account: { id: 'SMALL' }, name: 'Small Co', roleId: 'MEMBER' },
+    ]
+    api.readOrganizationAccess.mockResolvedValue(ACCESS)
+    await render()
+    expect(text()).toContain('Only an admin of both organizations can link them.')
+    // Big Co picked and linked: graphql refuses anybody who is not an admin of both, and its words are said.
+    api.linkChild.mockResolvedValueOnce(
+      'Not an organization admin: You need to be an admin of both organizations to link them.'
+    )
+    await act(async () =>
+      container
+        .querySelector('[data-link-parent]')!
+        .parentElement!.querySelector('[role="combobox"]')!
+        .dispatchEvent(new MouseEvent('mousedown', { bubbles: true, button: 0 }))
+    )
+    const options = [...document.querySelectorAll<HTMLElement>('[role="option"]')]
+    expect(options.map(o => o.textContent)).toEqual(['Big Co'])
+    await act(async () => options[0].click())
+    await act(async () => container.querySelector<HTMLButtonElement>('[data-link-parent]')!.click())
+    expect(api.linkChild).toHaveBeenCalledWith('ACME', 'BIG')
+    expect(text()).toContain('You need to be an admin of both organizations to link them.')
+    store.state.accounts.membership = [
+      { account: { id: 'ACME' }, name: 'Acme', roleId: 'OWNER' },
+      { account: { id: 'SMALL' }, name: 'Small Co', roleId: 'MEMBER' },
+    ]
+    await render()
+    expect(container.querySelector('[data-link-parent]')).toBeNull()
   })
 })

@@ -2,7 +2,6 @@ import React, { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useSelector } from 'react-redux'
 import {
-  Box,
   Button,
   Dialog,
   DialogActions,
@@ -23,7 +22,6 @@ import { State } from '../store'
 import { useReadOf } from '../hooks/useReadOf'
 import { selectOrganization } from '../selectors/organizations'
 import {
-  approveChild,
   ExternalLevel,
   linkChild,
   linkIdentity,
@@ -376,8 +374,10 @@ function ExternalMembers({ access, busy, run, accountId }: Section) {
 function ChildOrganizations({ access, busy, run, accountId, others }: Section & { others: IMembership[] }) {
   const { t } = useTranslation()
   const [parent, setParent] = useState('')
-  const pending = (status?: string) => status === 'pending'
-  const candidates = others.filter(m => !access.children.some(c => c.id === m.account.id))
+  // A link is made only by an admin of both organizations, active at once — there is no request for the other side to
+  // approve. Offered: the other organizations this person may administer (a plain member never does); graphql decides,
+  // and its refusal is said where any refusal is (run).
+  const candidates = others.filter(m => m.roleId !== 'MEMBER' && !access.children.some(c => c.id === m.account.id))
 
   return (
     <>
@@ -389,16 +389,10 @@ function ChildOrganizations({ access, busy, run, accountId, others }: Section & 
           </ListItemIcon>
           <ListItemText
             primary={t('organizationAccess.usesParent', 'Uses {{parent}}’s sign-in', { parent: access.parent.name })}
-            secondary={
-              pending(access.parent.status)
-                ? t('organizationAccess.parentPending', 'Waiting for {{parent}}’s admin to approve', {
-                    parent: access.parent.name,
-                  })
-                : t(
-                    'organizationAccess.parentActive',
-                    'Its identity provider signs your members in; its minimum rule applies'
-                  )
-            }
+            secondary={t(
+              'organizationAccess.parentActive',
+              'Its identity provider signs your members in; its minimum rule applies'
+            )}
           />
           <ListItemSecondaryAction>
             <Button
@@ -418,29 +412,35 @@ function ChildOrganizations({ access, busy, run, accountId, others }: Section & 
             <ListItemIcon>
               <Icon name="sitemap" size="md" fixedWidth />
             </ListItemIcon>
-            <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap" useFlexGap>
-              <TextField
-                select
-                size="small"
-                label={t('organizationAccess.useParent', 'Use another organization’s sign-in')}
-                value={parent}
-                onChange={event => setParent(event.target.value)}
-                sx={{ minWidth: 260 }}
-              >
-                {candidates.map(m => (
-                  <MenuItem key={m.account.id} value={m.account.id}>
-                    {m.name}
-                  </MenuItem>
-                ))}
-              </TextField>
-              <Button
-                size="small"
-                variant="contained"
-                disabled={busy || !parent}
-                onClick={() => run(() => linkChild(accountId, parent))}
-              >
-                {t('organizationAccess.request', 'Request')}
-              </Button>
+            <Stack spacing={0.5}>
+              <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap" useFlexGap>
+                <TextField
+                  select
+                  size="small"
+                  label={t('organizationAccess.useParent', 'Use another organization’s sign-in')}
+                  value={parent}
+                  onChange={event => setParent(event.target.value)}
+                  sx={{ minWidth: 260 }}
+                >
+                  {candidates.map(m => (
+                    <MenuItem key={m.account.id} value={m.account.id}>
+                      {m.name}
+                    </MenuItem>
+                  ))}
+                </TextField>
+                <Button
+                  size="small"
+                  variant="contained"
+                  disabled={busy || !parent}
+                  onClick={() => run(() => linkChild(accountId, parent))}
+                  data-link-parent
+                >
+                  {t('organizationAccess.link', 'Link')}
+                </Button>
+              </Stack>
+              <Typography variant="caption" color="textSecondary">
+                {t('organizationAccess.linkParentNote', 'Only an admin of both organizations can link them.')}
+              </Typography>
             </Stack>
           </ListItem>
         )
@@ -452,35 +452,17 @@ function ChildOrganizations({ access, busy, run, accountId, others }: Section & 
           </ListItemIcon>
           <ListItemText
             primary={child.name}
-            secondary={
-              pending(child.status)
-                ? t('organizationAccess.childPending', 'Asks to use this organization’s sign-in')
-                : t('organizationAccess.childActive', 'Uses this organization’s sign-in')
-            }
+            secondary={t('organizationAccess.childActive', 'Uses this organization’s sign-in')}
           />
           <ListItemSecondaryAction>
-            <Box display="flex" gap={1}>
-              {pending(child.status) && (
-                <Button
-                  size="small"
-                  variant="contained"
-                  disabled={busy}
-                  onClick={() => run(() => approveChild(accountId, child.id))}
-                >
-                  {t('organizationAccess.approve', 'Approve')}
-                </Button>
-              )}
-              <Button
-                size="small"
-                color="error"
-                disabled={busy}
-                onClick={() => run(() => unlinkChild(accountId, child.id))}
-              >
-                {pending(child.status)
-                  ? t('organizationAccess.decline', 'Decline')
-                  : t('organizationAccess.unlink', 'Unlink')}
-              </Button>
-            </Box>
+            <Button
+              size="small"
+              color="error"
+              disabled={busy}
+              onClick={() => run(() => unlinkChild(accountId, child.id))}
+            >
+              {t('organizationAccess.unlink', 'Unlink')}
+            </Button>
           </ListItemSecondaryAction>
         </ListItem>
       ))}

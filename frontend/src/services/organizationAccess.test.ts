@@ -15,7 +15,6 @@ vi.mock('./graphQL', () => ({
 }))
 
 import {
-  approveChild,
   linkChild,
   linkIdentity,
   readOrganizationAccess,
@@ -34,7 +33,7 @@ beforeEach(() => {
 })
 
 describe('readOrganizationAccess', () => {
-  it('reads the rule, the identity link, external members, parent and children, and which links wait', async () => {
+  it('reads the rule, the identity link, external members, parent and children — every link made, none waiting', async () => {
     basic
       .mockResolvedValueOnce(
         answer({
@@ -52,7 +51,6 @@ describe('readOrganizationAccess', () => {
           ],
         })
       )
-      .mockResolvedValueOnce(answer({ parent: null, children: [{ id: 'C2', status: 'PENDING' }] }))
     expect(await readOrganizationAccess('ACME')).toEqual({
       rule: 'SSO',
       acceptedIdentityOrgs: [{ id: 'p1', name: 'Acme' }],
@@ -64,9 +62,10 @@ describe('readOrganizationAccess', () => {
       parent: undefined,
       children: [
         { id: 'C1', name: 'Acme Kids' },
-        { id: 'C2', name: 'Acme Labs', status: 'pending' },
+        { id: 'C2', name: 'Acme Labs' },
       ],
     })
+    expect(basic).toHaveBeenCalledTimes(1)
     expect(basic.mock.calls[0][1]).toEqual({ accountId: 'ACME' })
     expect(basic.mock.calls[0][2]).toBe(true) // silent
   })
@@ -123,7 +122,6 @@ describe('changes', () => {
     await setExternalMember('A', 'au@audit.test', 'PASSKEY')
     await removeExternalMember('A', 'mo@msp.test')
     await linkChild('KID', 'A')
-    await approveChild('A', 'KID')
     await unlinkChild('A', 'KID')
     const names = reasoned.mock.calls.map(([query]) => /\{\s*(\w+)\(/.exec(query)![1])
     expect(names).toEqual([
@@ -132,7 +130,6 @@ describe('changes', () => {
       'setExternalMember',
       'removeExternalMember',
       'linkChildOrganization',
-      'approveChildOrganization',
       'unlinkChildOrganization',
     ])
     expect(reasoned.mock.calls[1][1]).toEqual({

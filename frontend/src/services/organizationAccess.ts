@@ -9,7 +9,7 @@ export type SignInRule = 'NONE' | 'MFA' | 'PASSKEY' | 'SSO'
 export const SIGN_IN_RULES: SignInRule[] = ['NONE', 'MFA', 'PASSKEY', 'SSO']
 export type ExternalLevel = 'MFA' | 'PASSKEY'
 
-export type OrganizationRef = { id: string; name: string; status?: string }
+export type OrganizationRef = { id: string; name: string }
 export type ExternalMember = { email: string; level: ExternalLevel; until?: string }
 
 export type OrganizationAccess = {
@@ -31,7 +31,7 @@ const refs = (list: unknown): OrganizationRef[] =>
   Array.isArray(list)
     ? list
         .filter(o => typeof o?.id === 'string')
-        .map(o => ({ id: o.id, name: o.name || o.id, ...(o.status && { status: o.status }) }))
+        .map(o => ({ id: o.id, name: o.name || o.id }))
     : []
 
 const ACCESS_FIELDS = `
@@ -66,22 +66,6 @@ export async function readOrganizationAccess(accountId: string): Promise<Organiz
       .map((m: any) => ({ email: m.user.email, level: levelOf(m.level), ...(m.until && { until: m.until }) })),
     parent: refs(org.parent ? [org.parent] : [])[0],
     children: refs(org.children),
-  }
-  // Which links are still waiting for the parent's approval: a field of its own, so an API without it still shows the
-  // rest (every link then reads as made).
-  const states = await graphQLBasicRequest(
-    `query OrganizationLinkStates($accountId: String) { login { account(id: $accountId) { organization { parent { id status } children { id status } } } } }`,
-    { accountId },
-    true
-  )
-  if (states !== 'ERROR') {
-    const o = states.data?.data?.login?.account?.organization
-    if (access.parent && o?.parent?.status) access.parent.status = String(o.parent.status).toLowerCase()
-    for (const child of refs(o?.children))
-      if (child.status) {
-        const known = access.children.find(c => c.id === child.id)
-        if (known) known.status = String(child.status).toLowerCase()
-      }
   }
   return access
 }
@@ -137,22 +121,14 @@ export const removeExternalMember = (accountId: string, email: string) =>
     { accountId, email }
   )
 
-/** This organization asks to be a child of another: pending until that one's admin approves. */
+/** This organization becomes a child of another, using its sign-in at once. Only an admin of both organizations can
+ *  link them; anybody else is refused, in graphql's words. */
 export const linkChild = (accountId: string, parentAccountId: string) =>
   change(
     `mutation LinkChildOrganization($accountId: String!, $parentAccountId: String!) {
       linkChildOrganization(accountId: $accountId, parentAccountId: $parentAccountId)
     }`,
     { accountId, parentAccountId }
-  )
-
-/** A parent's admin approves a child's request. */
-export const approveChild = (accountId: string, childId: string) =>
-  change(
-    `mutation ApproveChildOrganization($accountId: String!, $childId: String!) {
-      approveChildOrganization(accountId: $accountId, childId: $childId)
-    }`,
-    { accountId, childId }
   )
 
 /** A link ended, from the child (`childId` itself) or the parent. */
