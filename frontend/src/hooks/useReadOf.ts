@@ -18,10 +18,14 @@ export function useReadOf<T>(
   // Read again once an account is let in: refused while it was locked, the read said what it could not see.
   const locks = useLockedAccounts()
 
+  // Only the last read asked for lands: one asked for an account let in may answer after a later reload.
+  const latest = useRef(new Map<string, object>())
   const reload = useCallback(async () => {
     if (key === undefined) return
+    const read = {}
+    latest.current.set(key, read)
     const value = await reading.current(key)
-    if (now.current === key) setKept({ key, value })
+    if (now.current === key && latest.current.get(key) === read) setKept({ key, value })
   }, [key])
 
   useEffect(() => {

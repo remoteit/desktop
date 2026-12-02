@@ -68,11 +68,16 @@ export const LocalSubnetConnect: React.FC<Props> = ({
 
   useEffect(() => {
     setLoopPort(undefined)
+  }, [web, webPort, deviceSessions, service?.deviceID, service?.id, service?.typeID, service?.port])
+
+  // A loop known stays while read again for an account let in.
+  useEffect(() => {
     if (!web || !deviceSessions || !service?.deviceID) return
     let current = true
     graphQLDetectedSchemes(service.deviceID).then(result => {
-      const detected = typeof result === 'object' ? result[service.id] : null
-      if (current && detected && redirectLoops(detected, service, webPort)) setLoopPort(detected.port)
+      if (!current || !result || typeof result !== 'object') return
+      const detected = result[service.id]
+      setLoopPort(detected && redirectLoops(detected, service, webPort) ? detected.port : undefined)
     })
     return () => {
       current = false

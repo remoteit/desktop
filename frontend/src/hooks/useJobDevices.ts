@@ -76,7 +76,7 @@ export function useJobDevices(accountId: string, job: IJob | undefined, jobDevic
     return () => {
       current = false
     }
-  }, [jobDeviceId, key, !!loaded, !!shown])
+  }, [jobDeviceId, key, !!loaded, !!shown, accountId, locked])
 
   return {
     runs,

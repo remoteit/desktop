@@ -129,6 +129,19 @@ describe('useDeviceApps', () => {
     expect(seen.a.apps?.[0].state).toBe('running')
   })
 
+  it('reads anew once its account is let in, not the read still out from while it was locked', async () => {
+    store.state = { accounts: { locks: { A1: { code: 'SSO_REQUIRED', accountId: 'A1', url: 'https://x.test' } } } }
+    let refuse: (value: null) => void = () => {}
+    read.mockReturnValueOnce(new Promise(resolve => (refuse = resolve)))
+    await render(<Apps deviceId="D1" name="a" offers={false} />)
+    store.state = { accounts: { locks: {} } }
+    read.mockResolvedValue([app('running')])
+    await act(async () => root.render(<Apps deviceId="D1" name="a" offers={false} />))
+    await act(async () => refuse(null))
+    expect(read).toHaveBeenCalledTimes(2)
+    expect(seen.a.apps?.[0].state).toBe('running')
+  })
+
   it('reads a device’s apps once for every part asking in the same moment, and none without a device', async () => {
     await render(
       <>

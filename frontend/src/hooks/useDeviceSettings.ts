@@ -10,13 +10,15 @@ import { useLockedAccounts } from './useAccountLocked'
 
 type Read = ReturnType<typeof graphQLDeviceSettings>
 
-// One read per device for every row that asks in the same moment: a page shows several of its settings.
+// One read per device for every row that asks in the same moment: a page shows several of its settings. One asked
+// once an account is let in (locks, the accounts locked) is a new read, not the one made before.
 const reading = new Map<string, Read>()
-function read(deviceId: string): Read {
-  let answer = reading.get(deviceId)
+function read(deviceId: string, locks = ''): Read {
+  const key = `${deviceId} ${locks}`
+  let answer = reading.get(key)
   if (!answer) {
-    answer = graphQLDeviceSettings(deviceId).finally(() => reading.delete(deviceId))
-    reading.set(deviceId, answer)
+    answer = graphQLDeviceSettings(deviceId).finally(() => reading.delete(key))
+    reading.set(key, answer)
   }
   return answer
 }
@@ -43,13 +45,14 @@ export function useDeviceSettings(deviceId?: string): DeviceSettings {
   const locks = useLockedAccounts()
 
   useEffect(() => {
-    if (!enabled || !deviceId) {
-      setSettings(null)
-      return
-    }
-    setSettings(undefined)
+    setSettings(enabled && deviceId ? undefined : null)
+  }, [enabled, deviceId])
+
+  // Those shown stay while read again for an account let in.
+  useEffect(() => {
+    if (!enabled || !deviceId) return
     let current = true
-    read(deviceId).then(result => {
+    read(deviceId, locks).then(result => {
       if (current) setSettings(Array.isArray(result) ? result : null)
     })
     return () => {
@@ -72,9 +75,9 @@ export function useDeviceSettings(deviceId?: string): DeviceSettings {
 
   const reload = useCallback(async () => {
     if (!enabled || !deviceId) return
-    const result = await read(deviceId)
+    const result = await read(deviceId, locks)
     setSettings(Array.isArray(result) ? result : null)
-  }, [enabled, deviceId])
+  }, [enabled, deviceId, locks])
 
   useEffect(() => {
     const watcher = (changed: string) => changed === deviceId && reload()

@@ -23,12 +23,14 @@ type Read = ReturnType<typeof graphQLDeviceApps>
 
 // One read per device for every part of a page that asks in the same moment: its Apps section, and an app's service's
 // row in its services and connect panel.
+// One asked once its account is let in is a new read, not the one made while it was locked.
 const reading = new Map<string, Read>()
-function read(deviceId: string): Read {
-  let answer = reading.get(deviceId)
+function read(deviceId: string, locked = false): Read {
+  const key = `${deviceId} ${locked}`
+  let answer = reading.get(key)
   if (!answer) {
-    answer = graphQLDeviceApps(deviceId).finally(() => reading.delete(deviceId))
-    reading.set(deviceId, answer)
+    answer = graphQLDeviceApps(deviceId).finally(() => reading.delete(key))
+    reading.set(key, answer)
   }
   return answer
 }
@@ -88,9 +90,13 @@ export function useDeviceApps(
 
   useEffect(() => {
     setApps(undefined)
+  }, [deviceId])
+
+  // Those shown stay while read again for its account let in.
+  useEffect(() => {
     if (!deviceId) return
     let current = true
-    read(deviceId).then(result => {
+    read(deviceId, locked).then(result => {
       if (current) setApps(result)
     })
     const watcher = (changed: string, now: DeviceApp[] | null) => changed === deviceId && setApps(now)

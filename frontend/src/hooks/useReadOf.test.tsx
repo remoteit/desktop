@@ -63,6 +63,16 @@ describe('useReadOf', () => {
     expect(shown[0]).toBe('device settings')
   })
 
+  it('shows the last read asked for of one thing, whichever answers last', async () => {
+    await render('D1')
+    const first = answers.D1
+    const reloading = shown[1]()
+    await act(async () => answers.D1('read again'))
+    await act(() => reloading)
+    await act(async () => first('read first'))
+    expect(shown[0]).toBe('read again')
+  })
+
   it('reads nothing for no thing', async () => {
     await render(undefined)
     expect(answers).toEqual({})

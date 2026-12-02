@@ -112,6 +112,10 @@ export const AppPage: React.FC = () => {
 
   useEffect(() => {
     setSelected([])
+  }, [load])
+
+  // Read again for its account let in, what is chosen kept.
+  useEffect(() => {
     load()
   }, [load, locked])
 

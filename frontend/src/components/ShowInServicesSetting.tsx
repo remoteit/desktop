@@ -21,7 +21,10 @@ export function ShowInServicesSetting({ serviceId }: { serviceId: string }) {
     graphQLShowInServices(serviceId).then(result => {
       if (!current) return
       if (result === 'ERROR') setFailed(true)
-      else setVisible(result)
+      else {
+        setFailed(false)
+        setVisible(result)
+      }
     })
     return () => {
       current = false
