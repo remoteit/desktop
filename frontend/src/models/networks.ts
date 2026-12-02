@@ -292,8 +292,9 @@ export default createModel<RootModel>()({
       const id = selectActiveAccountId(state)
       const response = await graphQLDeleteNetwork(params.id)
       if (response === 'ERROR') return
+      // That account's list alone: others may have been read while the deletion was on its way.
       const networks = (state.networks.all[id] || []).filter(network => network.id !== params.id)
-      dispatch.networks.set({ all: { ...state.networks.all, [id]: networks } })
+      dispatch.networks.setNetworks({ networks, accountId: id })
     },
 
     async addNetwork(params: INetwork, state) {

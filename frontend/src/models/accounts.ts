@@ -87,7 +87,13 @@ export default createModel<RootModel>()({
       const userId = state.auth.user?.id || state.user.id
       const stale = !!activeId && activeId !== userId && !memberships.some(m => m.account.id === activeId)
       if (stale) dispatch.ui.set({ selected: [], selectionAnchor: undefined })
+      // Accounts no longer reached (an organization left, a join ended): what was read of them goes, so a device only they
+      // reached is never shown from the cache without asking again.
+      const left = state.accounts.membership
+        .map(m => m.account.id)
+        .filter(id => id !== userId && !memberships.some(m => m.account.id === id))
       dispatch.accounts.set({ membership: memberships, ...(stale ? { activeId: undefined } : {}) })
+      if (left.length) await dispatch.accounts.forget(left)
       void dispatch.accounts.fetchAccess()
     },
     /** Every org's state for this sign-in (graphql `login { access }`): the locks, said again. Nothing from an API
@@ -294,6 +300,16 @@ export default createModel<RootModel>()({
             await dispatch.devices.set({ total: state.devices[accountId].total - 1, accountId })
         }
       }
+    },
+    /** Drop what was read of these accounts: their devices, networks, tags, files, jobs and organization details. */
+    async forget(accountIds: string[], state) {
+      const without = <T>(lookup: ILookup<T>) => Object.fromEntries(Object.entries(lookup).filter(([id]) => !accountIds.includes(id)))
+      dispatch.devices.forgetAccounts(accountIds)
+      dispatch.networks.set({ all: without(state.networks.all) })
+      dispatch.tags.set({ all: without(state.tags.all) })
+      dispatch.files.set({ all: without(state.files.all) })
+      dispatch.jobs.set({ all: without(state.jobs.all) })
+      dispatch.organization.set({ accounts: without(state.organization.accounts) })
     },
     /** Take a device out of these accounts' lists alone (a share with them ended). Answers whether another account
      *  here still lists it — its owner's, another it is shared with — so its connections and networks stay. */

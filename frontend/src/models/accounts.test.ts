@@ -78,3 +78,42 @@ describe('a share ended with some accounts here', () => {
     expect(await fx.removeDeviceFrom({ id: 'd1', accountIds: ['ORG_A', 'ORG_B'] }, shared)).toBe(false)
   })
 })
+
+describe('accounts no longer reached', () => {
+  it('are forgotten when the memberships are read again: a join ended, an organization left', async () => {
+    const before = {
+      ...state,
+      accounts: { activeId: 'ORG-A', membership: [{ account: { id: 'ORG-A' } }, { account: { id: 'ORG-JOINED' } }] },
+    }
+    const dispatch: any = { ui: { set: vi.fn() }, accounts: { set: vi.fn(), fetchAccess: vi.fn(), forget: vi.fn() } }
+    const member = { created: '2026-12-01', customRole: { id: 'r', name: 'Admin' }, organization: { account: { id: 'ORG-A' }, name: 'A' } }
+    const now = { data: { data: { login: { membership: [member] } } } }
+    await (accounts as any).effects(dispatch).parse(now, before)
+    expect(dispatch.accounts.forget).toHaveBeenCalledWith(['ORG-JOINED'])
+  })
+
+  it('take what was read of them with them', async () => {
+    const lookup = (ids: string[]) => Object.fromEntries(ids.map(id => [id, [id]]))
+    const held = {
+      networks: { all: lookup(['ORG-A', 'GONE']) },
+      tags: { all: lookup(['ORG-A', 'GONE']) },
+      files: { all: lookup(['GONE']) },
+      jobs: { all: lookup(['GONE', 'ORG-A']) },
+      organization: { accounts: lookup(['GONE']) },
+    }
+    const set = () => vi.fn()
+    const dispatch: any = {
+      devices: { forgetAccounts: vi.fn() },
+      networks: { set: set() },
+      tags: { set: set() },
+      files: { set: set() },
+      jobs: { set: set() },
+      organization: { set: set() },
+    }
+    await (accounts as any).effects(dispatch).forget(['GONE'], held)
+    expect(dispatch.devices.forgetAccounts).toHaveBeenCalledWith(['GONE'])
+    expect(dispatch.networks.set).toHaveBeenCalledWith({ all: { 'ORG-A': ['ORG-A'] } })
+    expect(dispatch.files.set).toHaveBeenCalledWith({ all: {} })
+    expect(dispatch.organization.set).toHaveBeenCalledWith({ accounts: {} })
+  })
+})

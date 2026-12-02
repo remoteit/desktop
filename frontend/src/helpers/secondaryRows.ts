@@ -24,10 +24,23 @@ const isLookup = (value: unknown): value is Record<string, unknown> =>
 const withoutRows = (lookup: Record<string, unknown>) =>
   Object.fromEntries(Object.entries(lookup).filter(([key]) => !key.includes('~')))
 
+/** Saved connections: a record kept for another sign-in carries its `sub`. Those go, and what is left is one record a
+ *  service — the selectors and writes now match by service id alone. */
+const ownConnections = (all: unknown[]) => {
+  const seen = new Set<unknown>()
+  return all.filter(record => {
+    if (!isLookup(record) || record.sub) return false
+    if (seen.has(record.id)) return false
+    seen.add(record.id)
+    return true
+  })
+}
+
 /** A model's stored state without another sign-in's rows. */
-export function withoutSecondaryRows<T>(stored: T): T {
+export function withoutSecondaryRows<T>(stored: T, model?: string): T {
   if (!isLookup(stored)) return stored
   const kept: Record<string, unknown> = withoutRows(stored)
   for (const nested of ['all', 'accounts']) if (isLookup(kept[nested])) kept[nested] = withoutRows(kept[nested])
+  if (model === 'connections' && Array.isArray(kept.all)) kept.all = ownConnections(kept.all)
   return kept as T
 }

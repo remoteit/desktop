@@ -1181,6 +1181,11 @@ export default createModel<RootModel>()({
       Object.keys(params).forEach(key => (state[key] = params[key]))
       return state
     },
+    /** Accounts no longer reached: their device lists go (accounts.forget). */
+    forgetAccounts(state: IDeviceAccountState, accountIds: string[]) {
+      accountIds.forEach(id => delete state[id])
+      return state
+    },
   },
 })
 

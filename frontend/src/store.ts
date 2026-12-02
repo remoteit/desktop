@@ -47,7 +47,7 @@ const noopStorage = {
 // (helpers/secondaryRows) — even when the stored state's owner is the person signing in now.
 const secondaryRowsTransform = createTransform(
   (inbound: unknown) => inbound,
-  (outbound: unknown) => withoutSecondaryRows(outbound),
+  (outbound: unknown, key) => withoutSecondaryRows(outbound, String(key)),
   { whitelist: ROW_KEYED_MODELS }
 )
 

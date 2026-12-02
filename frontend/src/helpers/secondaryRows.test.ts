@@ -14,6 +14,16 @@ describe('stored rows of another sign-in', () => {
     })
   })
 
+  it('drops saved connections another sign-in kept, and leaves one record a service', () => {
+    const all = [
+      { id: 'svc-1', name: 'mine' },
+      { id: 'svc-1', name: 'theirs', sub: 'sub9' },
+      { id: 'svc-2', sub: '' },
+      { id: 'svc-2', name: 'dup' },
+    ]
+    expect(withoutSecondaryRows({ all }, 'connections')).toEqual({ all: [{ id: 'svc-1', name: 'mine' }, { id: 'svc-2', sub: '' }] })
+  })
+
   it('leaves lists and anything not a lookup as it is', () => {
     expect(withoutSecondaryRows({ all: [{ id: 'x~y' }] })).toEqual({ all: [{ id: 'x~y' }] })
     expect(withoutSecondaryRows(undefined)).toBeUndefined()
