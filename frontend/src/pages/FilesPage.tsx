@@ -18,6 +18,7 @@ import { Link } from '../components/Link'
 import { Notice } from '../components/Notice'
 import { FileStorageUsage } from '../components/FileStorageUsage'
 import { selectActiveAccountId } from '../selectors/accounts'
+import { isReading } from '../models/accountScope'
 
 type Props = {
   scripts?: boolean
@@ -29,11 +30,13 @@ export const FilesPage: React.FC<Props> = ({ scripts }) => {
   const history = useHistory()
   const [loading, setLoading] = useState<boolean>(false)
   const [required, attributes] = removeObject(scriptAttributes, a => a.required === true)
-  const { fetching, initialized } = useSelector((state: State) => state.files)
   const columnWidths = useSelector((state: State) => state.ui.columnWidths)
   const files = useSelector(scripts ? selectScripts : selectFiles)
   const role = useSelector(selectRole)
   const accountId = useSelector(selectActiveAccountId)
+  const fetching = useSelector((state: State) => isReading(state.files.reading, accountId))
+  // Loading until the account's files are read, or its read has ended without them.
+  const initialized = useSelector((state: State) => !!state.files.all[accountId]) || !fetching
   const { t } = useTranslation()
 
   const handleDemo = async () => {

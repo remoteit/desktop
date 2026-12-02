@@ -18,6 +18,7 @@ import { Title } from '../components/Title'
 import { Icon } from '../components/Icon'
 import { jobRunTotal } from '../helpers/jobHelper'
 import { selectActiveAccountId } from '../selectors/accounts'
+import { isReading } from '../models/accountScope'
 
 const MAX_RUNS = 12
 
@@ -29,7 +30,7 @@ export const ScriptPage: React.FC = () => {
   const { fileID } = useParams<{ fileID?: string }>()
   const file = useSelector((state: State) => selectFile(state, undefined, fileID))
   const jobs = useSelector(selectJobs).filter(j => j.file?.id === fileID)
-  const fetching = useSelector((state: State) => state.files.fetching)
+  const fetching = useSelector((state: State) => isReading(state.files.reading, accountId))
 
   // Load jobs if not already loaded
   useEffect(() => {

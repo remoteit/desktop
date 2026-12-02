@@ -37,6 +37,7 @@ vi.mock('../services/graphQLRequest', () => ({
   graphQLGetResellerReportUrl: vi.fn(),
   graphQLRegistration: vi.fn(),
   graphQLRestoreDevice: vi.fn(),
+  graphQLFetchSessions: (...a: any[]) => api.sessions(...a),
 }))
 vi.mock('../services/graphQL', () => ({
   graphQLBasicRequest: (...a: any[]) => api.basic(...a),
@@ -63,6 +64,9 @@ import products from './products'
 import partnerStats from './partnerStats'
 import applicationTypes from './applicationTypes'
 import organization from './organization'
+import search from './search'
+import sessions from './sessions'
+import { isReading } from './accountScope'
 
 const stub = (state: object = {}, effects: string[] = []) => ({
   state,
@@ -85,6 +89,8 @@ function makeStore() {
       partnerStats,
       applicationTypes,
       organization,
+      search,
+      sessions,
       auth: stub({ user: { id: 'ME', email: 'me@x' } }),
       user: stub({ id: 'ME' }),
       ui: stub({ columns: [], deviceTimeSeries: undefined, serviceTimeSeries: undefined, silent: undefined }),
@@ -95,7 +101,6 @@ function makeStore() {
         'clearByDevice',
         'fetch',
       ]),
-      search: stub({}, ['updateSearch']),
       logs: stub({}, ['reset']),
     } as any,
     plugins: [immerPlugin()],
@@ -118,6 +123,12 @@ function makeStore() {
 }
 
 const login = (account: object) => ({ data: { data: { login: { account } } } })
+const session = (id: string) => ({
+  id,
+  timestamp: 0,
+  endpoint: { platform: 1 },
+  target: { id: `${id}-service`, name: 's', device: { id: `${id}-device`, name: 'd' } },
+})
 
 // Each effect: how it is started for A, what graphql answers, and what of A's slice the answer is.
 type Row = {
@@ -128,6 +139,8 @@ type Row = {
   answered: unknown
   // B's slice after: as it was, unless the effect reads B too.
   bAfter?: unknown
+  // A's slice once A is forgotten: none, or an empty part of a list every account shares.
+  forgottenAs?: unknown
 }
 
 const rows: Row[] = [
@@ -249,6 +262,41 @@ const rows: Row[] = [
     answered: 'A read',
     bAfter: 'B read',
   },
+  {
+    name: 'search.fetch (the account looked at)',
+    start: d => d.search.fetch('x'),
+    answers: {
+      basic: login({
+        id: 'A',
+        devices: {
+          items: [{ id: 'd1', name: 'd1', platform: 1, owner: { email: 'e' }, services: [{ name: 's', id: 's1' }] }],
+        },
+        networks: [],
+      }),
+    },
+    slice: (s, id) => s.search.results[id]?.map((r: any) => r.serviceId),
+    answered: ['s1'],
+  },
+  {
+    name: 'sessions.fetch (every account at once)',
+    start: d => d.sessions.fetch(),
+    answers: {
+      sessions: {
+        data: {
+          data: {
+            login: {
+              _1: { sessions: [session('sA')] },
+              _2: { sessions: [session('sB')] },
+            },
+          },
+        },
+      },
+    },
+    slice: (s, id) => s.sessions.all.filter((x: any) => x.target.accountId === id).map((x: any) => x.id),
+    answered: ['sA'],
+    bAfter: ['sB'],
+    forgottenAs: [],
+  },
 ]
 
 const scenarios = {
@@ -275,6 +323,7 @@ beforeEach(() => {
     'organizations',
     'basic',
     'products',
+    'sessions',
   ])
     api[key] = later(key)
 })
@@ -303,6 +352,67 @@ describe.each(Object.entries(scenarios))('an answer for A, after A is %s', (scen
     const state = store.getState()
     expect(row.slice(state, 'B')).toEqual('bAfter' in row ? row.bAfter : bBefore)
     if (scenario === 'switched') expect(row.slice(state, 'A')).toEqual(row.answered)
-    else expect(row.slice(state, 'A')).toBeUndefined()
+    else expect(row.slice(state, 'A')).toEqual(row.forgottenAs)
+  })
+})
+
+/* Loading is each account's own: a read of A still out after a switch to B never shows B as loading, nor does its end
+   show B as done. */
+const loads = [
+  { name: 'files', key: 'files', start: (d: any, id: string) => d.files.fetch(id), reads: (s: any) => s.files.reading },
+  {
+    name: 'networks',
+    key: 'networks',
+    start: (d: any, id: string) => d.networks.fetch({ accountId: id }),
+    reads: (s: any) => s.networks.reading,
+  },
+  {
+    name: 'jobs',
+    key: 'jobs',
+    start: (d: any, id: string) => d.jobs.fetch({ accountId: id }),
+    reads: (s: any) => s.jobs.reading,
+  },
+  {
+    name: 'search',
+    key: 'basic',
+    start: (d: any, id: string) => {
+      d.accounts.set({ activeId: id })
+      return d.search.fetch('x')
+    },
+    reads: (s: any) => s.search.reading,
+  },
+]
+
+describe.each(loads)('$name loading, by account', ({ key, start, reads }) => {
+  it('says each account’s reads alone', async () => {
+    const store = makeStore()
+    const dispatch = store.dispatch as any
+    const a = start(dispatch, 'A')
+    const b = start(dispatch, 'B')
+    await new Promise(resolve => setTimeout(resolve, 0))
+    expect(isReading(reads(store.getState()), 'A')).toBe(true)
+    expect(isReading(reads(store.getState()), 'B')).toBe(true)
+    const [forA, forB] = pending.filter(request => request.key === key)
+    forA.resolve('ERROR')
+    await a
+    expect(isReading(reads(store.getState()), 'A')).toBe(false)
+    expect(isReading(reads(store.getState()), 'B')).toBe(true)
+    forB.resolve('ERROR')
+    await b
+    expect(isReading(reads(store.getState()), 'B')).toBe(false)
+  })
+})
+
+describe('accounts.forget', () => {
+  it('drops the account’s sessions and search results with the rest', async () => {
+    const store = makeStore()
+    const dispatch = store.dispatch as any
+    const held = (id: string, accountId: string) => ({ id, target: { id: 's', accountId, deviceId: 'd' } })
+    dispatch.sessions.set({ all: [held('sA', 'A'), held('sB', 'B')] })
+    dispatch.search.set({ results: { A: [{ serviceId: 'a' }], B: [{ serviceId: 'b' }] } })
+    await dispatch.accounts.forget(['A'])
+    const state = store.getState() as any
+    expect(state.sessions.all.map((s: any) => s.id)).toEqual(['sB'])
+    expect(Object.keys(state.search.results)).toEqual(['B'])
   })
 })

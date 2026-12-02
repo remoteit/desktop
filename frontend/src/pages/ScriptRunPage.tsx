@@ -11,6 +11,7 @@ import { jobRunsComplete } from '../helpers/jobHelper'
 import { ScriptRunForm } from '../components/ScriptRunForm'
 import { Container } from '../components/Container'
 import { selectActiveAccountId } from '../selectors/accounts'
+import { isReading } from '../models/accountScope'
 
 type Props = {
   isNew?: boolean
@@ -29,7 +30,7 @@ export const ScriptRunPage: React.FC<Props> = ({ isNew }) => {
   const scriptRunForms = useSelector((state: State) => state.ui.scriptRunForms)
   const devices = useSelector(getDevices)
   const allDevices = useSelector(getAllDevices)
-  const fetching = useSelector((state: State) => state.files.fetching)
+  const fetching = useSelector((state: State) => isReading(state.files.reading, accountId))
 
   const [running, setRunning] = useState(false)
   const [unauthorized, setUnauthorized] = useState<IDevice[]>()

@@ -11,12 +11,12 @@ import { getJobLogs, triggerBrowserDownload } from '../services/jobLogs'
 import { fetchJobTargets, parseJobDevice } from '../services/jobDevices'
 import { jobRunsComplete } from '../helpers/jobHelper'
 import { RootModel } from '.'
-import { accountReached } from './accountScope'
+import { AccountReads, accountReached, countRead, isReading, reading } from './accountScope'
 import i18n from '../i18n'
 
 type ScriptsState = {
-  initialized: boolean
-  fetching: boolean
+  /** Reads of each account's jobs out now (accountScope). */
+  reading: AccountReads
   size: number
   from: number
   total: number
@@ -26,8 +26,7 @@ type ScriptsState = {
 }
 
 const defaultState: ScriptsState = {
-  initialized: false,
-  fetching: true,
+  reading: {},
   size: 50,
   from: 0,
   total: 0,
@@ -48,61 +47,42 @@ export default createModel<RootModel>()({
       const from = args.from ?? 0
       const size = state.jobs.size || defaultState.size
       const read = ++listReads
-      dispatch.jobs.set({ fetching: true })
       const fileIds = fileID ? [fileID] : undefined
-      const result = await graphQLJobs({ accountId, fileIds, from, size })
-      const latest = read === listReads
-      if (result === 'ERROR') {
-        if (latest) dispatch.jobs.set({ fetching: false })
-        return
-      }
-      const total = result?.data?.data?.login?.account?.jobs?.total ?? 0
-      const jobs = await dispatch.jobs.parse(result)
-      console.log('LOADED JOBS', accountId, jobs)
-      const merge = from > 0 || !!fileID
-      if (merge) dispatch.jobs.appendJobs({ accountId, jobs })
-      else dispatch.jobs.setAccount({ accountId, jobs })
-      if (latest) dispatch.jobs.set({ fetching: false, initialized: true, total, from })
+      await reading(dispatch.jobs.countRead, accountId, async () => {
+        const result = await graphQLJobs({ accountId, fileIds, from, size })
+        if (result === 'ERROR') return
+        const total = result?.data?.data?.login?.account?.jobs?.total ?? 0
+        const jobs = await dispatch.jobs.parse(result)
+        console.log('LOADED JOBS', accountId, jobs)
+        const merge = from > 0 || !!fileID
+        if (merge) await dispatch.jobs.appendJobs({ accountId, jobs })
+        else await dispatch.jobs.setAccount({ accountId, jobs })
+        if (read === listReads) dispatch.jobs.set({ total, from })
+      })
     },
     async loadMore({ fileID, accountId }: { fileID?: string; accountId: string }, state) {
-      if (state.jobs.fetching) return
+      if (isReading(state.jobs.reading, accountId)) return
       const from = state.jobs.from ?? 0
       const size = state.jobs.size || defaultState.size
       await dispatch.jobs.fetch({ fileID, from: from + size, accountId })
     },
     async fetchSingle({ accountId, jobId }: { accountId: string; jobId: string }) {
-      dispatch.jobs.set({ fetching: true })
-
-      // // Find latest job by fileId if jobId is not valid
-      // if (jobId.length < VALID_JOB_ID_LENGTH) {
-      //   alert('Invalid job ID: ' + jobId)
-      //   jobId = selectJobs(state).find(j => j.file?.id === fileId)?.id || jobId
-      // }
-
-      const result = await graphQLJobs({ accountId, ids: [jobId] })
-      if (result === 'ERROR') {
-        dispatch.jobs.set({ fetching: false })
-        return
-      }
-      const jobs = await dispatch.jobs.parse(result)
-      console.log('LOADED JOB', accountId, jobs)
-      dispatch.jobs.setJobs({ accountId, jobs })
-      dispatch.jobs.set({ fetching: false })
+      await reading(dispatch.jobs.countRead, accountId, async () => {
+        const result = await graphQLJobs({ accountId, ids: [jobId] })
+        if (result === 'ERROR') return
+        const jobs = await dispatch.jobs.parse(result)
+        console.log('LOADED JOB', accountId, jobs)
+        await dispatch.jobs.setJobs({ accountId, jobs })
+      })
     },
     async fetchByFileIds({ accountId, fileIds }: { accountId: string; fileIds: string[] }) {
-      dispatch.jobs.set({ fetching: true })
-
-      const result = await graphQLJobs({ accountId, fileIds })
-      if (result === 'ERROR') {
-        dispatch.jobs.set({ fetching: false })
-        return
-      }
-
-      const jobs = await dispatch.jobs.parse(result)
-      console.log('LOADED FILE JOBS', accountId, jobs)
-
-      dispatch.jobs.appendJobs({ accountId, jobs })
-      dispatch.jobs.set({ fetching: false })
+      await reading(dispatch.jobs.countRead, accountId, async () => {
+        const result = await graphQLJobs({ accountId, fileIds })
+        if (result === 'ERROR') return
+        const jobs = await dispatch.jobs.parse(result)
+        console.log('LOADED FILE JOBS', accountId, jobs)
+        await dispatch.jobs.appendJobs({ accountId, jobs })
+      })
     },
     async fetchIfEmpty(accountId: string, state) {
       if (!state.jobs.all[accountId]) dispatch.jobs.fetch({ accountId })
@@ -254,6 +234,7 @@ export default createModel<RootModel>()({
     },
   }),
   reducers: {
+    countRead,
     putAccount(state, { jobs, accountId }: { jobs: IJob[]; accountId: string }) {
       state.all = { ...state.all, [accountId]: jobs }
       return state

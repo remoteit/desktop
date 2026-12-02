@@ -5,7 +5,7 @@ import { createModel } from '@rematch/core'
 import { graphQLFiles } from '../services/graphQLRequest'
 import { graphQLDeleteFile, graphQLModifyFile } from '../services/graphQLMutation'
 import { RootModel } from '.'
-import { accountReached } from './accountScope'
+import { AccountReads, accountReached, countRead, reading } from './accountScope'
 import { postFile } from '../services/post'
 import { get } from '../services/get'
 import { fetchFileSizes } from '../services/fileStorage'
@@ -13,8 +13,8 @@ import { directUpload, NOT_ENABLED, CANCELLED, UploadError, UploadProgress } fro
 import i18n from '../i18n'
 
 type FilesState = {
-  initialized: boolean
-  fetching: boolean
+  /** Reads of each account's files out now (accountScope). */
+  reading: AccountReads
   all: {
     [accountId: string]: IFile[]
   }
@@ -37,40 +37,34 @@ export const initialForm: IFileForm = {
 const uploads = new Set<AbortController>()
 
 const defaultState: FilesState = {
-  initialized: false,
-  fetching: true,
+  reading: {},
   all: {},
 }
 
 export default createModel<RootModel>()({
   state: { ...defaultState },
   effects: dispatch => ({
+    // The answer lands before the read is over, so its account never shows as read with nothing in it.
     async fetch(accountId: string) {
-      dispatch.files.set({ fetching: true })
-      const result = await graphQLFiles(accountId)
-      if (result === 'ERROR') {
-        dispatch.files.set({ fetching: false, initialized: true })
-        return
-      }
-      const files = await dispatch.files.parse(result)
-      console.log('LOADED FILES', accountId, files)
-      dispatch.files.setAccount({ accountId, files })
-      dispatch.files.set({ fetching: false, initialized: true })
-      dispatch.files.fetchSizes(accountId)
+      const read = await reading(dispatch.files.countRead, accountId, async () => {
+        const result = await graphQLFiles(accountId)
+        if (result === 'ERROR') return false
+        const files = await dispatch.files.parse(result)
+        console.log('LOADED FILES', accountId, files)
+        await dispatch.files.setAccount({ accountId, files })
+        return true
+      })
+      if (read) dispatch.files.fetchSizes(accountId)
     },
     async fetchSingle({ accountId, fileId }: { accountId: string; fileId: string }) {
-      dispatch.files.set({ fetching: true })
-      const result = await graphQLFiles(accountId, [fileId])
-      if (result === 'ERROR') {
-        dispatch.files.set({ fetching: false })
-        return
-      }
-      const files = await dispatch.files.parse(result)
-      if (files?.[0]) {
-        await dispatch.files.setFile({ accountId, file: files[0] })
-      }
-      dispatch.files.set({ fetching: false })
-      dispatch.files.fetchSizes(accountId)
+      const read = await reading(dispatch.files.countRead, accountId, async () => {
+        const result = await graphQLFiles(accountId, [fileId])
+        if (result === 'ERROR') return false
+        const files = await dispatch.files.parse(result)
+        if (files?.[0]) await dispatch.files.setFile({ accountId, file: files[0] })
+        return true
+      })
+      if (read) dispatch.files.fetchSizes(accountId)
     },
     // What each file stores, all its versions (services/fileStorage): read on its own and silently, so an API without
     // it lists files as before.
@@ -216,6 +210,7 @@ export default createModel<RootModel>()({
     },
   }),
   reducers: {
+    countRead,
     putAccount(state, { files, accountId }: { files: IFile[]; accountId: string }) {
       state.all = { ...state.all, [accountId]: files }
       return state

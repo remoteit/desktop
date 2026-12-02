@@ -8,6 +8,7 @@ import { isReverseProxy } from './applicationTypes'
 import { AxiosResponse } from 'axios'
 import { combinedName } from '@common/nameHelper'
 import { RootModel } from '.'
+import { accountReached } from './accountScope'
 
 type ISessionsState = ILookup<ISession[]> & {
   all: ISession[]
@@ -27,6 +28,12 @@ export default createModel<RootModel>()({
 
       const all = await dispatch.sessions.parse({ result, ids })
       console.log('SESSIONS', all)
+      await dispatch.sessions.setAll(all)
+    },
+    // Sessions as read: each kept while its account is reached (accountScope), so an answer read before an account was
+    // forgotten never puts its sessions back.
+    async setAll(read: ISession[], state) {
+      const all = read.filter(session => accountReached(state, session.target.accountId))
       dispatch.sessions.updatePublicConnections(all)
       dispatch.sessions.set({ all })
     },
@@ -129,6 +136,11 @@ export default createModel<RootModel>()({
     // Ended: out of every account's list. A session not held (already ended, or gone with a refresh) changes nothing.
     removeSession(state, sessionId: string) {
       state.all = state.all.filter(s => s.id !== sessionId)
+      return state
+    },
+    // Accounts forgotten (accounts.forget): their sessions go with what else was read of them.
+    forgetAccounts(state, accountIds: string[]) {
+      state.all = state.all.filter(s => !accountIds.includes(s.target.accountId))
       return state
     },
     reset(state: ISessionsState) {

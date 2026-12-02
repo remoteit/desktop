@@ -19,7 +19,7 @@ import {
 } from '../services/graphQLMutation'
 import { AxiosResponse } from 'axios'
 import { RootModel } from '.'
-import { accountReached } from './accountScope'
+import { AccountReads, accountReached, countRead, reading } from './accountScope'
 import i18n from '../i18n'
 
 export const DEFAULT_ID = 'local'
@@ -90,15 +90,14 @@ export type addConnectionProps = {
 }
 
 type INetworksAccountState = {
-  initialized: boolean
-  loading: boolean
+  /** Reads of each account's networks out now (accountScope). */
+  reading: AccountReads
   all: ILookup<INetwork[]>
   default: INetwork
 }
 
 const defaultAccountState: INetworksAccountState = {
-  initialized: false,
-  loading: false,
+  reading: {},
   default: defaultCloudNetwork,
   all: {},
 }
@@ -111,24 +110,19 @@ export default createModel<RootModel>()({
     },
 
     async fetch({ accountId, fetchAll }: { accountId: string; fetchAll?: boolean }) {
-      dispatch.networks.set({ loading: true })
-      const response = await graphQLPreloadNetworks(accountId)
+      await reading(dispatch.networks.countRead, accountId, async () => {
+        const response = await graphQLPreloadNetworks(accountId)
+        if (response === 'ERROR') return
 
-      if (response === 'ERROR') {
-        dispatch.networks.set({ loading: false, initialized: true })
-        return
-      }
-
-      const networks = await dispatch.networks.parse({ response, accountId })
-      await dispatch.networks.preloadNetworkDevices({
-        gqlNetworks: response?.data?.data?.login?.account?.networks,
-        fetchAll: !!fetchAll,
-        accountId,
+        const networks = await dispatch.networks.parse({ response, accountId })
+        await dispatch.networks.preloadNetworkDevices({
+          gqlNetworks: response?.data?.data?.login?.account?.networks,
+          fetchAll: !!fetchAll,
+          accountId,
+        })
+        await dispatch.networks.setNetworks({ networks, accountId })
+        console.log('LOADED NETWORKS', networks)
       })
-      await dispatch.networks.setNetworks({ networks, accountId })
-
-      console.log('LOADED NETWORKS', networks)
-      dispatch.networks.set({ loading: false, initialized: true })
     },
 
     async fetchAll(accountId: string) {
@@ -156,11 +150,7 @@ export default createModel<RootModel>()({
     },
 
     async fetchIfEmpty(accountId: string, state) {
-      if (!state.networks.all[accountId]) {
-        await dispatch.networks.set({ initialized: false })
-        await dispatch.networks.fetch({ accountId })
-        await dispatch.networks.set({ initialized: true })
-      }
+      if (!state.networks.all[accountId]) await dispatch.networks.fetch({ accountId })
     },
 
     async preloadNetworkDevices(props: { gqlNetworks?: any[]; accountId: string; fetchAll?: boolean }, state) {
@@ -342,6 +332,7 @@ export default createModel<RootModel>()({
     },
   }),
   reducers: {
+    countRead,
     putAccount(state: INetworksAccountState, { accountId, networks }: { accountId: string; networks: INetwork[] }) {
       state.all = { ...state.all, [accountId]: [...networks] }
       return state

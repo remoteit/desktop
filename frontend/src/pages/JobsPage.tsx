@@ -13,6 +13,7 @@ import { jobAttributes } from '../components/JobAttributes'
 import { JobList } from '../components/JobList'
 import { Notice } from '../components/Notice'
 import { Body } from '../components/Body'
+import { isReading } from '../models/accountScope'
 
 export const JobsPage: React.FC = () => {
   const { t } = useTranslation()
@@ -23,7 +24,7 @@ export const JobsPage: React.FC = () => {
   const jobs = useSelector((state: State) => selectJobs(state, undefined, fileID))
   const accountId = useSelector(selectActiveAccountId)
   const columnWidths = useSelector((state: State) => state.ui.columnWidths)
-  const fetching = useSelector((state: State) => state.ui.fetching || state.jobs.fetching)
+  const fetching = useSelector((state: State) => state.ui.fetching || isReading(state.jobs.reading, accountId))
 
   useEffect(() => {
     dispatch.jobs.fetch({ fileID, accountId })

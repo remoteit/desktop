@@ -7,6 +7,8 @@ import { selectPermissions } from '../selectors/organizations'
 import { State, Dispatch } from '../store'
 import { useSelector, useDispatch } from 'react-redux'
 import { selectDeviceModelAttributes } from '../selectors/devices'
+import { selectActiveAccountId } from '../selectors/accounts'
+import { isReading } from '../models/accountScope'
 import { LinearProgress } from '../components/LinearProgress'
 import { LoadingMessage } from '../components/LoadingMessage'
 import { GuideBubble } from '../components/GuideBubble'
@@ -22,7 +24,11 @@ export const NetworksPage: React.FC = () => {
   const { t } = useTranslation()
   const dispatch = useDispatch<Dispatch>()
   const all = [...useSelector(selectNetworks)].sort(byName)
-  const initialized = useSelector((state: State) => state.networks.initialized)
+  const accountId = useSelector(selectActiveAccountId)
+  // Loading until the account's networks are read, or its read has ended without them.
+  const initialized = useSelector(
+    (state: State) => !!state.networks.all[accountId] || !isReading(state.networks.reading, accountId)
+  )
   const permissions = useSelector(selectPermissions)
   const loading = useSelector(selectDeviceModelAttributes).fetching
   const networks = all.filter(n => !n.shared)

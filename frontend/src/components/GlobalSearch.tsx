@@ -13,6 +13,7 @@ import { TargetPlatform } from './TargetPlatform'
 import { useHistory } from 'react-router-dom'
 import { Icon } from './Icon'
 import { selectActiveAccountId } from '../selectors/accounts'
+import { isReading } from '../models/accountScope'
 
 type Props = { inputRef?: React.RefObject<HTMLInputElement>; onClose?: () => void }
 
@@ -24,17 +25,17 @@ const highlightSx = (theme: Theme) => ({
 
 export const GlobalSearch: React.FC<Props> = ({ inputRef, onClose }) => {
   const { t } = useTranslation()
-  const search = useSelector((state: State) => state.search.search)
   const userEmail = useSelector((state: State) => state.user.email)
-  const fetching = useSelector((state: State) => state.search.fetching)
   const queryDefault = useSelector(selectDeviceModelAttributes).query
   const enabledIds = useSelector((state: State) => state.connections.all)
     .filter(c => c.enabled)
     .map(c => c.id)
-  const data = sortSearch([...search])
   const history = useHistory()
   const dispatch = useDispatch<Dispatch>()
   const accountId = useSelector(selectActiveAccountId)
+  const search = useSelector((state: State) => state.search.results[accountId])
+  const fetching = useSelector((state: State) => isReading(state.search.reading, accountId))
+  const data = sortSearch([...(search || [])])
   const [query, setQuery] = useState<string>(queryDefault)
 
   const fetch = useMemo(

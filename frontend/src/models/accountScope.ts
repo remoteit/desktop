@@ -39,3 +39,31 @@ export function readFor(accountId: string): () => boolean {
   const at = forgets.get(accountId) || 0
   return () => (forgets.get(accountId) || 0) === at
 }
+
+/* Reads in flight, by account (files, networks, jobs, search): an account shows as loading only while a read of it is
+   out — a read of the account looked at before, still out after a switch, never says this one is loading, nor does its
+   end say this one is done. A count, as reads of one account overlap (a list and one item). */
+export type AccountReads = ILookup<number>
+
+/** Whether a read of this account is out. */
+export const isReading = (reads: AccountReads | undefined, accountId: string | undefined): boolean =>
+  !!accountId && (reads?.[accountId] || 0) > 0
+
+/** A model's reducer: one more read of an account out (+1), or one over (-1). */
+export function countRead<S extends { reading: AccountReads }>(state: S, { accountId, step }: ReadStep): S {
+  const count = (state.reading[accountId] || 0) + step
+  if (count > 0) state.reading[accountId] = count
+  else delete state.reading[accountId]
+  return state
+}
+export type ReadStep = { accountId: string; step: 1 | -1 }
+
+/** A read of an account, counted out while it is (countRead). */
+export async function reading<T>(count: (step: ReadStep) => unknown, accountId: string, read: () => Promise<T>) {
+  count({ accountId, step: 1 })
+  try {
+    return await read()
+  } finally {
+    count({ accountId, step: -1 })
+  }
+}

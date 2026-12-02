@@ -101,6 +101,7 @@ describe('accounts no longer reached', () => {
       jobs: { all: lookup(['GONE', 'ORG-A']) },
       organization: { accounts: lookup(['GONE']) },
       applicationTypes: { account: lookup(['GONE', 'ORG-A']) },
+      search: { results: lookup(['GONE', 'ORG-A']) },
     }
     const set = () => vi.fn()
     const dispatch: any = {
@@ -113,6 +114,8 @@ describe('accounts no longer reached', () => {
       products: { forgetAccounts: vi.fn() },
       partnerStats: { forgetAccounts: vi.fn() },
       applicationTypes: { set: set() },
+      search: { set: set() },
+      sessions: { forgetAccounts: vi.fn() },
     }
     await (accounts as any).effects(dispatch).forget(['GONE'], held)
     expect(dispatch.devices.forgetAccounts).toHaveBeenCalledWith(['GONE'])
@@ -122,6 +125,8 @@ describe('accounts no longer reached', () => {
     expect(dispatch.products.forgetAccounts).toHaveBeenCalledWith(['GONE'])
     expect(dispatch.partnerStats.forgetAccounts).toHaveBeenCalledWith(['GONE'])
     expect(dispatch.applicationTypes.set).toHaveBeenCalledWith({ account: { 'ORG-A': ['ORG-A'] } })
+    expect(dispatch.search.set).toHaveBeenCalledWith({ results: { 'ORG-A': ['ORG-A'] } })
+    expect(dispatch.sessions.forgetAccounts).toHaveBeenCalledWith(['GONE'])
   })
 })
 

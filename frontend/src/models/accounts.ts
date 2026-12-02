@@ -307,7 +307,7 @@ export default createModel<RootModel>()({
       }
     },
     /** Drop what was read of these accounts: their devices, networks, tags, files, jobs, products, partner stats,
-     *  application types and organization details. Nothing read for them after comes back (accountScope). */
+     *  application types, organization details, search results and sessions. Nothing read for them after comes back (accountScope). */
     async forget(accountIds: string[], state) {
       forgotten(accountIds)
       const without = <T>(lookup: ILookup<T>) =>
@@ -321,6 +321,8 @@ export default createModel<RootModel>()({
       dispatch.products.forgetAccounts(accountIds)
       dispatch.partnerStats.forgetAccounts(accountIds)
       dispatch.applicationTypes.set({ account: without(state.applicationTypes.account) })
+      dispatch.search.set({ results: without(state.search.results) })
+      dispatch.sessions.forgetAccounts(accountIds)
     },
     /** Take a device out of these accounts' lists alone (a share with them ended). Answers whether another account
      *  here still lists it — its owner's, another it is shared with — so its connections and networks stay. */
