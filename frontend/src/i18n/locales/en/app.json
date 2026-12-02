@@ -3173,7 +3173,6 @@
     "identityAccepts": "Linked. Accepts sign-ins from {{orgs}}",
     "identityLinked": "Linked to your domain and identity provider",
     "identityNone": "Not linked: link your verified domain and identity provider to use SSO",
-    "identityPending": "Waiting for your company’s admin to approve it in Permitteer",
     "level": "Needs",
     "levelMfa": "MFA",
     "levelPasskey": "Passkey",

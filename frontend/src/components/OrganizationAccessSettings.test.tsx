@@ -97,6 +97,18 @@ describe('OrganizationAccessSettings', () => {
     expect(api.readOrganizationAccess).toHaveBeenCalledTimes(2)
   })
 
+  it('a link the sign-in service refuses says why, in its words; an ended link can be made again', async () => {
+    api.readOrganizationAccess.mockResolvedValue({ ...ACCESS, identityLink: { status: 'ended' } })
+    api.linkIdentity.mockResolvedValueOnce(
+      'Not an organization admin: only an admin of Acme Corp links it: ask an admin of Acme Corp to link it, or to make you an admin'
+    )
+    await render()
+    expect(text()).not.toContain('Waiting for')
+    await act(async () => button('Link')!.click())
+    expect(api.linkIdentity).toHaveBeenCalledWith('ACME')
+    expect(text()).toContain('ask an admin of Acme Corp to link it, or to make you an admin')
+  })
+
   const choose = (value: string) =>
     act(async () => {
       rule().value = value

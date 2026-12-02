@@ -246,15 +246,15 @@ export const OrganizationAccessSettings: React.FC = () => {
                     orgs: access.acceptedIdentityOrgs.map(o => o.name).join(', '),
                   })
                 : t('organizationAccess.identityLinked', 'Linked to your domain and identity provider')
-              : access.identityLink?.status === 'pending'
-              ? t('organizationAccess.identityPending', 'Waiting for your company’s admin to approve it in Permitteer')
               : t(
                   'organizationAccess.identityNone',
                   'Not linked: link your verified domain and identity provider to use SSO'
                 )
           }
         />
-        {!access.identityLink && (
+        {/* Not linked (never, or a link that ended): Link. Only an admin of the company's organization on the sign-in
+            service can make it, and anybody else is told so — said where any refusal is (run). */}
+        {!linked && (
           <ListItemSecondaryAction>
             <Button
               size="small"
