@@ -88,6 +88,16 @@ export const AppAddDialog: React.FC = () => {
 
   const close = () => history.push(`/apps/${appID}`)
 
+  // Another account: what was read and chosen of the one before goes — never added to under this one.
+  useEffect(() => {
+    setApp(undefined)
+    setDevices(undefined)
+    setTicked([])
+    setTagged([])
+    setTagCount(undefined)
+    setProductId('')
+  }, [account])
+
   useEffect(() => {
     let current = true
     graphQLCatalogApp(appID, { accountId: account, releases: 100 }).then(

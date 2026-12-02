@@ -162,6 +162,24 @@ describe('Add, to devices', () => {
     expect(push).toHaveBeenCalledWith('/apps/acme.backup')
   })
 
+  it('another account: the devices ticked under the one before are not added there, even with its list unread', async () => {
+    await render()
+    await tick('D1')
+    await tick('D2')
+    expect(submit().textContent).toBe('Add to 2 devices')
+    targets.mockResolvedValueOnce('ERROR')
+    state.value = { ...state.value, active: 'ORG' }
+    try {
+      await act(async () => root.render(<AppAddDialog />))
+      await act(async () => {})
+      expect(targets).toHaveBeenLastCalledWith('acme.backup', { accountId: 'ORG', name: '' })
+      expect(submit().disabled).toBe(true)
+      expect(submit().textContent).not.toContain('2 devices')
+    } finally {
+      state.value = { ...state.value, active: 'U1' }
+    }
+  })
+
   it('the channel and a pinned version go with it', async () => {
     await render()
     await tick('D1')
