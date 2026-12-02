@@ -9,6 +9,7 @@ import {
   LIST_ITEM_PADDING_Y,
   LIST_ITEM_MARGIN_Y,
   LIST_ITEM_ICON_WIDTH,
+  noDrag,
 } from './'
 import { createTheme, Theme, ThemeOptions, PaletteOptions, ComponentsOverrides } from '@mui/material/styles'
 import { ArrowIcon } from '../components/ArrowIcon'
@@ -222,7 +223,7 @@ export const jssTheme = (isDark: boolean): ThemeOptions => {
         styleOverrides: {
           root: {
             borderRadius: radius.sm,
-            WebkitAppRegion: 'no-drag',
+            ...noDrag,
             '& .MuiTouchRipple-root': { color: palette.primary.main },
           },
         },

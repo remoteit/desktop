@@ -22,6 +22,7 @@ import { SidebarMenuButton } from '../../buttons/SidebarMenuButton'
 import { Title } from '../Title'
 import { PageTitle } from '../PageTitle'
 import { useNavSections, useSectionList } from '../../hooks/useNavSections'
+import { useInsetTitleBar } from '../../hooks/useInsetTitleBar'
 import { Box } from '@mui/material'
 
 type Props = {
@@ -35,7 +36,7 @@ export const Header: React.FC<Props> = ({ panels = 1, top }) => {
   const permissions = useSelector(selectPermissions)
   const chat = useChatToggle()
   const layout = useSelector((state: State) => state.ui.layout)
-  const overlapHeader = layout.hideSidebar && browser.isElectron && browser.isMac
+  const overlapHeader = useInsetTitleBar() && layout.hideSidebar
 
   const navigateUp = useNavigationUp(panels)
   const [showSearch, setShowSearch] = useState<boolean>(false)

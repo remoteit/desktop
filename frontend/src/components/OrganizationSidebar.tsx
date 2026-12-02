@@ -1,5 +1,5 @@
 import React from 'react'
-import browser from '../services/browser'
+import { useInsetTitleBar } from '../hooks/useInsetTitleBar'
 import { Box } from '@mui/material'
 import { ORGANIZATION_BAR_WIDTH } from '../constants'
 import { OrganizationSelect } from './OrganizationSelect'
@@ -8,7 +8,7 @@ import { spacing } from '../styling'
 type Props = { hide?: boolean; insets: ILayout['insets']; children?: React.ReactNode }
 
 export const OrganizationSidebar: React.FC<Props> = ({ hide, insets, children }) => {
-  const addSpace = browser.isMac && browser.isElectron
+  const addSpace = useInsetTitleBar()
 
   return hide ? (
     <>{children}</>

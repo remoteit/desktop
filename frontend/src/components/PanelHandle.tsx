@@ -1,6 +1,6 @@
 import React from 'react'
 import { Box, Theme } from '@mui/material'
-import { radius } from '../styling'
+import { radius, noDrag } from '../styling'
 
 /* The app's drag divider: a hairline that thickens and takes the primary
    color on hover or while grabbed — every resizable edge, content panels and
@@ -11,7 +11,7 @@ const handleSx = (theme: Theme) => ({
   height: '100%',
   marginLeft: '-5px',
   padding: `0 ${theme.spacing(0.375)}`,
-  WebkitAppRegion: 'no-drag' as const,
+  ...noDrag,
   '&:hover': {
     cursor: 'col-resize',
   },

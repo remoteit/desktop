@@ -14,7 +14,7 @@ export const Drawer: React.FC<{ menu: string; children?: React.ReactNode }> = ({
   const width = open ? WIDTH : 0
 
   useEffect(() => {
-    if (!browser.isElectron) return
+    if (!browser.hasInsetTitleBar) return
 
     const body = document.body
     if (open) body.classList.add('body-no-drag')
