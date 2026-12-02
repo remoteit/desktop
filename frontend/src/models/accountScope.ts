@@ -45,11 +45,15 @@ export function readFor(accountId: string): () => boolean {
    end say this one is done. A count, as reads of one account overlap (a list and one item). */
 export type AccountReads = ILookup<number>
 
-/** A model's state as stored, or as it loads from storage: without reads in flight. They are of this run alone — one
- *  kept when the app closed mid-read would never be counted over, and its account would show as reading for good
- *  (jobs.loadMore refusing). Any persisted model with a `reading` count goes through it (store.ts). */
+/** The persisted models that count reads in flight (store.ts's readsTransform). */
+export const READ_COUNTED_MODELS = ['files', 'jobs', 'networks'] as const
+
+/** A read-counting model's state as stored, or as it loads from storage: with no reads in flight. They are of this run
+ *  alone — one kept when the app closed mid-read would never be counted over, and its account would show as reading for
+ *  good (jobs.loadMore refusing). Always an empty count, also for state a build without the count stored: countRead
+ *  needs one to count into. */
 export function withoutReads<T>(state: T): T {
-  if (!state || typeof state !== 'object' || !('reading' in state)) return state
+  if (!state || typeof state !== 'object') return state
   return { ...state, reading: {} }
 }
 

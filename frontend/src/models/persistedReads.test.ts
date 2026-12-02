@@ -9,13 +9,13 @@ vi.mock('../services/browser', () => ({ default: {}, getLocalStorage: vi.fn(), s
 import { readsTransform } from '../store'
 import { models } from './index'
 import { PERSISTED_MODELS } from './persistedModels'
-import { withoutReads } from './accountScope'
+import { READ_COUNTED_MODELS, countRead } from './accountScope'
 
 const counted = PERSISTED_MODELS.filter(name => 'reading' in ((models as any)[name].state || {}))
 
 describe('reads in flight across a reload', () => {
   it('the persisted models that count reads are the ones expected', () => {
-    expect([...counted].sort()).toEqual(['files', 'jobs', 'networks'])
+    expect([...counted].sort()).toEqual([...READ_COUNTED_MODELS].sort())
   })
 
   it.each(counted)('%s: a count is neither stored nor restored, and the rest is kept', name => {
@@ -29,9 +29,13 @@ describe('reads in flight across a reload', () => {
     expect(restored.marker).toBe('kept')
   })
 
-  it('a slice with no reads is passed through as it is', () => {
-    const user = { id: 'ME' }
-    expect(withoutReads(user)).toBe(user)
-    expect(withoutReads(undefined)).toBeUndefined()
+  it.each(counted)('%s: a slice an older build stored, with no count, loads with an empty one to count into', name => {
+    const { reading, ...older } = { ...(models as any)[name].state, marker: 'kept' }
+    const restored = (readsTransform as any).out(older, name, {})
+    expect(restored.reading).toEqual({})
+    expect(restored.marker).toBe('kept')
+    expect(() => countRead(restored, { accountId: 'A', step: 1 })).not.toThrow()
+    expect(restored.reading).toEqual({ A: 1 })
   })
+
 })

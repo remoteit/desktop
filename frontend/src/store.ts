@@ -11,7 +11,7 @@ import DateTransform from './helpers/DateTransform'
 import { PERSISTED_MODELS } from './models/persistedModels'
 import { ROW_KEYED_MODELS, withoutSecondaryRows } from './helpers/secondaryRows'
 import immerPlugin from '@rematch/immer'
-import { withoutReads } from './models/accountScope'
+import { READ_COUNTED_MODELS, withoutReads } from './models/accountScope'
 import localForage from 'localforage'
 
 const loggerConfig: ReduxLoggerOptions = {
@@ -57,7 +57,7 @@ const secondaryRowsTransform = createTransform(
 export const readsTransform = createTransform(
   (inbound: unknown) => withoutReads(inbound),
   (outbound: unknown) => withoutReads(outbound),
-  { whitelist: [...PERSISTED_MODELS] }
+  { whitelist: [...READ_COUNTED_MODELS] }
 )
 
 export const persistsState = !isChatPopout && !oidcIsSupportTab()
