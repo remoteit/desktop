@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { fetchJobDevice, fetchJobDevices, JOB_DEVICE_PAGE } from '../services/jobDevices'
 import { jobRunCounts, jobRunTotal } from '../helpers/jobHelper'
+import { useAccountLocked } from './useAccountLocked'
 
 // What says a job changed: its status, its time, and its runs counted (each run's own status is not held).
 export const jobChangeKey = (job?: IJob) =>
@@ -24,6 +25,7 @@ export function useJobDevices(accountId: string, job: IJob | undefined, jobDevic
   const timer = useRef<ReturnType<typeof setTimeout>>()
   const jobId = job?.id
   const key = jobChangeKey(job)
+  const locked = useAccountLocked(accountId)
 
   useEffect(() => {
     setLoaded(undefined)
@@ -47,7 +49,7 @@ export function useJobDevices(accountId: string, job: IJob | undefined, jobDevic
     if (wait <= 0) void load()
     else timer.current = setTimeout(load, wait)
     return () => timer.current && clearTimeout(timer.current)
-  }, [key, accountId])
+  }, [key, accountId, locked])
 
   // The next page, after those held. Whichever read is asked last wins (request); a re-read reads this page too.
   const loadMore = useCallback(async () => {

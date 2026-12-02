@@ -11,6 +11,7 @@ import {
 import { useDeviceSessions } from '../hooks/useDeviceSessions'
 import { ListItemSetting } from './ListItemSetting'
 import { SelectSetting } from './SelectSetting'
+import { useAccountLocked } from '../hooks/useAccountLocked'
 
 /* An account's device-agent updates: automatic unless turned off, and the channel its devices follow. On the
    account's own settings (Profile) and an organization's (Settings). Hidden without the device-sessions flag, and
@@ -20,6 +21,7 @@ export const DaemonSettingsList: React.FC<{ accountId?: string }> = ({ accountId
   const enabled = useDeviceSessions()
   const [settings, setSettings] = useState<DaemonSettings>()
   const [saving, setSaving] = useState(false)
+  const locked = useAccountLocked(accountId)
 
   useEffect(() => {
     if (!enabled) return
@@ -30,7 +32,7 @@ export const DaemonSettingsList: React.FC<{ accountId?: string }> = ({ accountId
     return () => {
       current = false
     }
-  }, [enabled, accountId])
+  }, [enabled, accountId, locked])
 
   if (!enabled || !settings) return null
 

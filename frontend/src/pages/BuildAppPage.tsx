@@ -11,6 +11,7 @@ import { Notice } from '../components/Notice'
 import { Title } from '../components/Title'
 import { AppPublisher, AppPublishing, graphQLAppPublisher } from '../services/graphQLAppPublishers'
 import { starterArchive } from '../helpers/appStarter'
+import { useAccountLocked } from '../hooks/useAccountLocked'
 
 /* Build it yourself (/apps/build; presence-server docs/device-apps-new-app.md): the same publishing from a terminal,
    a script or CI, with remoteit-app (remoteit/apps tools/) — the steps, the key file the Publisher page made (the
@@ -29,6 +30,7 @@ export const BuildAppPage: React.FC = () => {
   const accountId = useSelector((state: State) => selectActiveAccountId(state))
   const userId = useSelector((state: State) => state.user.id)
   const account = accountId && accountId !== userId ? accountId : undefined
+  const locked = useAccountLocked(account)
   const [read, setRead] = useState<{ publisher: AppPublisher | null; publishing: AppPublishing } | null>()
 
   // Read afresh for each account: switching organizations here must not leave the last one's publisher to name the
@@ -40,7 +42,7 @@ export const BuildAppPage: React.FC = () => {
     return () => {
       current = false
     }
-  }, [account])
+  }, [account, locked])
 
   // The publisher the starter and the steps are named for: none until it is read, and then the account's or none.
   const id = read?.publisher?.id

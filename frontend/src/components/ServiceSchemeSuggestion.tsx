@@ -6,6 +6,7 @@ import { Dispatch } from '../store'
 import { useDeviceSessions } from '../hooks/useDeviceSessions'
 import { DetectedScheme, graphQLDetectedSchemes, HTTP_TYPE, HTTPS_TYPE } from '../services/graphQLDetectedScheme'
 import { Notice } from './Notice'
+import { useAccountLocked } from '../hooks/useAccountLocked'
 
 export { HTTP_TYPE, HTTPS_TYPE }
 
@@ -33,6 +34,7 @@ export const ServiceSchemeSuggestion: React.FC<{ device?: IDevice; service?: ISe
   const [detected, setDetected] = useState<DetectedScheme | null>(null)
   const [busy, setBusy] = useState(false)
   const editable = !!device?.configurable && !!device?.permissions.includes('MANAGE')
+  const locked = useAccountLocked(device?.accountId)
 
   useEffect(() => {
     setDetected(null)
@@ -44,7 +46,7 @@ export const ServiceSchemeSuggestion: React.FC<{ device?: IDevice; service?: ISe
     return () => {
       current = false
     }
-  }, [deviceSessions, editable, device?.id, service?.id, service?.typeID, service?.port])
+  }, [deviceSessions, editable, device?.id, service?.id, service?.typeID, service?.port, locked])
 
   const suggestion = service && schemeSuggestion(detected, service)
   if (!device || !service || !suggestion) return null

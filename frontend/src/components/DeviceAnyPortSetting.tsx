@@ -9,6 +9,7 @@ import { settingLocked } from '../services/graphQLDeviceSettings'
 import { InlineTextFieldSetting } from './InlineTextFieldSetting'
 import { ListItemSetting } from './ListItemSetting'
 import { settingNote } from './DeviceSettingRow'
+import { useAccountLocked } from '../hooks/useAccountLocked'
 
 type Ports = { tcp: string | null; udp: string | null }
 
@@ -24,6 +25,7 @@ export const DeviceAnyPortSetting: React.FC = () => {
   const [ports, setPorts] = useState<Ports | null | undefined>()
   const { setting, set } = useDeviceSettings(device?.id)
   const anyPort = setting('any_port')
+  const locked = useAccountLocked(device?.accountId)
 
   useEffect(() => {
     if (!enabled || !device?.id) return
@@ -34,7 +36,7 @@ export const DeviceAnyPortSetting: React.FC = () => {
     return () => {
       current = false
     }
-  }, [enabled, device?.id])
+  }, [enabled, device?.id, locked])
 
   if (!enabled || !device || (!anyPort && ports === undefined)) return null
 

@@ -41,6 +41,7 @@ import {
 } from '../helpers/appsHelper'
 import { opensTerminal } from '../helpers/sshHelper'
 import { LIST_ITEM_ICON_WIDTH, spacing } from '../styling'
+import { useAccountLocked } from '../hooks/useAccountLocked'
 
 type Move = { channel?: string; version?: string } // a channel ("" its account's) or a pin ("" none)
 
@@ -93,6 +94,7 @@ export const DeviceAppPage: React.FC = () => {
   const { flip, reconsent, consent } = useAppSwitch(deviceApps, failed, undefined, device?.accountId)
 
   const accountId = device?.accountId
+  const locked = useAccountLocked(accountId)
   useEffect(() => {
     let current = true
     setCatalog(undefined)
@@ -102,7 +104,7 @@ export const DeviceAppPage: React.FC = () => {
     return () => {
       current = false
     }
-  }, [appID, accountId])
+  }, [appID, accountId, locked])
 
   if (!device || apps === undefined) return <LoadingMessage />
   const app = apps?.find(a => a.id === appID)
@@ -358,7 +360,10 @@ export const DeviceAppPage: React.FC = () => {
                         name: service?.name ?? served.name,
                         port: list[0],
                       })
-                    : t('apps.serviceLine', '{{name}} · port {{port}}', { name: service?.name ?? served.name, port: list[0] })}
+                    : t('apps.serviceLine', '{{name}} · port {{port}}', {
+                        name: service?.name ?? served.name,
+                        port: list[0],
+                      })}
                 </Typography>
                 {/* A connection reaches its first port, the launch port; the rest by name on the device subnet
                     (graphql-api docs/MULTI-PORT-SERVICES.md, "Clients: address mode only"). */}
@@ -367,9 +372,13 @@ export const DeviceAppPage: React.FC = () => {
                     {t('multiPort.firstPortOnly', 'This connection reaches port {{port}} only.', {
                       port: firstPortOf(list[0]),
                     })}{' '}
-                    {t('multiPort.subnetReachesAll', 'All its ports, {{ports}}, are reached by name on the device subnet.', {
-                      ports: formatPorts(list),
-                    })}
+                    {t(
+                      'multiPort.subnetReachesAll',
+                      'All its ports, {{ports}}, are reached by name on the device subnet.',
+                      {
+                        ports: formatPorts(list),
+                      }
+                    )}
                   </Typography>
                 )}
                 {index === 0 && app.hostKey && (
@@ -387,7 +396,13 @@ export const DeviceAppPage: React.FC = () => {
                   const setting = app.settings.find(s => s.name === name)
                   if (!setting) return null
                   return (
-                    <List key={name} dense disablePadding data-app-port-setting={name} sx={{ marginLeft: `-${spacing.sm}px` }}>
+                    <List
+                      key={name}
+                      dense
+                      disablePadding
+                      data-app-port-setting={name}
+                      sx={{ marginLeft: `-${spacing.sm}px` }}
+                    >
                       <DeviceAppSetting
                         setting={setting}
                         label={port.label}
@@ -445,12 +460,7 @@ export const DeviceAppPage: React.FC = () => {
         )}
         {!!settings.length && !gone && (
           <Row label={t('apps.settings', 'Settings')} data="settings" top>
-            <List
-              dense
-              disablePadding
-              data-app-settings={app.id}
-              sx={{ flexGrow: 1, marginLeft: `-${spacing.sm}px` }}
-            >
+            <List dense disablePadding data-app-settings={app.id} sx={{ flexGrow: 1, marginLeft: `-${spacing.sm}px` }}>
               {settings.map(setting => (
                 <DeviceAppSetting
                   key={setting.name}
@@ -527,7 +537,10 @@ export const DeviceAppPage: React.FC = () => {
           </Box>
           {!canRun && (
             <Typography variant="caption" color="textSecondary" component="p" sx={{ marginTop: 1 }} data-app-scripting>
-              {t('apps.needsScripting', 'Enabling, updating, the channel and the pin run code on this device: they need Scripting there.')}
+              {t(
+                'apps.needsScripting',
+                'Enabling, updating, the channel and the pin run code on this device: they need Scripting there.'
+              )}
             </Typography>
           )}
         </Gutters>
@@ -578,9 +591,13 @@ export const DeviceAppPage: React.FC = () => {
 /* The settings that are a service's ports, each with the words it is edited under there: a service of one port's
    (portSetting), the port people connect to; a listener's, where it listens — a multi-port service's ports are its
    listeners' own, so each is named by its listener. */
-function portSettingsOf(t: TFunction, service: DeviceAppService): [string, { service: DeviceAppService; label: string }][] {
+function portSettingsOf(
+  t: TFunction,
+  service: DeviceAppService
+): [string, { service: DeviceAppService; label: string }][] {
   const out: [string, { service: DeviceAppService; label: string }][] = []
-  if (service.portSetting) out.push([service.portSetting, { service, label: t('apps.servicePort', 'Port people connect to') }])
+  if (service.portSetting)
+    out.push([service.portSetting, { service, label: t('apps.servicePort', 'Port people connect to') }])
   for (const listener of service.listeners) {
     if (!listener.portSetting || out.some(([name]) => name === listener.portSetting)) continue
     const label = listener.name

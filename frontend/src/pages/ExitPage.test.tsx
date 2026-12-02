@@ -1,6 +1,11 @@
 import React, { act } from 'react'
 import { createRoot, Root } from 'react-dom/client'
 import { describe, it, expect, vi, beforeEach } from 'vitest'
+// No store here: no account is locked (hooks/useAccountLocked).
+vi.mock('react-redux', async importOriginal => ({
+  ...(await importOriginal<typeof import('react-redux')>()),
+  useSelector: (select: any) => select({}),
+}))
 import type { Exit } from '../services/graphQLExits'
 import type { ExitDevice } from '../services/graphQLDeviceRuns'
 
@@ -1064,4 +1069,3 @@ describe('one of remote.it’s exits with no provider said', () => {
     expect(find('[data-header]').textContent).not.toContain('·')
   })
 })
-

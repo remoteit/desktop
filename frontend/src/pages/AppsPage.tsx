@@ -14,6 +14,7 @@ import { Notice } from '../components/Notice'
 import { Title } from '../components/Title'
 import { Icon } from '../components/Icon'
 import { platformsLine } from '../helpers/appsHelper'
+import { useAccountLocked } from '../hooks/useAccountLocked'
 
 /* Apps (presence-server docs/device-apps-design.md, "The Apps pages", /apps): the account's catalogue — every app it may
    use (graphql's appCatalog: remote.it's, its own publisher's) —, one row an app: its name, its publisher with
@@ -28,6 +29,7 @@ export const AppsPage: React.FC = () => {
   const account = accountId && accountId !== userId ? accountId : undefined
   const [apps, setApps] = useState<CatalogRead<CatalogApp[]>>()
   const [search, setSearch] = useState('')
+  const locked = useAccountLocked(account)
 
   useEffect(() => {
     let current = true
@@ -36,7 +38,7 @@ export const AppsPage: React.FC = () => {
     return () => {
       current = false
     }
-  }, [account])
+  }, [account, locked])
 
   const words = search.trim().toLowerCase()
   const shown = Array.isArray(apps)
@@ -91,7 +93,9 @@ export const AppsPage: React.FC = () => {
       ) : !shown.length ? (
         <Gutters>
           <Typography variant="body2" color="textSecondary" data-apps-empty>
-            {apps.length ? t('apps.noMatch', 'No app matches.') : t('apps.none', 'No app is offered to this account yet.')}
+            {apps.length
+              ? t('apps.noMatch', 'No app matches.')
+              : t('apps.none', 'No app is offered to this account yet.')}
           </Typography>
         </Gutters>
       ) : (
@@ -114,7 +118,11 @@ export const AppsPage: React.FC = () => {
                 platforms={app.version ? platformsLine(t, app.platforms) : t('apps.noRelease', 'No release here yet')}
                 aside={
                   devices
-                    ? t('apps.deviceCount', { count: devices, defaultValue_one: '{{count}} device', defaultValue_other: '{{count}} devices' })
+                    ? t('apps.deviceCount', {
+                        count: devices,
+                        defaultValue_one: '{{count}} device',
+                        defaultValue_other: '{{count}} devices',
+                      })
                     : '—'
                 }
                 onOpen={() => history.push(`/apps/${app.id}`)}

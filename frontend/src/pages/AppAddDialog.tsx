@@ -34,6 +34,7 @@ import { LoadingMessage } from '../components/LoadingMessage'
 import { Notice } from '../components/Notice'
 import { AppCapabilities } from '../components/AppRootConsent'
 import { addAsks, adminControlLine, allowLine, asksConsent, channelName } from '../helpers/appsHelper'
+import { useAccountLocked } from '../hooks/useAccountLocked'
 
 type Target = 'devices' | 'tag' | 'product'
 
@@ -87,6 +88,7 @@ export const AppAddDialog: React.FC = () => {
   const [productDone, setProductDone] = useState<string>()
 
   const close = () => history.push(`/apps/${appID}`)
+  const locked = useAccountLocked(account)
 
   // Another account: what was read and chosen of the one before goes — never added to under this one.
   useEffect(() => {
@@ -108,20 +110,21 @@ export const AppAddDialog: React.FC = () => {
     return () => {
       current = false
     }
-  }, [appID, account])
+  }, [appID, account, locked])
 
   useEffect(() => {
     if (target !== 'devices') return
     let current = true
     const timer = setTimeout(
-      () => graphQLAppTargets(appID, { accountId: account, name: search }).then(answer => current && setDevices(answer)),
+      () =>
+        graphQLAppTargets(appID, { accountId: account, name: search }).then(answer => current && setDevices(answer)),
       search ? 300 : 0
     )
     return () => {
       current = false
       clearTimeout(timer)
     }
-  }, [appID, account, search, target])
+  }, [appID, account, search, target, locked])
 
   useEffect(() => {
     setTagCount(undefined)
@@ -133,7 +136,7 @@ export const AppAddDialog: React.FC = () => {
     return () => {
       current = false
     }
-  }, [target, tagged.join(','), operator, accountId])
+  }, [target, tagged.join(','), operator, accountId, locked])
 
   const ready = app && app !== 'ERROR' ? app : undefined
   const standing = ready?.releases.filter(r => !r.withdrawn) ?? []
@@ -211,9 +214,24 @@ export const AppAddDialog: React.FC = () => {
               {t('apps.to', 'To')}
             </Typography>
             <RadioGroup row value={target} onChange={e => setTarget(e.target.value as Target)}>
-              <FormControlLabel value="devices" control={<Radio size="small" />} label={t('apps.toDevices', 'Devices')} data-app-add-to="devices" />
-              <FormControlLabel value="tag" control={<Radio size="small" />} label={t('apps.toTag', 'A tag')} data-app-add-to="tag" />
-              <FormControlLabel value="product" control={<Radio size="small" />} label={t('apps.toProduct', 'A product')} data-app-add-to="product" />
+              <FormControlLabel
+                value="devices"
+                control={<Radio size="small" />}
+                label={t('apps.toDevices', 'Devices')}
+                data-app-add-to="devices"
+              />
+              <FormControlLabel
+                value="tag"
+                control={<Radio size="small" />}
+                label={t('apps.toTag', 'A tag')}
+                data-app-add-to="tag"
+              />
+              <FormControlLabel
+                value="product"
+                control={<Radio size="small" />}
+                label={t('apps.toProduct', 'A product')}
+                data-app-add-to="product"
+              />
             </RadioGroup>
 
             {target === 'devices' && (
@@ -255,7 +273,10 @@ export const AppAddDialog: React.FC = () => {
                               (device.has === 'disabled'
                                 ? t('apps.disabledThere', 'Disabled there: adding enables it')
                                 : device.offer?.needsNewer
-                                ? t('apps.needsNewerTick', 'Needs a newer remote.it: it runs once remote.it is upgraded')
+                                ? t(
+                                    'apps.needsNewerTick',
+                                    'Needs a newer remote.it: it runs once remote.it is upgraded'
+                                  )
                                 : undefined)
                             }
                             secondaryTypographyProps={{ color: why ? 'textSecondary' : 'warning.main' }}
@@ -276,7 +297,9 @@ export const AppAddDialog: React.FC = () => {
                   variant="standard"
                   label={t('apps.tags', 'Tags')}
                   value={tagged}
-                  onChange={e => setTagged([...(e.target as unknown as HTMLSelectElement).selectedOptions].map(o => o.value))}
+                  onChange={e =>
+                    setTagged([...(e.target as unknown as HTMLSelectElement).selectedOptions].map(o => o.value))
+                  }
                   SelectProps={{ native: true, multiple: true }}
                   inputProps={{ 'data-app-add-tag-select': true }}
                   sx={{ minWidth: 200 }}
@@ -301,11 +324,18 @@ export const AppAddDialog: React.FC = () => {
                 </TextField>
                 {tagCount !== undefined && (
                   <Typography variant="body2" color="textSecondary" data-app-add-tag-count>
-                    {t('apps.devicesNow', { count: tagCount, defaultValue_one: '{{count}} device now', defaultValue_other: '{{count}} devices now' })}
+                    {t('apps.devicesNow', {
+                      count: tagCount,
+                      defaultValue_one: '{{count}} device now',
+                      defaultValue_other: '{{count}} devices now',
+                    })}
                   </Typography>
                 )}
                 <Typography variant="caption" color="textSecondary" component="p" sx={{ width: '100%' }}>
-                  {t('apps.tagOnce', 'The tag is read once, now: a device tagged later gets nothing. A product gives it to its devices now and later.')}
+                  {t(
+                    'apps.tagOnce',
+                    'The tag is read once, now: a device tagged later gets nothing. A product gives it to its devices now and later.'
+                  )}
                 </Typography>
               </Box>
             )}
@@ -393,8 +423,14 @@ export const AppAddDialog: React.FC = () => {
                   {root && (
                     <Typography variant="body2">
                       {target === 'product'
-                        ? t('apps.rootProduct', '{{app}} runs as root: full control of every device in this product, now and later.', { app: ready.name })
-                        : t('apps.rootDevices', '{{app}} runs as root: full control of each device.', { app: ready.name })}
+                        ? t(
+                            'apps.rootProduct',
+                            '{{app}} runs as root: full control of every device in this product, now and later.',
+                            { app: ready.name }
+                          )
+                        : t('apps.rootDevices', '{{app}} runs as root: full control of each device.', {
+                            app: ready.name,
+                          })}
                     </Typography>
                   )}
                   <AppCapabilities
@@ -443,11 +479,19 @@ export const AppAddDialog: React.FC = () => {
           {done ? t('apps.done', 'Done') : t('apps.cancel', 'Cancel')}
         </Button>
         {!done && (
-          <Button variant="contained" color={asking ? 'error' : 'primary'} disabled={!canAdd} onClick={add} data-app-add-submit>
+          <Button
+            variant="contained"
+            color={asking ? 'error' : 'primary'}
+            disabled={!canAdd}
+            onClick={add}
+            data-app-add-submit
+          >
             {busy
               ? t('apps.adding', 'Adding…')
               : target === 'product'
-              ? t('apps.addToProduct', 'Set Enabled on {{product}}', { product: product?.name ?? t('apps.theProduct', 'the product') })
+              ? t('apps.addToProduct', 'Set Enabled on {{product}}', {
+                  product: product?.name ?? t('apps.theProduct', 'the product'),
+                })
               : t('apps.addToCount', {
                   count,
                   defaultValue_one: 'Add to {{count}} device',
@@ -468,8 +512,8 @@ function whyNot(t: TFunction, device: AppTarget): string | undefined {
   const admin = adminControlLine(t, device)
   if (admin) return admin
   if (device.has === 'disabled') return
-  if (!device.offer) return t('apps.notOffered', 'Not offered to this device: no build for its platform, or not its account’s')
+  if (!device.offer)
+    return t('apps.notOffered', 'Not offered to this device: no build for its platform, or not its account’s')
   if (device.offer.refused) return device.offer.refused
   if (!device.offer.version) return t('deviceApps.noRelease', 'No release of it here yet')
 }
-

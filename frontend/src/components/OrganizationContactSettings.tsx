@@ -3,12 +3,14 @@ import { List, ListSubheader } from '@mui/material'
 import { useTranslation } from 'react-i18next'
 import { InlineTextFieldSetting } from './InlineTextFieldSetting'
 import { graphQLBasicRequest } from '../services/graphQL'
+import { useAccountLocked } from '../hooks/useAccountLocked'
 
 type Contacts = { billingEmail: string; notificationEmail: string }
 
 export function OrganizationContactSettings({ accountId }: { accountId: string }) {
   const { t } = useTranslation()
   const [contacts, setContacts] = useState<Contacts>()
+  const locked = useAccountLocked(accountId)
 
   useEffect(() => {
     let current = true
@@ -34,7 +36,7 @@ export function OrganizationContactSettings({ accountId }: { accountId: string }
     return () => {
       current = false
     }
-  }, [accountId])
+  }, [accountId, locked])
 
   async function save(field: keyof Contacts, email: string) {
     const mutation = field === 'billingEmail' ? 'updateBillingDetails' : 'setOrganizationNotificationEmail'

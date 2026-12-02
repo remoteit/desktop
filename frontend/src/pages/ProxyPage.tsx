@@ -39,6 +39,7 @@ import { Gutters } from '../components/Gutters'
 import { Confirm } from '../components/Confirm'
 import { Notice } from '../components/Notice'
 import { Title } from '../components/Title'
+import { useLockedAccounts } from '../hooks/useAccountLocked'
 
 // An own proxy's host is <label>-<slug>.<proxy domain>: its label, letters and digits, before the account's slug.
 export const labelOf = (host: string) => host.split('.')[0].split('-')[0]
@@ -81,6 +82,7 @@ const OneProxy: React.FC<{ proxyID: string }> = ({ proxyID }) => {
   const [publicOff, setPublicOff] = useState<string>()
   const { reload: reloadList } = useAccountProxies()
   const reads = useRef(0)
+  const locks = useLockedAccounts()
   const ownerId = proxy && typeof proxy === 'object' && !proxy.remoteit ? proxy.owner?.id : undefined
 
   // Only the last read asked for is shown: one answered late never overwrites a newer one. What was read is answered.
@@ -99,13 +101,15 @@ const OneProxy: React.FC<{ proxyID: string }> = ({ proxyID }) => {
 
   useEffect(() => {
     load()
-  }, [load])
+  }, [load, locks])
 
   // The account's slug as it is now: a new label's host is made under it.
   useEffect(() => {
     if (!ownerId) return
     graphQLAccountSlug(ownerId)
-      .then(answer => setSlug(typeof answer === 'string' && answer !== 'ERROR' && answer !== UNSUPPORTED ? answer : null))
+      .then(answer =>
+        setSlug(typeof answer === 'string' && answer !== 'ERROR' && answer !== UNSUPPORTED ? answer : null)
+      )
       .catch(() => setSlug(null))
   }, [ownerId])
 
@@ -157,7 +161,8 @@ const OneProxy: React.FC<{ proxyID: string }> = ({ proxyID }) => {
   }
 
   // A name saved as it was is no change, and is not sent.
-  const rename = (name: string) => (name === proxy.name ? undefined : change(() => graphQLRenameProxy(proxy.id, name), failed))
+  const rename = (name: string) =>
+    name === proxy.name ? undefined : change(() => graphQLRenameProxy(proxy.id, name), failed)
   const label = proxy.label ?? labelOf(proxy.host)
   // Its host under a slug the account no longer has: the same label moves it onto the account's slug now.
   const slugMoved = !!slug && hostWith(proxy.host, label, slug) !== proxy.host
@@ -241,7 +246,11 @@ const OneProxy: React.FC<{ proxyID: string }> = ({ proxyID }) => {
                 onSave={value => setLabel(String(value))}
               />
             ) : (
-              <ListItemSetting icon="globe" label={proxy.host} subLabel={t('proxyPage.hostHint', 'Where it is reached')} />
+              <ListItemSetting
+                icon="globe"
+                label={proxy.host}
+                subLabel={t('proxyPage.hostHint', 'Where it is reached')}
+              />
             )}
             {own && slugMoved && (
               <ListItemSetting
@@ -529,7 +538,8 @@ const MoveNames: React.FC<{
     setBusy(true)
     const done = await ask(true)
     setBusy(false)
-    if ('reason' in done) return setRefusal(done.reason || t('proxyPage.namesNotMoved', 'Nothing was moved: try again.'))
+    if ('reason' in done)
+      return setRefusal(done.reason || t('proxyPage.namesNotMoved', 'Nothing was moved: try again.'))
     onMoved()
   }
 
@@ -667,7 +677,9 @@ const MoveProxyEndpoints: React.FC<{ proxy: Proxy; onClose: () => void; onMoved:
           {t('proxyPage.moveUnread', 'Its account’s proxies could not be read: try again.')}
         </Notice>
       ) : !targets.length ? (
-        <Typography variant="body2">{t('proxyPage.moveNone', 'Its account has no other proxy to take them.')}</Typography>
+        <Typography variant="body2">
+          {t('proxyPage.moveNone', 'Its account has no other proxy to take them.')}
+        </Typography>
       ) : (
         <TextField
           select

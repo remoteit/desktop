@@ -6,3 +6,12 @@ import type { State } from '../store'
    it was (accounts.fetchAccess). */
 export const useAccountLocked = (accountId?: string): boolean =>
   useSelector((state: State) => !!(accountId && state.accounts?.locks?.[accountId]))
+
+/* The accounts locked, as one value, for a read that does not know its account (a device's or a service's, by its id):
+   it reads again when this changes — any account let in, or locked. */
+export const useLockedAccounts = (): string =>
+  useSelector((state: State) =>
+    Object.keys(state.accounts?.locks || {})
+      .sort()
+      .join(' ')
+  )

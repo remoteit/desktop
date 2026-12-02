@@ -12,6 +12,7 @@ import {
 import { useDeviceSessions } from '../hooks/useDeviceSessions'
 import { InlineTextFieldSetting } from './InlineTextFieldSetting'
 import { Gutters } from './Gutters'
+import { useAccountLocked } from '../hooks/useAccountLocked'
 
 /* The account's slug: its part of every one of its devices' DNS names, <name>-<slug>.<domain>. Edited in place, its
    form checked as it is typed and then whether the account can have it (graphql accountSlugAvailable: not reserved,
@@ -22,6 +23,7 @@ export const AccountSlugSetting: React.FC<{ accountId?: string }> = ({ accountId
   const { t } = useTranslation()
   const enabled = useDeviceSessions()
   const [slug, setSlug] = useState<string | null>()
+  const locked = useAccountLocked(accountId)
 
   useEffect(() => {
     if (!enabled) return
@@ -32,7 +34,7 @@ export const AccountSlugSetting: React.FC<{ accountId?: string }> = ({ accountId
     return () => {
       current = false
     }
-  }, [enabled, accountId])
+  }, [enabled, accountId, locked])
 
   if (!enabled || slug === undefined) return null
 

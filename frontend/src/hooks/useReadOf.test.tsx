@@ -1,6 +1,9 @@
 import React, { act } from 'react'
 import { createRoot, Root } from 'react-dom/client'
-import { describe, it, expect, beforeEach, afterEach } from 'vitest'
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
+// The accounts locked (hooks/useAccountLocked): none, unless a test says.
+const store = vi.hoisted(() => ({ state: { accounts: { locks: {} as Record<string, unknown> } } }))
+vi.mock('react-redux', () => ({ useSelector: (select: any) => select(store.state) }))
 import { useReadOf } from './useReadOf'
 ;(globalThis as any).IS_REACT_ACT_ENVIRONMENT = true
 
@@ -17,6 +20,7 @@ const Probe: React.FC<{ id?: string }> = ({ id }) => {
 const render = (id?: string) => act(async () => root.render(<Probe id={id} />))
 
 beforeEach(() => {
+  store.state = { accounts: { locks: {} } }
   answers = {}
   root = createRoot(document.createElement('div'))
 })
@@ -46,6 +50,17 @@ describe('useReadOf', () => {
 
     await act(async () => answers.BETA('beta settings'))
     expect(shown[0]).toBe('beta settings')
+  })
+
+  it('reads again once an account is let in: refused while it was locked, the read said what it could not see', async () => {
+    store.state = { accounts: { locks: { ACME: { code: 'SSO_REQUIRED' } } } }
+    await render('D1')
+    await act(async () => answers.D1('refused'))
+    delete answers.D1
+    store.state = { accounts: { locks: {} } }
+    await render('D1')
+    await act(async () => answers.D1('device settings'))
+    expect(shown[0]).toBe('device settings')
   })
 
   it('reads nothing for no thing', async () => {

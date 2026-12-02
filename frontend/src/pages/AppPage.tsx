@@ -54,6 +54,7 @@ import {
   releaseChannelName,
   stateWord,
 } from '../helpers/appsHelper'
+import { useAccountLocked } from '../hooks/useAccountLocked'
 
 const RELEASES_PAGE = 20
 // The version filter's choices besides a version: any (no filter), and none reported — catalogApp's devices(version: ""),
@@ -102,6 +103,7 @@ export const AppPage: React.FC = () => {
 
   // Only the latest read lands: a filter changed while one was under way does not show the one before.
   const latest = useRef(0)
+  const locked = useAccountLocked(account)
   const load = useCallback(async () => {
     const read = ++latest.current
     const answer = await graphQLCatalogApp(appID, { accountId: account, releases, ...filter })
@@ -111,7 +113,7 @@ export const AppPage: React.FC = () => {
   useEffect(() => {
     setSelected([])
     load()
-  }, [load])
+  }, [load, locked])
 
   // Another app, or another account's: read afresh.
   useEffect(() => {
@@ -248,7 +250,12 @@ export const AppPage: React.FC = () => {
                 {t('apps.addEllipsis', 'Add…')}
               </Button>
               {app.publisher.own && (
-                <Button size="small" variant="outlined" onClick={() => history.push('/account/publisher')} data-app-manage>
+                <Button
+                  size="small"
+                  variant="outlined"
+                  onClick={() => history.push('/account/publisher')}
+                  data-app-manage
+                >
                   {t('apps.manageReleases', 'Manage releases')}
                 </Button>
               )}
@@ -277,7 +284,10 @@ export const AppPage: React.FC = () => {
               disabled={busy}
               onChange={e => e.target.value !== (app.accountChannel ?? 'stable') && follow(e.target.value)}
               SelectProps={{ native: true }}
-              inputProps={{ 'data-account-channel': true, 'aria-label': t('apps.accountFollows', 'This account follows') }}
+              inputProps={{
+                'data-account-channel': true,
+                'aria-label': t('apps.accountFollows', 'This account follows'),
+              }}
             >
               <option value="stable">{channelName(t, 'stable')}</option>
               <option value="beta">{channelName(t, 'beta')}</option>
@@ -322,11 +332,17 @@ export const AppPage: React.FC = () => {
       </List>
 
       <List dense data-app-fleet>
-        <ListSubheader sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap' }}>
+        <ListSubheader
+          sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap' }}
+        >
           {t('apps.yourDevices', 'Your devices')}
           <Typography variant="caption" color="textSecondary" data-app-fleet-counts>
             {[
-              t('apps.fleetTotal', { count: app.fleet.total, defaultValue_one: '{{count}} device', defaultValue_other: '{{count}} devices' }),
+              t('apps.fleetTotal', {
+                count: app.fleet.total,
+                defaultValue_one: '{{count}} device',
+                defaultValue_other: '{{count}} devices',
+              }),
               t('apps.fleetEnabled', '{{number}} enabled', { number: app.fleet.enabled }),
               t('apps.fleetDisabled', '{{number}} disabled', { number: app.fleet.disabled }),
               t('apps.fleetUpToDate', '{{number}} up to date', { number: app.fleet.upToDate }),
@@ -636,7 +652,11 @@ const FleetRow: React.FC<{ device: CatalogAppDevice; checked: boolean; onCheck: 
         </ListItemIcon>
         <ListItemText
           primary={device.name}
-          secondary={[device.version ?? '—', channelName(t, device.channel), stateWord(t, device.state, device.detail)].join(' · ')}
+          secondary={[
+            device.version ?? '—',
+            channelName(t, device.channel),
+            stateWord(t, device.state, device.detail),
+          ].join(' · ')}
         />
         <Typography
           variant="caption"

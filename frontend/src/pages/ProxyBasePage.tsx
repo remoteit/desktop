@@ -32,6 +32,7 @@ import { Confirm } from '../components/Confirm'
 import { Notice } from '../components/Notice'
 import { Title } from '../components/Title'
 import { PROXY_BASE_LIMIT } from '../constants'
+import { useAccountLocked } from '../hooks/useAccountLocked'
 
 // The limit that includes a base (PROXY_BASE_LIMIT: the Enterprise plan's, or the Proxy base add-on licence's): an account
 // whose limits do not give it — absent is off, as every feature's — has none, said before anything is typed. Until the
@@ -74,6 +75,7 @@ const AccountBase: React.FC<{ accountId: string }> = ({ accountId }) => {
   const { reload: reloadEntry } = useAccountProxyBase()
   const { reload: reloadProxies } = useAccountProxies()
   const reads = useRef(0)
+  const locked = useAccountLocked(accountId)
 
   // Only the last read asked for is shown: one answered late never overwrites a newer one. What was read is answered.
   const load = useCallback(async () => {
@@ -85,7 +87,7 @@ const AccountBase: React.FC<{ accountId: string }> = ({ accountId }) => {
 
   useEffect(() => {
     if (admin) load()
-  }, [admin, load])
+  }, [admin, load, locked])
 
   // The base read again after a change, and the Proxies page's line for it.
   const refresh = async () => {

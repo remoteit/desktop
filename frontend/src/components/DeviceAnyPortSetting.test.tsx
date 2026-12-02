@@ -1,6 +1,11 @@
 import React, { act } from 'react'
 import { createRoot } from 'react-dom/client'
 import { expect, it, vi } from 'vitest'
+// No store here: no account is locked (hooks/useAccountLocked).
+vi.mock('react-redux', async importOriginal => ({
+  ...(await importOriginal<typeof import('react-redux')>()),
+  useSelector: (select: any) => select({}),
+}))
 import { DeviceContext } from '../services/Context'
 import { DeviceAnyPortSetting } from './DeviceAnyPortSetting'
 

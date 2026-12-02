@@ -1,6 +1,11 @@
 import React, { act } from 'react'
 import { createRoot } from 'react-dom/client'
 import { describe, it, expect, vi, beforeEach } from 'vitest'
+// No store here: no account is locked (hooks/useAccountLocked).
+vi.mock('react-redux', async importOriginal => ({
+  ...(await importOriginal<typeof import('react-redux')>()),
+  useSelector: (select: any) => select({}),
+}))
 
 const { field, read, available, choose } = vi.hoisted(() => ({
   field: { props: undefined as any },
@@ -12,7 +17,10 @@ vi.mock('../services/graphQLDaemon', () => ({ UNSUPPORTED: 'UNSUPPORTED' }))
 // What subnetNames calls through; its rules are its own.
 vi.mock('../services/post', () => ({ post: vi.fn() }))
 vi.mock('../services/graphQL', () => ({ graphQLBasicRequest: vi.fn(), graphQLGetErrors: vi.fn() }))
-vi.mock('../services/deviceSessionInfo', () => ({ refreshDeviceSessionInfo: vi.fn(), requestDeviceSessionInfo: vi.fn() }))
+vi.mock('../services/deviceSessionInfo', () => ({
+  refreshDeviceSessionInfo: vi.fn(),
+  requestDeviceSessionInfo: vi.fn(),
+}))
 vi.mock('../services/subnetNames', async importOriginal => ({
   ...(await importOriginal<typeof import('../services/subnetNames')>()),
   graphQLAccountSlug: read,

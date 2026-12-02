@@ -17,6 +17,7 @@ import { ConfirmIconButton } from '../buttons/ConfirmIconButton'
 import { ListItemSetting } from './ListItemSetting'
 import { Notice } from './Notice'
 import { roleName } from '../helpers/productPolicyHelper'
+import { useAccountLocked } from '../hooks/useAccountLocked'
 
 type Props = {
   productId: string
@@ -220,6 +221,7 @@ const Proxies: React.FC<{ productId: string; accountId: string; manage: boolean;
 }) => {
   const { t } = useTranslation()
   const [proxies, setProxies] = useState<ProxyGrant[]>()
+  const locked = useAccountLocked(accountId)
 
   const load = async () => {
     const answer = await graphQLProductProxies(productId, accountId)
@@ -228,7 +230,7 @@ const Proxies: React.FC<{ productId: string; accountId: string; manage: boolean;
 
   useEffect(() => {
     load()
-  }, [productId, accountId])
+  }, [productId, accountId, locked])
 
   if (!proxies?.length) return null
 

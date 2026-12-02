@@ -15,6 +15,7 @@ import { IconButton } from '../buttons/IconButton'
 import { Gutters } from './Gutters'
 import { Icon } from './Icon'
 import { Notice } from './Notice'
+import { useAccountLocked } from '../hooks/useAccountLocked'
 
 /* A network's exits (graphql-api docs/PROXY-GROUPS.md §13): the own exits it makes available to its devices — each one
    initiating on it may send its traffic out through one, whichever of the exit's devices takes it, while it is offered.
@@ -28,6 +29,7 @@ export const NetworkExits: React.FC<{ network: DeviceNetwork; accountId: string 
   const [busy, setBusy] = useState(false)
   const [refusal, setRefusal] = useState<string>()
   const manage = network.permissions.includes('MANAGE')
+  const locked = useAccountLocked(accountId)
 
   const load = useCallback(async () => {
     const all = await graphQLNetworkExits(accountId)
@@ -40,7 +42,7 @@ export const NetworkExits: React.FC<{ network: DeviceNetwork; accountId: string 
 
   useEffect(() => {
     load()
-  }, [load])
+  }, [load, locked])
 
   if (!exits || network.kind === 'LINK') return null
 

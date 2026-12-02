@@ -1,6 +1,11 @@
 import React, { act } from 'react'
 import { createRoot, Root } from 'react-dom/client'
 import { describe, it, expect, vi, beforeEach } from 'vitest'
+// No store here: no account is locked (hooks/useAccountLocked).
+vi.mock('react-redux', async importOriginal => ({
+  ...(await importOriginal<typeof import('react-redux')>()),
+  useSelector: (select: any) => select({}),
+}))
 
 const {
   readProxy,
@@ -297,7 +302,8 @@ const GATEWAY = {
   manage: true,
   owner: { id: 'ACCOUNT', email: 'pat@example.com' },
   devices: [run('D1', 'Office Mac')],
-  endpointCount: 2, endpoints: endpointsOf(2),
+  endpointCount: 2,
+  endpoints: endpointsOf(2),
   certificate: 'ready',
   ownName: null,
 } as any
@@ -332,7 +338,15 @@ const SPARE = {
   endpointCount: 0,
   endpoints: [],
 }
-const NAS = { ...IDLE, id: 'P3', name: 'NAS', host: 'nas-acme-corp.dev.r3proxy.com', label: 'nas', endpointCount: 0, endpoints: [] }
+const NAS = {
+  ...IDLE,
+  id: 'P3',
+  name: 'NAS',
+  host: 'nas-acme-corp.dev.r3proxy.com',
+  label: 'nas',
+  endpointCount: 0,
+  endpoints: [],
+}
 const PDX = {
   ...GATEWAY,
   id: 'R1',
@@ -851,9 +865,9 @@ describe('a proxy that is not the account’s own, or not managed', () => {
       certificate: null,
     })
     expect($('[data-header]')?.textContent).toBe('Gatewaygw-acme-corp.dev.r3proxy.com · Internet')
-    expect([...document.body.querySelectorAll('[data-endpoint]')].map(each => each.getAttribute('data-endpoint'))).toEqual([
-      'EP1',
-    ])
+    expect(
+      [...document.body.querySelectorAll('[data-endpoint]')].map(each => each.getAttribute('data-endpoint'))
+    ).toEqual(['EP1'])
     expect($('[data-endpoints]')?.textContent).not.toContain('endpoints ·')
     expect($('[data-inline]')).toBeNull()
     expect($('[data-select]')).toBeNull()
@@ -935,9 +949,11 @@ describe('a proxy’s host label, each move said first', () => {
     ...fields,
   })
   const accountSlug = (slug: string | null) =>
-    vi.mocked(post).mockImplementation(async (body: any) =>
-      body.query.includes('accountSlug') ? ({ data: { data: { accountSlug: slug } }, headers: {} } as any) : 'ERROR'
-    )
+    vi
+      .mocked(post)
+      .mockImplementation(async (body: any) =>
+        body.query.includes('accountSlug') ? ({ data: { data: { accountSlug: slug } }, headers: {} } as any) : 'ERROR'
+      )
 
   beforeEach(() => {
     setLabel.mockReset().mockResolvedValue(said())
@@ -993,8 +1009,12 @@ describe('a proxy’s host label, each move said first', () => {
     accountSlug('acme')
     await render()
     expect(label('arrow-right-arrow-left')).toBe('Its host is under the account’s former slug')
-    expect(sublabel('arrow-right-arrow-left')).toBe('Moved onto the account’s slug now, it becomes gw-acme.dev.r3proxy.com')
-    expect(inline[LABEL].helper('gw')).toBe('Its host becomes gw-acme.dev.r3proxy.com: what moves is said before anything does.')
+    expect(sublabel('arrow-right-arrow-left')).toBe(
+      'Moved onto the account’s slug now, it becomes gw-acme.dev.r3proxy.com'
+    )
+    expect(inline[LABEL].helper('gw')).toBe(
+      'Its host becomes gw-acme.dev.r3proxy.com: what moves is said before anything does.'
+    )
     setLabel.mockResolvedValue(said({ host: 'gw-acme.dev.r3proxy.com' }))
     await click(settingButton('arrow-right-arrow-left'))
     expect(setLabel).toHaveBeenCalledWith('P1', 'gw', false)

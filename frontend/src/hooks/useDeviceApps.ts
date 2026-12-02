@@ -17,6 +17,7 @@ import {
   refused,
 } from '../services/graphQLDeviceApps'
 import { appServiceOf, isAppService, serviceApp } from '../helpers/appsHelper'
+import { useAccountLocked } from './useAccountLocked'
 
 type Read = ReturnType<typeof graphQLDeviceApps>
 
@@ -72,6 +73,8 @@ export function useDeviceApps(
   const [switching, setSwitching] = useState<string>()
   const [available, setAvailable] = useState<AvailableApp[]>()
   const ids = apps?.map(app => app.id).join(',')
+  // Read again once its account is let in: refused while it was locked, the read said it had none.
+  const locked = useAccountLocked(accountId)
 
   useEffect(() => {
     setAvailable(undefined)
@@ -96,7 +99,7 @@ export function useDeviceApps(
       current = false
       watchers.delete(watcher)
     }
-  }, [deviceId])
+  }, [deviceId, locked])
 
   const readDevice = useCallback(async () => {
     // Read again in the account it is listed in; a device no list here holds (this one's own, unlisted) is not read.

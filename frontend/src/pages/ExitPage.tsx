@@ -36,6 +36,7 @@ import { Gutters } from '../components/Gutters'
 import { Confirm } from '../components/Confirm'
 import { Notice } from '../components/Notice'
 import { Title } from '../components/Title'
+import { useLockedAccounts } from '../hooks/useAccountLocked'
 
 /* One exit (graphql-api docs/PROXY-GROUPS.md §13). For whoever manages it: its name and activation, whether its users
    reach its devices' local networks — the exit's setting, asked before it is opened, and closed at once —, the devices
@@ -68,6 +69,7 @@ const OneExit: React.FC<{ exitID: string }> = ({ exitID }) => {
 
   const { reload: reloadList } = useAccountExits()
   const reads = useRef(0)
+  const locks = useLockedAccounts()
 
   // Only the last read asked for is shown: one answered late never overwrites a newer one.
   const load = useCallback(async () => {
@@ -83,7 +85,7 @@ const OneExit: React.FC<{ exitID: string }> = ({ exitID }) => {
 
   useEffect(() => {
     load()
-  }, [load])
+  }, [load, locks])
 
   if (exit === undefined) return <LoadingMessage />
   if (exit === UNSUPPORTED || exit === 'ERROR' || exit === null)
@@ -468,7 +470,10 @@ const OneExit: React.FC<{ exitID: string }> = ({ exitID }) => {
         onDeny={() => setLeaving(false)}
       >
         <Typography variant="body2">
-          {t('exitPage.leaveBody', 'You can no longer use it as an exit: a device of yours using it goes its usual way.')}
+          {t(
+            'exitPage.leaveBody',
+            'You can no longer use it as an exit: a device of yours using it goes its usual way.'
+          )}
         </Typography>
       </Confirm>
     </Container>
@@ -515,7 +520,8 @@ const MoveExitUsers: React.FC<{ exit: Exit; onClose: () => void; onMoved: () => 
     setBusy(true)
     const done = await graphQLMoveExitUsers(exit.id, to, true)
     setBusy(false)
-    if ('reason' in done) return setRefusal(done.reason || t('exitPage.moveNotMade', 'The move was not made: try again.'))
+    if ('reason' in done)
+      return setRefusal(done.reason || t('exitPage.moveNotMade', 'The move was not made: try again.'))
     onMoved()
   }
 

@@ -18,6 +18,7 @@ import { Gutters } from '../components/Gutters'
 import { LoadingMessage } from '../components/LoadingMessage'
 import { Notice } from '../components/Notice'
 import { IconButton } from '../buttons/IconButton'
+import { useAccountLocked } from '../hooks/useAccountLocked'
 
 export function ServicesPage() {
   const accountId = useSelector(selectActiveAccountId)
@@ -33,6 +34,7 @@ function AccountServices({ accountId }: { accountId: string }) {
   const [services, setServices] = useState<ServiceShortcut[] | 'ERROR'>()
   const available = !!support && support !== 'ERROR' && support.available
   const namedAddress = available && support.namedAddress && deviceSessions
+  const locked = useAccountLocked(accountId)
 
   useEffect(() => {
     if (!available) return
@@ -49,7 +51,7 @@ function AccountServices({ accountId }: { accountId: string }) {
     return () => {
       current = false
     }
-  }, [accountId, available, namedAddress, revision])
+  }, [accountId, available, namedAddress, revision, locked])
 
   return (
     <Container

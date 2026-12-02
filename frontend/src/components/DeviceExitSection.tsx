@@ -23,6 +23,7 @@ import { ListItemSetting } from './ListItemSetting'
 import { Notice } from './Notice'
 import { SelectSetting } from './SelectSetting'
 import { TransferUsageHintText, useTransferUsageHint } from './TransferUsage'
+import { useAccountLocked } from '../hooks/useAccountLocked'
 
 /* remote.it Protect and the exit it routes through (graphql-api docs/PROXY-GROUPS.md §13, §15), apart, as the device's
    own app ("remote.it Protect", "Route through") and its menu show them: a Protect switch, and a Route through picker
@@ -48,6 +49,7 @@ export const DeviceExitChoice: React.FC<{ device: IDevice }> = ({ device }) => {
   const manage = device.permissions.includes('MANAGE')
   const settings = useDeviceSettings(device.id)
   const protectSetting = settings.setting('protect')
+  const locked = useAccountLocked(device.accountId)
 
   const load = useCallback(async () => {
     const answer = await graphQLDeviceExit(device.id)
@@ -65,7 +67,7 @@ export const DeviceExitChoice: React.FC<{ device: IDevice }> = ({ device }) => {
 
   useEffect(() => {
     load()
-  }, [load])
+  }, [load, locked])
 
   const state = info ? protectState(info, protect, offered, manage) : null
   const charged = manage && (state?.exit?.remoteit || !!offered.find(each => each.id === state?.route)?.remoteit)

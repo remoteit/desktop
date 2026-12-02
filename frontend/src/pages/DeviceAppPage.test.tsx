@@ -1,6 +1,11 @@
 import React, { act } from 'react'
 import { createRoot, Root } from 'react-dom/client'
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+// No store here: no account is locked (hooks/useAccountLocked).
+vi.mock('react-redux', async importOriginal => ({
+  ...(await importOriginal<typeof import('react-redux')>()),
+  useSelector: (select: any) => select({}),
+}))
 
 const { apps, catalog, push, params, openTerminal, web } = vi.hoisted(() => ({
   web: { value: false as boolean | undefined | 'UNCHECKED', opening: false, open: vi.fn(), recheck: vi.fn() },
@@ -39,12 +44,25 @@ vi.mock('../components/DeviceAppSetting', () => ({
     </button>
   ),
 }))
-vi.mock('../components/Container', () => ({ Container: ({ header, children }: any) => <div>{header}{children}</div> }))
+vi.mock('../components/Container', () => ({
+  Container: ({ header, children }: any) => (
+    <div>
+      {header}
+      {children}
+    </div>
+  ),
+}))
 vi.mock('../components/Title', () => ({ Title: ({ children }: any) => <span data-title>{children}</span> }))
 vi.mock('../components/Gutters', () => ({ Gutters: ({ children }: any) => <div>{children}</div> }))
 vi.mock('../components/Notice', () => ({ Notice: ({ children }: any) => <div data-notice>{children}</div> }))
 vi.mock('../components/LoadingMessage', () => ({ LoadingMessage: () => <div data-loading /> }))
-vi.mock('../components/Link', () => ({ Link: ({ to, children, ...rest }: any) => <a data-to={to} {...rest}>{children}</a> }))
+vi.mock('../components/Link', () => ({
+  Link: ({ to, children, ...rest }: any) => (
+    <a data-to={to} {...rest}>
+      {children}
+    </a>
+  ),
+}))
 vi.mock('../components/Icon', () => ({ Icon: () => null }))
 vi.mock('../components/Confirm', () => ({
   Confirm: ({ open, title, action, children, disabled, onConfirm, onDeny }: any) =>
@@ -73,46 +91,46 @@ import { withServices } from '../test/deviceApps'
 
 const backup = (more: Partial<DeviceApp> = {}): DeviceApp =>
   withServices({
-  id: 'acme.backup',
-  name: 'Backup',
-  publisher: 'Acme',
-  publisherVerifiedDomain: 'acme.com',
-  root: false,
-  enabled: true,
-  channel: null,
-  pinned: null,
-  version: '1.4.0',
-  release: '1.4.0',
-  latest: '1.4.0',
-  upToDate: true,
-  heldBack: null,
-  grantUntil: '2026-12-14T18:00:00.000Z',
-  state: 'running',
-  detail: null,
-  serviceId: 'S7',
-  protocol: 'https',
-  capabilities: [],
-  hostKey: null,
-  sessions: [],
-  sessionsOpen: 0,
-  settings: [
-    {
-      name: 'mode',
-      type: 'choice',
-      label: 'Back up',
-      help: null,
-      default: 'nightly',
-      value: 'nightly',
-      at: null,
-      by: null,
-      onDevice: false,
-      control: 'cloud+local',
-      locked: null,
-      choices: null,
-      deprecated: null,
-    },
-  ],
-  ...more,
+    id: 'acme.backup',
+    name: 'Backup',
+    publisher: 'Acme',
+    publisherVerifiedDomain: 'acme.com',
+    root: false,
+    enabled: true,
+    channel: null,
+    pinned: null,
+    version: '1.4.0',
+    release: '1.4.0',
+    latest: '1.4.0',
+    upToDate: true,
+    heldBack: null,
+    grantUntil: '2026-12-14T18:00:00.000Z',
+    state: 'running',
+    detail: null,
+    serviceId: 'S7',
+    protocol: 'https',
+    capabilities: [],
+    hostKey: null,
+    sessions: [],
+    sessionsOpen: 0,
+    settings: [
+      {
+        name: 'mode',
+        type: 'choice',
+        label: 'Back up',
+        help: null,
+        default: 'nightly',
+        value: 'nightly',
+        at: null,
+        by: null,
+        onDevice: false,
+        control: 'cloud+local',
+        locked: null,
+        choices: null,
+        deprecated: null,
+      },
+    ],
+    ...more,
   })
 
 const CATALOG = {
@@ -198,7 +216,9 @@ describe('the app on this device', () => {
     const page = await render()
     expect(page.querySelector('[data-title]')?.textContent).toBe('Backup')
     expect(page.querySelector('[data-app-publisher]')?.textContent).toBe('By Acme · Verified: acme.com')
-    expect(page.querySelector('[data-app-runs]')?.textContent).toBe('Runs restricted: an account of its own on this device')
+    expect(page.querySelector('[data-app-runs]')?.textContent).toBe(
+      'Runs restricted: an account of its own on this device'
+    )
     expect(page.querySelector('[data-app-back]')?.getAttribute('data-to')).toBe('/devices/D1/edit')
     expect(catalog).toHaveBeenCalledWith('acme.backup', { accountId: 'A1', releases: 100 })
   })
@@ -229,13 +249,23 @@ describe('the app on this device', () => {
 
   it('its version against the one offered on its channel: up to date', async () => {
     const page = await render()
-    expect(page.querySelector('[data-app-version-line]')?.textContent).toBe('1.4.0 running · 1.4.0 offered on Stable · up to date')
+    expect(page.querySelector('[data-app-version-line]')?.textContent).toBe(
+      '1.4.0 running · 1.4.0 offered on Stable · up to date'
+    )
   })
 
   it('enabled but not run — turned off by its administrator — is on the device, not running', async () => {
-    apps.value.apps = [backup({ state: 'unavailable', detail: 'Turned off on this device by its administrator (acme.backup_control off)', adminControl: 'off' } as Partial<DeviceApp>)]
+    apps.value.apps = [
+      backup({
+        state: 'unavailable',
+        detail: 'Turned off on this device by its administrator (acme.backup_control off)',
+        adminControl: 'off',
+      } as Partial<DeviceApp>),
+    ]
     const page = await render()
-    expect(page.querySelector('[data-app-version-line]')?.textContent).toBe('1.4.0 on the device · 1.4.0 offered on Stable · up to date')
+    expect(page.querySelector('[data-app-version-line]')?.textContent).toBe(
+      '1.4.0 on the device · 1.4.0 offered on Stable · up to date'
+    )
   })
 
   it('a disabled app says the version it keeps, and no grant', async () => {
@@ -248,7 +278,14 @@ describe('the app on this device', () => {
 
 describe('held back, with why and what releases it', () => {
   it('pinned: Unpin, which unpins (version "")', async () => {
-    apps.value.apps = [backup({ pinned: '1.4.0', latest: '1.5.0', upToDate: false, heldBack: { reason: 'pinned', detail: 'Pinned to 1.4.0' } })]
+    apps.value.apps = [
+      backup({
+        pinned: '1.4.0',
+        latest: '1.5.0',
+        upToDate: false,
+        heldBack: { reason: 'pinned', detail: 'Pinned to 1.4.0' },
+      }),
+    ]
     const page = await render()
     expect(page.querySelector('[data-app-held-back="pinned"]')?.textContent).toBe('Held back: Pinned to 1.4.0')
     await click(page.querySelector('[data-app-unpin]'))
@@ -258,7 +295,9 @@ describe('held back, with why and what releases it', () => {
   it('a new version needing root: Update now…, which asks first and moves it with consentRoot alone', async () => {
     apps.value.apps = [backup({ awaitingRoot: '1.5.0', upToDate: false, heldBack: { reason: 'consent', detail: '' } })]
     const page = await render()
-    expect(page.querySelector('[data-app-held-back="consent"]')?.textContent).toBe('Held back: A new version needs to run as root')
+    expect(page.querySelector('[data-app-held-back="consent"]')?.textContent).toBe(
+      'Held back: A new version needs to run as root'
+    )
     await click(page.querySelector('[data-app-update-now]'))
     expect(setRelease).not.toHaveBeenCalled()
     expect(page.querySelector('[data-root-consent-update]')?.textContent).toContain('Backup 1.5.0 needs to run as root')
@@ -299,7 +338,12 @@ describe('channel and pin', () => {
   it('withdrawn with none standing: graphql’s words once — in State, not again as why it is held back', async () => {
     const words = 'Its release was withdrawn by its publisher: removed from the device until a new one is published'
     apps.value.apps = [
-      backup({ state: 'unavailable', detail: words, upToDate: false, heldBack: { reason: 'unavailable', detail: words } }),
+      backup({
+        state: 'unavailable',
+        detail: words,
+        upToDate: false,
+        heldBack: { reason: 'unavailable', detail: words },
+      }),
     ]
     const page = await render()
     expect(text(page, 'state')).toContain(words)
@@ -319,7 +363,10 @@ describe('channel and pin', () => {
     expect(page.querySelector('[data-confirm-title]')?.textContent).toBe('Run Backup as root?')
     expect(page.querySelector('[data-confirm-ok]')?.textContent).toBe('Consent and update')
     await click(page.querySelector('[data-confirm-ok]'))
-    expect(setRelease).toHaveBeenLastCalledWith(expect.objectContaining({ id: 'acme.backup' }), { channel: 'beta', consentRoot: true })
+    expect(setRelease).toHaveBeenLastCalledWith(expect.objectContaining({ id: 'acme.backup' }), {
+      channel: 'beta',
+      consentRoot: true,
+    })
   })
 
   it('a channel rolling out a candidate: the yes names what its current and its candidate ask together', async () => {
@@ -335,9 +382,14 @@ describe('channel and pin', () => {
     await select(page.querySelector('[data-app-channel]') as HTMLSelectElement, 'beta')
     expect(setRelease).not.toHaveBeenCalled()
     expect(page.querySelector('[data-confirm-title]')?.textContent).toBe('Run Backup as root?')
-    expect([...page.querySelectorAll('[data-confirm] [data-app-capability]')].map(c => c.getAttribute('data-app-capability'))).toEqual(['ssh-exec'])
+    expect(
+      [...page.querySelectorAll('[data-confirm] [data-app-capability]')].map(c => c.getAttribute('data-app-capability'))
+    ).toEqual(['ssh-exec'])
     await click(page.querySelector('[data-confirm-ok]'))
-    expect(setRelease).toHaveBeenLastCalledWith(expect.objectContaining({ id: 'acme.backup' }), { channel: 'beta', consentRoot: true })
+    expect(setRelease).toHaveBeenLastCalledWith(expect.objectContaining({ id: 'acme.backup' }), {
+      channel: 'beta',
+      consentRoot: true,
+    })
   })
 
   it('a release that declares capabilities asks as a root one does; a consent that covers it does not ask again', async () => {
@@ -352,14 +404,21 @@ describe('channel and pin', () => {
     expect(setRelease).not.toHaveBeenCalled()
     expect(page.querySelector('[data-confirm-title]')?.textContent).toBe('Allow Backup what it asks?')
     expect(page.querySelector('[data-root-consent]')?.getAttribute('data-root-consent')).toBe('capabilities')
-    expect([...page.querySelectorAll('[data-confirm] [data-app-capability]')].map(c => c.getAttribute('data-app-capability'))).toEqual(['ssh-exec'])
+    expect(
+      [...page.querySelectorAll('[data-confirm] [data-app-capability]')].map(c => c.getAttribute('data-app-capability'))
+    ).toEqual(['ssh-exec'])
     await click(page.querySelector('[data-confirm-ok]'))
-    expect(setRelease).toHaveBeenLastCalledWith(expect.objectContaining({ id: 'acme.backup' }), { version: '1.5.0', consentRoot: true })
+    expect(setRelease).toHaveBeenLastCalledWith(expect.objectContaining({ id: 'acme.backup' }), {
+      version: '1.5.0',
+      consentRoot: true,
+    })
     act(() => root.unmount())
     container.remove()
     // Consented to 1.5.0: 1.6.0 asks nothing more, and is pinned at once.
     setRelease.mockClear()
-    apps.value.apps = [backup({ rootConsent: { by: 'U1', email: null, at: '2026-11-10T00:00:00Z', version: '1.5.0', via: 'person' } })]
+    apps.value.apps = [
+      backup({ rootConsent: { by: 'U1', email: null, at: '2026-11-10T00:00:00Z', version: '1.5.0', via: 'person' } }),
+    ]
     page = await render()
     await select(page.querySelector('[data-app-pin]') as HTMLSelectElement, '1.6.0')
     expect(setRelease).toHaveBeenLastCalledWith(expect.objectContaining({ id: 'acme.backup' }), { version: '1.6.0' })
@@ -383,7 +442,10 @@ describe('channel and pin', () => {
     expect(setRelease).toHaveBeenCalledTimes(1)
     expect(page.querySelector('[data-confirm-title]')?.textContent).toBe('Run Backup as root?')
     await click(page.querySelector('[data-confirm-ok]'))
-    expect(setRelease).toHaveBeenLastCalledWith(expect.objectContaining({ id: 'acme.backup' }), { version: '1.5.0', consentRoot: true })
+    expect(setRelease).toHaveBeenLastCalledWith(expect.objectContaining({ id: 'acme.backup' }), {
+      version: '1.5.0',
+      consentRoot: true,
+    })
   })
 
   it('a consent names what the release it is given to asks, not the version running: a pin, and Update now', async () => {
@@ -394,19 +456,17 @@ describe('channel and pin', () => {
     catalog.mockResolvedValue({ ...CATALOG, releases })
     let page = await render()
     await select(page.querySelector('[data-app-pin]') as HTMLSelectElement, '1.5.0')
-    expect([...page.querySelectorAll('[data-confirm] [data-app-capability]')].map(c => c.getAttribute('data-app-capability'))).toEqual([
-      'person-accounts',
-      'ssh-exec',
-    ])
+    expect(
+      [...page.querySelectorAll('[data-confirm] [data-app-capability]')].map(c => c.getAttribute('data-app-capability'))
+    ).toEqual(['person-accounts', 'ssh-exec'])
     act(() => root.unmount())
     container.remove()
     apps.value.apps = [backup({ awaitingRoot: '1.5.0', upToDate: false, heldBack: { reason: 'consent', detail: '' } })]
     page = await render()
     await click(page.querySelector('[data-app-update-now]'))
-    expect([...page.querySelectorAll('[data-confirm] [data-app-capability]')].map(c => c.getAttribute('data-app-capability'))).toEqual([
-      'person-accounts',
-      'ssh-exec',
-    ])
+    expect(
+      [...page.querySelectorAll('[data-confirm] [data-app-capability]')].map(c => c.getAttribute('data-app-capability'))
+    ).toEqual(['person-accounts', 'ssh-exec'])
     expect(catalog).toHaveBeenCalledWith('acme.backup', expect.objectContaining({ accountId: 'A1' }))
   })
 
@@ -431,7 +491,10 @@ describe('channel and pin', () => {
     catalog.mockResolvedValue('UNSERVED')
     apps.value.apps = [backup({ pinned: '1.3.0' })]
     const page = await render()
-    expect([...(page.querySelector('[data-app-pin]') as HTMLSelectElement).options].map(o => o.value)).toEqual(['', '1.3.0'])
+    expect([...(page.querySelector('[data-app-pin]') as HTMLSelectElement).options].map(o => o.value)).toEqual([
+      '',
+      '1.3.0',
+    ])
   })
 })
 
@@ -440,7 +503,10 @@ describe('its service, settings, root, delivery and problems', () => {
     const page = await render()
     expect(text(page, 'service')).toContain('Backup · port 30001')
     await click(page.querySelector('[data-app-open]'))
-    expect(push).toHaveBeenCalledWith({ pathname: '/devices/D1/S7/connect', state: { autoConnect: true, autoLaunch: true } })
+    expect(push).toHaveBeenCalledWith({
+      pathname: '/devices/D1/S7/connect',
+      state: { autoConnect: true, autoLaunch: true },
+    })
   })
 
   describe('its Open, of a web service opened at its web address', () => {
@@ -475,7 +541,14 @@ describe('its service, settings, root, delivery and problems', () => {
 
   it('disabled: no Open — its service stopped, said where its release names a protocol', async () => {
     // graphql 12c: a disabled app has no release, grant, heldBack or service.
-    const disabled = { enabled: false, state: 'disabled' as const, release: null, grantUntil: null, heldBack: null, serviceId: null }
+    const disabled = {
+      enabled: false,
+      state: 'disabled' as const,
+      release: null,
+      grantUntil: null,
+      heldBack: null,
+      serviceId: null,
+    }
     apps.value.apps = [backup(disabled)]
     catalog.mockResolvedValue({ ...CATALOG, protocol: 'https' })
     let page = await render()
@@ -551,7 +624,13 @@ describe('its service, settings, root, delivery and problems', () => {
     container.remove()
     // Disabled, its service stopped: the setting is under Settings, where it can still be changed.
     apps.value.apps = [
-      backup({ enabled: false, state: 'disabled', serviceId: null, portSetting: 'port', settings: [...backup().settings, port] }),
+      backup({
+        enabled: false,
+        state: 'disabled',
+        serviceId: null,
+        portSetting: 'port',
+        settings: [...backup().settings, port],
+      }),
     ]
     page = await render()
     expect(page.querySelector('[data-app-port-setting]')).toBeNull()
@@ -560,7 +639,15 @@ describe('its service, settings, root, delivery and problems', () => {
 
   it('each of its services, the primary first: its ports — several as a list, the first the launch port — its listeners’ port settings, and its own Open', async () => {
     params.appID = 'acme.camera'
-    const setting = (name: string, label: string) => ({ ...backup().settings[0], name, type: 'int', label, default: 8080, value: 8080, choices: null })
+    const setting = (name: string, label: string) => ({
+      ...backup().settings[0],
+      name,
+      type: 'int',
+      label,
+      default: 8080,
+      value: 8080,
+      choices: null,
+    })
     const camera = backup({
       id: 'acme.camera',
       name: 'Camera',
@@ -569,13 +656,29 @@ describe('its service, settings, root, delivery and problems', () => {
       portSetting: 'web_port',
       settings: [...backup().settings, setting('web_port', 'Web port'), setting('rtsp_port', 'RTSP port')],
       services: [
-        { key: null, name: 'Camera', protocol: 'http', multiPort: false, port: null, portSetting: 'web_port',
-          listeners: [{ name: 'web', type: 'tcp', port: null, portSetting: null, ports: null }], serviceId: 'S7' },
-        { key: 'rtsp', name: 'Stream', protocol: 'udp', multiPort: true, port: null, portSetting: null,
+        {
+          key: null,
+          name: 'Camera',
+          protocol: 'http',
+          multiPort: false,
+          port: null,
+          portSetting: 'web_port',
+          listeners: [{ name: 'web', type: 'tcp', port: null, portSetting: null, ports: null }],
+          serviceId: 'S7',
+        },
+        {
+          key: 'rtsp',
+          name: 'Stream',
+          protocol: 'udp',
+          multiPort: true,
+          port: null,
+          portSetting: null,
           listeners: [
             { name: 'rtsp', type: 'udp', port: null, portSetting: 'rtsp_port', ports: null },
             { name: 'rtp', type: 'udp', port: null, portSetting: null, ports: '5004-5005' },
-          ], serviceId: 'S8' },
+          ],
+          serviceId: 'S8',
+        },
       ],
     })
     apps.value.apps = [camera]
@@ -600,7 +703,15 @@ describe('its service, settings, root, delivery and problems', () => {
     act(() => root.unmount())
     container.remove()
     // Disabled, its services stopped: its port settings are under Settings, by their own labels.
-    apps.value.apps = [{ ...camera, enabled: false, state: 'disabled', serviceId: null, services: camera.services.map(s => ({ ...s, serviceId: null })) }]
+    apps.value.apps = [
+      {
+        ...camera,
+        enabled: false,
+        state: 'disabled',
+        serviceId: null,
+        services: camera.services.map(s => ({ ...s, serviceId: null })),
+      },
+    ]
     const stopped = await render()
     expect(stopped.querySelectorAll('[data-app-service]').length).toBe(0)
     expect(row(stopped, 'settings')?.textContent).toContain('Web port')
@@ -678,15 +789,33 @@ describe('its service, settings, root, delivery and problems', () => {
     apps.value.apps = [
       backup({
         root: true,
-        rootConsent: { by: 'U1', email: 'bob@acme.com', at: '2026-11-14T18:02:00.000Z', version: '1.4.0', via: 'person' },
+        rootConsent: {
+          by: 'U1',
+          email: 'bob@acme.com',
+          at: '2026-11-14T18:02:00.000Z',
+          version: '1.4.0',
+          via: 'person',
+        },
       }),
     ]
     const page = await render()
-    expect(page.querySelector('[data-app-consent]')?.textContent).toMatch(/^Consented to run as root by bob@acme.com, .+ · to 1.4.0$/)
+    expect(page.querySelector('[data-app-consent]')?.textContent).toMatch(
+      /^Consented to run as root by bob@acme.com, .+ · to 1.4.0$/
+    )
   })
 
   it('the delivery grant’s end; the device’s problems', async () => {
-    apps.value.apps = [backup({ problems: [{ name: 'max_size_control', error: 'no-such-setting', detail: 'remoteit.files.max_size_control: no such setting, removed in 1.2.0' }] })]
+    apps.value.apps = [
+      backup({
+        problems: [
+          {
+            name: 'max_size_control',
+            error: 'no-such-setting',
+            detail: 'remoteit.files.max_size_control: no such setting, removed in 1.2.0',
+          },
+        ],
+      }),
+    ]
     const page = await render()
     expect(text(page, 'delivery')).toMatch(/^DeliveryGranted until .+, renewed by itself$/)
     expect(page.querySelector('[data-app-problem="max_size_control"]')?.textContent).toBe(
@@ -736,7 +865,13 @@ describe('enable, disable and remove', () => {
     apps.value.apps = [backup({ locked: { product: 'Kiosks', level: 'enforced' } })]
     const page = await render()
     expect(page.querySelector('[data-app-managed]')?.textContent).toBe('Managed by its product Kiosks')
-    for (const control of ['[data-app-enabled] input', '[data-app-toggle]', '[data-app-remove]', '[data-app-channel]', '[data-app-pin]'])
+    for (const control of [
+      '[data-app-enabled] input',
+      '[data-app-toggle]',
+      '[data-app-remove]',
+      '[data-app-channel]',
+      '[data-app-pin]',
+    ])
       expect((page.querySelector(control) as HTMLInputElement).disabled).toBe(true)
   })
 
@@ -753,9 +888,20 @@ describe('enable, disable and remove', () => {
   })
 
   it('turned off by its administrator: said; Enable greyed — Remove stays; an enabled one may be disabled', async () => {
-    apps.value.apps = [backup({ adminControl: 'off', enabled: false, state: 'disabled', release: null, serviceId: null, grantUntil: null })]
+    apps.value.apps = [
+      backup({
+        adminControl: 'off',
+        enabled: false,
+        state: 'disabled',
+        release: null,
+        serviceId: null,
+        grantUntil: null,
+      }),
+    ]
     let page = await render()
-    expect(page.querySelector('[data-app-admin="off"]')?.textContent).toBe('Turned off on this device by its administrator')
+    expect(page.querySelector('[data-app-admin="off"]')?.textContent).toBe(
+      'Turned off on this device by its administrator'
+    )
     expect(enabledSwitch(page).disabled).toBe(true)
     expect((page.querySelector('[data-app-toggle]') as HTMLButtonElement).disabled).toBe(true)
     expect((page.querySelector('[data-app-remove]') as HTMLButtonElement).disabled).toBe(false)

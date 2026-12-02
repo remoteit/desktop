@@ -14,7 +14,7 @@ vi.mock('../hooks/useDeviceSignIns', () => ({ useDeviceSignIns: signIns }))
 vi.mock('../buttons/CopyIconButton', () => ({ CopyIconButton: () => null }))
 vi.mock('./Notice', () => ({ Notice: ({ children }: any) => <div data-notice>{children}</div> }))
 // The devices the portal has read, and the copies awaiting a decision: what a history entry may link.
-vi.mock('react-redux', () => ({ useSelector: (select: any) => select() }))
+vi.mock('react-redux', () => ({ useSelector: (select: any) => select({}) }))
 vi.mock('../selectors/devices', () => ({ getAllDevices: () => devices.current }))
 vi.mock('../selectors/accounts', () => ({ selectActiveAccountId: () => 'A1' }))
 vi.mock('../hooks/useDeviceIdentity', () => ({ useKnownCopies: () => copies.current }))

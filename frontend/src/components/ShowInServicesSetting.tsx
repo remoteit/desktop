@@ -4,6 +4,7 @@ import { graphQLSetShowInServices, graphQLShowInServices } from '../services/gra
 import { useServiceShortcutsSupport } from '../hooks/useServiceShortcutsSupport'
 import { ListItemCheckbox } from './ListItemCheckbox'
 import { Notice } from './Notice'
+import { useLockedAccounts } from '../hooks/useAccountLocked'
 
 export function ShowInServicesSetting({ serviceId }: { serviceId: string }) {
   const { t } = useTranslation()
@@ -12,6 +13,7 @@ export function ShowInServicesSetting({ serviceId }: { serviceId: string }) {
   const [busy, setBusy] = useState(false)
   const [failed, setFailed] = useState(false)
   const supported = !!support && support !== 'ERROR' && support.available
+  const locks = useLockedAccounts()
 
   useEffect(() => {
     if (!supported) return
@@ -24,7 +26,7 @@ export function ShowInServicesSetting({ serviceId }: { serviceId: string }) {
     return () => {
       current = false
     }
-  }, [supported, serviceId])
+  }, [supported, serviceId, locks])
 
   if (!supported) return null
 

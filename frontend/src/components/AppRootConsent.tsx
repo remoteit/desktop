@@ -7,6 +7,7 @@ import type { DeviceApps } from '../hooks/useDeviceApps'
 import { asksConsent, capabilityWords, ConsentAsking } from '../helpers/appsHelper'
 import { graphQLCatalogApp } from '../services/graphQLAppCatalog'
 import { Confirm } from './Confirm'
+import { useAccountLocked } from '../hooks/useAccountLocked'
 
 /* Asking for the person's yes to what a release asks (helpers/appsHelper asksConsent, graphql's rule): to run as root —
    full control of the device (presence-server docs/device-apps-design.md, "Root, shown and consented to") — and the
@@ -152,6 +153,7 @@ export function useReleaseAsks(
   const [read, setRead] = useState<{ key: string; asks: ConsentAsking | null }>()
   const releases = (Array.isArray(release) ? release : [release]).filter((r): r is string => !!r)
   const key = app?.id && releases.length ? `${accountId ?? ''}/${app.id}/${releases.join(',')}` : ''
+  const locked = useAccountLocked(accountId)
   useEffect(() => {
     if (!key || !app?.id) return
     let current = true
@@ -173,7 +175,7 @@ export function useReleaseAsks(
     return () => {
       current = false
     }
-  }, [key])
+  }, [key, locked])
   if (!app) return undefined
   if (!key) return { root: app.root, capabilities: app.capabilities ?? [] }
   if (read?.key !== key) return undefined

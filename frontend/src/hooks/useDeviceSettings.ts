@@ -6,6 +6,7 @@ import {
   graphQLSetDeviceSetting,
 } from '../services/graphQLDeviceSettings'
 import { useDeviceSessions } from './useDeviceSessions'
+import { useLockedAccounts } from './useAccountLocked'
 
 type Read = ReturnType<typeof graphQLDeviceSettings>
 
@@ -38,6 +39,8 @@ export type DeviceSettings = {
 export function useDeviceSettings(deviceId?: string): DeviceSettings {
   const enabled = useDeviceSessions()
   const [settings, setSettings] = useState<DeviceSetting[] | null>()
+  // Read again once an account is let in: refused while it was locked, the read said it had none.
+  const locks = useLockedAccounts()
 
   useEffect(() => {
     if (!enabled || !deviceId) {
@@ -52,7 +55,7 @@ export function useDeviceSettings(deviceId?: string): DeviceSettings {
     return () => {
       current = false
     }
-  }, [enabled, deviceId])
+  }, [enabled, deviceId, locks])
 
   const setting = useCallback((name: DeviceSettingName) => settings?.find(s => s.name === name), [settings])
 

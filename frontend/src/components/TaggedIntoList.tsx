@@ -5,6 +5,7 @@ import { UNSUPPORTED } from '../services/graphQLDaemon'
 import { TaggedInto, graphQLRemoveNetworkDeviceRule, graphQLTaggedInto } from '../services/graphQLDeviceNetworks'
 import { useDeviceSessions } from '../hooks/useDeviceSessions'
 import { IconButton } from '../buttons/IconButton'
+import { useAccountLocked } from '../hooks/useAccountLocked'
 
 /* Where this account's tags reach: other accounts' networks taking its devices by its tags, each set by someone who
    administers both (presence-server docs/device-principals.md §2). Tagging a device here can put it on those networks,
@@ -16,6 +17,7 @@ export const TaggedIntoList: React.FC<{ accountId?: string }> = ({ accountId }) 
   const enabled = useDeviceSessions()
   const [rules, setRules] = useState<TaggedInto[]>()
   const [busy, setBusy] = useState(false)
+  const locked = useAccountLocked(accountId)
 
   const load = async () => {
     const result = await graphQLTaggedInto(accountId || '')
@@ -24,7 +26,7 @@ export const TaggedIntoList: React.FC<{ accountId?: string }> = ({ accountId }) 
 
   useEffect(() => {
     if (enabled) load()
-  }, [enabled, accountId])
+  }, [enabled, accountId, locked])
 
   if (!enabled || !rules?.length) return null
 
