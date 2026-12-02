@@ -274,6 +274,54 @@ describe('a stale session', () => {
     expect(urls()).toEqual([TOKEN, `${graph}/graphql`, TOKEN, `${graph}/graphql`])
   })
 
+  const staleWithNonce = (nonce: string) =>
+    json({ error: 'unauthorized', code: 'STALE_SESSION' }, 401, { 'DPoP-Nonce': nonce })
+
+  it('drops a stale token that came with a new nonce, and retries once on a new token carrying it', async () => {
+    signedIn()
+    const graph = 'https://graph.test'
+    answer = (url, __, n) =>
+      Promise.resolve(url === TOKEN ? bound() : n === 1 ? staleWithNonce('sn-1') : json({ ok: true }))
+
+    expect(await oidc.oidcResourceRequest(graph, '/graphql')).toEqual({ status: 200, body: { ok: true } })
+    expect(urls()).toEqual([TOKEN, `${graph}/graphql`, TOKEN, `${graph}/graphql`])
+    expect(proofOf(calls(graph)[1]).nonce).toBe('sn-1')
+  })
+
+  it('still drops a stale token after a nonce was asked for', async () => {
+    signedIn()
+    const graph = 'https://graph.test'
+    answer = (url, __, n) =>
+      Promise.resolve(
+        url === TOKEN ? bound() : n === 1 ? resourceWantsNonce('rn-1') : n === 2 ? stale() : json({ ok: true })
+      )
+
+    expect(await oidc.oidcResourceRequest(graph, '/graphql')).toEqual({ status: 200, body: { ok: true } })
+    expect(urls()).toEqual([TOKEN, `${graph}/graphql`, `${graph}/graphql`, TOKEN, `${graph}/graphql`])
+  })
+
+  it('still answers a nonce asked for after a stale token was dropped', async () => {
+    signedIn()
+    const graph = 'https://graph.test'
+    answer = (url, __, n) =>
+      Promise.resolve(
+        url === TOKEN ? bound() : n === 1 ? stale() : n === 2 ? resourceWantsNonce('rn-2') : json({ ok: true })
+      )
+
+    expect(await oidc.oidcResourceRequest(graph, '/graphql')).toEqual({ status: 200, body: { ok: true } })
+    expect(urls()).toEqual([TOKEN, `${graph}/graphql`, TOKEN, `${graph}/graphql`, `${graph}/graphql`])
+    expect(proofOf(calls(graph)[2]).nonce).toBe('rn-2')
+  })
+
+  it('makes each retry once at most when both refusals keep coming', async () => {
+    signedIn()
+    const graph = 'https://graph.test'
+    answer = (url, __, n) => Promise.resolve(url === TOKEN ? bound() : staleWithNonce(`again-${n}`))
+
+    expect(await oidc.oidcResourceRequest(graph, '/graphql')).toMatchObject({ status: 401 })
+    expect(calls(graph)).toHaveLength(3)
+  })
+
   it('leaves any other 401 to the caller, with no new token', async () => {
     signedIn()
     const graph = 'https://graph.test'

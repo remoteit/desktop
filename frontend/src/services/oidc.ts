@@ -1610,8 +1610,8 @@ const asksForNonce = (answer: DpopAnswer): boolean =>
  *  DPoP-Nonce is remembered. A refusal asking for a nonce the proof didn't carry gets the request ONCE
  *  more, with a freshly signed proof (new jti, new iat) carrying it, since a proof is single-use and
  *  bound to its method and URL. A refusal of a token minted before its session changed (STALE_SESSION)
- *  gets the request once more too, on a new token. A second refusal is handed back as it came, so the
- *  caller's own 401 handling sees only a refusal neither could fix. */
+ *  gets the request once more too, on a new token — each of the two once, whatever the other did. A refusal
+ *  past them is handed back as it came, so the caller's own 401 handling sees only one neither could fix. */
 export async function oidcAuthorized<T>(
   method: string,
   url: string,
@@ -1619,7 +1619,11 @@ export async function oidcAuthorized<T>(
   send: (auth: Record<string, string>) => Promise<T>,
   answer: (outcome: unknown) => DpopAnswer | undefined
 ): Promise<T> {
-  for (let attempt = 0; ; attempt++) {
+  // Each retry is had once at most, apart: a nonce asked for spends none of a stale token's, nor it any of the nonce's.
+  // A refusal saying both is made again once, on a new token and a proof carrying the nonce — the stale token's retry.
+  let nonceRetried = false
+  let staleRetried = false
+  for (;;) {
     const { headers, proof } = await authHeaders(method, url, resource)
     let outcome: unknown
     let failed = false
@@ -1631,11 +1635,14 @@ export async function oidcAuthorized<T>(
     }
     const reply = answer(outcome)
     if (reply) noteDpopNonce(url, reply.header)
-    const retry =
-      attempt === 0 && !!proof && !!reply && asksForNonce(reply) && dpopNonces.get(originOf(url)) !== proof.nonce
-    if (retry) continue
-    if (attempt === 0 && reply?.status === 401 && (await reply.code?.()) === STALE_SESSION) {
+    if (!staleRetried && reply?.status === 401 && (await reply.code?.()) === STALE_SESSION) {
+      staleRetried = true
       dropStaleToken(resource)
+      continue
+    }
+    const newNonce = !!proof && !!reply && asksForNonce(reply) && dpopNonces.get(originOf(url)) !== proof.nonce
+    if (!nonceRetried && newNonce) {
+      nonceRetried = true
       continue
     }
     if (failed) throw outcome
