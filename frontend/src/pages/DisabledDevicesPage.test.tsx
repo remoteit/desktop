@@ -161,6 +161,22 @@ describe('DisabledDevicesPage across an account switch', () => {
     expect(h.restore).toHaveBeenCalledWith({ ids: ['b1', 'b2'], accountId: 'B' })
   })
 
+  it("a restore ending after a switch reads nothing for the account before, and the shown one's read still lands", async () => {
+    h.fetch.mockResolvedValueOnce(page('a1'))
+    await render()
+    let restored: (v: boolean) => void = () => {}
+    h.restore.mockReturnValueOnce(new Promise(resolve => (restored = resolve)))
+    await act(async () => (document.body.querySelector('[data-icon="Restore"]') as HTMLButtonElement).click())
+    let answerB: (v: unknown) => void = () => {}
+    h.fetch.mockReturnValueOnce(new Promise(resolve => (answerB = resolve)))
+    h.accountId = 'B'
+    await render()
+    await act(async () => restored(true))
+    expect(h.fetch).toHaveBeenCalledTimes(2)
+    await act(async () => answerB(page('b1')))
+    expect(text()).toContain('b1')
+  })
+
   it('a dialog opened under one account is not open under the next', async () => {
     h.fetch.mockResolvedValueOnce(page('a1'))
     await render()

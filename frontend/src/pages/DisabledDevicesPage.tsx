@@ -45,6 +45,8 @@ export const DisabledDevicesPage: React.FC = () => {
   const [decommissioning, setDecommissioning] = useState<ReadOf<{ rows: DisabledRow[] }>>()
   const [loadingFor, setLoadingFor] = useState<string>()
   const latest = useRef(0)
+  const shown = useRef(accountId)
+  shown.current = accountId
   const current = read?.accountId === accountId ? read : undefined
   const rows = current?.rows || []
   const total = current?.total || 0
@@ -57,6 +59,9 @@ export const DisabledDevicesPage: React.FC = () => {
 
   const load = useCallback(
     async (from = 0) => {
+      // A read asked for an account no longer shown (a restore or decommission there ending after a switch) is not
+      // made: it would overtake the shown account's read and leave it loading.
+      if (accountId !== shown.current) return
       const request = ++latest.current
       setLoadingFor(accountId)
       const response = await graphQLFetchDisabledDevices(accountId, from, await deviceDisableFields())

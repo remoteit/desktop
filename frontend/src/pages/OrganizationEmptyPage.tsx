@@ -13,8 +13,9 @@ import { selectActiveAccountId } from '../selectors/accounts'
 
 export const OrganizationEmptyPage: React.FC = () => {
   const { t } = useTranslation()
-  const { username, hasOrganization } = useSelector((state: State) => ({
+  const { username, userId, hasOrganization } = useSelector((state: State) => ({
     username: (state.auth.user?.email || '').split('@')[0],
+    userId: state.auth.user?.id,
     hasOrganization: selectOrganization(state)?.id && state.organization.initialized,
   }))
   const [name, setName] = React.useState<string>(`${username}'s org`)
@@ -23,6 +24,17 @@ export const OrganizationEmptyPage: React.FC = () => {
   const accountId = useSelector(selectActiveAccountId)
 
   if (hasOrganization) return <Redirect to={{ pathname: '/organization', state: { isRedirect: true } }} />
+
+  // An organization is created only as the person's own account. Another account selected here is one whose details
+  // are missing (locked, or not read yet): it is an organization already, and Create would rename it.
+  if (accountId !== userId)
+    return (
+      <Body center>
+        <Typography variant="body2" align="center" color="textSecondary">
+          {t('organizationEmptyPage.unread', 'This organization could not be read.')}
+        </Typography>
+      </Body>
+    )
 
   return (
     <Body center>

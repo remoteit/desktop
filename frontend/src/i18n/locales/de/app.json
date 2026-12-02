@@ -3218,7 +3218,8 @@
     "create": "Erstellen",
     "createOrgLine1": "Erstellen Sie eine Organisation, um",
     "createOrgLine2": "Geräte automatisch für Ihre Mitglieder freizugeben.",
-    "name": "Name"
+    "name": "Name",
+    "unread": ""
   },
   "organizationGuestDetails": {
     "devices": "Geräte",

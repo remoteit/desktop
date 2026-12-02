@@ -3218,7 +3218,8 @@
     "create": "Create",
     "createOrgLine1": "Create an organization to",
     "createOrgLine2": "automatically share devices to your members.",
-    "name": "Name"
+    "name": "Name",
+    "unread": "This organization could not be read."
   },
   "organizationGuestDetails": {
     "devices": "Devices",

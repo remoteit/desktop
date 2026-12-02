@@ -46,7 +46,8 @@ export const OnboardRegistration: React.FC = () => {
           <CircularProgress size={29.5} thickness={3} />
         ) : reg !== 'REGISTERED' ? (
           <Stack direction="row">
-            <Button variant="contained" onClick={register} disabled={processing}>
+            {/* No code until the selected account gives one (a locked organization gives none): Register waits. */}
+            <Button variant="contained" onClick={register} disabled={processing || !registrationCode}>
               Register
             </Button>
             <Button to="/devices/restore/pi" component={Link} disabled={processing} sx={{ marginLeft: 2 }}>
