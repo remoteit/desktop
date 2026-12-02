@@ -1,5 +1,5 @@
 import React from 'react'
-import browser from '../services/browser'
+import { useInsetTitleBar } from '../hooks/useInsetTitleBar'
 import { Box } from '@mui/material'
 import { SIDEBAR_WIDTH } from '../constants'
 import { OrganizationSidebar } from './OrganizationSidebar'
@@ -16,7 +16,7 @@ import { useLocation } from 'react-router-dom'
 import { selectIsAdminRouteMode } from '../selectors/ui'
 
 export const Sidebar: React.FC<{ layout: ILayout }> = ({ layout }) => {
-  const addSpace = browser.isMac && browser.isElectron && !layout.showOrgs
+  const addSpace = useInsetTitleBar() && !layout.showOrgs
   const location = useLocation()
   const adminMode = useSelector((state: State) => selectIsAdminRouteMode(state, location.pathname))
   const insets = layout.insets
