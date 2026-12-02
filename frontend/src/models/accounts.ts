@@ -163,6 +163,8 @@ export default createModel<RootModel>()({
     async organizationClosed(id: string, state) {
       const active = selectActiveAccountId(state) === id
       dispatch.accounts.removeMembership(id)
+      // Gone from the memberships here, so no later read finds it left: what was read of it goes now.
+      await dispatch.accounts.forget([id])
       if (active) await dispatch.accounts.select(state.user.id)
       void dispatch.accounts.fetchOrganizationClosures()
       void dispatch.organization.fetch()
@@ -189,6 +191,8 @@ export default createModel<RootModel>()({
       const result = await graphQLLeaveMembership(id)
       if (result !== 'ERROR') {
         dispatch.accounts.set({ membership: membership.filter(m => m.account.id !== id) })
+        // Gone from the memberships here, so no later read finds it left: what was read of it goes now.
+        await dispatch.accounts.forget([id])
         await dispatch.accounts.select(state.user.id)
         dispatch.ui.set({
           successMessage: i18n.t('notices:organization.left', {

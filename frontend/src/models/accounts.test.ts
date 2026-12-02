@@ -1,7 +1,7 @@
 import { describe, it, expect, vi } from 'vitest'
 
 vi.mock('../services/graphQL', () => ({}))
-vi.mock('../services/graphQLMutation', () => ({}))
+vi.mock('../services/graphQLMutation', () => ({ graphQLLeaveMembership: vi.fn(async () => ({ data: {} })), graphQLCreateOrganization: vi.fn() }))
 vi.mock('../selectors/devices', () => ({}))
 vi.mock('./devices', () => ({}))
 vi.mock('../selectors/accounts', () => ({
@@ -115,5 +115,15 @@ describe('accounts no longer reached', () => {
     expect(dispatch.networks.set).toHaveBeenCalledWith({ all: { 'ORG-A': ['ORG-A'] } })
     expect(dispatch.files.set).toHaveBeenCalledWith({ all: {} })
     expect(dispatch.organization.set).toHaveBeenCalledWith({ accounts: {} })
+  })
+})
+
+describe('leaving or losing an organization here', () => {
+  it('forgets what was read of it, as a later memberships read can no longer find it left', async () => {
+    const dispatch: any = { ui: { set: vi.fn() }, accounts: { set: vi.fn(), select: vi.fn(), forget: vi.fn(), removeMembership: vi.fn(), fetchOrganizationClosures: vi.fn() }, organization: { fetch: vi.fn() } }
+    const fx = (accounts as any).effects(dispatch)
+    await fx.leaveMembership('ORG-A', { ...state, accounts: { activeId: 'ORG-A', membership: [{ account: { id: 'ORG-A' } }] } })
+    await fx.organizationClosed('ORG-B', state)
+    expect(dispatch.accounts.forget.mock.calls).toEqual([[['ORG-A']], [['ORG-B']]])
   })
 })
