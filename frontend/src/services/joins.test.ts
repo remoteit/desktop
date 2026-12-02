@@ -2,15 +2,17 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 // Joined accounts read from both sides — Permitteer's joins, graphql's reach — and joined on Permitteer's own page.
 
-const { resource, graphql, windowOpen, shell } = vi.hoisted(() => ({
+const { resource, graphql, windowOpen, shell, claims } = vi.hoisted(() => ({
   resource: vi.fn(),
   graphql: vi.fn(),
   windowOpen: vi.fn(),
   shell: { value: false },
+  claims: { value: undefined as { sub: string } | undefined },
 }))
 vi.mock('./oidc', () => ({
   oidcResourceRequest: resource,
   oidcShell: () => shell.value,
+  oidcClaims: () => claims.value,
   oidcReturnHere: (route?: string) => (shell.value ? undefined : `https://app.test/#${route}`),
 }))
 vi.mock('./graphQL', () => ({ graphQLBasicRequest: graphql }))
@@ -120,5 +122,17 @@ describe('changes', () => {
       '_blank',
       true
     )
+  })
+
+  it('names this portal’s own account (primary), and a suspended join’s id to prove again (resume)', async () => {
+    shell.value = false
+    claims.value = { sub: 'sub_primary' }
+    const url = new URL(joinURL('evan@lab.test', 'join_1'))
+    expect(url.searchParams.get('primary')).toBe('sub_primary')
+    expect(url.searchParams.get('email')).toBe('evan@lab.test')
+    expect(url.searchParams.get('resume')).toBe('join_1')
+    await openJoinPage('evan@lab.test', 'join_1')
+    expect(new URL(windowOpen.mock.lastCall![0]).searchParams.get('primary')).toBe('sub_primary')
+    claims.value = undefined
   })
 })

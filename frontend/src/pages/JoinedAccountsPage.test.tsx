@@ -81,7 +81,7 @@ describe('JoinedAccountsPage', () => {
     await act(async () => button('Join an account').click())
     expect(joins.openJoinPage).toHaveBeenCalledWith()
     await act(async () => button('Prove again').click())
-    expect(joins.openJoinPage).toHaveBeenLastCalledWith('evan@lab.test')
+    expect(joins.openJoinPage).toHaveBeenLastCalledWith('evan@lab.test', 'j2')
   })
 
   it('unjoins once confirmed, and reads the list and the switcher again', async () => {

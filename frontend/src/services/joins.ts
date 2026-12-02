@@ -1,6 +1,6 @@
 import { OAUTH_ACCOUNT_RESOURCE, OAUTH_ISSUER } from '../constants'
 import { graphQLBasicRequest } from './graphQL'
-import { oidcResourceRequest, oidcReturnHere, oidcShell } from './oidc'
+import { oidcClaims, oidcResourceRequest, oidcReturnHere, oidcShell } from './oidc'
 import { windowOpen } from './browser'
 
 /* JOINED ACCOUNTS (multi-account design, "Company email and joining"; contract §1.6, §2.7, §4.1). The join itself is
@@ -120,11 +120,16 @@ export async function setJoinNotifications(joinedEmail: string, mode: JoinNotifi
 /** This portal's Joined accounts page (Router.tsx). */
 export const JOINED_ROUTE = '/account/joined'
 
-/** Permitteer's page that joins an account to this one: a new one, or `email` proved again (a suspended join). On the
- *  web it comes back to this Joined accounts page when it is over (`return`). */
-export function joinURL(email?: string): string {
+/** Permitteer's page that joins an account to this one: a new one, or `email` proved again (`resume`, a suspended join's
+ *  id). It names THIS portal's account (`primary`, its Permitteer subject): the join is that account's whichever account
+ *  the browser has active, and a browser not signed in as it asks the person to sign in as it first. On the web it comes
+ *  back to this Joined accounts page when it is over (`return`). */
+export function joinURL(email?: string, resume?: string): string {
   const url = new URL(`${OAUTH_ISSUER}/account/joins/new`)
+  const primary = oidcClaims()?.sub
+  if (primary) url.searchParams.set('primary', primary)
   if (email) url.searchParams.set('email', email)
+  if (resume) url.searchParams.set('resume', resume)
   const back = oidcReturnHere(JOINED_ROUTE)
   if (back) url.searchParams.set('return', back)
   return url.toString()
@@ -132,6 +137,6 @@ export function joinURL(email?: string): string {
 
 /** Opens one of Permitteer's own pages where this person signs in, so its session is the one there: a tab on the web,
  *  the system browser from an app (the desktop app's windows go there; a phone's sign-in shares the system browser's). */
-export async function openJoinPage(email?: string) {
-  await windowOpen(joinURL(email), '_blank', oidcShell())
+export async function openJoinPage(email?: string, resume?: string) {
+  await windowOpen(joinURL(email, resume), '_blank', oidcShell())
 }

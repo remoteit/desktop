@@ -254,7 +254,7 @@ function JoinedRow({
             <MenuItem value="PRIMARY">{t('joinedAccounts.notifyPrimary', 'This account only')}</MenuItem>
           </TextField>
           {account.suspended && (
-            <Button size="small" variant="contained" onClick={() => openJoinPage(account.email)}>
+            <Button size="small" variant="contained" onClick={() => openJoinPage(account.email, account.id)}>
               {t('joinedAccounts.proveAgain', 'Prove again')}
             </Button>
           )}
