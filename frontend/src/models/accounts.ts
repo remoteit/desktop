@@ -124,7 +124,8 @@ export default createModel<RootModel>()({
           locks[each.organizationId] = { code, accountId: each.organizationId, account: each.as || undefined, url }
       }
       const letIn = before.filter(id => !locks[id])
-      dispatch.accounts.set(letIn.length ? { locks, letIn: (state.accounts.letIn || 0) + 1 } : { locks })
+      dispatch.accounts.set({ locks })
+      if (letIn.length) dispatch.accounts.countLetIn()
       await Promise.all(letIn.map(id => dispatch.accounts.reopen(id)))
     },
     /** Refusals that said an account needs more of this sign-in: locked, beside those known. */
@@ -363,6 +364,11 @@ export default createModel<RootModel>()({
     },
     reset(state: IAccountsState) {
       state = { ...accountsState }
+      return state
+    },
+    /** An account let in: counted from the state as it is now, not as an access read began with it. */
+    countLetIn(state: IAccountsState) {
+      state.letIn = (state.letIn || 0) + 1
       return state
     },
     set(state: IAccountsState, params: Partial<IAccountsState>) {

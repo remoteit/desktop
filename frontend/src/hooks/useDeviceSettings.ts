@@ -45,6 +45,8 @@ export function useDeviceSettings(deviceId?: string): DeviceSettings {
   const letIn = useLetIn()
   // A read asked for before a change here went through answers what was before it: not shown.
   const saves = useRef(0)
+  const shown = useRef(deviceId)
+  shown.current = deviceId
 
   useEffect(() => {
     setSettings(enabled && deviceId ? undefined : null)
@@ -70,7 +72,7 @@ export function useDeviceSettings(deviceId?: string): DeviceSettings {
       if (!deviceId) return false
       const result = await graphQLSetDeviceSetting(deviceId, name, value)
       if (result === 'ERROR') return false
-      saves.current++
+      if (shown.current === deviceId) saves.current++
       setSettings(list => (list ? [...list.filter(s => s.name !== name), result] : list))
       return true
     },

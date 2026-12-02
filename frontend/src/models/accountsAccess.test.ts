@@ -28,7 +28,7 @@ const effects = () => (accounts as any).effects(dispatch)
 beforeEach(() => {
   state = { accounts: { activeId: 'USER', membership: [] }, auth: { user: { id: 'USER' } }, user: { id: 'USER' } }
   dispatch = {
-    accounts: { set: vi.fn(), select: vi.fn(), reopen: vi.fn() },
+    accounts: { set: vi.fn(), select: vi.fn(), reopen: vi.fn(), countLetIn: vi.fn() },
     organization: { fetch: vi.fn() },
   }
   request.mockReset()
@@ -77,7 +77,7 @@ describe('fetchAccess', () => {
     expect(dispatch.accounts.reopen).toHaveBeenCalledTimes(1)
     expect(dispatch.accounts.reopen).toHaveBeenCalledWith('ACME')
     // A read made before is not one made since.
-    expect(dispatch.accounts.set).toHaveBeenCalledWith({ locks: { BETA: expect.any(Object) }, letIn: 1 })
+    expect(dispatch.accounts.countLetIn).toHaveBeenCalledTimes(1)
   })
 })
 
