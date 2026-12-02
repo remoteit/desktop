@@ -16,6 +16,7 @@
   width: 100%;
   background-color: #fee1dc;
   -webkit-app-region: drag;
+  --app-region: drag;
 }
 
 .error .body {
