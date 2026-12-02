@@ -3,6 +3,7 @@ import { useSelector } from 'react-redux'
 import { selectActiveAccountId } from '../selectors/accounts'
 import { useDeviceSessions } from './useDeviceSessions'
 import { useAccountLocked } from './useAccountLocked'
+import { onForgotten } from '../models/accountScope'
 import {
   DeviceProductState,
   NOTHING_SERVED,
@@ -38,15 +39,26 @@ export function useProductPolicyServed(): ProductPolicyServed | undefined {
   return enabled ? served : NOTHING_SERVED
 }
 
-// A shared read: each key's answer, its listeners told when it changes. The latest read of a key wins: one started
-// before a change cannot land after the read that follows it. A failed read is shown (null) but not kept: it is read
-// again when next asked for, and when the account is let in (hooks/useAccountLocked).
+// A shared read: each key (`account:id`) its answer, its listeners told when it changes. The latest read of a key wins:
+// one started before a change cannot land after the read that follows it. A failed read is shown (null) but not kept:
+// it is read again when next asked for, and when the account is let in (hooks/useAccountLocked). An account no longer
+// reached (models/accountScope) takes its keys with it, and a read of them still out then lands nowhere.
 function shared<T>(load: (...args: string[]) => Promise<T | 'ERROR'>) {
   const answers = new Map<string, T | null>()
   const latest = new Map<string, number>()
   const failed = new Set<string>()
   const listeners = new Set<() => void>()
   let count = 0
+
+  onForgotten(accountIds => {
+    const gone = (key: string) => accountIds.includes(key.slice(0, key.indexOf(':')))
+    for (const key of [...latest.keys(), ...answers.keys()].filter(gone)) {
+      latest.delete(key)
+      answers.delete(key)
+      failed.delete(key)
+    }
+    listeners.forEach(listener => listener())
+  })
 
   const read = async (key: string, ...args: string[]) => {
     const request = ++count

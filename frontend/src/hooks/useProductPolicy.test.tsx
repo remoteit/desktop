@@ -18,6 +18,7 @@ vi.mock('./useDeviceSessions', () => ({ useDeviceSessions: () => sessions.on }))
 vi.mock('react-redux', () => ({ useSelector: (select: any) => select({}) }))
 vi.mock('../selectors/accounts', () => ({ selectActiveAccountId: () => 'A1' }))
 
+import { forgotten } from '../models/accountScope'
 import { resetProductPolicyReads, useDeviceProduct, useProductPolicy, useProductPolicyServed } from './useProductPolicy'
 ;(globalThis as any).IS_REACT_ACT_ENVIRONMENT = true
 
@@ -113,6 +114,20 @@ describe('product policy’s reads', () => {
     expect(deviceProduct).toHaveBeenCalledWith('D1', 'A2')
     expect(seen.d.state).toEqual({ product: null, origin: null, tags: [], services: [] })
     expect(seen.v.state).toBeNull()
+  })
+
+  it('an account no longer reached takes its reads with it, and one still out then lands nowhere', async () => {
+    await render(<Product id="P1" name="a" />)
+    expect(seen.a.policy).toEqual({ sync: 'synced' })
+    let late: (value: any) => void = () => {}
+    productPolicy.mockReturnValueOnce(new Promise(resolve => (late = resolve)))
+    act(() => {
+      seen.a.reload()
+    })
+    await act(async () => forgotten(['A1']))
+    expect(seen.a.policy).toBeUndefined()
+    await act(async () => late({ sync: 'template' }))
+    expect(seen.a.policy).toBeUndefined()
   })
 
   it('a failed read is not kept: asked for again, it is read again', async () => {
