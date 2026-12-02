@@ -7,11 +7,7 @@ import type { State } from '../store'
 export const useAccountLocked = (accountId?: string): boolean =>
   useSelector((state: State) => !!(accountId && state.accounts?.locks?.[accountId]))
 
-/* The accounts locked, as one value, for a read that does not know its account (a device's or a service's, by its id):
-   it reads again when this changes — any account let in, or locked. */
-export const useLockedAccounts = (): string =>
-  useSelector((state: State) =>
-    Object.keys(state.accounts?.locks || {})
-      .sort()
-      .join(' ')
-  )
+/* How many times an account was let in (accounts.fetchAccess). A read that does not know its account (a device's or a
+   service's, by its id) reads again when this changes; and a read shared by every part asking is a new one once it
+   has: one still out from before was made while the account was locked. */
+export const useLetIn = (): number => useSelector((state: State) => state.accounts?.letIn ?? 0)

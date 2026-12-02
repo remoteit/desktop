@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import {
   DeviceSetting,
   DeviceSettingName,
@@ -6,15 +6,15 @@ import {
   graphQLSetDeviceSetting,
 } from '../services/graphQLDeviceSettings'
 import { useDeviceSessions } from './useDeviceSessions'
-import { useLockedAccounts } from './useAccountLocked'
+import { useLetIn } from './useAccountLocked'
 
 type Read = ReturnType<typeof graphQLDeviceSettings>
 
 // One read per device for every row that asks in the same moment: a page shows several of its settings. One asked
-// once an account is let in (locks, the accounts locked) is a new read, not the one made before.
+// once an account is let in (letIn) is a new read, not the one still out from before.
 const reading = new Map<string, Read>()
-function read(deviceId: string, locks = ''): Read {
-  const key = `${deviceId} ${locks}`
+function read(deviceId: string, letIn = 0): Read {
+  const key = `${deviceId} ${letIn}`
   let answer = reading.get(key)
   if (!answer) {
     answer = graphQLDeviceSettings(deviceId).finally(() => reading.delete(key))
@@ -42,7 +42,9 @@ export function useDeviceSettings(deviceId?: string): DeviceSettings {
   const enabled = useDeviceSessions()
   const [settings, setSettings] = useState<DeviceSetting[] | null>()
   // Read again once an account is let in: refused while it was locked, the read said it had none.
-  const locks = useLockedAccounts()
+  const letIn = useLetIn()
+  // A read asked for before a change here went through answers what was before it: not shown.
+  const saves = useRef(0)
 
   useEffect(() => {
     setSettings(enabled && deviceId ? undefined : null)
@@ -52,13 +54,14 @@ export function useDeviceSettings(deviceId?: string): DeviceSettings {
   useEffect(() => {
     if (!enabled || !deviceId) return
     let current = true
-    read(deviceId, locks).then(result => {
-      if (current) setSettings(Array.isArray(result) ? result : null)
+    const saved = saves.current
+    read(deviceId, letIn).then(result => {
+      if (current && saved === saves.current) setSettings(Array.isArray(result) ? result : null)
     })
     return () => {
       current = false
     }
-  }, [enabled, deviceId, locks])
+  }, [enabled, deviceId, letIn])
 
   const setting = useCallback((name: DeviceSettingName) => settings?.find(s => s.name === name), [settings])
 
@@ -67,6 +70,7 @@ export function useDeviceSettings(deviceId?: string): DeviceSettings {
       if (!deviceId) return false
       const result = await graphQLSetDeviceSetting(deviceId, name, value)
       if (result === 'ERROR') return false
+      saves.current++
       setSettings(list => (list ? [...list.filter(s => s.name !== name), result] : list))
       return true
     },
@@ -75,9 +79,10 @@ export function useDeviceSettings(deviceId?: string): DeviceSettings {
 
   const reload = useCallback(async () => {
     if (!enabled || !deviceId) return
-    const result = await read(deviceId, locks)
-    setSettings(Array.isArray(result) ? result : null)
-  }, [enabled, deviceId, locks])
+    const saved = saves.current
+    const result = await read(deviceId, letIn)
+    if (saved === saves.current) setSettings(Array.isArray(result) ? result : null)
+  }, [enabled, deviceId, letIn])
 
   useEffect(() => {
     const watcher = (changed: string) => changed === deviceId && reload()

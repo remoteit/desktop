@@ -4,7 +4,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 
 const { read, setApp, addApp, setRelease, removeApp, setSetting, available, fetchSingleFull, store } = vi.hoisted(
   () => ({
-    store: { state: { accounts: { locks: {} as Record<string, unknown> } } },
+    store: { state: { accounts: { locks: {} as Record<string, unknown>, letIn: 0 } } },
     fetchSingleFull: vi.fn(),
     available: vi.fn(),
     read: vi.fn(),
@@ -85,7 +85,7 @@ async function render(children: React.ReactNode) {
 }
 
 beforeEach(() => {
-  store.state = { accounts: { locks: {} } }
+  store.state = { accounts: { locks: {}, letIn: 0 } }
   fetchSingleFull.mockReset().mockResolvedValue(undefined)
   read.mockReset().mockResolvedValue([app('disabled')])
   available.mockReset().mockResolvedValue([])
@@ -118,11 +118,13 @@ describe('useDeviceApps', () => {
   })
 
   it('reads its apps again once its account is let in: refused while it was locked, the read said none', async () => {
-    store.state = { accounts: { locks: { A1: { code: 'SSO_REQUIRED', accountId: 'A1', url: 'https://x.test' } } } }
+    store.state = {
+      accounts: { locks: { A1: { code: 'SSO_REQUIRED', accountId: 'A1', url: 'https://x.test' } }, letIn: 0 },
+    }
     read.mockResolvedValue(null)
     await render(<Apps deviceId="D1" name="a" offers={false} />)
     expect(seen.a.apps).toBeNull()
-    store.state = { accounts: { locks: {} } }
+    store.state = { accounts: { locks: {}, letIn: 1 } }
     read.mockResolvedValue([app('running')])
     await act(async () => root.render(<Apps deviceId="D1" name="a" offers={false} />))
     expect(read).toHaveBeenCalledTimes(2)
@@ -130,16 +132,31 @@ describe('useDeviceApps', () => {
   })
 
   it('reads anew once its account is let in, not the read still out from while it was locked', async () => {
-    store.state = { accounts: { locks: { A1: { code: 'SSO_REQUIRED', accountId: 'A1', url: 'https://x.test' } } } }
+    store.state = {
+      accounts: { locks: { A1: { code: 'SSO_REQUIRED', accountId: 'A1', url: 'https://x.test' } }, letIn: 0 },
+    }
     let refuse: (value: null) => void = () => {}
     read.mockReturnValueOnce(new Promise(resolve => (refuse = resolve)))
     await render(<Apps deviceId="D1" name="a" offers={false} />)
-    store.state = { accounts: { locks: {} } }
+    store.state = { accounts: { locks: {}, letIn: 1 } }
     read.mockResolvedValue([app('running')])
     await act(async () => root.render(<Apps deviceId="D1" name="a" offers={false} />))
     await act(async () => refuse(null))
     expect(read).toHaveBeenCalledTimes(2)
     expect(seen.a.apps?.[0].state).toBe('running')
+  })
+
+  it('reads what the device may add again once its account is let in, its apps the same', async () => {
+    store.state = {
+      accounts: { locks: { A1: { code: 'SSO_REQUIRED', accountId: 'A1', url: 'https://x.test' } }, letIn: 0 },
+    }
+    available.mockResolvedValue([])
+    await render(<Apps deviceId="D1" name="a" />)
+    expect(seen.a.available).toEqual([])
+    store.state = { accounts: { locks: {}, letIn: 1 } }
+    available.mockResolvedValue([{ id: 'remoteit.files', name: 'Files' }])
+    await act(async () => root.render(<Apps deviceId="D1" name="a" />))
+    expect(seen.a.available).toEqual([{ id: 'remoteit.files', name: 'Files' }])
   })
 
   it('reads a device’s apps once for every part asking in the same moment, and none without a device', async () => {

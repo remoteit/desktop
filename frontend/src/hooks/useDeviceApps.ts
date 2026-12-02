@@ -17,16 +17,16 @@ import {
   refused,
 } from '../services/graphQLDeviceApps'
 import { appServiceOf, isAppService, serviceApp } from '../helpers/appsHelper'
-import { useAccountLocked } from './useAccountLocked'
+import { useAccountLocked, useLetIn } from './useAccountLocked'
 
 type Read = ReturnType<typeof graphQLDeviceApps>
 
 // One read per device for every part of a page that asks in the same moment: its Apps section, and an app's service's
 // row in its services and connect panel.
-// One asked once its account is let in is a new read, not the one made while it was locked.
+// One asked once an account is let in (letIn) is a new read, not the one still out from before.
 const reading = new Map<string, Read>()
-function read(deviceId: string, locked = false): Read {
-  const key = `${deviceId} ${locked}`
+function read(deviceId: string, letIn = 0): Read {
+  const key = `${deviceId} ${letIn}`
   let answer = reading.get(key)
   if (!answer) {
     answer = graphQLDeviceApps(deviceId).finally(() => reading.delete(key))
@@ -77,6 +77,7 @@ export function useDeviceApps(
   const ids = apps?.map(app => app.id).join(',')
   // Read again once its account is let in: refused while it was locked, the read said it had none.
   const locked = useAccountLocked(accountId)
+  const letIn = useLetIn()
 
   useEffect(() => {
     setAvailable(undefined)
@@ -86,7 +87,7 @@ export function useDeviceApps(
     return () => {
       current = false
     }
-  }, [offers, deviceId, ids, apps === null])
+  }, [offers, deviceId, ids, apps === null, locked])
 
   useEffect(() => {
     setApps(undefined)
@@ -96,7 +97,7 @@ export function useDeviceApps(
   useEffect(() => {
     if (!deviceId) return
     let current = true
-    read(deviceId, locked).then(result => {
+    read(deviceId, letIn).then(result => {
       if (current) setApps(result)
     })
     const watcher = (changed: string, now: DeviceApp[] | null) => changed === deviceId && setApps(now)

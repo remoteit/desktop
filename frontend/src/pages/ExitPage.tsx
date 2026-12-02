@@ -36,7 +36,7 @@ import { Gutters } from '../components/Gutters'
 import { Confirm } from '../components/Confirm'
 import { Notice } from '../components/Notice'
 import { Title } from '../components/Title'
-import { useLockedAccounts } from '../hooks/useAccountLocked'
+import { useLetIn } from '../hooks/useAccountLocked'
 
 /* One exit (graphql-api docs/PROXY-GROUPS.md §13). For whoever manages it: its name and activation, whether its users
    reach its devices' local networks — the exit's setting, asked before it is opened, and closed at once —, the devices
@@ -69,7 +69,7 @@ const OneExit: React.FC<{ exitID: string }> = ({ exitID }) => {
 
   const { reload: reloadList } = useAccountExits()
   const reads = useRef(0)
-  const locks = useLockedAccounts()
+  const letIn = useLetIn()
 
   // Only the last read asked for is shown: one answered late never overwrites a newer one.
   const load = useCallback(async () => {
@@ -85,7 +85,7 @@ const OneExit: React.FC<{ exitID: string }> = ({ exitID }) => {
 
   useEffect(() => {
     load()
-  }, [load, locks])
+  }, [load, letIn])
 
   if (exit === undefined) return <LoadingMessage />
   if (exit === UNSUPPORTED || exit === 'ERROR' || exit === null)

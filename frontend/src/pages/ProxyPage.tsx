@@ -39,7 +39,7 @@ import { Gutters } from '../components/Gutters'
 import { Confirm } from '../components/Confirm'
 import { Notice } from '../components/Notice'
 import { Title } from '../components/Title'
-import { useLockedAccounts } from '../hooks/useAccountLocked'
+import { useLetIn } from '../hooks/useAccountLocked'
 
 // An own proxy's host is <label>-<slug>.<proxy domain>: its label, letters and digits, before the account's slug.
 export const labelOf = (host: string) => host.split('.')[0].split('-')[0]
@@ -82,7 +82,7 @@ const OneProxy: React.FC<{ proxyID: string }> = ({ proxyID }) => {
   const [publicOff, setPublicOff] = useState<string>()
   const { reload: reloadList } = useAccountProxies()
   const reads = useRef(0)
-  const locks = useLockedAccounts()
+  const letIn = useLetIn()
   const ownerId = proxy && typeof proxy === 'object' && !proxy.remoteit ? proxy.owner?.id : undefined
 
   // Only the last read asked for is shown: one answered late never overwrites a newer one. What was read is answered.
@@ -101,7 +101,7 @@ const OneProxy: React.FC<{ proxyID: string }> = ({ proxyID }) => {
 
   useEffect(() => {
     load()
-  }, [load, locks])
+  }, [load, letIn])
 
   // The account's slug as it is now: a new label's host is made under it.
   useEffect(() => {

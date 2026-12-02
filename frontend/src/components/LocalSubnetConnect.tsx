@@ -16,7 +16,7 @@ import { graphQLDetectedSchemes, redirectLoops } from '../services/graphQLDetect
 import { sshCommand } from '../helpers/sshHelper'
 import { formatPorts, isMultiPort } from '../services/multiPortServices'
 import { Icon } from './Icon'
-import { useLockedAccounts } from '../hooks/useAccountLocked'
+import { useLetIn } from '../hooks/useAccountLocked'
 
 /* A service reached by its name on this machine: the device daemon here resolves it (services/localSubnet), so there
    is nothing to start — the name and port are the connection. Copy it into ssh, a browser, a database client, or
@@ -64,7 +64,7 @@ export const LocalSubnetConnect: React.FC<Props> = ({
   const deviceSessions = useDeviceSessions()
   const web = app.web
   const webPort = subnetWebPort(port, defaultHttp)
-  const locks = useLockedAccounts()
+  const letIn = useLetIn()
 
   useEffect(() => {
     setLoopPort(undefined)
@@ -82,7 +82,7 @@ export const LocalSubnetConnect: React.FC<Props> = ({
     return () => {
       current = false
     }
-  }, [web, webPort, deviceSessions, service?.deviceID, service?.id, service?.typeID, service?.port, locks])
+  }, [web, webPort, deviceSessions, service?.deviceID, service?.id, service?.typeID, service?.port, letIn])
   const launchable = web || app.canLaunch
   const endpoint = web
     ? subnetWebURL(local.name, webPort)

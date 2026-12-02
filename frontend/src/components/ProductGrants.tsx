@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react'
+import React, { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Box, Button, List, ListItem, ListItemText, MenuItem, Stack, TextField, Typography } from '@mui/material'
 import { NetworkDeviceRole } from '../services/graphQLDeviceNetworks'
@@ -223,8 +223,12 @@ const Proxies: React.FC<{ productId: string; accountId: string; manage: boolean;
   const [proxies, setProxies] = useState<ProxyGrant[]>()
   const locked = useAccountLocked(accountId)
 
+  // Only the last read asked for lands: one made while the account was locked may answer after it was let in.
+  const reads = useRef(0)
   const load = async () => {
+    const read = ++reads.current
     const answer = await graphQLProductProxies(productId, accountId)
+    if (read !== reads.current) return
     setProxies(answer === 'ERROR' ? [] : answer)
   }
 

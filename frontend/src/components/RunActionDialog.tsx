@@ -14,7 +14,7 @@ import { useDeviceSessions } from '../hooks/useDeviceSessions'
 import { LoadingMessage } from './LoadingMessage'
 import { Confirm } from './Confirm'
 import { Notice } from './Notice'
-import { useLockedAccounts } from '../hooks/useAccountLocked'
+import { useLetIn } from '../hooks/useAccountLocked'
 
 export const DEFAULT_MAX_WAIT = 60
 
@@ -40,7 +40,7 @@ export const RunActionDialog: React.FC<Props> = ({ open, device, action, scope, 
   const [busy, setBusy] = useState(false)
   const [refusal, setRefusal] = useState<string>()
   const kind = scope === 'device' ? undefined : scope.kind
-  const locks = useLockedAccounts()
+  const letIn = useLetIn()
 
   useEffect(() => {
     if (!open) return
@@ -55,7 +55,7 @@ export const RunActionDialog: React.FC<Props> = ({ open, device, action, scope, 
     return () => {
       live = false
     }
-  }, [open, device.id, action, force, kind, locks])
+  }, [open, device.id, action, force, kind, letIn])
 
   useEffect(() => {
     if (open) {
@@ -165,7 +165,7 @@ export const DeviceRunEffects: React.FC<{ deviceId: string; action: 'DELETE' | '
   const { t } = useTranslation()
   const deviceSessions = useDeviceSessions()
   const [effects, setEffects] = useState<DeviceActionEffect[]>([])
-  const locks = useLockedAccounts()
+  const letIn = useLetIn()
 
   useEffect(() => {
     if (!deviceSessions) return
@@ -174,7 +174,7 @@ export const DeviceRunEffects: React.FC<{ deviceId: string; action: 'DELETE' | '
     return () => {
       live = false
     }
-  }, [deviceSessions, deviceId, action, locks])
+  }, [deviceSessions, deviceId, action, letIn])
 
   if (!effects.length) return null
   return (

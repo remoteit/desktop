@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react'
+import React, { useCallback, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { TFunction } from 'i18next'
 import { ListItem, ListItemIcon, ListItemText, ListSubheader, MenuItem, TextField } from '@mui/material'
@@ -31,12 +31,17 @@ export const NetworkExits: React.FC<{ network: DeviceNetwork; accountId: string 
   const manage = network.permissions.includes('MANAGE')
   const locked = useAccountLocked(accountId)
 
+  // Only the last read asked for lands: one made while the account was locked may answer after it was let in.
+  const reads = useRef(0)
   const load = useCallback(async () => {
+    const read = ++reads.current
     const all = await graphQLNetworkExits(accountId)
+    if (read !== reads.current) return
     setExits(all instanceof Map ? all.get(network.id) ?? [] : null)
     if (!(all instanceof Map) || !manage) return
     // The account's own exits, for whoever manages them: each may be made available, offered now or not.
     const own = await graphQLAccountExits(accountId)
+    if (read !== reads.current) return
     setChoices(own && typeof own === 'object' ? own.own : [])
   }, [accountId, network.id, manage])
 

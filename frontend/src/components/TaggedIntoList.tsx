@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react'
+import React, { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { List, ListItem, ListItemText, ListSubheader } from '@mui/material'
 import { UNSUPPORTED } from '../services/graphQLDaemon'
@@ -19,9 +19,12 @@ export const TaggedIntoList: React.FC<{ accountId?: string }> = ({ accountId }) 
   const [busy, setBusy] = useState(false)
   const locked = useAccountLocked(accountId)
 
+  // Only the last read asked for lands: one made while the account was locked may answer after it was let in.
+  const reads = useRef(0)
   const load = async () => {
+    const read = ++reads.current
     const result = await graphQLTaggedInto(accountId || '')
-    if (result !== 'ERROR' && result !== UNSUPPORTED) setRules(result)
+    if (read === reads.current && result !== 'ERROR' && result !== UNSUPPORTED) setRules(result)
   }
 
   useEffect(() => {

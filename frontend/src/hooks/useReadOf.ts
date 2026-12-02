@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { useLockedAccounts } from './useAccountLocked'
+import { useLetIn } from './useAccountLocked'
 
 /* What a read says of one thing (an organization, a device, a service), kept with whose it is: a page shows only the
    answer for the thing it is on now. The page can move on while a read is out — another organization chosen, another
@@ -16,7 +16,7 @@ export function useReadOf<T>(
   const reading = useRef(read)
   reading.current = read
   // Read again once an account is let in: refused while it was locked, the read said what it could not see.
-  const locks = useLockedAccounts()
+  const letIn = useLetIn()
 
   // Only the last read asked for lands: one asked for an account let in may answer after a later reload.
   const latest = useRef(new Map<string, object>())
@@ -30,7 +30,7 @@ export function useReadOf<T>(
 
   useEffect(() => {
     void reload()
-  }, [reload, locks])
+  }, [reload, letIn])
 
   const set = useCallback(
     (value: T | undefined) => {

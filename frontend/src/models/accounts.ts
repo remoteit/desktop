@@ -20,6 +20,9 @@ export type IAccountsState = {
   locks?: ILookup<AccessNeed>
   /** A locked account the person opened: asked about it (AccessUpgradeDialog). */
   prompt?: string
+  /** How many times an account was let in (fetchAccess): a read made before one is not one made since
+   *  (hooks/useAccountLocked useLetIn). */
+  letIn?: number
 }
 
 // graphql's `login { access { status } }`, as the code its refusals carry.
@@ -120,8 +123,9 @@ export default createModel<RootModel>()({
         if (code && url && typeof each.organizationId === 'string')
           locks[each.organizationId] = { code, accountId: each.organizationId, account: each.as || undefined, url }
       }
-      dispatch.accounts.set({ locks })
-      await Promise.all(before.filter(id => !locks[id]).map(id => dispatch.accounts.reopen(id)))
+      const letIn = before.filter(id => !locks[id])
+      dispatch.accounts.set(letIn.length ? { locks, letIn: (state.accounts.letIn || 0) + 1 } : { locks })
+      await Promise.all(letIn.map(id => dispatch.accounts.reopen(id)))
     },
     /** Refusals that said an account needs more of this sign-in: locked, beside those known. */
     async lock(needs: AccessNeed[], state) {

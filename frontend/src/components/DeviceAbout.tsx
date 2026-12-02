@@ -21,7 +21,7 @@ import {
 } from '../services/graphQLDeviceAbout'
 import { Notice } from './Notice'
 import { Timestamp } from './Timestamp'
-import { useLockedAccounts } from '../hooks/useAccountLocked'
+import { useLetIn } from '../hooks/useAccountLocked'
 
 type Row = [label: string, value: React.ReactNode]
 
@@ -45,7 +45,7 @@ export const DeviceAbout: React.FC<{ deviceId: string }> = ({ deviceId }) => {
   // Who is signed in on each account, asked only where the device lists its accounts.
   const listed = !!read && typeof read === 'object' && !!read.about?.accounts?.length
   const signIns = useDeviceSignIns(listed ? deviceId : undefined)
-  const locks = useLockedAccounts()
+  const letIn = useLetIn()
 
   useEffect(() => {
     let current = true
@@ -54,7 +54,7 @@ export const DeviceAbout: React.FC<{ deviceId: string }> = ({ deviceId }) => {
     return () => {
       current = false
     }
-  }, [deviceId, locks])
+  }, [deviceId, letIn])
 
   if (!read || read === UNSUPPORTED || read === 'ERROR' || (!read.about && !read.history.length)) return null
 

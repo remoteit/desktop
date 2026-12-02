@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react'
+import React, { useCallback, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { TFunction } from 'i18next'
 import { Box, ListItem, ListItemIcon } from '@mui/material'
@@ -51,8 +51,12 @@ export const DeviceExitChoice: React.FC<{ device: IDevice }> = ({ device }) => {
   const protectSetting = settings.setting('protect')
   const locked = useAccountLocked(device.accountId)
 
+  // Only the last read asked for lands: one made while the account was locked may answer after it was let in.
+  const reads = useRef(0)
   const load = useCallback(async () => {
+    const read = ++reads.current
     const answer = await graphQLDeviceExit(device.id)
+    if (read !== reads.current) return
     setInfo(answer && typeof answer === 'object' ? answer : null)
     if (!answer || typeof answer !== 'object') return
     const [forDevice, kept, keeps] = await Promise.all([
@@ -60,6 +64,7 @@ export const DeviceExitChoice: React.FC<{ device: IDevice }> = ({ device }) => {
       graphQLDeviceProtect(device.id),
       keepProtectServed(),
     ])
+    if (read !== reads.current) return
     setOffered(Array.isArray(forDevice) ? forDevice : [])
     setProtect(kept && typeof kept === 'object' ? kept : null)
     setKeepProtect(keeps)

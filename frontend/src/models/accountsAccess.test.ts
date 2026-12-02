@@ -76,6 +76,8 @@ describe('fetchAccess', () => {
     await effects().fetchAccess(undefined, state)
     expect(dispatch.accounts.reopen).toHaveBeenCalledTimes(1)
     expect(dispatch.accounts.reopen).toHaveBeenCalledWith('ACME')
+    // A read made before is not one made since.
+    expect(dispatch.accounts.set).toHaveBeenCalledWith({ locks: { BETA: expect.any(Object) }, letIn: 1 })
   })
 })
 
