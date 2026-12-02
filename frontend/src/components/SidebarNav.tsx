@@ -141,7 +141,7 @@ export const SidebarNav: React.FC = () => {
         <Box component="ul" aria-label={section.label(t)} sx={pagesSx}>
           {section.pages.map(id => (
             <li key={id}>
-              <PageLink id={id} current={nav.page === id} to={NAV_PAGES[id].to && nav.pageTo(id)} onOpen={nav.open}>
+              <PageLink id={id} current={nav.page === id} to={nav.pageTo(id)}>
                 {id === 'connections' && !!counts.active && (
                   <Chip size="small" label={counts.active.toLocaleString(getLocale())} />
                 )}
@@ -160,7 +160,7 @@ export const SidebarNav: React.FC = () => {
         const grouped = section.pages.length > 1
         const open = nav.section?.id === section.id && grouped
         const first = open ? NAV_PAGES[section.pages[0]].to : undefined
-        const to = first ?? (NAV_PAGES[landing].to && nav.pageTo(landing))
+        const to = first ?? nav.pageTo(landing)
         const here = !!first && first === pathname
         return (
           <React.Fragment key={section.id}>
@@ -168,7 +168,7 @@ export const SidebarNav: React.FC = () => {
               title={section.label(t)}
               icon={section.icon}
               to={here ? undefined : to}
-              onClick={here ? () => {} : to ? undefined : () => nav.open(landing)}
+              onClick={here ? () => {} : undefined}
               match={open ? [] : sectionMatch(section)}
               sx={open ? { '& .MuiListItemText-primary': { fontWeight: 500 } } : undefined}
               dense
@@ -250,15 +250,14 @@ function useSettled<T>(value: T, now: boolean): T {
 const PageLink: React.FC<{
   id: NavPageId
   current: boolean
-  to?: string
-  onOpen: (id: NavPageId) => void
+  to: string
   children?: React.ReactNode
-}> = ({ id, current, to, onOpen, children }) => {
+}> = ({ id, current, to, children }) => {
   const { t } = useTranslation()
-  const props = to ? { component: Link, to } : { component: 'button', onClick: () => onOpen(id) }
   return (
     <ListItemButton
-      {...props}
+      component={Link}
+      to={to}
       selected={current}
       aria-current={current ? 'page' : undefined}
       dense

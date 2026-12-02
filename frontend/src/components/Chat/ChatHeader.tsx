@@ -11,15 +11,15 @@ import {
   IconButton as MuiIconButton,
 } from '@mui/material'
 import { Dispatch, State } from '../../store'
-import { selectChatView } from '../../models/chatSample'
+import { selectTurnActive } from '../../models/chat'
 import { IconButton } from '../../buttons/IconButton'
 import { Icon } from '../Icon'
 import { fontSizes, spacing } from '../../styling'
 import { GuideBubble } from '../GuideBubble'
-import { Confirm } from '../Confirm'
-import { Notice } from '../Notice'
-import { isChatPopout } from '../../services/chatPopout'
+import { isChatPopout, chatPopoutSupported } from '../../services/chatPopout'
 import { ConversationSummary } from '../../services/agent'
+import browser from '../../services/browser'
+import { useConversationList, DeleteConversation, RemoveConversationButton, removeOnHover } from './Conversations'
 import { CHAT_GUIDE_DATE } from '../../constants'
 import { useResizeMeasure } from '../../hooks/useResizeMeasure'
 
@@ -83,6 +83,25 @@ export const NewChatButton: React.FC = () => {
   )
 }
 
+export const PopOutButton: React.FC = () => {
+  const { t } = useTranslation()
+  const dispatch = useDispatch<Dispatch>()
+  const mobile = useSelector((state: State) => state.ui.layout.mobile)
+  // Popping out hands the conversation to a second window and stop()s this one. While a turn is
+  // still streaming or an approval card is pending, the handoff can't carry/resume it — the popup
+  // couldn't action the approval and the server-side turn would strand — so block it until idle.
+  const turnActive = useSelector(selectTurnActive)
+  if (browser.isMobile || mobile || !chatPopoutSupported) return null
+  return (
+    <IconButton
+      icon="arrow-up-right-from-square"
+      title={t('chat.popOut', 'Pop out')}
+      disabled={turnActive}
+      onClick={() => dispatch.chat.popOut()}
+    />
+  )
+}
+
 /* History picker: the conversation's NAME is the control — the header carries no
    separate title, so the thing you read is the thing you click. Opens the server-side
    list (D11), newest first; selecting one loads its transcript and the trash affordance
@@ -92,18 +111,7 @@ export const HistoryButton: React.FC = () => {
   const dispatch = useDispatch<Dispatch>()
   const labelRef = React.useRef<HTMLSpanElement>(null)
   const [cropped, setCropped] = React.useState(false)
-  const conversations = useSelector((state: State) => selectChatView(state).conversations)
-  const currentId = useSelector((state: State) => selectChatView(state).conversationId)
-  const currentTitle = useSelector((state: State) => selectChatView(state).title)
-
-  /* The open conversation is the panel's only name now that the header carries none,
-     so it must appear here even before the server list catches up with it — a turn
-     just started, or the title was set moments ago. Prepend it when missing. */
-  const listed = conversations.some(c => c.id === currentId)
-  const items =
-    currentId && !listed
-      ? [{ id: currentId, title: currentTitle, createdAt: '', updatedAt: '' }, ...conversations]
-      : conversations
+  const { items, currentId, currentTitle } = useConversationList()
   const [anchorEl, setAnchorEl] = React.useState<Element | null>(null)
   /* The row to delete, held while the dialog is up. The Confirm lives OUTSIDE the
      Menu: a dialog rendered inside it would unmount the moment the menu closed, and
@@ -199,22 +207,7 @@ export const HistoryButton: React.FC = () => {
             key={c.id}
             dense
             selected={c.id === currentId}
-            sx={{
-              /* Hide-until-hover only where something can do the hovering. A touch
-                 screen has no hover state to enter, so the row would offer no way to
-                 delete at all — there the X just stays visible. Asked as a capability
-                 rather than off browser.isMobile, which only knows the native builds:
-                 an iPad on the web or a touch laptop needs the same treatment and is
-                 not "mobile" by that measure. */
-              '@media (hover: hover)': {
-                '& .remove': { opacity: 0, transition: 'opacity 100ms' },
-              },
-              // Hover, or the button's own KEYBOARD focus. Not :focus-within — MUI
-              // focuses the selected item when the menu opens, which would pin the X
-              // on the active row. :focus-visible keeps it reachable by tab without
-              // matching that programmatic focus.
-              '&:hover .remove, & .remove:focus-visible': { opacity: 1 },
-            }}
+            sx={removeOnHover}
             onClick={() => {
               dispatch.chat.openConversation(c.id)
               close()
@@ -224,43 +217,17 @@ export const HistoryButton: React.FC = () => {
               primary={c.title || t('chat.untitled', 'New conversation')}
               primaryTypographyProps={{ noWrap: true, sx: { maxWidth: 240 } }}
             />
-            {/* stopPropagation so the row's own onClick does not load the very
-                conversation we are about to delete. */}
-            <MuiIconButton
-              edge="end"
-              size="small"
-              className="remove"
+            <RemoveConversationButton
               sx={{ marginLeft: 1 }}
-              title={t('chat.deleteConversation', 'Delete')}
-              onClick={e => {
-                e.stopPropagation()
+              onClick={() => {
                 setDeleting(c)
                 close()
               }}
-            >
-              <Icon name="times" size="sm" />
-            </MuiIconButton>
+            />
           </MenuItem>
         ))}
       </Menu>
-      {/* The server cascades this — messages, turns and the journal all go with it
-          (D9) — so it asks first. */}
-      <Confirm
-        open={!!deleting}
-        title={t('chat.deleteConfirmTitle', 'Delete this conversation?')}
-        action={t('chat.deleteConfirmAction', 'Delete')}
-        color="error"
-        onConfirm={() => {
-          if (deleting) dispatch.chat.removeConversation(deleting.id)
-          setDeleting(null)
-        }}
-        onDeny={() => setDeleting(null)}
-      >
-        <Notice severity="error" gutterBottom fullWidth>
-          {t('common.cannotBeUndone', 'This action cannot be undone.')}
-        </Notice>
-        <Typography variant="body2">{deleting?.title || t('chat.untitled', 'New conversation')}</Typography>
-      </Confirm>
+      <DeleteConversation conversation={deleting} onClose={() => setDeleting(null)} />
     </>
   )
 }

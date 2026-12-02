@@ -74,6 +74,8 @@ import { ChooseOne } from '../components/ChooseOne'
 import { useDeviceSessions } from '../hooks/useDeviceSessions'
 import { PublisherPage } from '../pages/PublisherPage'
 import { ConnectAIPage } from '../pages/ConnectAIPage'
+import { AgentPage } from '../pages/AgentPage'
+import { useChatEnabled } from '../hooks/useChatEnabled'
 import { AccessKeyPage } from '../pages/AccessKeyPage'
 import { ConnectedAppsPage } from '../pages/ConnectedAppsPage'
 import { ConnectedAppDetailPage } from '../pages/ConnectedAppDetailPage'
@@ -95,6 +97,9 @@ import { showPendingNotice } from '../services/openNotification'
 import { AdminRouteGuard } from './AdminRouteGuard'
 import { ADMIN_ADDONS_ROUTE, TERMINAL_PATH } from '../constants'
 
+// Lazy, like the chat panel: keeps react-markdown out of the main bundle
+const AgentChatPage = React.lazy(() => import('../pages/AgentChatPage').then(m => ({ default: m.AgentChatPage })))
+
 export const Router: React.FC<{ layout: ILayout }> = ({ layout }) => {
   const history = useHistory()
   const location = useLocation()
@@ -108,6 +113,7 @@ export const Router: React.FC<{ layout: ILayout }> = ({ layout }) => {
   // Connected Apps depends on an API that ships with the MCP production release
   const virtualDevices = useVirtualDevices()
   const deviceSessions = useDeviceSessions()
+  const chatEnabled = useChatEnabled()
 
   // A push tap's route (services/pushNotifications), kept across the webview reload of a mobile sign-in
   useEffect(() => {
@@ -391,6 +397,20 @@ export const Router: React.FC<{ layout: ILayout }> = ({ layout }) => {
           <ConnectAIPage />
         </Panel>
       </Route>
+      {chatEnabled && (
+        <Route path="/agent">
+          <DynamicPanel
+            primary={<AgentPage />}
+            secondary={
+              <React.Suspense fallback={null}>
+                <AgentChatPage />
+              </React.Suspense>
+            }
+            root="/agent"
+            layout={layout}
+          />
+        </Route>
+      )}
       {/* Scripting */}
       <Route
         path={[

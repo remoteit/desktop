@@ -1,9 +1,10 @@
 import React, { useCallback, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useSelector, useDispatch } from 'react-redux'
+import { useHistory } from 'react-router-dom'
 import { Box, Theme } from '@mui/material'
 import { State, Dispatch } from '../../store'
-import { CHAT_PANEL_WIDTH_MIN } from '../../constants'
+import { CHAT_PANEL_WIDTH_MIN, AGENT_CHAT_PATH } from '../../constants'
 import { radius } from '../../styling'
 import { useChatOpen, useChatDocked, useChatWidth, layoutBreakpoints, chatMaxWidth } from '../../hooks/useChatEnabled'
 import { getViewportWidth } from '../../hooks/useViewportWidth'
@@ -12,11 +13,8 @@ import { usePanelDrag } from '../../hooks/usePanelDrag'
 import { PanelHandle } from '../PanelHandle'
 import { SidebarMenuButton } from '../../buttons/SidebarMenuButton'
 import { IconButton } from '../../buttons/IconButton'
-import { ChatHeader, NewChatButton } from './ChatHeader'
+import { ChatHeader, NewChatButton, PopOutButton } from './ChatHeader'
 import { ChatBody } from './ChatBody'
-import browser from '../../services/browser'
-import { chatPopoutSupported } from '../../services/chatPopout'
-import { selectTurnActive } from '../../models/chat'
 
 /* How far the docked column floats off the window edges, in theme spacing units.
    One knob: the margins and the size subtractions below both derive from it, so a
@@ -30,15 +28,12 @@ export const ChatPanel: React.FC = () => {
   const open = useChatOpen()
   const layout = useSelector((state: State) => state.ui.layout)
   const insets = layout.insets
-  // Popping out hands the conversation to a second window and stop()s this one. While a turn is
-  // still streaming or an approval card is pending, the handoff can't carry/resume it — the popup
-  // couldn't action the approval and the server-side turn would strand — so block it until idle.
-  const turnActive = useSelector(selectTurnActive)
   const docked = useChatDocked()
   const overBottomMenu = !docked && layout.showBottomMenu
   const chatWidth = useChatWidth()
   const sidebarWidth = layout.sidePanelWidth
   const dispatch = useDispatch<Dispatch>()
+  const history = useHistory()
 
   useChatMainSync()
 
@@ -140,14 +135,16 @@ export const ChatPanel: React.FC = () => {
     >
       {docked && <PanelHandle inset onMouseDown={drag.onDown} grab={drag.grab} />}
       <ChatHeader start={overBottomMenu && <SidebarMenuButton />}>
-        {!browser.isMobile && !layout.mobile && chatPopoutSupported && (
-          <IconButton
-            icon="arrow-up-right-from-square"
-            title={t('chat.popOut', 'Pop out')}
-            disabled={turnActive}
-            onClick={() => dispatch.chat.popOut()}
-          />
-        )}
+        <IconButton
+          icon="expand"
+          title={t('chat.openPage', 'Open full page')}
+          onClick={() => {
+            // The page takes the chat over; left open, the panel came back over whatever was picked next.
+            dispatch.ui.setPersistent({ chatOpen: false })
+            history.push(AGENT_CHAT_PATH)
+          }}
+        />
+        <PopOutButton />
         <NewChatButton />
         {/* "Close chat", not "Close": the title is this icon-only button's accessible name, and a
             bare "Close" is ambiguous beside every other close on the page — for a screen reader,

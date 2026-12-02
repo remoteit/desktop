@@ -20,7 +20,6 @@ const flags = vi.hoisted(() => ({
 }))
 const push = vi.hoisted(() => vi.fn())
 const set = vi.hoisted(() => vi.fn())
-const toggle = vi.hoisted(() => vi.fn())
 
 vi.mock('react-i18next', () => ({
   useTranslation: () => ({
@@ -95,7 +94,9 @@ vi.mock('../helpers/uiHelper', () => ({ isRemoteUI: () => flags.remoteUI }))
 vi.mock('../hooks/useDeviceSessions', () => ({ useDeviceSessions: () => flags.deviceSessions }))
 vi.mock('../hooks/useServiceShortcutsSupport', () => ({ useServiceShortcutsSupport: () => undefined }))
 vi.mock('../hooks/useThisDevice', () => ({ useThisDevice: () => null, useThisDevicePage: () => false }))
-vi.mock('../hooks/useChatEnabled', () => ({ useChatToggle: () => ({ show: flags.chat, open: false, toggle }) }))
+vi.mock('../hooks/useChatEnabled', () => ({
+  useChatEnabled: () => flags.chat,
+}))
 vi.mock('../hooks/useCounts', () => ({ useCounts: () => ({ active: flags.active, networks: flags.networks }) }))
 vi.mock('../hooks/useAccountExits', () => ({
   useAccountExits: { useCached: () => flags.exits },
@@ -143,7 +144,6 @@ describe('the phone section list', () => {
     root = createRoot(container)
     push.mockReset()
     set.mockReset()
-    toggle.mockReset()
   })
 
   afterEach(() => {
@@ -206,10 +206,10 @@ describe('the phone section list', () => {
     expect(set).toHaveBeenCalledWith({ sectionList: undefined })
   })
 
-  it('opens the chat from the Agent row', () => {
+  it('opens the Agent page from its row', () => {
     render(<Section />, { pathname: '/connect-ai', chat: true })
     act(() => row('Agent').click())
-    expect(toggle).toHaveBeenCalled()
+    expect(push).toHaveBeenCalledWith('/agent')
   })
 
   describe('shown', () => {

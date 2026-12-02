@@ -1,5 +1,7 @@
 import React, { useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { useSelector } from 'react-redux'
+import { State } from '../../store'
 import { Box, InputBase } from '@mui/material'
 import { fontSizes, radius } from '../../styling'
 import { IconButton } from '../../buttons/IconButton'
@@ -13,9 +15,18 @@ type Props = {
   onStop: () => void
 }
 
+// Outside the component: opening the full page unmounts the side panel's composer and mounts the page's, which lost the draft.
+// Kept with its writer, as a sign-out does not reload the page and the next person must not find it.
+let draft = { owner: '', text: '' }
+
 export const ChatInput: React.FC<Props> = ({ disabled, placeholder, streaming, onSend, onStop }) => {
   const { t } = useTranslation()
-  const [text, setText] = useState('')
+  const owner = useSelector((state: State) => state.auth.user?.id ?? '')
+  const [text, setTextState] = useState(() => (draft.owner === owner ? draft.text : ''))
+  const setText = (value: string) => {
+    draft = { owner, text: value }
+    setTextState(value)
+  }
   const submit = () => {
     const trimmed = text.trim()
     if (!trimmed || disabled || streaming) return

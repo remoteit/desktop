@@ -10,7 +10,7 @@ import {
   PopoutMainHandlers,
 } from '../services/chatPopout'
 import network from '../services/Network'
-import { useChatOpen, selectChatProbesHealth } from './useChatEnabled'
+import { useChatShown, selectChatProbesHealth } from './useChatEnabled'
 
 /* Re-probe the agent when the app's own detector says connectivity is back — the same
    'connect' event Heartbeat, CloudSync and Controller reconnect on. Without it an
@@ -71,9 +71,9 @@ const useChatBoot = (open: boolean): void => {
 
 /* Main-window chat lifecycle — everything ChatPanel needs to happen but that isn't display:
    the shared boot (useChatBoot), the popout handoff protocol, and re-checking agent health
-   when the dock opens. */
+   when the chat shows, in the dock or on the Agent page. */
 export const useChatMainSync = (): void => {
-  const open = useChatOpen()
+  const open = useChatShown()
   const dispatch = useDispatch<Dispatch>()
   useChatBoot(open)
 

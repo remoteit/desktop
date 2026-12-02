@@ -19,6 +19,7 @@ export const CHAT_FEATURE = 'ai-agent'
 export const PROXY_BASE_LIMIT = 'proxy-base'
 export const ADMIN_ADDONS_ROUTE = '/admin/add-ons'
 export const TERMINAL_PATH = '/terminal'
+export const AGENT_CHAT_PATH = '/agent/chat'
 
 // One stage sets the login server with every endpoint: a token works only where its own login server
 // is trusted, and the dev agent accepts login.dev tokens alone.

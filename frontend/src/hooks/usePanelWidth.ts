@@ -22,6 +22,7 @@ const PANEL_WIDTH_DEFAULTS: Record<string, { default: number; primary?: number; 
   exits: { default: 450 },
   proxies: { default: 450 },
   'public-addresses': { default: 450 },
+  agent: { default: 330 },
 }
 
 export function getPanelWidthDefault(

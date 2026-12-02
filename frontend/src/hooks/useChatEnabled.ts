@@ -1,10 +1,12 @@
 import { useMemo } from 'react'
 import { useSelector, useDispatch } from 'react-redux'
+import { useLocation } from 'react-router-dom'
 import { State, Dispatch } from '../store'
 import { selectUserLimitsLookup } from '../selectors/organizations'
 import browser from '../services/browser'
 import { selectChatPreview } from '../models/chatSample'
 import { useViewportSelect, useViewportWiderThan } from './useViewportWidth'
+import { onNavPage } from '../helpers/navSections'
 import {
   CHAT_FEATURE,
   CHAT_AGENT_GUIDE,
@@ -39,21 +41,35 @@ export const selectChatProbesHealth = (state: State): boolean => selectChatLicen
 
 export const useChatEnabled = (): boolean => useSelector(selectChatEnabled)
 
-/* The chat is showing in this window: the person hasn't closed it, and it isn't popped out into its own. */
-export const useChatOpen = (): boolean => useSelector((state: State) => state.ui.chatOpen && !state.ui.chatPoppedOut)
+/* The Agent page is the chat itself, so the side panel stands aside while it shows. */
+const useAgentPage = (): boolean => onNavPage('agent', useLocation().pathname)
+
+/* The chat is showing in this window — on the Agent page or in the side panel — and isn't popped out into its own. */
+export const useChatShown = (): boolean => {
+  const page = useAgentPage()
+  return useSelector((state: State) => (state.ui.chatOpen || page) && !state.ui.chatPoppedOut)
+}
+
+/* The side panel is showing: the person opened it, it isn't popped out, and the Agent page isn't up. */
+export const useChatOpen = (): boolean => {
+  const page = useAgentPage()
+  return useSelector((state: State) => state.ui.chatOpen && !state.ui.chatPoppedOut) && !page
+}
 
 /* The chat button's contract for the header and the mobile bottom bar. Using it finishes the tour step
    aimed at it: the bottom-bar bubble wraps only the icon, so taps beside it never reached its dismiss. */
 export const useChatToggle = () => {
   const enabled = useChatEnabled()
-  const open = useChatOpen()
+  const page = useAgentPage()
   const poppedOut = useSelector((state: State) => state.ui.chatPoppedOut)
+  // Still open while it stands aside for the Agent page: a phone tab picked from there must close it, or it returns over that tab.
+  const open = useSelector((state: State) => state.ui.chatOpen) && enabled && !poppedOut
   const dispatch = useDispatch<Dispatch>()
   const toggle = () => {
     dispatch.ui.pop(CHAT_AGENT_GUIDE)
     dispatch.ui.setPersistent({ chatOpen: !open })
   }
-  return { show: enabled && !poppedOut, open, toggle }
+  return { show: enabled && !poppedOut && !page, open, toggle }
 }
 
 /* The widest the chat column may be dragged: whatever the window holds once the

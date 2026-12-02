@@ -46,7 +46,7 @@ export const BottomMenu: React.FC<Props> = ({ layout }) => {
 
   const select = (id: string) => {
     if (id === MORE) return setMore(true)
-    if (chat.show && chat.open) chat.toggle()
+    if (chat.open) chat.toggle()
     const section = tabs.find(section => section.id === id)
     if (section) list.open(section)
   }

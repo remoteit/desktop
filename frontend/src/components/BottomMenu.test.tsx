@@ -35,7 +35,12 @@ vi.mock('../hooks/useThisDevice', () => ({
   useThisDevicePage: () => flags.thisDevice,
 }))
 vi.mock('../hooks/useChatEnabled', () => ({
-  useChatToggle: () => ({ show: flags.chat, open: flags.chatOpen, toggle }),
+  useChatEnabled: () => flags.chat,
+  useChatToggle: () => ({
+    show: flags.chat && flags.pathname.split('/')[1] !== 'agent',
+    open: flags.chat && flags.chatOpen,
+    toggle,
+  }),
 }))
 vi.mock('../hooks/useCounts', () => ({ useCounts: () => ({ unreadAnnouncements: 0 }) }))
 vi.mock('../models/partnerStats', () => ({ getHasPartner: () => false }))
@@ -172,6 +177,13 @@ describe('BottomMenu', () => {
 
   it('closes an open chat when a tab is picked', () => {
     render({ chat: true, chatOpen: true })
+    act(() => action('Network').click())
+    expect(toggle).toHaveBeenCalledTimes(1)
+    expect(push).toHaveBeenCalledWith('/networks')
+  })
+
+  it('closes the chat standing aside for the Agent page when a tab is picked, so it does not return over the tab', () => {
+    render({ chat: true, chatOpen: true, pathname: '/agent/chat' })
     act(() => action('Network').click())
     expect(toggle).toHaveBeenCalledTimes(1)
     expect(push).toHaveBeenCalledWith('/networks')

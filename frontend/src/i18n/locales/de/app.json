@@ -193,6 +193,9 @@
     "title": "{{appName}}-Systemagent aktualisieren",
     "why": "Der Systemagent ist Teil des {{appName}}-Installationsprogramms. Eine Neuinstallation von {{appName}} aktualisiert ihn, Ihre Einstellungen und Geräte bleiben erhalten. „Systemagent neu installieren“ in den Optionen kann ihn nicht aktualisieren."
   },
+  "agentPage": {
+    "poppedOut": "Remote.It Agent ist in einem eigenen Fenster geöffnet."
+  },
   "agentReachEditor": {
     "addTagPlaceholder": "Tag hinzufügen...",
     "allDevices": "Alle Geräte",
@@ -758,6 +761,7 @@
     "newPrompt3": "Wie erreiche ich einen Raspberry Pi ohne Portweiterleitung?",
     "newSession": "Neuer Chat",
     "notLicensed": "Remote.It Agent ist für Sie nicht freigeschaltet.",
+    "openPage": "Als ganze Seite öffnen",
     "popIn": "Zurück ins Hauptfenster",
     "popOut": "In neuem Fenster öffnen",
     "prompt1": "Welche meiner Geräte sind offline?",

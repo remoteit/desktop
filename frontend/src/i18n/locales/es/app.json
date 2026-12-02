@@ -193,6 +193,9 @@
     "title": "Actualizar el agente del sistema de {{appName}}",
     "why": "El agente del sistema viene con el instalador de {{appName}}, así que reinstalar {{appName}} lo actualiza y conserva tu configuración y tus dispositivos. «Reinstalar agente del sistema» en Opciones no puede actualizarlo."
   },
+  "agentPage": {
+    "poppedOut": "Remote.It Agent está abierto en su propia ventana."
+  },
   "agentReachEditor": {
     "addTagPlaceholder": "Agregar etiqueta...",
     "allDevices": "Todos los dispositivos",
@@ -776,6 +779,7 @@
     "newPrompt3": "¿Cómo accedo a una Raspberry Pi sin reenvío de puertos?",
     "newSession": "Nuevo chat",
     "notLicensed": "Remote.It Agent no está habilitado para ti.",
+    "openPage": "Abrir en página completa",
     "popIn": "Volver a la ventana principal",
     "popOut": "Abrir en otra ventana",
     "prompt1": "¿Cuáles de mis dispositivos están sin conexión?",
