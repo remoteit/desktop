@@ -322,6 +322,21 @@ describe('a stale session', () => {
     expect(calls(graph)).toHaveLength(3)
   })
 
+  it('makes neither retry once another account is the one signed in', async () => {
+    signedIn()
+    const graph = 'https://graph.test'
+    answer = (url, __, n) => {
+      if (url === TOKEN) return Promise.resolve(bound())
+      // Another tab switches account while the request is out.
+      const tokens = { refresh_token: 'rb', id_token: idToken('b', ISSUER) }
+      window.localStorage.setItem('oidc.tokens', JSON.stringify(tokens))
+      return Promise.resolve(n === 1 ? staleWithNonce('sn-1') : json({ ok: true }))
+    }
+
+    expect(await oidc.oidcResourceRequest(graph, '/graphql')).toMatchObject({ status: 401 })
+    expect(urls()).toEqual([TOKEN, `${graph}/graphql`])
+  })
+
   it('leaves any other 401 to the caller, with no new token', async () => {
     signedIn()
     const graph = 'https://graph.test'

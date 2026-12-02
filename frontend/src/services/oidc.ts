@@ -1621,6 +1621,9 @@ export async function oidcAuthorized<T>(
 ): Promise<T> {
   // Each retry is had once at most, apart: a nonce asked for spends none of a stale token's, nor it any of the nonce's.
   // A refusal saying both is made again once, on a new token and a proof carrying the nonce — the stale token's retry.
+  // Neither is made for another account than the one the request was first made as: one switched to meanwhile (another
+  // tab) would be sent the request, and its token dropped for the first one's refusal.
+  const sub = oidcClaims()?.sub
   let nonceRetried = false
   let staleRetried = false
   for (;;) {
@@ -1635,13 +1638,16 @@ export async function oidcAuthorized<T>(
     }
     const reply = answer(outcome)
     if (reply) noteDpopNonce(url, reply.header)
-    if (!staleRetried && reply?.status === 401 && (await reply.code?.()) === STALE_SESSION) {
+    // Judged before the body is read: a clock corrected meanwhile clears the nonce just noted.
+    const newNonce = !!proof && !!reply && asksForNonce(reply) && dpopNonces.get(originOf(url)) !== proof.nonce
+    const stale = !staleRetried && reply?.status === 401 && (await reply.code?.()) === STALE_SESSION
+    const sameAccount = oidcClaims()?.sub === sub
+    if (stale && sameAccount) {
       staleRetried = true
       dropStaleToken(resource)
       continue
     }
-    const newNonce = !!proof && !!reply && asksForNonce(reply) && dpopNonces.get(originOf(url)) !== proof.nonce
-    if (!nonceRetried && newNonce) {
+    if (!nonceRetried && newNonce && sameAccount) {
       nonceRetried = true
       continue
     }
