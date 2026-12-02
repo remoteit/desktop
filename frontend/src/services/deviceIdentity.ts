@@ -2,6 +2,7 @@ import { post } from './post'
 import { graphQLBasicRequest, graphQLRequestWithReason } from './graphQL'
 import { SchemaField, TypeRef, buildCall, named } from './graphQLSchema'
 import { deviceDisableFields, disabledAdaptor } from './deviceDisable'
+import { onForgotten, readFor } from '../models/accountScope'
 
 /* A device's identity (graphql-api docs/PROXY-GROUPS.md §11, "Wave 3: device identity"): the join keys that bring a
    device that starts fresh at every boot back as itself, a device added ahead of its first boot, and duplicates — two
@@ -415,6 +416,11 @@ const readingOf = new Map<string, Promise<void>>()
 export const copiesByOriginal = () => byOriginal
 const notify = () => listeners.forEach(listener => listener())
 
+// An account no longer reached: its copies go, and a read of them made before keeps nothing (models/accountScope).
+onForgotten(accountIds => {
+  if (accountIds.filter(id => copies.delete(id)).length) notify()
+})
+
 export function subscribeDuplicateCopies(listener: Listener) {
   listeners.add(listener)
   return () => {
@@ -542,9 +548,10 @@ function requestAccountCopies(accountId: string, again?: boolean): Promise<void>
   if (!again && copies.has(accountId)) return Promise.resolve()
   const pending = reading.get(accountId)
   if (pending) return pending
+  const current = readFor(accountId)
   const read = graphQLFetchDuplicateCopies(accountId).then(result => {
     reading.delete(accountId)
-    if (result === 'ERROR') return
+    if (result === 'ERROR' || !current()) return
     copies.set(accountId, result)
     notify()
   })

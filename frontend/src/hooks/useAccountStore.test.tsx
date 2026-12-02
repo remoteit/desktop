@@ -7,6 +7,7 @@ vi.mock('react-redux', () => ({ useSelector: (select: any) => select({}) }))
 vi.mock('../selectors/accounts', () => ({ selectActiveAccountId: () => account.id }))
 
 import { accountStore } from './useAccountStore'
+import { forgotten } from '../models/accountScope'
 ;(globalThis as any).IS_REACT_ACT_ENVIRONMENT = true
 
 describe('something of the active account, shared by a list and the page beside it', () => {
@@ -47,5 +48,29 @@ describe('something of the active account, shared by a list and the page beside 
     expect(read).toHaveBeenCalledTimes(3)
     await act(async () => answers[2]('latest'))
     expect(container.querySelector('[data-show="list"]')?.textContent).toBe('A:latest')
+  })
+
+  it('drops an account no longer reached, and an answer to a read made before it was forgotten', async () => {
+    const answers: ((value: string) => void)[] = []
+    const read = vi.fn((accountId: string) => new Promise<string>(resolve => answers.push(value => resolve(`${accountId}:${value}`))))
+    const useStore = accountStore(read)
+    let reload: () => Promise<void> = async () => {}
+    const Show: React.FC = () => {
+      const store = useStore()
+      reload = store.reload
+      return <div>{store.value ?? 'none'}</div>
+    }
+    const container = document.createElement('div')
+    await act(async () => createRoot(container).render(<Show />))
+    await act(async () => answers[0]('first'))
+    expect(container.textContent).toBe('A:first')
+
+    act(() => {
+      reload()
+    })
+    await act(async () => forgotten(['A']))
+    expect(container.textContent).toBe('none')
+    await act(async () => answers[1]('late'))
+    expect(container.textContent).toBe('none')
   })
 })

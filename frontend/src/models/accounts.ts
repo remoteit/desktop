@@ -9,6 +9,7 @@ import { AxiosResponse } from 'axios'
 import { mergeDevice } from './devices'
 import type { AccessCode, AccessNeed } from '../services/accessNeeds'
 import { RootModel } from '.'
+import { forgotten } from './accountScope'
 
 export type IAccountsState = {
   membership: IMembership[]
@@ -150,7 +151,13 @@ export default createModel<RootModel>()({
         pendingOrganizationClosures: pending,
       })
     },
-    async createOrganization({ name, submissionId }: { name: string; submissionId: string }): Promise<string | undefined> {
+    async createOrganization({
+      name,
+      submissionId,
+    }: {
+      name: string
+      submissionId: string
+    }): Promise<string | undefined> {
       const result = await graphQLCreateOrganization(name, submissionId)
       if (result === 'ERROR' || 'reason' in result) return refusalOf(result) ?? ''
       const data = result.data?.data?.createOrganization
@@ -302,7 +309,9 @@ export default createModel<RootModel>()({
     /** Drop what was read of these accounts: their devices, networks, tags, files, jobs, products, partner stats,
      *  application types and organization details. Nothing read for them after comes back (accountScope). */
     async forget(accountIds: string[], state) {
-      const without = <T>(lookup: ILookup<T>) => Object.fromEntries(Object.entries(lookup).filter(([id]) => !accountIds.includes(id)))
+      forgotten(accountIds)
+      const without = <T>(lookup: ILookup<T>) =>
+        Object.fromEntries(Object.entries(lookup).filter(([id]) => !accountIds.includes(id)))
       dispatch.devices.forgetAccounts(accountIds)
       dispatch.networks.set({ all: without(state.networks.all) })
       dispatch.tags.set({ all: without(state.tags.all) })

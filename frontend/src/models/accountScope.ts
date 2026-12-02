@@ -1,4 +1,4 @@
-import { State } from '../store'
+import type { State } from '../store'
 
 /** The devices of connections that no account's list holds are kept under this key (models/connections), the signed-in
  *  person's beside their accounts'. */
@@ -14,4 +14,28 @@ export function accountReached(state: State, accountId: string | undefined): boo
   if (!userId || !accountId) return false
   if (accountId === userId || accountId === CONNECTIONS_ACCOUNT) return true
   return state.accounts.membership.some(member => member.account.id === accountId)
+}
+
+/* What is kept of an account outside the store (hooks/useAccountStore, services/deviceIdentity) is dropped with the
+   store's (accounts.forget, through forgotten), and so is an answer to a read made before: each such read takes
+   readFor(accountId) as it starts and keeps its answer only while that says it is still current. */
+const forgets = new Map<string, number>()
+const forgetListeners = new Set<(accountIds: string[]) => void>()
+
+export function forgotten(accountIds: string[]) {
+  accountIds.forEach(id => forgets.set(id, (forgets.get(id) || 0) + 1))
+  forgetListeners.forEach(listener => listener(accountIds))
+}
+
+export function onForgotten(listener: (accountIds: string[]) => void): () => void {
+  forgetListeners.add(listener)
+  return () => {
+    forgetListeners.delete(listener)
+  }
+}
+
+/** Whether a read for this account, started now, is still current when asked: not if the account was forgotten since. */
+export function readFor(accountId: string): () => boolean {
+  const at = forgets.get(accountId) || 0
+  return () => (forgets.get(accountId) || 0) === at
 }
