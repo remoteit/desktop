@@ -237,6 +237,9 @@ export function resetDeviceIdentity() {
   reading.clear()
   byOriginal = new Map()
   readingOf.clear()
+  out.clear()
+  forgets = 0
+  epoch = 0
 }
 
 // The fields a device query adds: none where the API has no duplicates.
@@ -413,12 +416,35 @@ export const duplicateCopies = (accountId: string): DuplicateCopy[] | undefined 
 // Each original's copies as read by it (Device.copies), a new map each time one is read.
 let byOriginal = new Map<string, DuplicateCopy[]>()
 const readingOf = new Map<string, Promise<void>>()
+// How many reads of each are out since the last forgetting — not only the latest: a decision re-reads every original
+// whose answer it voids, and none read before a forgetting.
+const out = new Map<string, number>()
+const count = (ids: string[], step: 1 | -1) =>
+  ids.forEach(id => {
+    const n = (out.get(id) || 0) + step
+    if (n > 0) out.set(id, n)
+    else out.delete(id)
+  })
 export const copiesByOriginal = () => byOriginal
 const notify = () => listeners.forEach(listener => listener())
 
-// An account no longer reached: its copies go, and a read of them made before keeps nothing (models/accountScope).
+/* An account no longer reached: its copies go, and a read of them made before keeps nothing (models/accountScope) — its
+   list's, and every original's: which accounts' lists an original is in is not kept, and kept, its copies would be
+   what a list shows when the account is reached again, as they were before (kept, removed or replaced meanwhile not
+   read, and Keep all sending ids that are no copies any more). A list still shown reads its own again
+   (hooks/useDeviceIdentity). */
+let forgets = 0
+export const copiesForgets = () => forgets
+// Forgettings and decisions so far: an original's read made before either answers what is no longer so.
+let epoch = 0
 onForgotten(accountIds => {
-  if (accountIds.filter(id => copies.delete(id)).length) notify()
+  forgets++
+  epoch++
+  readingOf.clear()
+  out.clear()
+  accountIds.forEach(id => copies.delete(id))
+  byOriginal = new Map()
+  notify()
 })
 
 export function subscribeDuplicateCopies(listener: Listener) {
@@ -518,13 +544,21 @@ export async function graphQLFetchCopiesOf(ids: string[]): Promise<Map<string, D
   return found
 }
 
-// Read these devices' copies: each once, unless `again`. A device the read does not answer has none.
+// Read these devices' copies: each once, unless `again`. A device the read does not answer has none. An answer to a
+// read made before an account was forgotten, or copies were decided on, lands nowhere.
 export function requestCopiesOf(ids: string[], again?: boolean): Promise<void> {
   const wanted = [...new Set(ids)].filter(id => again || (!byOriginal.has(id) && !readingOf.has(id)))
   if (!wanted.length) return Promise.all(ids.map(id => readingOf.get(id))).then(() => undefined)
-  const read = graphQLFetchCopiesOf(wanted).then(result => {
-    wanted.forEach(id => readingOf.delete(id))
-    if (result === 'ERROR') return
+  const at = epoch
+  const forgot = forgets
+  count(wanted, 1)
+  const read: Promise<void> = graphQLFetchCopiesOf(wanted).then(result => {
+    if (forgets === forgot) count(wanted, -1)
+    // Only its own: one read after a forgetting is still out.
+    wanted.forEach(id => {
+      if (readingOf.get(id) === read) readingOf.delete(id)
+    })
+    if (result === 'ERROR' || epoch !== at) return
     byOriginal = new Map(byOriginal)
     for (const id of wanted) byOriginal.set(id, result.get(id) || [])
     notify()
@@ -533,12 +567,15 @@ export function requestCopiesOf(ids: string[], again?: boolean): Promise<void> {
   return read
 }
 
-// Read an account's copies: once, unless `again`. Where the API counts each device's copies, `again` reads those of
-// the devices read so far once more, as their copies were kept or removed. A read that fails leaves what was read
-// before.
+// Read an account's copies: once, unless `again`. Where the API counts each device's copies, `again` — copies kept or
+// removed — reads those of the devices read so far, and being read, once more: a read out before it lands nowhere. A
+// read that fails leaves what was read before.
 export async function requestDuplicateCopies(accountId: string, again?: boolean): Promise<void> {
   if ((await deviceIdentity()).served.copyCount) {
-    if (again && byOriginal.size) await requestCopiesOf([...byOriginal.keys()], true)
+    if (!again) return
+    const ids = [...new Set([...byOriginal.keys(), ...out.keys()])]
+    epoch++
+    if (ids.length) await requestCopiesOf(ids, true)
     return
   }
   return requestAccountCopies(accountId, again)

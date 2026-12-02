@@ -3,6 +3,7 @@ import {
   DuplicateCopy,
   IdentityServed,
   copiesByOriginal,
+  copiesForgets,
   deviceIdentityServed,
   duplicateCopies,
   groupCopies,
@@ -69,6 +70,15 @@ export function useDuplicateCopies(
     if (!counted) requestDuplicateCopies(accountId, again)
     else if (originals) requestCopiesOf(originals.split(' '), again)
   }, [served, accountId, reading, counted, originals])
+
+  // Every original's copies go as an account is forgotten (services/deviceIdentity): a list still shown reads its own.
+  const forgets = useSyncExternalStore(subscribeDuplicateCopies, copiesForgets)
+  const forgot = useRef(forgets)
+  useEffect(() => {
+    if (forgot.current === forgets) return
+    forgot.current = forgets
+    if (served && accountId && !reading && counted && originals) requestCopiesOf(originals.split(' '))
+  }, [forgets]) // eslint-disable-line react-hooks/exhaustive-deps
 
   return useMemo(() => {
     if (!counted) return list ? groupCopies(list) : NO_COPIES
