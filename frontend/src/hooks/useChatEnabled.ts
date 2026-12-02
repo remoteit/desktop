@@ -6,6 +6,7 @@ import { selectUserLimitsLookup } from '../selectors/organizations'
 import browser from '../services/browser'
 import { selectChatPreview } from '../models/chatSample'
 import { useViewportSelect, useViewportWiderThan } from './useViewportWidth'
+import { onNavPage } from '../helpers/navSections'
 import {
   CHAT_FEATURE,
   CHAT_AGENT_GUIDE,
@@ -41,7 +42,7 @@ export const selectChatProbesHealth = (state: State): boolean => selectChatLicen
 export const useChatEnabled = (): boolean => useSelector(selectChatEnabled)
 
 /* The Agent page is the chat itself, so the side panel stands aside while it shows. */
-const useAgentPage = (): boolean => useLocation().pathname.split('/')[1] === 'agent'
+const useAgentPage = (): boolean => onNavPage('agent', useLocation().pathname)
 
 /* The chat is showing in this window — on the Agent page or in the side panel — and isn't popped out into its own. */
 export const useChatShown = (): boolean => {

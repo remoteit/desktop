@@ -20,7 +20,6 @@ const pick = vi.hoisted(
     <T extends object, K extends keyof T>(source: T, ...keys: K[]) =>
       Object.fromEntries(keys.map(key => [key, source[key]])) as Pick<T, K>
 )
-const toggle = vi.hoisted(() => vi.fn())
 
 vi.mock('react-i18next', () => ({
   useTranslation: () => ({ t: (key: string, text?: unknown) => (typeof text === 'string' ? text : key) }),
@@ -123,7 +122,6 @@ vi.mock('../hooks/useThisDevice', () => ({
 }))
 vi.mock('../hooks/useChatEnabled', () => ({
   useChatEnabled: () => flags.chat,
-  useChatToggle: () => ({ show: flags.chat, open: false, toggle }),
 }))
 vi.mock('../hooks/useCounts', () => ({ useCounts: () => ({ devices: 12, networks: 0, active: flags.active }) }))
 vi.mock('../models/partnerStats', () => ({ getHasPartner: () => flags.partner }))

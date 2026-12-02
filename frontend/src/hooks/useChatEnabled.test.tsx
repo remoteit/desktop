@@ -69,15 +69,8 @@ describe('the side panel and the Agent page', () => {
   })
 
   it('shows the chat nowhere in this window while it is popped out', () => {
-    expect(read('/agent/chat', { chatOpen: true, chatPoppedOut: true })).toEqual({
-      shown: false,
-      open: false,
-      button: false,
-    })
-    expect(read('/devices', { chatOpen: true, chatPoppedOut: true })).toEqual({
-      shown: false,
-      open: false,
-      button: false,
-    })
+    const hidden = { shown: false, open: false, button: false }
+    expect(read('/agent/chat', { chatOpen: true, chatPoppedOut: true })).toEqual(hidden)
+    expect(read('/devices', { chatOpen: true, chatPoppedOut: true })).toEqual(hidden)
   })
 })

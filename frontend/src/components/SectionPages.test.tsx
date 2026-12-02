@@ -20,7 +20,6 @@ const flags = vi.hoisted(() => ({
 }))
 const push = vi.hoisted(() => vi.fn())
 const set = vi.hoisted(() => vi.fn())
-const toggle = vi.hoisted(() => vi.fn())
 
 vi.mock('react-i18next', () => ({
   useTranslation: () => ({
@@ -97,7 +96,6 @@ vi.mock('../hooks/useServiceShortcutsSupport', () => ({ useServiceShortcutsSuppo
 vi.mock('../hooks/useThisDevice', () => ({ useThisDevice: () => null, useThisDevicePage: () => false }))
 vi.mock('../hooks/useChatEnabled', () => ({
   useChatEnabled: () => flags.chat,
-  useChatToggle: () => ({ show: flags.chat, open: false, toggle }),
 }))
 vi.mock('../hooks/useCounts', () => ({ useCounts: () => ({ active: flags.active, networks: flags.networks }) }))
 vi.mock('../hooks/useAccountExits', () => ({
@@ -146,7 +144,6 @@ describe('the phone section list', () => {
     root = createRoot(container)
     push.mockReset()
     set.mockReset()
-    toggle.mockReset()
   })
 
   afterEach(() => {

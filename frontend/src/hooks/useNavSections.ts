@@ -58,8 +58,6 @@ export function useNavSections() {
     return remember && !rootPaths ? defaultSelectedPage[to] || to : to
   }
 
-  const open = (id: NavPageId) => history.push(pageTo(id))
-
   return {
     remoteUI,
     gates,
@@ -67,9 +65,8 @@ export function useNavSections() {
     page: navPageAt(sections, pathname),
     section: navSectionAt(sections, pathname),
     pageTo,
-    open,
     landing,
-    openSection: (section: VisibleSection) => open(landing(section)),
+    openSection: (section: VisibleSection) => history.push(pageTo(landing(section))),
   }
 }
 

@@ -1,26 +1,18 @@
 import React from 'react'
 import { useTranslation } from 'react-i18next'
-import { useDispatch, useSelector } from 'react-redux'
+import { useSelector } from 'react-redux'
 import { Box, Typography } from '@mui/material'
-import { Dispatch, State } from '../store'
-import { selectTurnActive } from '../models/chat'
+import { State } from '../store'
 import { selectChatView } from '../models/chatSample'
-import { chatPopoutSupported } from '../services/chatPopout'
-import browser from '../services/browser'
 import { ChatBody } from '../components/Chat/ChatBody'
-import { IconButton } from '../buttons/IconButton'
+import { PopOutButton } from '../components/Chat/ChatHeader'
 import { Body } from '../components/Body'
 import { Icon } from '../components/Icon'
 
-/* The open conversation, full height: beside the Agent page's list, or alone on one panel. */
 export const AgentChatPage: React.FC = () => {
   const { t } = useTranslation()
-  const dispatch = useDispatch<Dispatch>()
   const poppedOut = useSelector((state: State) => state.ui.chatPoppedOut)
   const title = useSelector((state: State) => selectChatView(state).title)
-  const mobile = useSelector((state: State) => state.ui.layout.mobile)
-  // The popout can't take over a turn still streaming or waiting on an approval (see ChatPanel).
-  const turnActive = useSelector(selectTurnActive)
 
   if (poppedOut)
     return (
@@ -38,14 +30,7 @@ export const AgentChatPage: React.FC = () => {
         <Typography variant="h3" noWrap sx={{ flexGrow: 1 }}>
           {title || t('chat.newSession', 'New chat')}
         </Typography>
-        {!browser.isMobile && !mobile && chatPopoutSupported && (
-          <IconButton
-            icon="arrow-up-right-from-square"
-            title={t('chat.popOut', 'Pop out')}
-            disabled={turnActive}
-            onClick={() => dispatch.chat.popOut()}
-          />
-        )}
+        <PopOutButton />
       </Box>
       <ChatBody />
     </Box>

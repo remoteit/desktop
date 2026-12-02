@@ -243,10 +243,11 @@ export function sectionLanding(section: VisibleSection, signals: NavSignals, las
 
 const firstSegment = (pathname: string) => pathname.split('/')[1] || ''
 
+export const onNavPage = (page: NavPageId, pathname: string): boolean =>
+  NAV_PAGES[page].segments.includes(firstSegment(pathname))
+
 export function navPageAt(sections: VisibleSection[], pathname: string): NavPageId | undefined {
-  const segment = firstSegment(pathname)
-  for (const section of sections)
-    for (const page of section.pages) if (NAV_PAGES[page].segments.includes(segment)) return page
+  for (const section of sections) for (const page of section.pages) if (onNavPage(page, pathname)) return page
 }
 
 export function navSectionAt(sections: VisibleSection[], pathname: string): VisibleSection | undefined {

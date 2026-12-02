@@ -14,7 +14,8 @@ vi.mock('react-i18next', () => ({
 }))
 vi.mock('react-redux', () => ({ useDispatch: () => ({ chat }) }))
 vi.mock('react-router-dom', () => ({ useHistory: () => ({ push }) }))
-vi.mock('../components/Chat/ChatHeader', () => ({
+vi.mock('../components/Chat/Conversations', async importOriginal => ({
+  ...(await importOriginal<object>()),
   useConversationList: () => list,
   DeleteConversation: ({ conversation }: { conversation: { id: string } | null }) =>
     conversation ? <div data-deleting={conversation.id} /> : null,
