@@ -3,7 +3,7 @@ import { windowOpen } from '../services/browser'
 import { State, Dispatch } from '../store'
 import { platforms, IPlatform } from '../platforms'
 import { useSelector, useDispatch } from 'react-redux'
-import { selectOrganization } from '../selectors/organizations'
+import { selectActiveAccountId } from '../selectors/accounts'
 
 type Props = {
   serviceTypes: number[]
@@ -14,9 +14,10 @@ type Props = {
 }
 
 export function useAutoRegistration({ platform, tags, serviceTypes, redirect, oneTimeUse }: Props) {
-  const organization = useSelector((state: State) => selectOrganization(state))
+  // The selected account, not its organization's details: those of a locked organization, or one not read yet, are
+  // missing, and a code asked without them would register the device to the person's own account instead.
+  const accountId = useSelector(selectActiveAccountId)
   const fetching = useSelector((state: State) => state.ui.fetching)
-  const user = useSelector((state: State) => state.user)
 
   const [registrationCode, setRegistrationCode] = useState<string>()
   const [registrationCommand, setRegistrationCommand] = useState<string>()
@@ -25,8 +26,6 @@ export function useAutoRegistration({ platform, tags, serviceTypes, redirect, on
 
   const [redirected, setRedirected] = useState<boolean>(false)
   const dispatch = useDispatch<Dispatch>()
-
-  let accountId = organization.id || user.id
 
   function getRedirect(location?: string, code?: string) {
     if (!location || !code) return

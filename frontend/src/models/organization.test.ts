@@ -1,15 +1,19 @@
 import { describe, it, expect, vi } from 'vitest'
 
-const { graphQLFetchOrganizations } = vi.hoisted(() => ({ graphQLFetchOrganizations: vi.fn() }))
+const { graphQLFetchOrganizations, graphQLSetOrganization, selectOrganization } = vi.hoisted(() => ({
+  graphQLFetchOrganizations: vi.fn(),
+  graphQLSetOrganization: vi.fn(),
+  selectOrganization: vi.fn(),
+}))
 vi.mock('../services/graphQLRequest', () => ({
   graphQLFetchOrganizations,
   graphQLFetchGuests: vi.fn(),
   graphQLGetResellerReportUrl: vi.fn(),
 }))
-vi.mock('../services/graphQLMutation', () => ({}))
+vi.mock('../services/graphQLMutation', () => ({ graphQLSetOrganization }))
 vi.mock('../hooks/useDeviceSessions', () => ({ selectDeviceSessionsSetting: () => false }))
 vi.mock('./accounts', () => ({ getAccountIds: () => ['me', 'org-a', 'org-b'] }))
-vi.mock('../selectors/organizations', () => ({ selectOrganization: vi.fn(), selectOrganizationReseller: vi.fn() }))
+vi.mock('../selectors/organizations', () => ({ selectOrganization, selectOrganizationReseller: vi.fn() }))
 vi.mock('../i18n', () => ({ default: { t: (k: string) => k } }))
 
 import organization from './organization'
@@ -39,5 +43,30 @@ describe('organization.fetch', () => {
     expect(Object.keys(accounts)).toEqual(['org-a'])
     expect(accounts['org-a'].name).toBe('Cat Demo')
     expect(dispatch.organization.set).toHaveBeenCalledWith({ initialized: true })
+  })
+})
+
+/* A setting is saved to the account asked for, never to whatever its details' id says: an organization whose details are
+   missing (locked, or not read yet) has none, which graphql would read as the person's own account. */
+describe('organization.setOrganization', () => {
+  const run = async (accountId: string, details: { id: string }) => {
+    const dispatch: any = { organization: { setActive: vi.fn(), fetch: vi.fn() }, ui: { set: vi.fn() } }
+    const effects = (organization as any).effects(dispatch)
+    selectOrganization.mockReturnValue(details)
+    graphQLSetOrganization.mockReset().mockResolvedValue({})
+    await effects.setOrganization({ accountId, name: 'New name' }, { auth: { user: { id: 'me' } } })
+    return dispatch
+  }
+
+  it("an organization's details missing: saved to it, not the person's own, and not said to be created", async () => {
+    const dispatch = await run('org-a', { id: '' })
+    expect(graphQLSetOrganization).toHaveBeenCalledWith({ name: 'New name', accountId: 'org-a' })
+    expect(dispatch.ui.set).not.toHaveBeenCalled()
+  })
+
+  it("the person's own account with no organization yet: created there, and said so", async () => {
+    const dispatch = await run('me', { id: '' })
+    expect(graphQLSetOrganization).toHaveBeenCalledWith({ name: 'New name', accountId: 'me' })
+    expect(dispatch.ui.set).toHaveBeenCalledWith({ successMessage: expect.any(String) })
   })
 })

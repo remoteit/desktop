@@ -192,9 +192,11 @@ export default createModel<RootModel>()({
     async setOrganization({ accountId, ...params }: IOrganizationSettings & { accountId: string }, state) {
       const organization = selectOrganization(state, accountId)
       await dispatch.organization.setActive({ ...params, id: accountId })
-      const result = await graphQLSetOrganization({ ...params, accountId: organization.id })
+      // The account asked for, not its details' id: an organization whose details are missing (locked, or not read
+      // yet) would otherwise be read by graphql as the person's own, and changed or created there.
+      const result = await graphQLSetOrganization({ ...params, accountId })
       if (result !== 'ERROR') {
-        if (!organization.id)
+        if (!organization.id && accountId === state.auth.user?.id)
           dispatch.ui.set({
             successMessage: i18n.t('notices:organization.created', {
               defaultValue: 'Your organization has been created.',
