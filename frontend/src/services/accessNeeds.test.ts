@@ -88,6 +88,7 @@ describe('the upgrade', () => {
     // Back too soon: still locked, and still looked for.
     window.dispatchEvent(new Event('focus'))
     await vi.waitFor(() => expect(dispatch.accounts.fetchAccess).toHaveBeenCalledTimes(1))
+    await new Promise(resolve => setTimeout(resolve, 0))
     dispatch.accounts.fetchAccess.mockImplementation(async () => (state.accounts.locks = {}))
     window.dispatchEvent(new Event('focus'))
     await vi.waitFor(() => expect(dispatch.accounts.fetchAccess).toHaveBeenCalledTimes(2))
@@ -96,6 +97,24 @@ describe('the upgrade', () => {
     window.dispatchEvent(new Event('focus'))
     await new Promise(resolve => setTimeout(resolve, 0))
     expect(dispatch.accounts.fetchAccess).toHaveBeenCalledTimes(2)
+  })
+
+  it('what waited on it is asked instead, with a new token, and one look at a time', async () => {
+    oidc.oidcOpenUpgrade.mockResolvedValue('opened')
+    let finish: (done: boolean) => void = () => {}
+    const done = vi.fn(() => new Promise<boolean>(resolve => (finish = resolve)))
+    expect(await continueUpgrade(NEED, done)).toBe(true)
+    window.dispatchEvent(new Event('focus'))
+    document.dispatchEvent(new Event('visibilitychange'))
+    await new Promise(resolve => setTimeout(resolve, 0))
+    expect(done).toHaveBeenCalledTimes(1)
+    expect(oidc.invalidateOidcToken).toHaveBeenCalled()
+    expect(dispatch.accounts.fetchAccess).not.toHaveBeenCalled()
+    finish(true)
+    await new Promise(resolve => setTimeout(resolve, 0))
+    window.dispatchEvent(new Event('focus'))
+    await new Promise(resolve => setTimeout(resolve, 0))
+    expect(done).toHaveBeenCalledTimes(1)
   })
 
   it('nothing opened: nothing looked for', async () => {

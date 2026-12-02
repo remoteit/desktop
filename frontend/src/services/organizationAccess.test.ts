@@ -1,9 +1,16 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
-const { basic, reasoned } = vi.hoisted(() => ({ basic: vi.fn(), reasoned: vi.fn() }))
+const { basic, reasoned, withErrors } = vi.hoisted(() => ({ basic: vi.fn(), reasoned: vi.fn(), withErrors: vi.fn() }))
+vi.mock('./accessNeeds', () => ({
+  accessNeedsOf: (errors: any[]) =>
+    errors
+      .filter(e => ['SSO_REQUIRED', 'STEP_UP_REQUIRED'].includes(e.extensions?.code) && e.extensions.url)
+      .map(e => ({ code: e.extensions.code, accountId: e.extensions.accountId, url: e.extensions.url })),
+}))
 vi.mock('./graphQL', () => ({
   graphQLBasicRequest: basic,
   graphQLRequestWithReason: reasoned,
+  graphQLRequestWithErrors: withErrors,
   refusalOf: (result: any) => (result === 'ERROR' ? '' : 'reason' in result ? result.reason : undefined),
 }))
 
@@ -23,6 +30,7 @@ const answer = (organization: object) => ({ data: { data: { login: { account: { 
 beforeEach(() => {
   basic.mockReset()
   reasoned.mockReset().mockResolvedValue({ data: { data: {} } })
+  withErrors.mockReset().mockResolvedValue({ data: { data: {} } })
 })
 
 describe('readOrganizationAccess', () => {
@@ -80,13 +88,33 @@ describe('readOrganizationAccess', () => {
 
 describe('changes', () => {
   it('say graphql’s refusal, and nothing where they went through', async () => {
-    expect(await setSignInRule('ACME', 'PASSKEY')).toBeUndefined()
-    expect(reasoned.mock.calls[0][0]).toContain('setOrganizationSignInRule(accountId: $accountId, rule: $rule)')
-    expect(reasoned.mock.calls[0][1]).toEqual({ accountId: 'ACME', rule: 'PASSKEY' })
-    reasoned.mockResolvedValue({ reason: 'Link your company identity first' })
-    expect(await setSignInRule('ACME', 'SSO')).toBe('Link your company identity first')
+    reasoned.mockResolvedValue({ reason: 'Not allowed' })
+    expect(await linkIdentity('ACME')).toBe('Not allowed')
     reasoned.mockResolvedValue('ERROR')
     expect(await linkIdentity('ACME')).toBe('')
+    reasoned.mockResolvedValue({ data: { data: {} } })
+    expect(await linkIdentity('ACME')).toBeUndefined()
+  })
+
+  it('a rule change says how it went, its access needs not locking the account', async () => {
+    expect(await setSignInRule('ACME', 'PASSKEY')).toEqual({ set: true })
+    expect(withErrors.mock.calls[0][0]).toContain(
+      'setOrganizationSignInRule(accountId: $accountId, rule: $rule, confirmOnlyMe: $confirmOnlyMe)'
+    )
+    expect(withErrors.mock.calls[0][1]).toEqual({ accountId: 'ACME', rule: 'PASSKEY' })
+    expect(withErrors.mock.calls[0][2]).toEqual({ changeNeeds: true })
+    await setSignInRule('ACME', 'MFA', true)
+    expect(withErrors.mock.calls[1][1]).toEqual({ accountId: 'ACME', rule: 'MFA', confirmOnlyMe: true })
+    const refusal = (extensions: object) => ({ reason: 'Refused', errors: [{ message: 'refused', extensions }] })
+    withErrors.mockResolvedValue(refusal({ code: 'ONLY_SETTER_MEETS_RULE', accountId: 'ACME', rule: 'mfa' }))
+    expect(await setSignInRule('ACME', 'MFA')).toEqual({ onlySetter: true })
+    const url = 'https://login.test/upgrade?sid=S'
+    withErrors.mockResolvedValue(refusal({ code: 'STEP_UP_REQUIRED', accountId: 'ACME', need: 'acr:mfa', url }))
+    expect(await setSignInRule('ACME', 'MFA')).toEqual({ need: { code: 'STEP_UP_REQUIRED', accountId: 'ACME', url } })
+    withErrors.mockResolvedValue(refusal({ code: 'FORBIDDEN' }))
+    expect(await setSignInRule('ACME', 'SSO')).toEqual({ refused: 'Refused' })
+    withErrors.mockResolvedValue('ERROR')
+    expect(await setSignInRule('ACME', 'SSO')).toEqual({ refused: '' })
   })
 
   it('name each mutation as the contract does', async () => {

@@ -14,14 +14,14 @@
     "title": "アクセスキー"
   },
   "accessUpgrade": {
-    "continue": "",
-    "failed": "",
-    "ssoBody": "",
-    "ssoBodyAccount": "",
-    "ssoLabel": "",
-    "stepUpBody": "",
-    "stepUpLabel": "",
-    "thisOrganization": ""
+    "continue": "続行",
+    "failed": "サインインを開けませんでした。もう一度お試しください。",
+    "ssoBody": "{{org}} では専用のサインインが必要です。「続行」で開きます。そこでサインインしてから、ここに戻ってください。",
+    "ssoBodyAccount": "{{org}} では {{account}} の専用のサインインが必要です。「続行」で開きます。そこでサインインしてから、ここに戻ってください。",
+    "ssoLabel": "{{org}} の SSO でサインイン",
+    "stepUpBody": "{{org}} ではより強力なサインインが必要です（2 要素目またはパスキー）。「続行」で開きます。そこで本人確認をしてから、ここに戻ってください。",
+    "stepUpLabel": "より強力なサインインが必要",
+    "thisOrganization": "この組織"
   },
   "accountAccessKey": {
     "created": "作成日",
@@ -3126,6 +3126,9 @@
     "levelPasskey": "",
     "link": "",
     "noChildren": "",
+    "onlySetterBody": "{{org}} の他のオーナーや管理者は、まだこのサインインルールを満たせません。満たせるのは設定するあなただけです。{{org}} にアクセスする他の全員は、満たせるようになるまで締め出される可能性があります。",
+    "onlySetterConfirm": "それでも設定する",
+    "onlySetterTitle": "このルールを満たせるのはあなただけです",
     "parentActive": "",
     "parentPending": "",
     "remove": "",
@@ -3140,6 +3143,8 @@
     "ruleSso": "",
     "ruleSsoHelp": "",
     "ruleSsoNeedsLink": "",
+    "ruleUpgradeSso": "あなた自身のサインインもこのルールを満たす必要があります。{{org}} の SSO が必要です。「続行」で開きます。そこでサインインしてからここに戻ると、ルールが設定されます。",
+    "ruleUpgradeStepUp": "あなた自身のサインインもこのルールを満たす必要があります。より強力なサインインが必要です。「続行」で開きます。そこで本人確認をしてからここに戻ると、ルールが設定されます。",
     "title": "",
     "unlink": "",
     "until": "",

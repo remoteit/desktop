@@ -62,20 +62,33 @@ export function noteAccessNeeds(needs: AccessNeed[]) {
 const WATCH_MS = 15 * 60_000
 let watching: (() => void) | undefined
 
-/** Continue: the upgrade opened where this page signs in, and the account read again once it is done. */
-export async function continueUpgrade(need: AccessNeed): Promise<boolean> {
+/** Continue: the upgrade opened where this page signs in, and once it is done — `done`, asked with a new token each time
+ *  the person is back, says so — what waited on it: by default the account read again (upgraded); a change refused for
+ *  what it needs, made again (OrganizationAccessSettings). */
+export async function continueUpgrade(need: AccessNeed, done?: () => Promise<boolean>): Promise<boolean> {
   const opened = await oidcOpenUpgrade(need.url)
   if (!opened) return false
+  const check = async () => {
+    invalidateOidcToken()
+    return done ? done() : upgraded(need.accountId)
+  }
   if (opened === 'returned') {
-    await upgraded(need.accountId)
+    await check()
     return true
   }
   watching?.()
   const until = Date.now() + WATCH_MS
+  // One check at a time: a focus and a visibility change come together, and a check may make a change again.
+  let checking = false
   const look = async () => {
-    if (document.hidden) return
+    if (document.hidden || checking) return
     if (Date.now() > until) return stop()
-    if (await upgraded(need.accountId)) stop()
+    checking = true
+    try {
+      if (await check()) stop()
+    } finally {
+      checking = false
+    }
   }
   const stop = () => {
     window.removeEventListener('focus', look)

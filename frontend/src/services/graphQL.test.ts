@@ -25,7 +25,7 @@ vi.mock('../helpers/sleep', async importOriginal => ({
 
 import { post } from './post'
 import { get } from './get'
-import { graphQLBasicRequest, graphQLPartialRequest, graphQLRequestWithReason } from './graphQL'
+import { graphQLBasicRequest, graphQLPartialRequest, graphQLRequestWithErrors, graphQLRequestWithReason } from './graphQL'
 import { userPicture } from './userPictures'
 import { OAUTH_ISSUER } from '../constants'
 
@@ -268,6 +268,16 @@ describe('a refusal for an org’s sign-in rule', () => {
     await graphQLBasicRequest('{ login { id } }')
     expect(lock).toHaveBeenCalledOnce()
     expect(uiSet).toHaveBeenCalledWith({ errorMessage: 'GraphQL: Acme requires its sign-in (+1 more errors)' })
+  })
+
+  it('a change refused for what it would make locks nothing: the need is the change’s, given to its caller', async () => {
+    request.mockResolvedValue({ data: { errors: [sso] }, headers: {} })
+    const refused = await graphQLRequestWithErrors('mutation { x }', {}, { changeNeeds: true })
+    expect(refused).toMatchObject({ reason: 'Acme requires its sign-in', errors: [sso] })
+    expect(lock).not.toHaveBeenCalled()
+    expect(uiSet).not.toHaveBeenCalled()
+    await graphQLRequestWithReason('mutation { x }')
+    expect(lock).toHaveBeenCalledOnce()
   })
 
   it('locks nothing for an upgrade URL that is not one', async () => {

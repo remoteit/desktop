@@ -14,14 +14,14 @@
     "title": "Zugriffsschlüssel"
   },
   "accessUpgrade": {
-    "continue": "",
-    "failed": "",
-    "ssoBody": "",
-    "ssoBodyAccount": "",
-    "ssoLabel": "",
-    "stepUpBody": "",
-    "stepUpLabel": "",
-    "thisOrganization": ""
+    "continue": "Weiter",
+    "failed": "Die Anmeldung konnte nicht geöffnet werden. Versuchen Sie es erneut.",
+    "ssoBody": "{{org}} verlangt seine eigene Anmeldung. „Weiter“ öffnet sie; melden Sie sich dort an und kehren Sie dann hierher zurück.",
+    "ssoBodyAccount": "{{org}} verlangt seine eigene Anmeldung für {{account}}. „Weiter“ öffnet sie; melden Sie sich dort an und kehren Sie dann hierher zurück.",
+    "ssoLabel": "Mit dem SSO von {{org}} anmelden",
+    "stepUpBody": "{{org}} verlangt eine stärkere Anmeldung: einen zweiten Faktor oder einen Passkey. „Weiter“ öffnet sie; bestätigen Sie dort, dass Sie es sind, und kehren Sie dann hierher zurück.",
+    "stepUpLabel": "Braucht eine stärkere Anmeldung",
+    "thisOrganization": "Diese Organisation"
   },
   "accountAccessKey": {
     "created": "Erstellt",
@@ -3179,6 +3179,9 @@
     "levelPasskey": "",
     "link": "",
     "noChildren": "",
+    "onlySetterBody": "Kein anderer Eigentümer und kein anderer Admin von {{org}} könnte diese Anmelderegel bisher erfüllen: nur Sie, die sie festlegen. Alle anderen, die {{org}} erreichen, können ausgesperrt sein, bis sie sie erfüllen.",
+    "onlySetterConfirm": "Trotzdem festlegen",
+    "onlySetterTitle": "Nur Sie könnten diese Regel erfüllen",
     "parentActive": "",
     "parentPending": "",
     "remove": "",
@@ -3193,6 +3196,8 @@
     "ruleSso": "",
     "ruleSsoHelp": "",
     "ruleSsoNeedsLink": "",
+    "ruleUpgradeSso": "Ihre eigene Anmeldung muss diese Regel ebenfalls erfüllen: Sie braucht das SSO von {{org}}. „Weiter“ öffnet es; melden Sie sich dort an und kehren Sie dann hierher zurück, dann wird die Regel festgelegt.",
+    "ruleUpgradeStepUp": "Ihre eigene Anmeldung muss diese Regel ebenfalls erfüllen: Sie braucht eine stärkere Anmeldung. „Weiter“ öffnet sie; bestätigen Sie dort, dass Sie es sind, und kehren Sie dann hierher zurück, dann wird die Regel festgelegt.",
     "title": "",
     "unlink": "",
     "until": "",

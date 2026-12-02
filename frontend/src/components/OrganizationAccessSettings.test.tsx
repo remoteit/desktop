@@ -2,7 +2,8 @@ import React, { act } from 'react'
 import { createRoot, Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-const { api, store } = vi.hoisted(() => ({
+const { api, store, needs } = vi.hoisted(() => ({
+  needs: { continueUpgrade: vi.fn(), stopWatchingUpgrade: vi.fn() },
   api: {
     readOrganizationAccess: vi.fn(),
     setSignInRule: vi.fn(),
@@ -16,12 +17,17 @@ const { api, store } = vi.hoisted(() => ({
   store: { state: {} as any },
 }))
 vi.mock('../services/organizationAccess', () => api)
+vi.mock('../services/accessNeeds', () => needs)
+vi.mock('./AccessUpgradeDialog', () => ({ AccessLockLabel: ({ code }: any) => code }))
 vi.mock('react-redux', () => ({ useSelector: (select: (s: any) => unknown) => select(store.state) }))
 vi.mock('../selectors/organizations', () => ({ selectOrganization: (s: any) => s.organization }))
 vi.mock('react-i18next', () => ({
   useTranslation: () => ({
-    t: (_key: string, text: string, values?: any) =>
-      text.replace(/{{(\w+)}}/g, (_: string, k: string) => values?.[k] ?? ''),
+    t: (_key: string, a: any, b?: any) => {
+      const values = typeof a === 'string' ? b : a
+      const text: string = typeof a === 'string' ? a : a.defaultValue
+      return text.replace(/{{(\w+)}}/g, (_: string, k: string) => values?.[k] ?? '')
+    },
   }),
 }))
 vi.mock('../store', () => ({}))
@@ -61,8 +67,11 @@ beforeEach(() => {
   document.body.appendChild(container)
   root = createRoot(container)
   Object.values(api).forEach(f => f.mockReset().mockResolvedValue(undefined))
+  api.setSignInRule.mockResolvedValue({ set: true })
+  needs.continueUpgrade.mockReset().mockResolvedValue(true)
+  needs.stopWatchingUpgrade.mockReset()
   store.state = {
-    organization: { id: 'ACME', verified: true },
+    organization: { id: 'ACME', name: 'Acme', verified: true },
     accounts: { membership: [{ account: { id: 'ACME' }, name: 'Acme' }, { account: { id: 'BIG' }, name: 'Big Co' }] },
   }
 })
@@ -88,17 +97,93 @@ describe('OrganizationAccessSettings', () => {
     expect(api.readOrganizationAccess).toHaveBeenCalledTimes(2)
   })
 
-  it('sets the rule, and says graphql’s refusal', async () => {
-    api.readOrganizationAccess.mockResolvedValue({ ...ACCESS, identityLink: { status: 'active' } })
-    api.setSignInRule.mockResolvedValue('Members without a passkey would be locked out')
-    await render()
-    expect(rule().querySelector<HTMLOptionElement>('option[value="SSO"]')!.disabled).toBe(false)
-    await act(async () => {
-      rule().value = 'PASSKEY'
+  const choose = (value: string) =>
+    act(async () => {
+      rule().value = value
       rule().dispatchEvent(new Event('change', { bubbles: true }))
     })
-    expect(api.setSignInRule).toHaveBeenCalledWith('ACME', 'PASSKEY')
+  const page = () => document.body.textContent || ''
+  const inDialog = (selector: string) => document.body.querySelector<HTMLButtonElement>(selector)
+
+  it('sets the rule, and says graphql’s refusal', async () => {
+    api.readOrganizationAccess.mockResolvedValue({ ...ACCESS, identityLink: { status: 'active' } })
+    api.setSignInRule.mockResolvedValue({ refused: 'Members without a passkey would be locked out' })
+    await render()
+    expect(rule().querySelector<HTMLOptionElement>('option[value="SSO"]')!.disabled).toBe(false)
+    await choose('PASSKEY')
+    expect(api.setSignInRule).toHaveBeenCalledWith('ACME', 'PASSKEY', false)
     expect(text()).toContain('Members without a passkey would be locked out')
+  })
+
+  it('only the setter could meet it: says so, and sets it once they confirm', async () => {
+    api.readOrganizationAccess.mockResolvedValue(ACCESS)
+    api.setSignInRule.mockResolvedValueOnce({ onlySetter: true })
+    await render()
+    await choose('MFA')
+    expect(page()).toContain('No other owner or admin of Acme could meet this sign-in rule yet')
+    expect(page()).toContain('may be locked out until they can')
+    await act(async () => inDialog('[data-only-setter-confirm]')!.click())
+    expect(api.setSignInRule).toHaveBeenLastCalledWith('ACME', 'MFA', true)
+    expect(inDialog('[data-only-setter]')).toBeNull()
+    expect(api.readOrganizationAccess).toHaveBeenCalledTimes(3)
+  })
+
+  it('only the setter could meet it, and they cancel: nothing is set', async () => {
+    api.readOrganizationAccess.mockResolvedValue(ACCESS)
+    api.setSignInRule.mockResolvedValueOnce({ onlySetter: true })
+    await render()
+    await choose('PASSKEY')
+    const cancel = [...document.body.querySelectorAll<HTMLButtonElement>('[data-only-setter] button')].find(
+      b => b.textContent === 'Cancel'
+    )!
+    await act(async () => cancel.click())
+    expect(inDialog('[data-only-setter]')).toBeNull()
+    expect(api.setSignInRule).toHaveBeenCalledTimes(1)
+  })
+
+  it('a rule this sign-in does not meet: the upgrade opened, and the rule set again once it is done', async () => {
+    const need = { code: 'STEP_UP_REQUIRED', accountId: 'ACME', need: 'acr:mfa', url: 'https://login.test/upgrade?sid=S' }
+    api.readOrganizationAccess.mockResolvedValue(ACCESS)
+    api.setSignInRule.mockResolvedValueOnce({ need })
+    await render()
+    await choose('MFA')
+    expect(inDialog('[data-rule-upgrade="STEP_UP_REQUIRED"]')).not.toBeNull()
+    expect(page()).toContain('Your own sign-in must meet this rule too')
+    // The person comes back still short of it: still asked, still looked for.
+    let done: () => Promise<boolean> = async () => false
+    needs.continueUpgrade.mockImplementation(async (_need: unknown, check: () => Promise<boolean>) => {
+      done = check
+      return true
+    })
+    await act(async () => inDialog('[data-rule-upgrade-continue]')!.click())
+    expect(needs.continueUpgrade).toHaveBeenCalledWith(need, expect.any(Function))
+    api.setSignInRule.mockResolvedValueOnce({ need })
+    await act(async () => expect(await done()).toBe(false))
+    expect(inDialog('[data-rule-upgrade]')).not.toBeNull()
+    // Upgraded, and now only they could meet it: the upgrade is over, and they are asked that.
+    api.setSignInRule.mockResolvedValueOnce({ onlySetter: true })
+    await act(async () => expect(await done()).toBe(true))
+    expect(api.setSignInRule).toHaveBeenLastCalledWith('ACME', 'MFA', false)
+    expect(inDialog('[data-rule-upgrade]')).toBeNull()
+    expect(inDialog('[data-only-setter]')).not.toBeNull()
+  })
+
+  it('an SSO need says the organization’s SSO; one that cannot open says so; Cancel stops looking', async () => {
+    const need = { code: 'SSO_REQUIRED', accountId: 'ACME', need: 'sso:org_1', url: 'https://login.test/upgrade?sid=S' }
+    api.readOrganizationAccess.mockResolvedValue({ ...ACCESS, identityLink: { status: 'active' } })
+    api.setSignInRule.mockResolvedValueOnce({ need })
+    await render()
+    await choose('SSO')
+    expect(page()).toContain('it needs Acme’s SSO')
+    needs.continueUpgrade.mockResolvedValue(false)
+    await act(async () => inDialog('[data-rule-upgrade-continue]')!.click())
+    expect(page()).toContain('Could not open the sign-in')
+    const cancel = [...document.body.querySelectorAll<HTMLButtonElement>('[data-rule-upgrade] button')].find(
+      b => b.textContent === 'Cancel'
+    )!
+    await act(async () => cancel.click())
+    expect(needs.stopWatchingUpgrade).toHaveBeenCalled()
+    expect(inDialog('[data-rule-upgrade]')).toBeNull()
   })
 
   it('lists external members, and adds and removes one', async () => {

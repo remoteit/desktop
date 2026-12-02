@@ -14,14 +14,14 @@
     "title": "Claves de acceso"
   },
   "accessUpgrade": {
-    "continue": "",
-    "failed": "",
-    "ssoBody": "",
-    "ssoBodyAccount": "",
-    "ssoLabel": "",
-    "stepUpBody": "",
-    "stepUpLabel": "",
-    "thisOrganization": ""
+    "continue": "Continuar",
+    "failed": "No se pudo abrir el inicio de sesión. Inténtelo de nuevo.",
+    "ssoBody": "{{org}} exige su propio inicio de sesión. Continuar lo abre; inicie sesión allí y vuelva aquí.",
+    "ssoBodyAccount": "{{org}} exige su propio inicio de sesión para {{account}}. Continuar lo abre; inicie sesión allí y vuelva aquí.",
+    "ssoLabel": "Iniciar sesión con el SSO de {{org}}",
+    "stepUpBody": "{{org}} exige un inicio de sesión más seguro: un segundo factor o una llave de acceso. Continuar lo abre; confirme allí que es usted y vuelva aquí.",
+    "stepUpLabel": "Necesita un inicio de sesión más seguro",
+    "thisOrganization": "Esta organización"
   },
   "accountAccessKey": {
     "created": "Creado",
@@ -3232,6 +3232,9 @@
     "levelPasskey": "",
     "link": "",
     "noChildren": "",
+    "onlySetterBody": "Ningún otro propietario o administrador de {{org}} podría cumplir todavía esta regla de inicio de sesión: solo usted, que la establece. Todos los demás que acceden a {{org}} pueden quedar bloqueados hasta que puedan cumplirla.",
+    "onlySetterConfirm": "Establecerla de todos modos",
+    "onlySetterTitle": "Solo usted podría cumplir esta regla",
     "parentActive": "",
     "parentPending": "",
     "remove": "",
@@ -3246,6 +3249,8 @@
     "ruleSso": "",
     "ruleSsoHelp": "",
     "ruleSsoNeedsLink": "",
+    "ruleUpgradeSso": "Su propio inicio de sesión también debe cumplir esta regla: necesita el SSO de {{org}}. Continuar lo abre; inicie sesión allí, vuelva aquí y la regla quedará establecida.",
+    "ruleUpgradeStepUp": "Su propio inicio de sesión también debe cumplir esta regla: necesita un inicio de sesión más seguro. Continuar lo abre; confirme allí que es usted, vuelva aquí y la regla quedará establecida.",
     "title": "",
     "unlink": "",
     "until": "",

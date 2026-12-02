@@ -20,14 +20,26 @@ export async function graphQLBasicRequest(query: String, variables: ILookup<any>
 // A request whose refusal the caller shows itself, in graphql's own words — a refusal's reason (extensions.message),
 // else the error's message, as a sentence — rather than the generic snackbar.
 export async function graphQLRequestWithReason(query: String, variables: ILookup<any> = {}) {
+  const result = await graphQLRequestWithErrors(query, variables)
+  return result === 'ERROR' || !('reason' in result) ? result : { reason: result.reason }
+}
+
+// The same, with the errors beside the reason, for a caller that answers a code. `changeNeeds`: an access need it is
+// refused with is the change's — what the session lacks for what the change would make (a stricter sign-in rule), not
+// for the account as it is — so the account is not locked for it.
+export async function graphQLRequestWithErrors(
+  query: String,
+  variables: ILookup<any> = {},
+  { changeNeeds = false }: { changeNeeds?: boolean } = {}
+) {
   const response = await post({ query, variables })
   if (response === 'ERROR') return response
-  const errors = graphQLGetErrors(response, true, { query, variables }) as
+  const errors = graphQLGetErrors(response, true, { query, variables }, !changeNeeds) as
     | undefined
-    | (Error & { extensions?: { message?: string } })[]
+    | (Error & { extensions?: { message?: string; code?: string } & ILookup<any> })[]
   if (!errors) return response
   const reason = errors[0]?.extensions?.message || errors[0]?.message || ''
-  return { reason: reason.charAt(0).toUpperCase() + reason.slice(1) }
+  return { reason: reason.charAt(0).toUpperCase() + reason.slice(1), errors }
 }
 
 // A refusal's words, from a request made with graphQLRequestWithReason: '' where none was said; none for one that went
@@ -49,7 +61,8 @@ export async function graphQLPartialRequest(query: String, variables: ILookup<an
 export function graphQLGetErrors(
   response: AxiosResponse,
   silent?: boolean,
-  details?: { query: String; variables: ILookup<any> }
+  details?: { query: String; variables: ILookup<any> },
+  noteNeeds = true
 ) {
   const { ui } = store.dispatch
 
@@ -68,7 +81,7 @@ export function graphQLGetErrors(
     })
     // An org whose sign-in rule this sign-in does not meet: its account is locked in the switcher, and opening it asks
     // the person (services/accessNeeds). Said nowhere else: a background read must never pop up.
-    noteAccessNeeds(accessNeedsOf(errors))
+    if (noteNeeds) noteAccessNeeds(accessNeedsOf(errors))
     if (!silent && !onlyAccessNeeds(errors))
       store.dispatch.ui.set({
         errorMessage:
