@@ -50,6 +50,11 @@ describe('the store’s slices kept by account', () => {
     }
   )
 
+  it('devices: those of saved connections, kept by no account, go with any forgetting (read again after)', () => {
+    const slice = { A: { all: [] }, B: { all: [] }, connections: { all: [] } }
+    expect(Object.keys(forgetSlice('devices', slice, ['A']))).toEqual(['B'])
+  })
+
   it('sessions: those of the forgotten account go', () => {
     const held = (id: string, accountId: string) => ({ id, target: { accountId } })
     const slice = { all: [held('a', 'A'), held('b', 'B')] }

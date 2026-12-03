@@ -84,23 +84,50 @@ describe('accounts no longer reached', () => {
   it('are forgotten when the memberships are read again: a join ended, an organization left', async () => {
     const before = {
       ...state,
-      accounts: { activeId: 'ORG-A', membership: [{ account: { id: 'ORG-A' } }, { account: { id: 'ORG-JOINED' } }] },
+      accounts: {
+        activeId: 'ORG-A',
+        membership: [
+          { account: { id: 'ORG-A' }, roleId: 'r' },
+          { account: { id: 'ORG-JOINED' }, roleId: 'r' },
+        ],
+      },
     }
-    const dispatch: any = { ui: { set: vi.fn() }, accounts: { set: vi.fn(), fetchAccess: vi.fn(), forget: vi.fn() } }
+    const dispatch: any = {
+      ui: { set: vi.fn() },
+      accounts: { set: vi.fn(), fetchAccess: vi.fn(), forget: vi.fn(), reopen: vi.fn() },
+    }
     const member = { created: '2026-12-01', customRole: { id: 'r', name: 'Admin' }, organization: { account: { id: 'ORG-A' }, name: 'A' } }
     const now = { data: { data: { login: { membership: [member] } } } }
     await (accounts as any).effects(dispatch).parse(now, before)
     expect(dispatch.accounts.forget).toHaveBeenCalledWith(['ORG-JOINED'])
+    expect(dispatch.accounts.reopen).not.toHaveBeenCalled()
+  })
+
+  it('and one reached now with another role is forgotten and read again: its data was read with the access it had', async () => {
+    const before = {
+      ...state,
+      accounts: { activeId: 'ORG-A', membership: [{ account: { id: 'ORG-A' }, roleId: 'ADMIN' }] },
+    }
+    const dispatch: any = {
+      ui: { set: vi.fn() },
+      accounts: { set: vi.fn(), fetchAccess: vi.fn(), forget: vi.fn(), reopen: vi.fn() },
+    }
+    const member = { created: '2026-12-01', customRole: { id: 'MEMBER', name: 'Member' }, organization: { account: { id: 'ORG-A' }, name: 'A' } }
+    await (accounts as any).effects(dispatch).parse({ data: { data: { login: { membership: [member] } } } }, before)
+    expect(dispatch.accounts.forget).toHaveBeenCalledWith(['ORG-A'])
+    expect(dispatch.accounts.reopen).toHaveBeenCalledWith('ORG-A')
   })
 
   it('take what was read of them with them: forgotten in one place, the store and every cache beside it', async () => {
-    const dispatch: any = vi.fn()
+    const dispatch: any = Object.assign(vi.fn(), { connections: { fetch: vi.fn() } })
     const told: unknown[] = []
     const off = accountCache(forgotten => told.push(forgotten))
     await (accounts as any).effects(dispatch).forget(['GONE'])
     off()
     expect(told).toEqual([['GONE']])
     expect(dispatch).toHaveBeenCalledWith({ type: FORGET_ACCOUNTS, payload: ['GONE'] })
+    // The devices of saved connections, kept by no account, read again for what is reached now.
+    expect(dispatch.connections.fetch).toHaveBeenCalled()
   })
 })
 

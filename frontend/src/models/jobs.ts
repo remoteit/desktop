@@ -11,7 +11,7 @@ import { getJobLogs, triggerBrowserDownload } from '../services/jobLogs'
 import { fetchJobTargets, parseJobDevice } from '../services/jobDevices'
 import { jobRunsComplete } from '../helpers/jobHelper'
 import { RootModel } from '.'
-import { AccountReads, accountReached, countRead, forgetsAccounts, isReading, reading } from './accountScope'
+import { AccountReads, accountReached, countRead, forgetsAccounts, isReading, readFor, reading } from './accountScope'
 import i18n from '../i18n'
 
 type ScriptsState = {
@@ -48,9 +48,9 @@ export default createModel<RootModel>()({
       const size = state.jobs.size || defaultState.size
       const read = ++listReads
       const fileIds = fileID ? [fileID] : undefined
-      await reading(dispatch.jobs.countRead, accountId, async () => {
+      await reading(dispatch.jobs.countRead, accountId, async current => {
         const result = await graphQLJobs({ accountId, fileIds, from, size })
-        if (result === 'ERROR') return
+        if (result === 'ERROR' || !current()) return
         const total = result?.data?.data?.login?.account?.jobs?.total ?? 0
         const jobs = await dispatch.jobs.parse(result)
         console.log('LOADED JOBS', accountId, jobs)
@@ -67,18 +67,18 @@ export default createModel<RootModel>()({
       await dispatch.jobs.fetch({ fileID, from: from + size, accountId })
     },
     async fetchSingle({ accountId, jobId }: { accountId: string; jobId: string }) {
-      await reading(dispatch.jobs.countRead, accountId, async () => {
+      await reading(dispatch.jobs.countRead, accountId, async current => {
         const result = await graphQLJobs({ accountId, ids: [jobId] })
-        if (result === 'ERROR') return
+        if (result === 'ERROR' || !current()) return
         const jobs = await dispatch.jobs.parse(result)
         console.log('LOADED JOB', accountId, jobs)
         await dispatch.jobs.setJobs({ accountId, jobs })
       })
     },
     async fetchByFileIds({ accountId, fileIds }: { accountId: string; fileIds: string[] }) {
-      await reading(dispatch.jobs.countRead, accountId, async () => {
+      await reading(dispatch.jobs.countRead, accountId, async current => {
         const result = await graphQLJobs({ accountId, fileIds })
-        if (result === 'ERROR') return
+        if (result === 'ERROR' || !current()) return
         const jobs = await dispatch.jobs.parse(result)
         console.log('LOADED FILE JOBS', accountId, jobs)
         await dispatch.jobs.appendJobs({ accountId, jobs })
@@ -97,8 +97,9 @@ export default createModel<RootModel>()({
       if (refreshing[jobId]) return
       refreshing[jobId] = setTimeout(async () => {
         delete refreshing[jobId]
+        const current = readFor(accountId)
         const result = await graphQLJobs({ accountId, ids: [jobId] })
-        if (result !== 'ERROR') dispatch.jobs.setJobs({ accountId, jobs: await dispatch.jobs.parse(result) })
+        if (result !== 'ERROR' && current()) dispatch.jobs.setJobs({ accountId, jobs: await dispatch.jobs.parse(result) })
       }, REFRESH_MS)
     },
     // Every device a job ran on, for a new run made from it: those it holds where they are all of them, else read.

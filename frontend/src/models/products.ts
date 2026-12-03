@@ -23,7 +23,7 @@ import {
 import { registrationCodesToRetire } from '../helpers/productCredentials'
 import { selectActiveAccountId } from '../selectors/accounts'
 import { State } from '../store'
-import { accountReached, forgetsAccounts } from './accountScope'
+import { accountReached, forgetsAccounts, readFor } from './accountScope'
 
 export interface IProductService {
   id: string
@@ -141,7 +141,9 @@ export default createModel<RootModel>()({
   effects: dispatch => ({
     async fetch(accountId: string) {
       dispatch.products.set({ fetching: true, accountId })
+      const current = readFor(accountId)
       const response = await graphQLDeviceProducts({ accountId })
+      if (!current()) return
       if (response !== 'ERROR') {
         const products = response?.data?.data?.login?.account?.deviceProducts?.items || []
         console.log('LOADED PRODUCTS', products)

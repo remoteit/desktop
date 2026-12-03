@@ -5,7 +5,7 @@ import { createModel } from '@rematch/core'
 import { graphQLFiles } from '../services/graphQLRequest'
 import { graphQLDeleteFile, graphQLModifyFile } from '../services/graphQLMutation'
 import { RootModel } from '.'
-import { AccountReads, accountReached, countRead, forgetsAccounts, reading } from './accountScope'
+import { AccountReads, accountReached, countRead, forgetsAccounts, readFor, reading } from './accountScope'
 import { postFile } from '../services/post'
 import { get } from '../services/get'
 import { fetchFileSizes } from '../services/fileStorage'
@@ -46,9 +46,9 @@ export default createModel<RootModel>()({
   effects: dispatch => ({
     // The answer lands before the read is over, so its account never shows as read with nothing in it.
     async fetch(accountId: string) {
-      const read = await reading(dispatch.files.countRead, accountId, async () => {
+      const read = await reading(dispatch.files.countRead, accountId, async current => {
         const result = await graphQLFiles(accountId)
-        if (result === 'ERROR') return false
+        if (result === 'ERROR' || !current()) return false
         const files = await dispatch.files.parse(result)
         console.log('LOADED FILES', accountId, files)
         await dispatch.files.setAccount({ accountId, files })
@@ -57,9 +57,9 @@ export default createModel<RootModel>()({
       if (read) dispatch.files.fetchSizes(accountId)
     },
     async fetchSingle({ accountId, fileId }: { accountId: string; fileId: string }) {
-      const read = await reading(dispatch.files.countRead, accountId, async () => {
+      const read = await reading(dispatch.files.countRead, accountId, async current => {
         const result = await graphQLFiles(accountId, [fileId])
-        if (result === 'ERROR') return false
+        if (result === 'ERROR' || !current()) return false
         const files = await dispatch.files.parse(result)
         if (files?.[0]) await dispatch.files.setFile({ accountId, file: files[0] })
         return true
@@ -69,8 +69,9 @@ export default createModel<RootModel>()({
     // What each file stores, all its versions (services/fileStorage): read on its own and silently, so an API without
     // it lists files as before.
     async fetchSizes(accountId: string) {
+      const current = readFor(accountId)
       const sizes = await fetchFileSizes(accountId)
-      if (sizes && typeof sizes === 'object') dispatch.files.setSizes({ accountId, sizes })
+      if (sizes && typeof sizes === 'object' && current()) dispatch.files.setSizes({ accountId, sizes })
     },
     async fetchIfEmpty(accountId: string, state) {
       if (!state.files.all[accountId]) dispatch.files.fetch(accountId)

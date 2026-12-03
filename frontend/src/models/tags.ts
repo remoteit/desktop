@@ -20,7 +20,7 @@ import { State } from '../store'
 import { findTagIndex, tagsInclude } from '../helpers/utilHelper'
 import { getNextLabel } from './labels'
 import { RootModel } from '.'
-import { accountReached, forgetsAccounts } from './accountScope'
+import { accountReached, forgetsAccounts, readFor } from './accountScope'
 
 type ITagState = {
   all: { [accountId: string]: ITag[] }
@@ -39,6 +39,7 @@ export default createModel<RootModel>()({
   state: { ...defaultState },
   effects: dispatch => ({
     async fetch(accountId: string) {
+      const current = readFor(accountId)
       const result = await graphQLBasicRequest(
         ` query Tags($account: String) {
             login {
@@ -55,7 +56,7 @@ export default createModel<RootModel>()({
           account: accountId,
         }
       )
-      if (result === 'ERROR') return
+      if (result === 'ERROR' || !current()) return
       const tags = await dispatch.tags.parse(result)
       if (tags) dispatch.tags.setTags({ tags, accountId })
     },

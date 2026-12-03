@@ -16,7 +16,7 @@ import { graphQLFetchOrganizations, graphQLFetchGuests, graphQLGetResellerReport
 import { selectOrganization, selectOrganizationReseller } from '../selectors/organizations'
 import { AxiosResponse } from 'axios'
 import { RootModel } from '.'
-import { accountReached, forgetsAccounts } from './accountScope'
+import { accountReached, forgetsAccounts, readFor } from './accountScope'
 import { State } from '../store'
 import i18n from '../i18n'
 import { selectDeviceSessionsSetting } from '../hooks/useDeviceSessions'
@@ -155,9 +155,12 @@ export default createModel<RootModel>()({
   effects: dispatch => ({
     async fetch(_: void, state) {
       const ids: string[] = getAccountIds(state)
+      const current = new Map(ids.map(id => [id, readFor(id)]))
       const result = await graphQLFetchOrganizations(ids)
       if (result === 'ERROR') return
-      const accounts = await dispatch.organization.parse({ result, ids })
+      // An account forgotten meanwhile: what was read of it is of a reach that ended (accountScope).
+      const read = await dispatch.organization.parse({ result, ids })
+      const accounts = Object.fromEntries(Object.entries(read).filter(([id]) => current.get(id)?.()))
       console.log('ORGANIZATION FETCH', accounts)
       // Each account read, into the details as they are now: one that failed keeps what was read of it before.
       await dispatch.organization.setAccounts(accounts)
@@ -165,7 +168,9 @@ export default createModel<RootModel>()({
     },
 
     async fetchGuests(accountId: string) {
+      const current = readFor(accountId)
       const result = await graphQLFetchGuests(accountId)
+      if (!current()) return
       if (result === 'ERROR') {
         // Without guestsLoaded, OrganizationGuestList shows its spinner until remount.
         await dispatch.organization.setActive({ guestsLoaded: true, id: accountId })

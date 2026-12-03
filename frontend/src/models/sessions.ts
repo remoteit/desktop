@@ -8,7 +8,7 @@ import { isReverseProxy } from './applicationTypes'
 import { AxiosResponse } from 'axios'
 import { combinedName } from '@common/nameHelper'
 import { RootModel } from '.'
-import { accountReached, forgetsAccounts } from './accountScope'
+import { accountReached, forgetsAccounts, readFor } from './accountScope'
 
 type ISessionsState = ILookup<ISession[]> & {
   all: ISession[]
@@ -23,10 +23,12 @@ export default createModel<RootModel>()({
   effects: dispatch => ({
     async fetch(_: void, state) {
       const ids: string[] = getAccountIds(state)
+      const current = new Map(ids.map(id => [id, readFor(id)]))
       const result = await graphQLFetchSessions(ids)
       if (result === 'ERROR') return
 
-      const all = await dispatch.sessions.parse({ result, ids })
+      // An account forgotten meanwhile: its sessions as read are of a reach that ended (accountScope).
+      const all = (await dispatch.sessions.parse({ result, ids })).filter(s => current.get(s.target.accountId)?.())
       console.log('SESSIONS', all)
       await dispatch.sessions.setAll(all)
     },

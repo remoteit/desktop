@@ -19,7 +19,7 @@ import {
 } from '../services/graphQLMutation'
 import { AxiosResponse } from 'axios'
 import { RootModel } from '.'
-import { AccountReads, accountReached, countRead, forgetsAccounts, reading } from './accountScope'
+import { AccountReads, accountReached, countRead, forgetsAccounts, readFor, reading } from './accountScope'
 import i18n from '../i18n'
 
 export const DEFAULT_ID = 'local'
@@ -110,9 +110,9 @@ export default createModel<RootModel>()({
     },
 
     async fetch({ accountId, fetchAll }: { accountId: string; fetchAll?: boolean }) {
-      await reading(dispatch.networks.countRead, accountId, async () => {
+      await reading(dispatch.networks.countRead, accountId, async current => {
         const response = await graphQLPreloadNetworks(accountId)
-        if (response === 'ERROR') return
+        if (response === 'ERROR' || !current()) return
 
         const networks = await dispatch.networks.parse({ response, accountId })
         await dispatch.networks.preloadNetworkDevices({
@@ -134,7 +134,9 @@ export default createModel<RootModel>()({
 
       const { accountId } = network
       await dispatch.devices.set({ fetching: true, accountId })
+      const current = readFor(accountId)
       const gqlResponse = await graphQLFetchNetworkSingle(network.id)
+      if (!current()) return
 
       if (gqlResponse === 'ERROR') {
         dispatch.devices.set({ fetching: false, accountId })

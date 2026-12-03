@@ -61,7 +61,7 @@ import { createModel } from '@rematch/core'
 import { RootModel } from '.'
 import { State, store } from '../store'
 import { inOrder } from '../helpers/inOrder'
-import { accountReached, forgetsAccounts } from './accountScope'
+import { accountReached, forgetsAccounts, readFor } from './accountScope'
 
 export type IDeviceState = {
   all: IDevice[]
@@ -155,7 +155,10 @@ export default createModel<RootModel>()({
       }
 
       set({ fetching: true, accountId })
+      const current = readFor(accountId)
       const result = await graphQLListProcessor(options)
+      // Read before the account was forgotten: what it says is of a reach that ended (accountScope).
+      if (!current()) return false
 
       // A failed fetch must not mark the account initialized: DevicesPage reads an
       // initialized empty list as "no devices" and redirects to /add.
@@ -197,6 +200,7 @@ export default createModel<RootModel>()({
 
     async fetchDevices({ ids, hidden, accountId }: { ids: string[]; hidden?: boolean; accountId: string }, state) {
       const timeSeries = selectTimeSeries(state)
+      const current = readFor(accountId)
       const gqlResponse = await graphQLPreloadDevices({
         ids,
         accountId,
@@ -204,7 +208,7 @@ export default createModel<RootModel>()({
         ...timeSeries,
       })
 
-      if (gqlResponse === 'ERROR') return []
+      if (gqlResponse === 'ERROR' || !current()) return []
 
       const result = gqlResponse?.data?.data?.login?.account?.device
       const devices = graphQLDeviceAdaptor({ gqlDevices: result, accountId, hidden, ...timeSeries })
@@ -243,7 +247,9 @@ export default createModel<RootModel>()({
       if (!silent) dispatch.devices.set({ fetching: true, accountId })
       const { serviceTimeSeries, deviceTimeSeries } = selectTimeSeries(state)
 
+      const current = readFor(accountId)
       const gqlResponse = await graphQLFetchFullDevice(id, accountId, serviceTimeSeries, deviceTimeSeries)
+      if (!current()) return
       if (gqlResponse !== 'ERROR') {
         const gqlData = gqlResponse?.data?.data?.login || {}
         result = graphQLDeviceAdaptor({

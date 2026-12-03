@@ -3,7 +3,7 @@ import { DEFAULT_SERVICE } from '@common/constants'
 import { UDP_TYPES, getApplicationType } from '@common/applications'
 import { graphQLBasicRequest } from '../services/graphQL'
 import { RootModel } from '.'
-import { accountReached, forgetsAccounts } from './accountScope'
+import { accountReached, forgetsAccounts, readFor } from './accountScope'
 import { State } from '../store'
 
 type IApplicationTypeState = {
@@ -35,6 +35,7 @@ export default createModel<RootModel>()({
   state: { ...defaultState },
   effects: dispatch => ({
     async fetch(accountId: string) {
+      const current = readFor(accountId)
       const result = await graphQLBasicRequest(
         ` query ApplicationTypes($accountId: String) {
             login {
@@ -45,7 +46,7 @@ export default createModel<RootModel>()({
           }`,
         { accountId }
       )
-      if (result === 'ERROR') return
+      if (result === 'ERROR' || !current()) return
       const applicationTypes: IApplicationType[] = result?.data?.data?.login?.account?.applicationTypes
       if (applicationTypes)
         dispatch.applicationTypes.setAccount({ accountId, applicationTypes: applicationTypes.sort(sortFunction) })

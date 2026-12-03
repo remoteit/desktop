@@ -1,6 +1,6 @@
 import { createModel } from '@rematch/core'
 import { RootModel } from '.'
-import { accountReached, forgetsAccounts } from './accountScope'
+import { accountReached, forgetsAccounts, readFor } from './accountScope'
 import { graphQLPartnerEntities } from '../services/graphQLRequest'
 import { selectActiveAccountId } from '../selectors/accounts'
 import { State } from '../store'
@@ -133,7 +133,9 @@ export default createModel<RootModel>()({
   effects: dispatch => ({
     async fetch(accountId: string) {
       dispatch.partnerStats.set({ fetching: true, accountId })
+      const current = readFor(accountId)
       const response = await graphQLPartnerEntities(accountId)
+      if (!current()) return
       if (response !== 'ERROR') {
         const entities = response?.data?.data?.login?.account?.partnerEntities || []
         const flattened = flattenPartners(entities)

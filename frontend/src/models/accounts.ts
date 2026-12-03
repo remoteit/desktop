@@ -92,12 +92,18 @@ export default createModel<RootModel>()({
       const stale = !!activeId && activeId !== userId && !memberships.some(m => m.account.id === activeId)
       if (stale) dispatch.ui.set({ selected: [], selectionAnchor: undefined })
       // Accounts no longer reached (an organization left, a join ended): what was read of them goes, so a device only they
-      // reached is never shown from the cache without asking again.
+      // reached is never shown from the cache without asking again. So does what was read of one reached now with
+      // another role — through another joined sign-in, or changed by an admin: it was read with the access it had, and
+      // is read again.
       const left = state.accounts.membership
         .map(m => m.account.id)
         .filter(id => id !== userId && !memberships.some(m => m.account.id === id))
+      const changed = state.accounts.membership
+        .filter(before => memberships.some(m => m.account.id === before.account.id && m.roleId !== before.roleId))
+        .map(m => m.account.id)
       dispatch.accounts.set({ membership: memberships, ...(stale ? { activeId: undefined } : {}) })
-      if (left.length) await dispatch.accounts.forget(left)
+      if (left.length || changed.length) await dispatch.accounts.forget([...left, ...changed])
+      await Promise.all(changed.map(id => dispatch.accounts.reopen(id)))
       void dispatch.accounts.fetchAccess()
     },
     /** Every org's state for this sign-in (graphql `login { access }`): the locks, said again. Nothing from an API
@@ -316,6 +322,9 @@ export default createModel<RootModel>()({
     async forget(accountIds: string[]) {
       forgetAccounts(accountIds)
       dispatch({ type: FORGET_ACCOUNTS, payload: accountIds })
+      // The devices of saved connections went with them (ACCOUNT_STATE): read again, for what is reached now — a
+      // connection to a device only these accounts reached is dropped as no list has it.
+      void dispatch.connections.fetch()
     },
     /** Take a device out of these accounts' lists alone (a share with them ended). Answers whether another account
      *  here still lists it — its owner's, another it is shared with — so its connections and networks stay. */

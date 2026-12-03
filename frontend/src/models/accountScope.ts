@@ -24,8 +24,8 @@ export function accountReached(state: State, accountId: string | undefined): boo
 
    And a read made before lands nowhere. One of an account takes readFor(accountId) as it starts; one of what is not
    kept by account — a device's, a service's, read for whichever account lists it — takes readSince(), which any
-   forgetting voids. Each keeps its answer only while that says it is still current. The store's writes ask
-   accountReached as they are made. */
+   forgetting voids. Each keeps its answer only while that says it is still current — the store's reads too, and
+   their writes ask accountReached as they are made besides. */
 
 export const EVERY_ACCOUNT = 'every'
 /** The accounts forgotten: those named, or every one. */
@@ -98,7 +98,12 @@ type AccountKeyed = {
 export const ACCOUNT_STATE: Record<string, AccountKeyed> = {
   accounts: { lookups: ['locks'] },
   applicationTypes: { lookups: ['account'] },
-  devices: { lookups: [''] },
+  // The devices of saved connections (CONNECTIONS_ACCOUNT) are kept by no account: which one reaches each is not kept, so
+  // they go with any forgetting, and accounts.forget reads them again for what is reached now.
+  devices: {
+    lookups: [''],
+    forget: slice => Object.fromEntries(Object.entries(slice).filter(([id]) => id !== CONNECTIONS_ACCOUNT)),
+  },
   files: { lookups: ['all'], perRun: ['reading'] },
   jobs: { lookups: ['all'], perRun: ['reading'] },
   networks: { lookups: ['all'], perRun: ['reading'] },
@@ -169,11 +174,16 @@ export function countRead<S extends { reading: AccountReads }>(state: S, { accou
 }
 export type ReadStep = { accountId: string; step: 1 | -1 }
 
-/** A read of an account, counted out while it is (countRead). */
-export async function reading<T>(count: (step: ReadStep) => unknown, accountId: string, read: () => Promise<T>) {
+/** A read of an account, counted out while it is (countRead). `current` says whether what it read may still land:
+ *  not once the account was forgotten (readFor). */
+export async function reading<T>(
+  count: (step: ReadStep) => unknown,
+  accountId: string,
+  read: (current: () => boolean) => Promise<T>
+) {
   count({ accountId, step: 1 })
   try {
-    return await read()
+    return await read(readFor(accountId))
   } finally {
     count({ accountId, step: -1 })
   }

@@ -1,3 +1,4 @@
+import { readSince } from './accountScope'
 import sleep from '../helpers/sleep'
 import browser from '../services/browser'
 import structuredClone from '@ungap/structured-clone'
@@ -89,7 +90,10 @@ export default createModel<RootModel>()({
     async fetch(_: void, state) {
       const accountId = state.auth.user?.id || state.user.id
       const serviceIds = getFetchConnectionIds(state)
+      const current = readSince()
       const gqlResponse = await graphQLFetchConnections({ ids: serviceIds })
+      // Read before an account was forgotten: the read made since (accounts.forget) says what is reached now.
+      if (!current()) return
       if (gqlResponse === 'ERROR') {
         await dispatch.connections.set({ initialized: true })
         return

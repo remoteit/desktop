@@ -141,6 +141,8 @@ type Row = {
   bAfter?: unknown
   // A's slice once A is forgotten: none, or an empty part of a list every account shares.
   forgottenAs?: unknown
+  // A's slice once A is forgotten and reached again, where a read the effect starts after that lands.
+  rejoinedAs?: unknown
 }
 
 const rows: Row[] = [
@@ -178,6 +180,8 @@ const rows: Row[] = [
     },
     slice: (s, id) => s.devices[id]?.all.map((d: any) => d.id),
     answered: ['virtual', 'A-held'],
+    // Its device reads start once the device is added, after A is reached again: they land.
+    rejoinedAs: ['virtual', 'A-held'],
   },
   {
     name: 'networks.fetch',
@@ -307,6 +311,13 @@ const scenarios = {
     dispatch.accounts.set({ membership: state.accounts.membership.filter((m: any) => m.account.id !== 'A') })
     await dispatch.accounts.forget(['A'])
   },
+  // A forgotten and reached again (unjoined and joined again) while the request is out: what it read is of the reach
+  // that ended, and lands nowhere.
+  'forgotten and reached again': async (dispatch: any, state: any) => {
+    dispatch.accounts.set({ membership: state.accounts.membership.filter((m: any) => m.account.id !== 'A') })
+    await dispatch.accounts.forget(['A'])
+    dispatch.accounts.set({ membership: state.accounts.membership })
+  },
 }
 
 beforeEach(() => {
@@ -352,7 +363,8 @@ describe.each(Object.entries(scenarios))('an answer for A, after A is %s', (scen
     const state = store.getState()
     expect(row.slice(state, 'B')).toEqual('bAfter' in row ? row.bAfter : bBefore)
     if (scenario === 'switched') expect(row.slice(state, 'A')).toEqual(row.answered)
-    else expect(row.slice(state, 'A')).toEqual(row.forgottenAs)
+    else if (scenario === 'forgotten' || !('rejoinedAs' in row)) expect(row.slice(state, 'A')).toEqual(row.forgottenAs)
+    else expect(row.slice(state, 'A')).toEqual(row.rejoinedAs)
   })
 })
 
