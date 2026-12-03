@@ -1,3 +1,4 @@
+import { VALID_JOB_ID_LENGTH } from '../constants'
 import { getFiles, getJobs, optionalSecondParam, optionalThirdParam } from './state'
 import { createSelector } from 'reselect'
 import { selectActiveAccountId } from './accounts'
@@ -52,7 +53,10 @@ export const selectScript = createSelector(
   (files, allJobs, accountId, fileId, jobId) => {
     const file = files[accountId]?.find(f => f.id === fileId)
     const jobs = sortJobs(allJobs[accountId]).filter(j => j.file?.id === fileId)
-    const job = jobs.find(j => j.id === jobId) || jobs[0]
+    // A run named by its id is that run or none — never another put in its place (a deleted one's Cancel or Delete would
+    // act on it); a script's latest (no id, or a word such as `latest`) is its newest.
+    const named = typeof jobId === 'string' && jobId.length >= VALID_JOB_ID_LENGTH
+    const job = named ? jobs.find(j => j.id === jobId) : jobs[0]
     return file ? { ...file, job, jobs } : undefined
   }
 )

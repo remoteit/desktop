@@ -113,7 +113,11 @@ export default createModel<RootModel>()({
       await dispatch.accounts.truncateMergeDevices({ devices, accountId: 'connections' })
 
       // Asked again just before: a forgetting or a let-in while the devices were written makes what was left out no sign.
-      if (prune && current()) cleanOrphanConnections(serviceIds)
+      if (prune && current())
+        cleanOrphanConnections(
+          serviceIds,
+          devices.flatMap(device => device.services.map(service => service.id))
+        )
       await dispatch.connections.set({ initialized: true })
     },
 

@@ -324,7 +324,7 @@ describe('the devices of saved connections read again', () => {
     clean.mockReset()
     fetchConnections.mockResolvedValue(answered)
     await effects.fetch(undefined, state)
-    expect(clean).toHaveBeenCalledWith(['service-1'])
+    expect(clean).toHaveBeenCalledWith(['service-1'], [])
     clean.mockReset()
     await effects.fetch({ prune: false }, state)
     expect(clean).not.toHaveBeenCalled()

@@ -567,6 +567,7 @@ describe('an account let in', () => {
         from: list === 'devices' ? 100 : 0,
         loading: false,
         loadingMore: false,
+        reads: expect.any(Number),
         voids: expect.any(Number),
       })
       expect(listState(state, list as any, 'B').voids).toBeGreaterThan(0)
@@ -1263,6 +1264,39 @@ describe('an account let in', () => {
     api.products = vi.fn(async () => login({ deviceProducts: { items: [{ id: 'P3', name: 'p' }], total: 1 } }))
     await dispatch.products.fetch('A')
     expect((store.getState() as any).products.A.all[0]).toMatchObject({ id: 'P3', name: 'p', joinKeys: ['k'] })
+  })
+
+  it('a run found gone by its id is not put back by a page asked for before that answers after', async () => {
+    const store = makeStore()
+    const dispatch = store.dispatch as any
+    const sent = later('jobs')
+    api.jobs = (...args: any[]) => {
+      const at = requestStarted()
+      return (sent as any)(...args).then((answer: any) => startedAt(answer, at))
+    }
+    const page = dispatch.jobs.fetch({ accountId: 'A' })
+    await new Promise(resolve => setTimeout(resolve, 0))
+    const lookup = dispatch.jobs.fetchSingle({ accountId: 'A', jobId: 'zombie', replace: true })
+    await new Promise(resolve => setTimeout(resolve, 0))
+    const [forPage, forLookup] = pending.filter(request => request.key === 'jobs')
+    forLookup.resolve(login({ jobs: { items: [], total: 0 } }))
+    await lookup
+    forPage.resolve(login({ jobs: { items: [{ id: 'zombie', jobDevices: [] }], total: 1 } }))
+    await page
+    expect(((store.getState() as any).jobs.all.A || []).map((j: any) => j.id)).not.toContain('zombie')
+  })
+
+  it('a run named by its id is that run or none — never another put in its place', async () => {
+    const { selectScript } = await import('../selectors/scripting')
+    const id = (n: number) => `${n}`.padStart(36, '0')
+    const state = {
+      ...(makeStore().getState() as any),
+      files: { all: { A: [{ id: 'F' }] } },
+      jobs: { all: { A: [{ id: id(2), file: { id: 'F' }, created: '2026-01-02' }] }, totals: {} },
+    }
+    expect(selectScript(state, undefined, 'F', id(1))?.job).toBeUndefined()
+    expect(selectScript(state, undefined, 'F', id(2))?.job?.id).toBe(id(2))
+    expect(selectScript(state, undefined, 'F', 'latest')?.job?.id).toBe(id(2))
   })
 
   it('partner stats, whose rows are not stored, keep their state to the run', async () => {

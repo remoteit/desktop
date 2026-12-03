@@ -35,7 +35,7 @@ export type ListName = 'devices' | 'detail' | 'networks' | 'products' | 'partner
 const ANY_FORGETTING: ListName[] = ['detail']
 
 /** What is kept of a list across runs. */
-export type ListEntry = { loaded: boolean; stale: boolean; from: number }
+export type ListEntry = { loaded: boolean; stale: boolean; from: number; reads?: number }
 /** Its reads out, this run alone, counted under the generation they started in: one voided never counts down. */
 type ListReads = { gen: string; reads: number; more: number }
 
@@ -89,6 +89,8 @@ export type ListView = {
   from: number
   loading: boolean
   loadingMore: boolean
+  /** How many reads of it answered. */
+  reads: number
   /** How many times it was let go of — its account let in, its rows replaced under it: a view showing it reads it again
    *  as this moves (a read replacing it moves nothing). */
   voids: number
@@ -101,6 +103,7 @@ export function listState(state: Pick<State, 'lists'>, list: ListName, key?: str
     loaded: !!entry?.loaded,
     stale: !!entry?.stale,
     from: entry?.from ?? 0,
+    reads: entry?.reads || 0,
     loading: (reads?.reads || 0) > 0,
     loadingMore: (reads?.more || 0) > 0,
     voids: key
@@ -293,7 +296,14 @@ export default createModel<RootModel>()({
       if (left.reads > 0) state.reading[id] = left
       else delete state.reading[id]
       // A next page moves the offset, but refreshes nothing before it: a list to be read again stays so.
-      const read = { loaded: true, stale: more ? !!table(state, list)?.[key]?.stale : false, from: from ?? 0 }
+      const before = table(state, list)?.[key]
+      const read = {
+        loaded: true,
+        stale: more ? !!before?.stale : false,
+        from: from ?? 0,
+        // How many reads of it answered: a view revalidating what a read does not carry watches it.
+        reads: (before?.reads || 0) + 1,
+      }
       // A read replacing it that failed: the list shown is not what its settings ask — read again before it is paged.
       if (!ok && failedStale && table(state, list)?.[key])
         table(state, list)![key] = { ...table(state, list)![key], stale: true }
@@ -344,3 +354,24 @@ export default createModel<RootModel>()({
     },
   },
 })
+
+/** What reads of single items (a job, a product) found, by key and when they started: a list read started before one
+ *  never undoes it — a copy of an item found since is not taken over it, and one found gone since is not put back. */
+export class ReadAlone {
+  private reads = new Map<string, { at: number; gone: boolean }>()
+  found(key: string, at: number) {
+    if (at >= (this.reads.get(key)?.at ?? -Infinity)) this.reads.set(key, { at, gone: false })
+  }
+  missing(key: string, at: number) {
+    if (at >= (this.reads.get(key)?.at ?? -Infinity)) this.reads.set(key, { at, gone: true })
+  }
+  /** What a read of the item started after `since` found, if one did. */
+  since(key: string, since: number) {
+    const read = this.reads.get(key)
+    return read && read.at > since ? read : undefined
+  }
+  /** Whether the item was last read on its own and found. */
+  held(key: string) {
+    return this.reads.get(key)?.gone === false
+  }
+}

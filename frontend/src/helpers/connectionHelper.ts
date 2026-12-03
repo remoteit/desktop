@@ -225,15 +225,21 @@ export function sanitizeUrl(name: string) {
   return name?.toLowerCase().replace(REGEX_CONNECTION_NAME, '-').replace(REGEX_CONNECTION_TRIM, '')
 }
 
-export function cleanOrphanConnections(expectedIds?: IService['id'][]) {
+/** Saved connections no device answered for, dropped: `answered`, the services the connections read found — beside those
+ *  of devices a list shows (not ones held hidden from a read of their own, which say nothing of now). */
+export function cleanOrphanConnections(expectedIds?: IService['id'][], answered: IService['id'][] = []) {
   const state = store.getState()
   // While an account is locked, what only it reaches is left out of every answer (services/accessNeeds): not knowing a
   // connection's device is not that it is gone, so nothing is pruned until no account is locked.
   if (!expectedIds?.length || state.ui.offline || Object.keys(state.accounts?.locks || {}).length) return
 
-  const loadedIds = getAllDevices(state)
-    .map(d => d.services.map(s => s.id))
-    .flat()
+  const loadedIds = [
+    ...answered,
+    ...getAllDevices(state)
+      .filter(d => !d.hidden)
+      .map(d => d.services.map(s => s.id))
+      .flat(),
+  ]
 
   expectedIds.forEach(id => {
     if (!loadedIds.includes(id)) {

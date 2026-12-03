@@ -46,7 +46,7 @@ export const ProductPage: React.FC = () => {
     dispatch.tags.fetchIfEmpty(accountId)
   }, [])
 
-  if ((listFetching && !initialized) || (own.loading && !product)) {
+  if (!product && ((listFetching && !initialized) || own.loading)) {
     return (
       <Container gutterBottom>
         <LoadingMessage message={t('productPage.loadingProduct', 'Loading product...')} />

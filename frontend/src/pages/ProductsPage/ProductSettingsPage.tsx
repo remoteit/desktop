@@ -39,15 +39,19 @@ export const ProductSettingsPage: React.FC = () => {
   // Its own read let go of (models/lists: its account forgotten or let in): read again.
   const voids = useSelector((state: State) => listState(state, 'products', productKey(accountId, productId)).voids)
   const fetched = useRef<string>()
+  const listReads = useSelector((state: State) => listState(state, 'products', accountId).reads)
+  const credentialsChecked = useRef(listReads)
   useEffect(() => {
     if (!productId) return
     if (fetched.current !== `${productId} ${voids}`) {
       fetched.current = `${productId} ${voids}`
       dispatch.products.fetchSingle({ id: productId, accountId })
-    } else if (product && !detailed) {
+    } else if (product && (!detailed || listReads !== credentialsChecked.current)) {
+      // A list read carries no credentials: those kept from before are checked again after each.
+      credentialsChecked.current = listReads
       dispatch.products.refreshCredentials({ productId, accountId })
     }
-  }, [productId, product, voids])
+  }, [productId, product, voids, listReads])
 
   if (!product) {
     return (

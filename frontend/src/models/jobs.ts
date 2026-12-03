@@ -12,7 +12,7 @@ import { fetchJobTargets, parseJobDevice } from '../services/jobDevices'
 import { jobRunsComplete } from '../helpers/jobHelper'
 import { RootModel } from '.'
 import { accountReached, forgetsAccounts, startOf } from './accountScope'
-import { detailKey, listGeneration, listState, needsRead, readList } from './lists'
+import { ReadAlone, detailKey, listGeneration, listState, needsRead, readList } from './lists'
 import i18n from '../i18n'
 
 type ScriptsState = {
@@ -33,7 +33,7 @@ const defaultState: ScriptsState = {
 const REFRESH_MS = 2000
 // When each job read on its own last started (readSingle), by account and job: a list page of that account read before
 // it never undoes it.
-const readAlone = new Map<string, number>()
+const readAlone = new ReadAlone()
 // The jobs read on their own now (fetchSingle), each asked for again meanwhile or not.
 const singles = new Map<string, { gen: string; again?: Promise<void>; done: Promise<void> }>()
 const refreshing: ILookup<ReturnType<typeof setTimeout>> = {}
@@ -147,10 +147,10 @@ export default createModel<RootModel>()({
           console.log('LOADED JOB', accountId, jobs)
           // Found: fresh as answered. Asked for by its id and not found: it is gone (deleted) — out of the list as held.
           if (jobs.some(job => job.id === jobId)) {
-            readAlone.set(`${accountId}/${jobId}`, started)
+            readAlone.found(`${accountId}/${jobId}`, started)
             await dispatch.jobs.setJobs({ accountId, jobs })
           } else {
-            readAlone.delete(`${accountId}/${jobId}`)
+            readAlone.missing(`${accountId}/${jobId}`, started)
             await dispatch.jobs.dropJob({ accountId, jobId })
           }
           return true
@@ -318,15 +318,18 @@ export default createModel<RootModel>()({
       state
     ) {
       const held = state.jobs.all[accountId] || []
-      const newer = held.filter(job => (readAlone.get(`${accountId}/${job.id}`) || 0) > since)
-      const kept = jobs.map(job => newer.find(read => read.id === job.id) || job)
+      const key = (id: string) => `${accountId}/${id}`
+      // Each job as the page has it — unless read on its own since: found, as that read found it; gone, left out.
+      const kept = jobs
+        .filter(job => !readAlone.since(key(job.id), since)?.gone)
+        .map(job => (readAlone.since(key(job.id), since) ? held.find(read => read.id === job.id) || job : job))
       // A job read on its own the page does not list (beyond its first page) stays: the page says nothing of it — unless
-      // the page is every job there is, or the job was read since it was asked for.
+      // the page is every job there is, and it was not read since the page was asked for.
       const extra = held.filter(
         read =>
-          readAlone.has(`${accountId}/${read.id}`) &&
+          readAlone.held(key(read.id)) &&
           !kept.some(job => job.id === read.id) &&
-          (!complete || (readAlone.get(`${accountId}/${read.id}`) || 0) > since)
+          (!complete || !!readAlone.since(key(read.id), since))
       )
       dispatch.jobs.setAccount({ accountId, jobs: [...extra, ...kept] })
     },
@@ -343,7 +346,7 @@ export default createModel<RootModel>()({
     async appendJobs({ accountId, jobs, since }: { accountId: string; jobs: IJob[]; since?: number }, state) {
       // Appends new entries — preserves server order for paginated and filtered fetches. A job read on its own since
       // the page was asked for (readSingle) is newer: kept as it is.
-      const fresh = since === undefined ? jobs : jobs.filter(job => (readAlone.get(`${accountId}/${job.id}`) || 0) <= since)
+      const fresh = since === undefined ? jobs : jobs.filter(job => !readAlone.since(`${accountId}/${job.id}`, since))
       dispatch.jobs.setAccount({ accountId, jobs: upsertJobs(state.jobs.all[accountId], fresh, 'end') })
     },
     // An account's jobs: to that account, while it is reached (accountScope).

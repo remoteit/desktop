@@ -23,8 +23,8 @@ import {
 import { registrationCodesToRetire } from '../helpers/productCredentials'
 import { selectActiveAccountId } from '../selectors/accounts'
 import { State } from '../store'
-import { accountReached, forgetsAccounts } from './accountScope'
-import { detailKey, listGeneration, listState, needsRead, readList } from './lists'
+import { accountReached, forgetsAccounts, startOf } from './accountScope'
+import { ReadAlone, detailKey, listGeneration, listState, needsRead, readList } from './lists'
 
 export interface IProductService {
   id: string
@@ -125,7 +125,7 @@ type ProductsAccountState = {
 // dropped, so a read that started before a change cannot land after it and put the old credentials back.
 const credentialRefreshes = new Map<string, number>()
 // The products read on their own (fetchSingle), by account: kept through a list read that does not list them.
-const readAlone = new Set<string>()
+const readAlone = new ReadAlone()
 // The products being read on their own now, by key: a page mounting shares the read out.
 const singleReads = new Map<string, { gen: string; read: Promise<IDeviceProduct | null> }>()
 let credentialRefreshCount = 0
@@ -163,7 +163,12 @@ export default createModel<RootModel>()({
           const total = response?.data?.data?.login?.account?.deviceProducts?.total
           console.log('LOADED PRODUCTS', products)
           // Complete where it lists as many as there are: then it says which are gone.
-          dispatch.products.replaceAll({ accountId, products, complete: typeof total === 'number' && products.length >= total })
+          dispatch.products.replaceAll({
+            accountId,
+            products,
+            complete: typeof total === 'number' && products.length >= total,
+            since: startOf(response),
+          })
           return true
         },
         { replaces: true }
@@ -202,13 +207,14 @@ export default createModel<RootModel>()({
           const response = await graphQLDeviceProduct(id, accountId)
           const product =
             response !== 'ERROR' ? response?.data?.data?.login?.account?.deviceProducts?.items?.[0] : undefined
+          const started = startOf(response)
           if (product && current()) {
-            readAlone.add(`${accountId}/${product.id}`)
+            readAlone.found(`${accountId}/${product.id}`, started)
             dispatch.products.storeProduct({ accountId, product })
           }
           // Asked for by its id and not found: it is gone (deleted, moved) — out of the list as held.
           if (response !== 'ERROR' && !product && current()) {
-            readAlone.delete(`${accountId}/${id}`)
+            readAlone.missing(`${accountId}/${id}`, started)
             dispatch.products.dropProduct({ accountId, id })
           }
           return product ?? null
@@ -442,18 +448,32 @@ export default createModel<RootModel>()({
     /** The account's products as the list read them — and those read on their own (fetchSingle) it does not list,
      *  kept: a product page's own read is never evicted by a list that does not reach it. */
     async replaceAll(
-      { accountId, products, complete }: { accountId: string; products: IDeviceProduct[]; complete: boolean },
+      {
+        accountId,
+        products,
+        complete,
+        since,
+      }: { accountId: string; products: IDeviceProduct[]; complete: boolean; since: number },
       state
     ) {
-      const own = complete
-        ? []
-        : (state.products[accountId]?.all || []).filter(
-            product => readAlone.has(`${accountId}/${product.id}`) && !products.some(p => p.id === product.id)
-          )
-      // A product as the list sums it up keeps what its own read found beyond that (join keys, warnings).
       const held = state.products[accountId]?.all || []
-      const merged = products.map(product => ({ ...held.find(p => p.id === product.id), ...product }))
-      dispatch.products.set({ all: [...merged, ...own], accountId })
+      const key = (id: string) => `${accountId}/${id}`
+      // Each as the list sums it up, keeping what its own read found beyond that (join keys, warnings) — unless read on
+      // its own since the list was asked for: found, as that read found it; gone, left out.
+      const listed = products
+        .filter(product => !readAlone.since(key(product.id), since)?.gone)
+        .map(product => {
+          const own = held.find(p => p.id === product.id)
+          return readAlone.since(key(product.id), since) && own ? own : { ...own, ...product }
+        })
+      // One read on its own the list does not list stays — unless the list is every one, and it was not read since.
+      const extra = held.filter(
+        product =>
+          readAlone.held(key(product.id)) &&
+          !products.some(p => p.id === product.id) &&
+          (!complete || !!readAlone.since(key(product.id), since))
+      )
+      dispatch.products.set({ all: [...listed, ...extra], accountId })
     },
 
     // A product gone: out of its account's list as it is now.
