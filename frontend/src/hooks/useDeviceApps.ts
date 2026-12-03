@@ -167,8 +167,11 @@ export function useDeviceApps(
   const setSetting = useCallback(
     async (app: DeviceApp, name: string, value: any) => {
       if (!deviceId) return false
+      const current = readSince()
       const setting = await graphQLSetDeviceAppSetting(deviceId, app.id, name, value)
       if (!setting) return false
+      // The apps shown as the save began are of a reach since forgotten: read anew rather than told.
+      if (!current()) return true
       const now = (apps ?? []).map(a =>
         a.id === app.id ? { ...a, settings: a.settings.map(s => (s.name === name ? setting : s)) } : a
       )

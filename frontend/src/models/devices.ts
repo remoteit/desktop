@@ -289,6 +289,8 @@ export default createModel<RootModel>()({
 
         console.log('FETCHED FULL DEVICE', { id, device: result, accountId, matchesFilter })
         await dispatch.connections.updateConnectionState({ devices: [result], accountId })
+        // Asked again where it is written: an account may have been forgotten while connections were updated.
+        if (!current()) return
         await dispatch.accounts.setDevice({
           id: result.id,
           device: result,
@@ -441,8 +443,10 @@ export default createModel<RootModel>()({
     },
 
     async graphQLListProcessor(options: gqlOptions) {
+      const current = readFor(options.accountId)
       const gqlResponse = await graphQLFetchDeviceList(options)
-      if (!gqlResponse || gqlResponse === 'ERROR') return
+      // A read of an account forgotten meanwhile is not adapted: the adaptor writes saved connections and attributes.
+      if (!gqlResponse || gqlResponse === 'ERROR' || !current()) return
 
       const [gqlDevices, total] = graphQLMetadata(gqlResponse)
       const devices = graphQLDeviceAdaptor({
@@ -1250,7 +1254,10 @@ export default createModel<RootModel>()({
         const removed = model.all.filter(d => ids.includes(d.id))
         if (!removed.length) continue
         model.all = model.all.filter(d => !ids.includes(d.id))
-        model.total = Math.max(0, (model.total || 0) - removed.filter(d => !d.disabled && !d.hidden).length)
+        const counted = removed.filter(d => !d.disabled && !d.hidden).length
+        model.total = Math.max(0, (model.total || 0) - counted)
+        // A list searched counts its matches apart (results), and they went too.
+        if (model.results) model.results = Math.max(0, model.results - counted)
       }
       return state
     },

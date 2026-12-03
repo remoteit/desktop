@@ -44,6 +44,9 @@ function membershipFrom(data): IMembership {
   }
 }
 
+// Membership reads made: only the latest one's answer is taken.
+let membershipReads = 0
+
 const accountsState: IAccountsState = {
   membership: [],
   activeId: undefined,
@@ -56,6 +59,7 @@ export default createModel<RootModel>()({
      *  that read them (`syncing`: CloudSync.core), which reads everything after them anyway. */
     async fetch({ syncing }: { syncing?: boolean } = {}) {
       void dispatch.accounts.fetchOrganizationClosures()
+      const read = ++membershipReads
       const result = await graphQLBasicRequest(
         ` query Accounts {
               login {
@@ -78,7 +82,8 @@ export default createModel<RootModel>()({
               }
             }`
       )
-      if (result === 'ERROR') return
+      // Only the latest read's memberships: an older one answering after would look like the change back.
+      if (result === 'ERROR' || read !== membershipReads) return
       const changed: string[] = await dispatch.accounts.parse(result)
       if (syncing || !changed.length) return
       await Promise.all(changed.map(id => dispatch.accounts.reopen(id)))

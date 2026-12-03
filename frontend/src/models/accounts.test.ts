@@ -149,6 +149,24 @@ describe('accounts no longer reached', () => {
   })
 })
 
+describe('memberships read side by side', () => {
+  it('only the latest read’s are taken: an older one answering after is not a change back', async () => {
+    const answers: ((value: unknown) => void)[] = []
+    basic.mockImplementation(() => new Promise(resolve => answers.push(resolve)))
+    const parse = vi.fn(async () => [])
+    const dispatch: any = { accounts: { fetchOrganizationClosures: vi.fn(), parse } }
+    const fx = (accounts as any).effects(dispatch)
+    const older = fx.fetch()
+    const newer = fx.fetch()
+    answers[1]({ newer: true })
+    await newer
+    answers[0]({ older: true })
+    await older
+    expect(parse.mock.calls).toEqual([[{ newer: true }]])
+    basic.mockReset()
+  })
+})
+
 describe('leaving or losing an organization here', () => {
   it('forgets what was read of it, as a later memberships read can no longer find it left', async () => {
     const dispatch: any = { ui: { set: vi.fn() }, accounts: { set: vi.fn(), select: vi.fn(), forget: vi.fn(), removeMembership: vi.fn(), fetchOrganizationClosures: vi.fn() }, organization: { fetch: vi.fn() } }

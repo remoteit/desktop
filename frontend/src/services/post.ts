@@ -37,10 +37,12 @@ export async function post(
     if (current && !current()) return 'ERROR'
     return response
   } catch (error) {
-    if (retry && droppedInFlight(error)) {
+    if (retry && droppedInFlight(error) && (!current || current())) {
       console.warn('POST DROPPED, RETRYING', { data, path })
       await sleep(1000)
-      return await post(data, path, silent)
+      const again = await post(data, path, silent)
+      // The read as first sent: of an account forgotten since, no answer.
+      return current && !current() ? 'ERROR' : again
     }
     console.error('POST ERROR', { data, path })
     await apiError(error, silent)
