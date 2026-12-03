@@ -66,7 +66,7 @@ beforeEach(() => {
     devices: { set: vi.fn(), fetchList: vi.fn() },
     accounts: { truncateMergeDevices: vi.fn(), appendUniqueDevices: vi.fn() },
     search: { updateSearch: vi.fn() },
-    lists: { started: vi.fn(), ended: vi.fn(), supersede: vi.fn() },
+    lists: { started: vi.fn(), ended: vi.fn(), supersede: vi.fn(), replaced: vi.fn() },
   }
 })
 

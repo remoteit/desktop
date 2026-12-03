@@ -117,13 +117,14 @@ export default createModel<RootModel>()({
           gqlNetworks: response?.data?.data?.login?.account?.networks,
           fetchAll: !!fetchAll,
           accountId,
+          current,
         })
         // Asked again where it is written: the account may have been forgotten while its devices were read.
         if (!current()) return undefined
         await dispatch.networks.setNetworks({ networks, accountId })
         console.log('LOADED NETWORKS', networks)
         return true
-      })
+      }, { replaces: true })
     },
 
     async fetchAll(accountId: string) {
@@ -145,7 +146,7 @@ export default createModel<RootModel>()({
         }
 
         const gqlNetworks = [gqlResponse?.data?.data?.login?.network]
-        await dispatch.networks.preloadNetworkDevices({ gqlNetworks, accountId, fetchAll: true })
+        await dispatch.networks.preloadNetworkDevices({ gqlNetworks, accountId, fetchAll: true, current })
         if (!current()) return undefined
         // Loaded, on the network as it is now: what a read of the list wrote meanwhile stays.
         await dispatch.networks.markLoaded(network)
@@ -158,8 +159,12 @@ export default createModel<RootModel>()({
       if (needsRead(state, 'networks', accountId)) await dispatch.networks.fetch({ accountId })
     },
 
-    async preloadNetworkDevices(props: { gqlNetworks?: any[]; accountId: string; fetchAll?: boolean }, state) {
-      const { gqlNetworks, accountId, fetchAll } = props
+    /** The devices of these networks read, while the read asking for them (`current`) still is. */
+    async preloadNetworkDevices(
+      props: { gqlNetworks?: any[]; accountId: string; fetchAll?: boolean; current?: () => boolean },
+      state
+    ) {
+      const { gqlNetworks, accountId, fetchAll, current } = props
       if (!gqlNetworks) return
 
       const allDevices = new Set(fetchAll ? [] : selectVisibleDevices(state, accountId).map(device => device.id))
@@ -174,7 +179,7 @@ export default createModel<RootModel>()({
 
       if (ids.size) {
         console.log('PRELOAD NETWORK DEVICE IDS', ids)
-        await dispatch.devices.fetchDevices({ ids: Array.from(ids), accountId, hidden: true })
+        await dispatch.devices.fetchDevices({ ids: Array.from(ids), accountId, hidden: true, current })
       }
     },
 

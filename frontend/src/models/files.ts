@@ -51,7 +51,7 @@ export default createModel<RootModel>()({
         console.log('LOADED FILES', accountId, files)
         await dispatch.files.setAccount({ accountId, files })
         return true
-      })
+      }, { replaces: true })
       if (read) dispatch.files.fetchSizes(accountId)
     },
     async fetchSingle({ accountId, fileId }: { accountId: string; fileId: string }) {

@@ -153,7 +153,7 @@ export default createModel<RootModel>()({
         console.log('LOADED PRODUCTS', products)
         dispatch.products.set({ all: products, accountId })
         return true
-      })
+      }, { replaces: true })
     },
 
     async fetchIfEmpty(accountId: string, state) {

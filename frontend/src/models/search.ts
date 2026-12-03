@@ -78,25 +78,30 @@ export default createModel<RootModel>()({
           }
         }`
 
-      await readList(dispatch, { list: 'search', key: id }, async () => {
-        const response = await graphQLBasicRequest(
-          ` query Search($id: String, $size: Int, $name: String, $serviceId: [String!]) {
+      await readList(
+        dispatch,
+        { list: 'search', key: id },
+        async () => {
+          const response = await graphQLBasicRequest(
+            ` query Search($id: String, $size: Int, $name: String, $serviceId: [String!]) {
                 login {
                   ${accountQuery}
                 }
               }`,
-          {
-            id,
-            size,
-            name: isServiceId ? undefined : name,
-            serviceId: isServiceId ? [name] : undefined,
-          }
-        )
-        if (response === 'ERROR' || latest[id] !== search || !current()) return undefined
-        const results = await dispatch.search.parse({ response, id })
-        await dispatch.search.setAccount({ accountId: id, results })
-        return true
-      })
+            {
+              id,
+              size,
+              name: isServiceId ? undefined : name,
+              serviceId: isServiceId ? [name] : undefined,
+            }
+          )
+          if (response === 'ERROR' || latest[id] !== search || !current()) return undefined
+          const results = await dispatch.search.parse({ response, id })
+          await dispatch.search.setAccount({ accountId: id, results })
+          return true
+        },
+        { replaces: true }
+      )
     },
     // An account's results: to that account, while it is reached (accountScope).
     async setAccount({ accountId, results }: { accountId: string; results: ISearch[] }, state) {

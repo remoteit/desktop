@@ -116,11 +116,19 @@ type Options<T> = {
   from?: number | ((result: T) => number)
   /** A read of part of the list (one item of it): counted while it is out, but it never says the list was read. */
   part?: boolean
-  /** A read replacing the list: failed, the list is to be read again before it is paged further. */
+  /** A read replacing the list: it voids every read of it still out, and, failed, the list is to be read again before
+   *  it is paged further. */
   replaces?: boolean
 }
 
-type Dispatch = { lists: { started: (p: any) => unknown; ended: (p: any) => unknown } }
+type Dispatch = { lists: { started: (p: any) => unknown; ended: (p: any) => unknown; replaced: (p: any) => unknown } }
+
+// Every read of a list still out voided: one replacing it is starting. What it holds stays.
+function supersede(dispatch: Dispatch, target: ListKey) {
+  const id = readingKey(target)
+  superseded.set(id, (superseded.get(id) || 0) + 1)
+  dispatch.lists.replaced([target])
+}
 
 /** THE loader: a read of a list, counted while it is out, its answer (undefined: none) kept by `read` only while
  *  `current()` says the read is still of the list as it is, and the list then marked read — at the offset it reached —
@@ -131,6 +139,9 @@ export async function readList<T>(
   read: Read<T>,
   { more = false, from = 0, part = false, replaces = false }: Options<T> = {}
 ): Promise<T | undefined> {
+  // A read replacing the list voids every read of it still out: one older answering after never lands on it, nor moves
+  // its offset.
+  if (replaces) supersede(dispatch, target)
   const gen = listGeneration(target)
   const current = () => listGeneration(target) === gen
   dispatch.lists.started({ ...target, gen, more })
@@ -196,9 +207,7 @@ export default createModel<RootModel>()({
     },
     /** Every read of this list still out voided: one replacing it is starting. What it holds stays. */
     supersede(target: ListKey) {
-      const id = readingKey(target)
-      superseded.set(id, (superseded.get(id) || 0) + 1)
-      dispatch.lists.replaced([target])
+      supersede(dispatch, target)
     },
     /** The lists within an account's (a file's runs within its jobs), as they are now, start afresh: its rows were
      *  replaced under them. Every read of them still out voided. */

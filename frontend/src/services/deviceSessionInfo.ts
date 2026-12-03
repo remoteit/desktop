@@ -208,8 +208,9 @@ async function flush() {
   // Asked and not answered (unsupported, an error, not visible): none, so the row stops asking. But one refused, or left
   // out as its account is locked (graphql leaves out what this sign-in may not see, an org it does not meet the sign-in
   // rule of among it), is not known: nothing is kept, and it is read again once the account is let in.
+  const locked = lockedDevices()
   for (const id of ids) {
-    const held = !unsupported && !got.has(id) && (refused || lockedDevice(id))
+    const held = !unsupported && !got.has(id) && (refused || locked(id))
     if (!info.has(id) && !held) info.set(id, NONE)
     asking.delete(id)
     if ((answered || got.has(id)) && !held) failed.delete(id)
@@ -227,17 +228,24 @@ async function flush() {
   })
 }
 
-// Whether a device may be one only accounts locked now reach (models/accounts `locks`): listed only under them.
-function lockedDevice(deviceId: string): boolean {
+// Whether a device may be one only accounts locked now reach (models/accounts `locks`): listed only under them. Asked of
+// a batch at once: nothing where no account is locked, else the devices some unlocked account lists, gathered once.
+function lockedDevices(): (deviceId: string) => boolean {
   const { devices, accounts } = store.getState() as any
-  // The devices of saved connections are kept by no account: being there is no sign one reaches it.
-  const lists = Object.entries(devices || {}).filter(
-    ([accountId, slice]: [string, any]) =>
-      accountId !== CONNECTIONS_ACCOUNT && slice?.all?.some((device: IDevice) => device.id === deviceId)
-  )
   const locks = accounts?.locks || {}
-  // One no account here lists (a saved connection's, a page not loaded) may be a locked one's while any is locked.
-  return lists.length ? lists.every(([accountId]) => !!locks[accountId]) : Object.keys(locks).length > 0
+  if (!Object.keys(locks).length) return () => false
+  const listed = new Set<string>()
+  const open = new Set<string>()
+  for (const [accountId, slice] of Object.entries(devices || {}) as [string, any][]) {
+    // The devices of saved connections are kept by no account: being there is no sign one reaches it.
+    if (accountId === CONNECTIONS_ACCOUNT) continue
+    for (const device of slice?.all || []) {
+      listed.add(device.id)
+      if (!locks[accountId]) open.add(device.id)
+    }
+  }
+  // One no account here lists (a saved connection's, a page not loaded) may be a locked one's.
+  return deviceId => !open.has(deviceId) || !listed.has(deviceId)
 }
 
 /* An account forgotten (models/accountScope): what was read of a device is not kept by the account it was read for, so

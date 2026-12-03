@@ -171,9 +171,6 @@ export default createModel<RootModel>()({
 
       // The offset reached: that of the next page, or the stored one where every page it had was read again.
       const reached = more ? next : whole ? deviceModel.from : 0
-      // A read that replaces the list (a filter, a sort, a refresh) voids every read of it still out — a next page of
-      // the list as it was must never land on it, nor move its offset.
-      if (!more) dispatch.lists.supersede({ list: 'devices', key: accountId })
       const read = await readList(
         dispatch,
         { list: 'devices', key: accountId },
@@ -219,9 +216,19 @@ export default createModel<RootModel>()({
       }
     },
 
-    async fetchDevices({ ids, hidden, accountId }: { ids: string[]; hidden?: boolean; accountId: string }, state) {
+    async fetchDevices(
+      {
+        ids,
+        hidden,
+        accountId,
+        current: still,
+      }: { ids: string[]; hidden?: boolean; accountId: string; current?: () => boolean },
+      state
+    ) {
       const timeSeries = selectTimeSeries(state)
-      const current = readFor(accountId)
+      // Its account's, and that of the read asking for them (a network's), still current.
+      const ofAccount = readFor(accountId)
+      const current = () => ofAccount() && (!still || still())
       const gqlResponse = await graphQLPreloadDevices({
         ids,
         accountId,
@@ -233,7 +240,7 @@ export default createModel<RootModel>()({
 
       const result = gqlResponse?.data?.data?.login?.account?.device
       const devices = graphQLDeviceAdaptor({ gqlDevices: result, accountId, hidden, ...timeSeries })
-      if (devices.length) {
+      if (devices.length && current()) {
         await dispatch.accounts.mergeDevices({ devices, accountId })
         await dispatch.connections.updateConnectionState({ devices, accountId })
       }

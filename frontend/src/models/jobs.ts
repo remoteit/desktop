@@ -12,7 +12,7 @@ import { fetchJobTargets, parseJobDevice } from '../services/jobDevices'
 import { jobRunsComplete } from '../helpers/jobHelper'
 import { RootModel } from '.'
 import { accountReached, forgetsAccounts, readFor } from './accountScope'
-import { detailKey, listState, needsRead, readList } from './lists'
+import { detailKey, listGeneration, listState, needsRead, readList } from './lists'
 import i18n from '../i18n'
 
 type ScriptsState = {
@@ -31,7 +31,7 @@ const defaultState: ScriptsState = {
 
 const REFRESH_MS = 2000
 // The jobs read on their own now (fetchSingle), each asked for again meanwhile or not.
-const singles = new Map<string, { again: boolean }>()
+const singles = new Map<string, { gen: string; again?: Promise<void>; done: Promise<void> }>()
 const refreshing: ILookup<ReturnType<typeof setTimeout>> = {}
 // The list's total is the latest read's: an earlier read — of another account, chosen before — answering
 // later puts its jobs in its own account and leaves the paging shown alone.
@@ -54,8 +54,6 @@ export default createModel<RootModel>()({
       const key = jobsKey(accountId, fileID)
       const from = more ? listState(state, 'jobs', key).from + size : 0
       const read = ++listReads
-      // A first page replaces the list: a next page of it as it was, still out, never lands on it (models/lists).
-      if (!more) dispatch.lists.supersede({ list: 'jobs', key })
       const fileIds = fileID ? [fileID] : undefined
       await readList(
         dispatch,
@@ -77,7 +75,7 @@ export default createModel<RootModel>()({
           if (read === listReads) dispatch.jobs.set({ total })
           return true
         },
-        { more, from }
+        { more, from, replaces: !more }
       )
     },
     async loadMore({ fileID, accountId }: { fileID?: string; accountId: string }, state) {
@@ -85,19 +83,29 @@ export default createModel<RootModel>()({
       await dispatch.jobs.fetch({ fileID, more: true, accountId })
     },
     /** One job read on its own. Asked for again while it is read (a run's burst of events), it is read once more
-     *  after, not once each time: one read out at a time a job. */
-    async fetchSingle({ accountId, jobId }: { accountId: string; jobId: string }) {
+     *  after, not once each time: one read out at a time a job — of its generation: one voided (models/lists) never
+     *  holds back the read replacing it. Answers once the read asked for is done. */
+    fetchSingle({ accountId, jobId }: { accountId: string; jobId: string }): Promise<void> {
       const key = jobDetailKey(accountId, jobId)
+      const gen = listGeneration({ list: 'detail', key })
       const out = singles.get(key)
-      if (out) return void (out.again = true)
-      const read = { again: false }
-      singles.set(key, read)
-      try {
-        await dispatch.jobs.readSingle({ accountId, jobId })
-      } finally {
-        singles.delete(key)
+      if (out?.gen === gen) {
+        out.again ||= (async () => {
+          await out.done
+          await dispatch.jobs.fetchSingle({ accountId, jobId })
+        })()
+        return out.again
       }
-      if (read.again) await dispatch.jobs.fetchSingle({ accountId, jobId })
+      const read = { gen, again: undefined as Promise<void> | undefined, done: Promise.resolve() }
+      read.done = (async () => {
+        try {
+          await dispatch.jobs.readSingle({ accountId, jobId })
+        } finally {
+          if (singles.get(key) === read) singles.delete(key)
+        }
+      })()
+      singles.set(key, read)
+      return read.done
     },
     async readSingle({ accountId, jobId }: { accountId: string; jobId: string }) {
       await readList(

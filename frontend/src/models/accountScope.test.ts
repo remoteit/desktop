@@ -765,6 +765,57 @@ describe('an account let in', () => {
     expect({ name: now.name, loaded: now.loaded }).toEqual({ name: 'new', loaded: true })
   })
 
+  it.each([
+    ['products', (d: any) => d.products.fetch('A'), 'products', (s: any) => s.products.A?.all?.map((p: any) => p.id)],
+    ['files', (d: any) => d.files.fetch('A'), 'files', (s: any) => s.files.all.A?.map((f: any) => f.id)],
+  ])('%s read again over a read still out: the older answering last never lands', async (_, start, key, rows) => {
+    const store = makeStore()
+    const dispatch = store.dispatch as any
+    api[key] = later(key)
+    const older = start(dispatch)
+    await new Promise(resolve => setTimeout(resolve, 0))
+    const newer = start(dispatch)
+    await new Promise(resolve => setTimeout(resolve, 0))
+    const [first, second] = pending.filter(request => request.key === key)
+    const answer = (id: string) =>
+      key === 'products'
+        ? login({ deviceProducts: { items: [{ id }] } })
+        : login({ files: [{ id, versions: { items: [] } }] })
+    second.resolve(answer('new'))
+    await newer
+    first.resolve(answer('old'))
+    await older
+    expect(rows(store.getState() as any)).toEqual(['new'])
+  })
+
+  it('a job asked for again after its read was voided starts its own read at once, and waits for it', async () => {
+    const store = makeStore()
+    const dispatch = store.dispatch as any
+    api.jobs = later('jobs')
+    void dispatch.jobs.fetchSingle({ accountId: 'A', jobId: 'K' })
+    await new Promise(resolve => setTimeout(resolve, 0))
+    await letInB(dispatch)
+    const again = dispatch.jobs.fetchSingle({ accountId: 'A', jobId: 'K' })
+    await new Promise(resolve => setTimeout(resolve, 0))
+    expect(pending.filter(request => request.key === 'jobs')).toHaveLength(2)
+    let done = false
+    again.then(() => (done = true))
+    pending.filter(request => request.key === 'jobs')[1].resolve(login({ jobs: { items: [], total: 0 } }))
+    await again
+    expect(done).toBe(true)
+  })
+
+  it('a network’s devices read for a read since voided are never written', async () => {
+    const store = makeStore()
+    const dispatch = store.dispatch as any
+    api.preload = later('preload')
+    const read = dispatch.devices.fetchDevices({ ids: ['late'], accountId: 'A', current: () => false })
+    await new Promise(resolve => setTimeout(resolve, 0))
+    pending.find(request => request.key === 'preload')!.resolve(login({ device: [{ id: 'late' }] }))
+    await read
+    expect((store.getState() as any).devices.A.all.map((d: any) => d.id)).toEqual(['A-held'])
+  })
+
   it('partner stats, whose rows are not stored, keep their state to the run', async () => {
     const store = makeStore()
     const dispatch = store.dispatch as any

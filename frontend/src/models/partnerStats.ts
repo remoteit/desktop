@@ -145,7 +145,7 @@ export default createModel<RootModel>()({
         const flattened = flattenPartners(entities)
         dispatch.partnerStats.set({ all: entities, flattened, accountId })
         return true
-      })
+      }, { replaces: true })
     },
 
     async fetchIfEmpty(accountId: string, state) {
