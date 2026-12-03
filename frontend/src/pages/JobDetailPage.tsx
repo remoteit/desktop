@@ -61,9 +61,13 @@ export const JobDetailPage: React.FC<Props> = () => {
 
   // Reset tracked attempts when the active account changes so users who
   // switch orgs/accounts can re-attempt the same URL under the new context.
+  // So do reads of its jobs or files voided while out (models/lists: the account let in, or forgotten).
+  const voids = useSelector(
+    (state: State) => listState(state, 'jobs', accountId).voids + listState(state, 'files', accountId).voids
+  )
   useEffect(() => {
     attempted.current = new Set()
-  }, [accountId])
+  }, [accountId, voids])
 
   // Load jobs if not already loaded
   useEffect(() => {

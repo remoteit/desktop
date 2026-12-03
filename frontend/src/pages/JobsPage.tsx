@@ -32,13 +32,15 @@ export const JobsPage: React.FC = () => {
   // Read as it is shown, and again wherever its list is let go of (models/lists): its account let in, or the account's
   // rows replaced under a file's list.
   const needs = useSelector((state: State) => needsRead(state, 'jobs', jobsKey(accountId, fileID)))
+  // A read of it voided while out (its account let in, its rows replaced under it): read again.
+  const voids = useSelector((state: State) => listState(state, 'jobs', jobsKey(accountId, fileID)).voids)
   const shown = useRef('')
   useEffect(() => {
-    const key = jobsKey(accountId, fileID)
+    const key = `${jobsKey(accountId, fileID)} ${voids}`
     if (shown.current === key && !needs) return
     shown.current = key
     dispatch.jobs.fetch({ fileID, accountId })
-  }, [accountId, fileID, needs])
+  }, [accountId, fileID, needs, voids])
 
   return (
     <ScriptingHeader>

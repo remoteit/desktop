@@ -49,6 +49,8 @@ export default createModel<RootModel>()({
       const key = jobsKey(accountId, fileID)
       const from = more ? listState(state, 'jobs', key).from + size : 0
       const read = ++listReads
+      // A first page replaces the list: a next page of it as it was, still out, never lands on it (models/lists).
+      if (!more) dispatch.lists.supersede({ list: 'jobs', key })
       const fileIds = fileID ? [fileID] : undefined
       await readList(
         dispatch,

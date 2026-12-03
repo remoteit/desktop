@@ -75,9 +75,11 @@ export const GlobalSearch: React.FC<Props> = ({ inputRef, onClose }) => {
     history.push(`/devices`)
   }
 
+  // Again where a search of it was voided while out (models/lists: its account let in).
+  const voids = useSelector((state: State) => listState(state, 'search', accountId).voids)
   useEffect(() => {
     if (query) fetch(query)
-  }, [query])
+  }, [query, voids])
 
   return (
     <Box

@@ -552,6 +552,7 @@ describe('an account let in', () => {
         from: list === 'devices' ? 100 : 0,
         loading: false,
         loadingMore: false,
+        voids: 1,
       })
       expect({ list, A: needsRead(state, list as any, 'A') }).toEqual({ list, A: false })
     }
@@ -678,6 +679,48 @@ describe('an account let in', () => {
     expect(listState(store.getState() as any, 'devices', 'B').from).toBe(150)
   })
 
+  it('a first page of runs read again: a next page still out never lands on it, nor moves its offset', async () => {
+    const store = makeStore()
+    const dispatch = store.dispatch as any
+    loaded(dispatch, 'jobs', 'A', 150)
+    api.jobs = later('jobs')
+    const page = dispatch.jobs.fetch({ accountId: 'A', more: true })
+    await new Promise(resolve => setTimeout(resolve, 0))
+    const first = dispatch.jobs.fetch({ accountId: 'A' })
+    await new Promise(resolve => setTimeout(resolve, 0))
+    const [forPage, forFirst] = pending.filter(request => request.key === 'jobs')
+    forFirst.resolve(login({ jobs: { items: [], total: 400 } }))
+    await first
+    forPage.resolve(login({ jobs: { items: [{ id: 'late', jobDevices: [] }], total: 400 } }))
+    await page
+    const state = store.getState() as any
+    expect(listState(state, 'jobs', 'A')).toMatchObject({ from: 0, loading: false, loadingMore: false })
+    expect((state.jobs.all.A || []).map((j: any) => j.id)).toEqual([])
+  })
+
+  it('a read voided while out is counted, so a view that started it reads again — runs, a search, a refresh cancelled', async () => {
+    const store = makeStore()
+    const dispatch = store.dispatch as any
+    for (const list of ['jobs', 'search', 'devices'])
+      dispatch.lists.started({ list, key: 'B', gen: listGeneration({ list: list as any, key: 'B' }), more: false })
+    await letInB(dispatch)
+    for (const list of ['jobs', 'search', 'devices'])
+      expect({ list, ...listState(store.getState() as any, list as any, 'B') }).toMatchObject({
+        list,
+        voids: 1,
+        loading: false,
+      })
+    // A refresh clicked again while one is out lets it go: not loading, so another can start.
+    dispatch.lists.started({
+      list: 'devices',
+      key: 'A',
+      gen: listGeneration({ list: 'devices', key: 'A' }),
+      more: false,
+    })
+    dispatch.lists.supersede({ list: 'devices', key: 'A' })
+    expect(listState(store.getState() as any, 'devices', 'A')).toMatchObject({ loading: false, voids: 1 })
+  })
+
   it('partner stats, whose rows are not stored, keep their state to the run', async () => {
     const store = makeStore()
     const dispatch = store.dispatch as any
@@ -758,7 +801,7 @@ describe('an account let in', () => {
       more: false,
     })
     await dispatch.accounts.forget(['B'])
-    expect(listState(store.getState() as any, 'devices', 'B')).toEqual({
+    expect(listState(store.getState() as any, 'devices', 'B')).toMatchObject({
       loaded: false,
       stale: false,
       from: 0,

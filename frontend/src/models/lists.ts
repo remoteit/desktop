@@ -45,6 +45,8 @@ export type ListsState = {
    *  not kept — and a detail read's, one for every device ever opened, would only grow. */
   run: { [list: string]: ILookup<ListEntry> }
   reading: ILookup<ListReads>
+  /** Each list's count of reads voided while out, this run alone: a view that started one reads again as it moves. */
+  voids: ILookup<number>
 }
 
 // The lists whose rows are kept this run alone, and their state with them.
@@ -52,7 +54,7 @@ const RUN_ONLY: ListName[] = ['detail', 'partnerStats', 'search']
 
 export type ListKey = { list: ListName; key: string }
 
-const defaultState: ListsState = { entries: {}, run: {}, reading: {} }
+const defaultState: ListsState = { entries: {}, run: {}, reading: {}, voids: {} }
 
 // Where a list's entries are kept.
 const where = (list: ListName): 'run' | 'entries' => (RUN_ONLY.includes(list) ? 'run' : 'entries')
@@ -76,7 +78,15 @@ export const listGeneration = ({ list, key }: ListKey): string =>
   }`
 
 /** A list's state as views see it. */
-export type ListView = { loaded: boolean; stale: boolean; from: number; loading: boolean; loadingMore: boolean }
+export type ListView = {
+  loaded: boolean
+  stale: boolean
+  from: number
+  loading: boolean
+  loadingMore: boolean
+  /** How many of its reads were voided while out: a view that started one reads again as this moves. */
+  voids: number
+}
 
 export function listState(state: Pick<State, 'lists'>, list: ListName, key?: string): ListView {
   const entry = key ? table(state.lists, list)?.[key] : undefined
@@ -87,6 +97,7 @@ export function listState(state: Pick<State, 'lists'>, list: ListName, key?: str
     from: entry?.from ?? 0,
     loading: (reads?.reads || 0) > 0,
     loadingMore: (reads?.more || 0) > 0,
+    voids: key ? state.lists?.voids?.[readingKey({ list, key })] || 0 : 0,
   }
 }
 
@@ -131,6 +142,13 @@ export async function readList<T>(
   return current() ? result : undefined
 }
 
+// A read of a list out now, voided: no longer counted, and counted as voided.
+function voidReads(state: ListsState, id: string) {
+  if (!state.reading[id]) return
+  delete state.reading[id]
+  state.voids = { ...state.voids, [id]: (state.voids?.[id] || 0) + 1 }
+}
+
 // Every list's reading reset to the generation as it is now, and its entry let go of (stale), where `which` says.
 function letGo(state: ListsState, which: (list: ListName, key: string) => boolean) {
   const stale = (list: ListName, entries: ILookup<ListEntry>) =>
@@ -143,7 +161,7 @@ function letGo(state: ListsState, which: (list: ListName, key: string) => boolea
   }
   for (const id of Object.keys(state.reading)) {
     const [list, key] = [id.slice(0, id.indexOf(' ')) as ListName, id.slice(id.indexOf(' ') + 1)]
-    if (which(list, key)) delete state.reading[id]
+    if (which(list, key)) voidReads(state, id)
   }
   return state
 }
@@ -187,7 +205,7 @@ export default createModel<RootModel>()({
     },
     /** These lists' reads out, voided: none counted now. */
     unread(state: ListsState, targets: ListKey[]) {
-      for (const target of targets) delete state.reading[readingKey(target)]
+      for (const target of targets) voidReads(state, readingKey(target))
       return state
     },
     started(state: ListsState, { list, key, gen, more }: ListKey & { gen: string; more: boolean }) {
@@ -223,7 +241,7 @@ export default createModel<RootModel>()({
     drop(state: ListsState, { list, keys }: { list: ListName; keys: string[] }) {
       const entries = table(state, list)
       for (const key of keys) if (entries) delete entries[key]
-      for (const key of keys) delete state.reading[readingKey({ list, key })]
+      for (const key of keys) voidReads(state, readingKey({ list, key }))
       return state
     },
     reset() {

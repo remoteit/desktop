@@ -156,8 +156,10 @@ export const RefreshButton: React.FC<ButtonProps> = props => {
 
   const refresh = async () => {
     if (fetching) {
-      // A read cancelled ends through the one loader (models/lists), which counts it over.
+      // The list read still out let go of through the one loader (models/lists): its answer lands nowhere, and the
+      // next click reads it again.
       await cloudSync.cancel()
+      dispatch.lists.supersede({ list: 'devices', key: accountId })
       return
     }
     await cloudSync.call(methods)

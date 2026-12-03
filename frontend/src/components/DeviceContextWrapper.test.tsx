@@ -52,6 +52,8 @@ describe('a device page of another account’s device', () => {
     state.lists = { ...state.lists, run: { detail: { 'ORG/D': { loaded: true, stale: true, from: 0 } } } }
     await act(async () => render())
     expect(fetchSingleFull).toHaveBeenCalledWith(expect.objectContaining({ id: 'D', accountId: 'ORG' }))
+    // Shown already: read again in the background, never sent away from the page should that read fail.
+    expect(fetchSingleFull.mock.calls[0][0].redirect).toBeUndefined()
   })
 
   it('on a service under a cloud network, watches the service’s read and the network’s apart', async () => {
