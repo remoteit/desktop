@@ -19,6 +19,7 @@ import { Icon } from '../components/Icon'
 import { jobRunTotal } from '../helpers/jobHelper'
 import { selectActiveAccountId } from '../selectors/accounts'
 import { listState } from '../models/lists'
+import { jobDetailKey } from '../models/jobs'
 
 const MAX_RUNS = 12
 
@@ -32,10 +33,12 @@ export const ScriptPage: React.FC = () => {
   const jobs = useSelector(selectJobs).filter(j => j.file?.id === fileID)
   const fetching = useSelector((state: State) => listState(state, 'files', accountId).loading)
 
-  // Load jobs if not already loaded
+  // Load jobs if not already loaded — and again where that read was voided while out (models/lists: a forgetting or a
+  // let-in).
+  const voids = useSelector((state: State) => listState(state, 'detail', jobDetailKey(accountId, fileID || '')).voids)
   useEffect(() => {
     if (!jobs.length && !fetching && file) dispatch.jobs.fetchByFileIds({ fileIds: [file.id], accountId })
-  }, [file])
+  }, [file, voids])
 
   if (!file) return <Redirect to={{ pathname: '/scripts', state: { isRedirect: true } }} />
 

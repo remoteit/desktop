@@ -30,6 +30,8 @@ const defaultState: ScriptsState = {
 }
 
 const REFRESH_MS = 2000
+// The jobs read on their own now (fetchSingle), each asked for again meanwhile or not.
+const singles = new Map<string, { again: boolean }>()
 const refreshing: ILookup<ReturnType<typeof setTimeout>> = {}
 // The list's total is the latest read's: an earlier read — of another account, chosen before — answering
 // later puts its jobs in its own account and leaves the paging shown alone.
@@ -82,7 +84,22 @@ export default createModel<RootModel>()({
       if (listState(state, 'jobs', jobsKey(accountId, fileID)).loading) return
       await dispatch.jobs.fetch({ fileID, more: true, accountId })
     },
+    /** One job read on its own. Asked for again while it is read (a run's burst of events), it is read once more
+     *  after, not once each time: one read out at a time a job. */
     async fetchSingle({ accountId, jobId }: { accountId: string; jobId: string }) {
+      const key = jobDetailKey(accountId, jobId)
+      const out = singles.get(key)
+      if (out) return void (out.again = true)
+      const read = { again: false }
+      singles.set(key, read)
+      try {
+        await dispatch.jobs.readSingle({ accountId, jobId })
+      } finally {
+        singles.delete(key)
+      }
+      if (read.again) await dispatch.jobs.fetchSingle({ accountId, jobId })
+    },
+    async readSingle({ accountId, jobId }: { accountId: string; jobId: string }) {
       await readList(
         dispatch,
         { list: 'detail', key: jobDetailKey(accountId, jobId) },

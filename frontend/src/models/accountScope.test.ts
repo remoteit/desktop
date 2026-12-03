@@ -788,13 +788,59 @@ describe('an account let in', () => {
     expect(listState(store.getState() as any, 'devices', 'B')).toMatchObject({ from: 50, loading: false })
     expect((store.getState() as any).devices.B.all.map((d: any) => d.id)).toEqual(['B-held'])
 
+    // Let go of, it is never paged further: Load More reads its first page again instead.
+    api.list = vi.fn(async (options: any) => (options.from === 0 ? items('first') : 'ERROR'))
+    await dispatch.devices.fetchList({ accountId: 'B', more: true })
+    expect(listState(store.getState() as any, 'devices', 'B')).toMatchObject({ from: 0, stale: false })
+
+    // A next page that fails leaves the offset; one that answers moves it.
     api.list = vi.fn(async () => 'ERROR')
     await dispatch.devices.fetchList({ accountId: 'B', more: true })
-    expect(listState(store.getState() as any, 'devices', 'B').from).toBe(50)
-
-    api.list = vi.fn(async (options: any) => (options.from === 100 ? items('next') : 'ERROR'))
+    expect(listState(store.getState() as any, 'devices', 'B').from).toBe(0)
+    api.list = vi.fn(async (options: any) => (options.from === 50 ? items('next') : 'ERROR'))
     await dispatch.devices.fetchList({ accountId: 'B', more: true })
-    expect(listState(store.getState() as any, 'devices', 'B').from).toBe(100)
+    expect(listState(store.getState() as any, 'devices', 'B').from).toBe(50)
+  })
+
+  it('a next page refreshes nothing before it: a list to be read again stays so', async () => {
+    const store = makeStore()
+    const dispatch = store.dispatch as any
+    loaded(dispatch, 'devices', 'B', 0)
+    dispatch.lists.expire({ list: 'devices', keys: ['B'] })
+    const gen = listGeneration({ list: 'devices', key: 'B' })
+    dispatch.lists.started({ list: 'devices', key: 'B', gen, more: true })
+    dispatch.lists.ended({ list: 'devices', key: 'B', gen, more: true, ok: true, from: 50 })
+    expect(listState(store.getState() as any, 'devices', 'B')).toMatchObject({ from: 50, stale: true })
+  })
+
+  it('a filter whose first read failed is never paged with the old offset: its first page is read', async () => {
+    const store = makeStore()
+    const dispatch = store.dispatch as any
+    loaded(dispatch, 'devices', 'B', 500)
+    api.list = vi.fn(async () => 'ERROR')
+    await dispatch.devices.fetchList({ accountId: 'B' })
+    expect(listState(store.getState() as any, 'devices', 'B')).toMatchObject({ from: 500, stale: true })
+    const asked: number[] = []
+    api.list = vi.fn(async (options: any) => (asked.push(options.from), items('match')))
+    await dispatch.devices.fetchList({ accountId: 'B', more: true })
+    expect(asked).toEqual([0])
+    expect(listState(store.getState() as any, 'devices', 'B')).toMatchObject({ from: 0, stale: false })
+  })
+
+  it('a job asked for again while it is read is read once more after, not once each time', async () => {
+    const store = makeStore()
+    const dispatch = store.dispatch as any
+    api.jobs = later('jobs')
+    const first = dispatch.jobs.fetchSingle({ accountId: 'A', jobId: 'J' })
+    await new Promise(resolve => setTimeout(resolve, 0))
+    for (let i = 0; i < 5; i++) void dispatch.jobs.fetchSingle({ accountId: 'A', jobId: 'J' })
+    expect(pending.filter(request => request.key === 'jobs')).toHaveLength(1)
+    pending.find(request => request.key === 'jobs')!.resolve(login({ jobs: { items: [], total: 0 } }))
+    await new Promise(resolve => setTimeout(resolve, 0))
+    expect(pending.filter(request => request.key === 'jobs')).toHaveLength(2)
+    pending.filter(request => request.key === 'jobs')[1].resolve(login({ jobs: { items: [], total: 0 } }))
+    await first
+    expect(pending.filter(request => request.key === 'jobs')).toHaveLength(2)
   })
 
   it('a read voided as it is let in never undoes one made since', async () => {

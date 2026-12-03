@@ -62,7 +62,7 @@ import { RootModel } from '.'
 import { State, store } from '../store'
 import { inOrder } from '../helpers/inOrder'
 import { accountReached, forgetsAccounts, readFor, readSince } from './accountScope'
-import { detailKey, needsRead, readList } from './lists'
+import { detailKey, listState, needsRead, readList } from './lists'
 
 export type IDeviceState = {
   all: IDevice[]
@@ -135,8 +135,11 @@ export default createModel<RootModel>()({
     /** The list read, through the one loader (models/lists): its first page, a filter or a sort being new (default);
      *  the next page (`more`), after the last that answered; or every page it had loaded (`whole`: read again in place,
      *  page by page, each well under graphql's cap). Its offset moves only as a page answers. */
-    async fetchList({ accountId, more, whole }: { accountId: string; more?: boolean; whole?: boolean }, state) {
+    async fetchList({ accountId, more: paging, whole }: { accountId: string; more?: boolean; whole?: boolean }, state) {
       const deviceModel = selectDeviceModelAttributes(state, accountId)
+      // A list to be read again (its settings changed and that read failed, or let go of) is never paged further: its
+      // first page is read instead.
+      const more = !!paging && !listState(state, 'devices', accountId).stale
       const columns = selectActiveColumns(state, accountId)
       const { set, graphQLListProcessor } = dispatch.devices
       const { truncateMergeDevices, appendUniqueDevices } = dispatch.accounts
@@ -193,7 +196,7 @@ export default createModel<RootModel>()({
           else await truncateMergeDevices({ devices: read.devices, accountId })
           return current() ? total : undefined
         },
-        { more, from: reached }
+        { more, from: reached, replaces: !more }
       )
       // A failed read must not mark the account read: DevicesPage reads a read empty list as "no devices" and
       // redirects to /add. The list as it was stays, paged as far as the last page that answered.

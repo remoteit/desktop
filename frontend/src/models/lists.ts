@@ -116,6 +116,8 @@ type Options<T> = {
   from?: number | ((result: T) => number)
   /** A read of part of the list (one item of it): counted while it is out, but it never says the list was read. */
   part?: boolean
+  /** A read replacing the list: failed, the list is to be read again before it is paged further. */
+  replaces?: boolean
 }
 
 type Dispatch = { lists: { started: (p: any) => unknown; ended: (p: any) => unknown } }
@@ -127,7 +129,7 @@ export async function readList<T>(
   dispatch: Dispatch,
   target: ListKey,
   read: Read<T>,
-  { more = false, from = 0, part = false }: Options<T> = {}
+  { more = false, from = 0, part = false, replaces = false }: Options<T> = {}
 ): Promise<T | undefined> {
   const gen = listGeneration(target)
   const current = () => listGeneration(target) === gen
@@ -138,7 +140,8 @@ export async function readList<T>(
   } finally {
     const ok = !part && result !== undefined && current()
     const offset = ok ? (typeof from === 'function' ? from(result as T) : from) : undefined
-    dispatch.lists.ended({ ...target, gen, more, ok, from: offset })
+    const failed = !ok && result === undefined && current()
+    dispatch.lists.ended({ ...target, gen, more, ok, from: offset, failedStale: replaces && failed })
   }
   return current() ? result : undefined
 }
@@ -229,7 +232,15 @@ export default createModel<RootModel>()({
     },
     ended(
       state: ListsState,
-      { list, key, gen, more, ok, from }: ListKey & { gen: string; more: boolean; ok: boolean; from?: number }
+      {
+        list,
+        key,
+        gen,
+        more,
+        ok,
+        from,
+        failedStale,
+      }: ListKey & { gen: string; more: boolean; ok: boolean; from?: number; failedStale?: boolean }
     ) {
       const id = readingKey({ list, key })
       const reads = state.reading[id]
@@ -238,7 +249,11 @@ export default createModel<RootModel>()({
       const left = { gen, reads: reads.reads - 1, more: reads.more - (more ? 1 : 0) }
       if (left.reads > 0) state.reading[id] = left
       else delete state.reading[id]
-      const read = { loaded: true, stale: false, from: from ?? 0 }
+      // A next page moves the offset, but refreshes nothing before it: a list to be read again stays so.
+      const read = { loaded: true, stale: more ? !!table(state, list)?.[key]?.stale : false, from: from ?? 0 }
+      // A read replacing it that failed: the list shown is not what its settings ask — read again before it is paged.
+      if (!ok && failedStale && table(state, list)?.[key])
+        table(state, list)![key] = { ...table(state, list)![key], stale: true }
       const place = where(list)
       if (ok) state[place] = { ...state[place], [list]: { ...state[place]?.[list], [key]: read } }
       return state
