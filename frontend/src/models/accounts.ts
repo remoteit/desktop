@@ -158,8 +158,14 @@ export default createModel<RootModel>()({
      *  out while a newer one cleared a lock never puts it back, nor clears one a newer refusal set; a refusal older than
      *  the newest access read never locks again what it cleared. Each account no longer locked is let in. */
     async settleLocks({ locks, at, whole }: { locks: ILookup<AccessNeed>; at: number; whole: boolean }, state) {
-      if (at < accessAt) return
       const known = state.accounts.locks || {}
+      if (at < accessAt) {
+        // A refusal older than the newest access read, for an account that read found open: no lock — but what was
+        // refused was read before the account was open, and is read again once (letIn), as for any account let in.
+        const open = whole ? [] : Object.keys(locks).filter(id => !known[id] && accountReached(state, id))
+        if (open.length) await dispatch.accounts.letIn(open)
+        return
+      }
       let next: ILookup<AccessNeed>
       if (whole) {
         accessAt = at

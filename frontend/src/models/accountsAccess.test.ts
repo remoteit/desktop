@@ -147,8 +147,11 @@ describe('the order of the locks', () => {
     request.mockResolvedValueOnce(answer())
     await effects().fetchAccess(undefined, state)
     expect(state.accounts.locks).toEqual({})
+    dispatch.accounts.letIn.mockClear()
     await effects().lock({ needs: [NEED], at: refusedAt }, state)
     expect(state.accounts.locks).toEqual({})
+    // What it refused was read before the account was open: read again, once.
+    expect(dispatch.accounts.letIn).toHaveBeenCalledWith(['ACME'])
   })
 
   it('a refusal newer than an access read still out stands over its answer', async () => {

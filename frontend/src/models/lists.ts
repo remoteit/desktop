@@ -231,8 +231,11 @@ export default createModel<RootModel>()({
     migrate(_: void, state) {
       for (const [key, slice] of Object.entries(state.devices || {}) as [string, any][]) {
         if (['default', CONNECTIONS_ACCOUNT].includes(key) || table(state.lists, 'devices')?.[key]) continue
-        if (!slice?.initialized) continue
-        dispatch.lists.adopt({ list: 'devices', key, entry: { loaded: true, stale: false, from: slice.from || 0 } })
+        // Read, or read and expired since (rows kept, initialized cleared): its paging kept, and an expired one to be
+        // read again — every page it had — before it is paged further.
+        if (!slice?.initialized && !slice?.all?.length) continue
+        const entry = { loaded: true, stale: !slice.initialized, from: slice.from || 0 }
+        dispatch.lists.adopt({ list: 'devices', key, entry })
       }
     },
     /** Every read of this list still out voided: one replacing it is starting. What it holds stays. */

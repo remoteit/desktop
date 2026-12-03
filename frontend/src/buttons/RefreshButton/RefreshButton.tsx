@@ -87,10 +87,12 @@ export const RefreshButton: React.FC<ButtonProps> = props => {
     methods.push(async () => {
       // A step of the refresh started last only: one replaced while its device was read goes no further.
       const own = owner.current
-      if (device) await dispatch.devices.fetchSingleFull({ id: device.id, accountId: device.accountId })
+      // The route's device, read before its row is held: the same detail read the page waits on, replaced.
+      const id = device?.id || deviceID
+      if (id) await dispatch.devices.fetchSingleFull({ id, accountId: device?.accountId || accountId, hidden: true })
       if (!own()) return
       await dispatch.logs.set({ after: undefined, maxDate: undefined })
-      await dispatch.logs.fetch({ deviceId: device?.id, accountId })
+      await dispatch.logs.fetch({ deviceId: id, accountId })
     })
 
     // device pages, and the add device pages and sub pages - those carry no

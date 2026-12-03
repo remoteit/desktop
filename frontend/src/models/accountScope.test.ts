@@ -693,6 +693,12 @@ describe('an account let in', () => {
     dispatch.devices.rootSet({ B: { ...(store.getState() as any).devices.B, initialized: true, from: 150 } })
     await dispatch.lists.migrate()
     expect(listState(store.getState() as any, 'devices', 'B')).toMatchObject({ loaded: true, from: 150 })
+    // One expired by an older build (rows kept, initialized cleared): its paging kept, to be read again first.
+    dispatch.devices.rootSet({
+      C: { ...(store.getState() as any).devices.B, initialized: false, from: 100, all: [{ id: 'c' }] },
+    })
+    await dispatch.lists.migrate()
+    expect(listState(store.getState() as any, 'devices', 'C')).toMatchObject({ loaded: true, stale: true, from: 100 })
     // Once: what the lists' state says since is kept.
     dispatch.devices.rootSet({ B: { ...(store.getState() as any).devices.B, from: 300 } })
     await dispatch.lists.migrate()
