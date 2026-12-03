@@ -16,6 +16,7 @@ import { GuideBubble } from '../../components/GuideBubble'
 import { Typography } from '@mui/material'
 import { selectActiveAccountId } from '../../selectors/accounts'
 import { selectJob } from '../../selectors/scripting'
+import { isRemoteUI } from '../../helpers/uiHelper'
 
 export const RefreshButton: React.FC<ButtonProps> = props => {
   const { t } = useTranslation()
@@ -42,6 +43,8 @@ export const RefreshButton: React.FC<ButtonProps> = props => {
   const serviceID = routeServiceID && REGEX_SERVICE_ID.test(routeServiceID) ? routeServiceID : undefined
   const device = useSelector((state: State) => selectDevice(state, undefined, deviceID))
   const listRead = useSelector((state: State) => selectDeviceModelAttributes(state).initialized)
+  const remoteUI = useSelector(isRemoteUI)
+  const thisId = useSelector((state: State) => state.backend.thisId)
   const listFetching = useSelector((state: State) => selectDeviceModelAttributes(state).fetching)
   // A service route's own read, as the page makes it (DeviceContextWrapper): its cloud network's, or its device's under
   // the account that lists it.
@@ -177,7 +180,10 @@ export const RefreshButton: React.FC<ButtonProps> = props => {
       : t('refreshButton.devices', 'Refresh devices')
     methods.push(async () => {
       // The device of the route, read before its row is: the same detail read the page waits on, replaced.
-      if (device || deviceID) {
+      // In Remote UI on this device, the page reads the service, not the device (DeviceContextWrapper).
+      if (deviceID && remoteUI && thisId && serviceID) {
+        await routeRead()
+      } else if (device || deviceID) {
         // The list too where it was never read, or is being read (stalled, perhaps): the page waits on it, and a device
         // not found resolves only by it — its read out replaced by one of every page it had.
         const own = owner.current

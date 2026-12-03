@@ -143,7 +143,8 @@ export default createModel<RootModel>()({
           const jobs = await dispatch.jobs.parse(result)
           if (!current()) return undefined
           console.log('LOADED JOB', accountId, jobs)
-          readAlone.set(`${accountId}/${jobId}`, started)
+          // Fresh only as answered: a read finding nothing says nothing newer of it.
+          if (jobs.some(job => job.id === jobId)) readAlone.set(`${accountId}/${jobId}`, started)
           await dispatch.jobs.setJobs({ accountId, jobs })
           return true
         },

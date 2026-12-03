@@ -100,7 +100,8 @@ const defaultAccountState: INetworksAccountState = {
   all: {},
 }
 
-// When each network read whole on its own last started (fetchSingle): a list read asked for before never undoes it.
+// When each network read whole on its own last started (fetchSingle), by account and network: a list read of that
+// account asked for before never undoes it.
 const readWhole = new Map<string, number>()
 
 export default createModel<RootModel>()({
@@ -154,7 +155,7 @@ export default createModel<RootModel>()({
         await dispatch.networks.preloadNetworkDevices({ gqlNetworks, accountId, fetchAll: true, current })
         if (!current()) return undefined
         // Loaded, on the network as it is now: what a read of the list wrote meanwhile stays.
-        readWhole.set(network.id, started)
+        readWhole.set(`${accountId}/${network.id}`, started)
         await dispatch.networks.markLoaded(network)
         return true
       }, { replaces: true })
@@ -355,7 +356,7 @@ export default createModel<RootModel>()({
       // A network read whole on its own (fetchSingle) since this list read was asked for stays so: the list, landing
       // after, does not undo it. One read before is the list's to replace.
       const merged = networks.map(network =>
-        since !== undefined && (readWhole.get(network.id) || 0) > since ? { ...network, loaded: true } : network
+        since !== undefined && (readWhole.get(`${accountId}/${network.id}`) || 0) > since ? { ...network, loaded: true } : network
       )
       dispatch.networks.putAccount({ accountId, networks: merged })
     },
