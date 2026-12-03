@@ -5,8 +5,11 @@ import { createModel } from '@rematch/core'
 import { graphQLFiles } from '../services/graphQLRequest'
 import { graphQLDeleteFile, graphQLModifyFile } from '../services/graphQLMutation'
 import { RootModel } from '.'
-import { accountReached, forgetsAccounts, readFor } from './accountScope'
-import { detailKey, needsRead, readList } from './lists'
+import { accountReached, forgetsAccounts, readFor, startOf } from './accountScope'
+import { ReadAlone, detailKey, needsRead, readList } from './lists'
+
+// The files read on their own, by account and id, and when: a list read asked for before keeps them as read.
+const readAlone = new ReadAlone()
 import { postFile } from '../services/post'
 import { get } from '../services/get'
 import { fetchFileSizes } from '../services/fileStorage'
@@ -50,7 +53,7 @@ export default createModel<RootModel>()({
         const files = await dispatch.files.parse(result)
         if (!current()) return undefined
         console.log('LOADED FILES', accountId, files)
-        await dispatch.files.setAccount({ accountId, files })
+        await dispatch.files.replaceAccount({ accountId, files, since: startOf(result) })
         return true
       }, { replaces: true })
       if (read) dispatch.files.fetchSizes(accountId)
@@ -65,8 +68,10 @@ export default createModel<RootModel>()({
           const result = await graphQLFiles(accountId, [fileId])
           if (result === 'ERROR' || !current()) return undefined
           const files = await dispatch.files.parse(result)
-        if (!current()) return undefined
-          if (files?.[0]) await dispatch.files.setFile({ accountId, file: files[0] })
+          if (!current()) return undefined
+          // Written only where newer than what a list read since says of it.
+          if (files?.[0] && readAlone.found(`${accountId}/${files[0].id}`, startOf(result)))
+            await dispatch.files.setFile({ accountId, file: files[0] })
           return true
         },
         { part: true, replaces: true }
@@ -212,6 +217,19 @@ export default createModel<RootModel>()({
       dispatch.files.setAccount({ accountId, files })
     },
     // An account's files: to that account, while it is reached (accountScope).
+    /** The account's files as a list read them — a file read on its own since that list was asked for kept as read. */
+    async replaceAccount({ accountId, files, since }: { accountId: string; files: IFile[]; since: number }, state) {
+      const held = state.files.all[accountId] || []
+      const key = (id: string) => `${accountId}/${id}`
+      readAlone.seen(
+        files.map(file => key(file.id)),
+        since
+      )
+      const kept = files.map(file =>
+        readAlone.since(key(file.id), since) ? held.find(own => own.id === file.id) || file : file
+      )
+      dispatch.files.setAccount({ accountId, files: kept })
+    },
     async setAccount({ files, accountId }: { files: IFile[]; accountId: string }, state) {
       if (!accountReached(state, accountId)) return
       dispatch.files.putAccount({ files, accountId })

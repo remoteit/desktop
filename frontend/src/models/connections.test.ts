@@ -327,7 +327,7 @@ describe('connecting to a service opened at its web address', () => {
 })
 
 describe('the devices of saved connections read again', () => {
-  const state = { auth: { user: { id: 'U' } }, user: { id: 'U' } }
+  const state = { auth: { user: { id: 'U' } }, user: { id: 'U' }, connections: { all: [{ id: 'service-1' }] } }
   const answered = { data: { data: { login: { device: [] } } } }
 
   it('drops a connection no device answered for, unless asked not to', async () => {

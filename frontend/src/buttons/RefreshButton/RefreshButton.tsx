@@ -65,6 +65,9 @@ export const RefreshButton: React.FC<ButtonProps> = props => {
         : undefined,
     shallowEqual
   )
+  // The device list a route's own read waits on (DeviceContextWrapper), where never read or being read: read again whole.
+  const blockingList = () =>
+    !listRead || listFetching ? dispatch.devices.fetchList({ accountId, whole: true }) : undefined
   const routeRead = async () => {
     if (!serviceID) return
     // As the page reads it: the service where its read is out; else the network while it is not loaded — or while its
@@ -133,13 +136,15 @@ export const RefreshButton: React.FC<ButtonProps> = props => {
   if (connectionPage) {
     title = t('refreshButton.connections', 'Refresh connections')
     // The route's service too, at once beside the list: the page waits on its own read, replaced here.
-    methods.push(() => Promise.all([dispatch.connections.fetch(), routeRead()]))
+    methods.push(() => Promise.all([dispatch.connections.fetch(), routeRead(), serviceID ? blockingList() : undefined]))
 
     // network pages
   } else if (networkPage) {
     title = t('refreshButton.networks', 'Refresh networks')
     // The route's network or service too, at once beside the list: the page waits on its own read, replaced here.
-    methods.push(() => Promise.all([dispatch.networks.fetchAll(accountId), routeRead()]))
+    methods.push(() =>
+      Promise.all([dispatch.networks.fetchAll(accountId), routeRead(), serviceID ? blockingList() : undefined])
+    )
 
     // a job's page
   } else if (pageJobID && pageJobID.length >= VALID_JOB_ID_LENGTH) {

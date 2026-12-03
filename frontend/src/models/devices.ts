@@ -416,8 +416,9 @@ export default createModel<RootModel>()({
         }
       }
 
-      // A failed read keeps nothing fresh: what was read of it before is shown, and it is read again when let go of.
-      return gqlResponse === 'ERROR' ? undefined : true
+      // A failed read keeps nothing fresh: what was read of it before is shown, and it is read again when let go of — as
+      // is one not found and not confirmed gone (access, or the second read, not had).
+      return gqlResponse === 'ERROR' || (!result && !gone) ? undefined : true
     },
 
     async fetchCount({ accountId, ...params }: Partial<IOrganizationRole> & { accountId: string }) {

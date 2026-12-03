@@ -498,6 +498,8 @@ export default createModel<RootModel>()({
           if (readAlone.since(key(product.id), since) && own) return own
           // Credentials it carries (registration code, command) only where none were read since it was asked for.
           const credentialsNewer = (credentialsAt.get(key(product.id)) ?? -Infinity) > since
+          // Taken, the credentials it carries are as of this read: an older credential read never puts others back.
+          if (!credentialsNewer) credentialsAt.set(key(product.id), since)
           return { ...own, ...product, ...(credentialsNewer && own ? credentialsOf(own) : {}) }
         })
       // One read on its own the list does not list stays — unless the list is every one, and it was not read since.

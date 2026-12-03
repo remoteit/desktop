@@ -42,6 +42,8 @@ export const ScriptRunPage: React.FC<Props> = ({ isNew }) => {
   const [running, setRunning] = useState(false)
   // The named run the form was filled for: nothing is run or prepared from it until it is this route's.
   const [formFor, setFormFor] = useState<string>()
+  // The fills of the form from a named run begun: only the latest lands.
+  const fills = useRef(0)
   // The named run's own read let go of (an account let in, forgotten): asked for again.
   const namedVoids = useSelector((state: State) =>
     jobID ? listState(state, 'jobs', jobDetailKey(accountId, jobID)).voids : 0
@@ -112,7 +114,10 @@ export const ScriptRunPage: React.FC<Props> = ({ isNew }) => {
       hasConsumedScriptForm.current = true
       setRunForm(prev => ({ ...prev, ...scriptFormFromState }))
       dispatch.ui.set({ scriptForm: undefined })
-    } else if (jobID && !hasConsumedScriptForm.current) {
+    } else if (jobID && (!hasConsumedScriptForm.current || (formFor !== jobID && script.job))) {
+      // A named run not filled yet is filled from the run as held now — a refresh of it starts the fill again, and only
+      // the latest fill lands.
+      const fill = ++fills.current
       const job = script.job
       // A run named by its id not held yet: read by its id, the form filled once it is (never as a new run).
       if (!job && jobID.length >= VALID_JOB_ID_LENGTH) {
@@ -143,6 +148,7 @@ export const ScriptRunPage: React.FC<Props> = ({ isNew }) => {
       else
         dispatch.jobs.fetchTargets({ job, accountId }).then(targets => {
           // Failed: filled by no one — read again as the run is read again (a refresh), the form kept from use meanwhile.
+          if (fill !== fills.current) return
           if (!targets) hasConsumedScriptForm.current = false
           else if (jobIDRef.current === jobID) prefill(targets)
         })

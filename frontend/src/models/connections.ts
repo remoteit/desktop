@@ -118,7 +118,9 @@ export default createModel<RootModel>()({
       // And only on an answer given after access was read: one read before, under a lock since lifted, is read again.
       // Only where the first answer leaves a connection no device answered for: else there is nothing to prune.
       const answered = new Set(devices.flatMap(device => device.services.map(service => service.id)))
-      const candidates = serviceIds.filter(id => !answered.has(id))
+      // Of saved connections only: the ids asked for include this device's own (backend.thisId), no connection.
+      const saved = new Set(state.connections.all.map(connection => connection.id))
+      const candidates = serviceIds.filter(id => saved.has(id) && !answered.has(id))
       const confirmed = prune && candidates.length > 0 && current() && (await dispatch.accounts.fetchAccess())
       const again = confirmed && current() ? await graphQLFetchConnections({ ids: serviceIds }) : 'ERROR'
       if (again !== 'ERROR' && current()) {
