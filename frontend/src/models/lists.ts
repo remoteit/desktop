@@ -362,8 +362,17 @@ export class ReadAlone {
   found(key: string, at: number) {
     if (at >= (this.reads.get(key)?.at ?? -Infinity)) this.reads.set(key, { at, gone: false })
   }
-  missing(key: string, at: number) {
-    if (at >= (this.reads.get(key)?.at ?? -Infinity)) this.reads.set(key, { at, gone: true })
+  // When a list read last listed each item: a read of it on its own started before, finding it gone, is outdated.
+  private listed = new Map<string, number>()
+  /** A list read started at `at` listed these items. */
+  seen(keys: string[], at: number) {
+    for (const key of keys) if (at > (this.listed.get(key) ?? -Infinity)) this.listed.set(key, at)
+  }
+  /** A read of the item on its own found it gone. Answers whether that is news: not where a newer read found it. */
+  missing(key: string, at: number): boolean {
+    if (at < (this.reads.get(key)?.at ?? -Infinity) || at < (this.listed.get(key) ?? -Infinity)) return false
+    this.reads.set(key, { at, gone: true })
+    return true
   }
   /** What a read of the item started after `since` found, if one did. */
   since(key: string, since: number) {

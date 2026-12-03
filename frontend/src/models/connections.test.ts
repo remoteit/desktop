@@ -319,7 +319,10 @@ describe('the devices of saved connections read again', () => {
   const answered = { data: { data: { login: { device: [] } } } }
 
   it('drops a connection no device answered for, unless asked not to', async () => {
-    const dispatch = { accounts: { truncateMergeDevices: vi.fn() }, connections: { set: vi.fn() } }
+    const dispatch = {
+      accounts: { truncateMergeDevices: vi.fn(), fetchAccess: vi.fn() },
+      connections: { set: vi.fn() },
+    }
     const effects = (connectionsModel as any).effects(dispatch)
     clean.mockReset()
     fetchConnections.mockResolvedValue(answered)
@@ -343,7 +346,10 @@ describe('the devices of saved connections read again', () => {
   })
 
   it('a read an earlier refresh made, answering after a newer one, neither writes nor prunes', async () => {
-    const dispatch = { accounts: { truncateMergeDevices: vi.fn() }, connections: { set: vi.fn() } }
+    const dispatch = {
+      accounts: { truncateMergeDevices: vi.fn(), fetchAccess: vi.fn() },
+      connections: { set: vi.fn() },
+    }
     const effects = (connectionsModel as any).effects(dispatch)
     clean.mockReset()
     let older: (value: unknown) => void = () => {}
@@ -355,5 +361,22 @@ describe('the devices of saved connections read again', () => {
     await first
     expect(clean).toHaveBeenCalledTimes(1)
     expect(dispatch.accounts.truncateMergeDevices).toHaveBeenCalledTimes(1)
+  })
+
+  it('prunes only once access is read again: an organization newly locked leaves its devices out first', async () => {
+    const order: string[] = []
+    const dispatch = {
+      accounts: {
+        truncateMergeDevices: vi.fn(),
+        fetchAccess: vi.fn(async () => order.push('access')),
+      },
+      connections: { set: vi.fn() },
+    }
+    const effects = (connectionsModel as any).effects(dispatch)
+    clean.mockReset()
+    clean.mockImplementation(() => order.push('prune'))
+    fetchConnections.mockResolvedValue(answered)
+    await effects.fetch(undefined, state)
+    expect(order).toEqual(['access', 'prune'])
   })
 })

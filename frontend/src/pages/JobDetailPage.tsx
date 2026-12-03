@@ -83,13 +83,14 @@ export const JobDetailPage: React.FC<Props> = () => {
     if (job) return
 
     // Prefer file-scoped fetch when the script is in our local cache.
-    if (fileID && file) {
+    if (fileID && file && !attempted.current.has(`file:${file.id}`)) {
       const key = `file:${file.id}`
-      if (fetching || jobsFetching || attempted.current.has(key)) return
+      if (fetching || jobsFetching) return
       attempted.current.add(key)
       dispatch.jobs.fetchByFileIds({ fileIds: [file.id], accountId })
       return
     }
+    // The file's runs read and the one named not among them (beyond their first page): read by its id.
 
     // Otherwise fetch the job directly. This handles guest/private scripts
     // (file never enters our cache) and direct /runs/job/:jobID links.

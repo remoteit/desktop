@@ -327,10 +327,13 @@ export default createModel<RootModel>()({
       // Devices held hidden (read on their own: a device's page, a network's) the list does not list stay: out of the
       // list either way, and a page showing one keeps what its own read found.
       // Not the devices of saved connections: that list is every one it holds, and says which are gone.
+      // Kept, but to be read again before shown in detail (loaded no more): the list no longer vouches for them.
       const held =
         accountId === CONNECTIONS_ACCOUNT
           ? []
-          : all.filter(device => device.hidden && !devices.some(read => read.id === device.id))
+          : all
+              .filter(device => device.hidden && !devices.some(read => read.id === device.id))
+              .map(device => ({ ...device, loaded: false }))
 
       await dispatch.accounts.setDevices({ devices: [...mergedDevices, ...held], accountId })
     },

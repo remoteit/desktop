@@ -1232,7 +1232,10 @@ describe('an account let in', () => {
     await dispatch.devices.fetchSingleFull({ id: 'own', accountId: 'A', hidden: true })
     api.list = vi.fn(async () => items('listed'))
     await dispatch.devices.fetchList({ accountId: 'A' })
-    expect((store.getState() as any).devices.A.all.map((d: any) => d.id).sort()).toEqual(['listed', 'own'])
+    const all = (store.getState() as any).devices.A.all
+    expect(all.map((d: any) => d.id).sort()).toEqual(['listed', 'own'])
+    // Kept, but read again before shown in detail: the list no longer vouches for it.
+    expect(all.find((d: any) => d.id === 'own').loaded).toBe(false)
   })
 
   it('the devices of saved connections are what their read says: one no longer answered goes', async () => {
@@ -1297,6 +1300,26 @@ describe('an account let in', () => {
     expect(selectScript(state, undefined, 'F', id(1))?.job).toBeUndefined()
     expect(selectScript(state, undefined, 'F', id(2))?.job?.id).toBe(id(2))
     expect(selectScript(state, undefined, 'F', 'latest')?.job?.id).toBe(id(2))
+  })
+
+  it('a run found gone by a lookup older than a page that lists it stays', async () => {
+    const store = makeStore()
+    const dispatch = store.dispatch as any
+    const sent = later('jobs')
+    api.jobs = (...args: any[]) => {
+      const at = requestStarted()
+      return (sent as any)(...args).then((answer: any) => startedAt(answer, at))
+    }
+    const lookup = dispatch.jobs.fetchSingle({ accountId: 'A', jobId: 'alive', replace: true })
+    await new Promise(resolve => setTimeout(resolve, 0))
+    const page = dispatch.jobs.fetch({ accountId: 'A' })
+    await new Promise(resolve => setTimeout(resolve, 0))
+    const [forLookup, forPage] = pending.filter(request => request.key === 'jobs')
+    forPage.resolve(login({ jobs: { items: [{ id: 'alive', jobDevices: [] }], total: 1 } }))
+    await page
+    forLookup.resolve(login({ jobs: { items: [], total: 0 } }))
+    await lookup
+    expect(((store.getState() as any).jobs.all.A || []).map((j: any) => j.id)).toContain('alive')
   })
 
   it('partner stats, whose rows are not stored, keep their state to the run', async () => {

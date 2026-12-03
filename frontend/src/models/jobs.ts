@@ -150,8 +150,7 @@ export default createModel<RootModel>()({
             readAlone.found(`${accountId}/${jobId}`, started)
             await dispatch.jobs.setJobs({ accountId, jobs })
           } else {
-            readAlone.missing(`${accountId}/${jobId}`, started)
-            await dispatch.jobs.dropJob({ accountId, jobId })
+            if (readAlone.missing(`${accountId}/${jobId}`, started)) await dispatch.jobs.dropJob({ accountId, jobId })
           }
           return true
         },
@@ -319,6 +318,10 @@ export default createModel<RootModel>()({
     ) {
       const held = state.jobs.all[accountId] || []
       const key = (id: string) => `${accountId}/${id}`
+      readAlone.seen(
+        jobs.map(job => key(job.id)),
+        since
+      )
       // Each job as the page has it — unless read on its own since: found, as that read found it; gone, left out.
       const kept = jobs
         .filter(job => !readAlone.since(key(job.id), since)?.gone)
@@ -346,6 +349,11 @@ export default createModel<RootModel>()({
     async appendJobs({ accountId, jobs, since }: { accountId: string; jobs: IJob[]; since?: number }, state) {
       // Appends new entries — preserves server order for paginated and filtered fetches. A job read on its own since
       // the page was asked for (readSingle) is newer: kept as it is.
+      if (since !== undefined)
+        readAlone.seen(
+          jobs.map(job => `${accountId}/${job.id}`),
+          since
+        )
       const fresh = since === undefined ? jobs : jobs.filter(job => !readAlone.since(`${accountId}/${job.id}`, since))
       dispatch.jobs.setAccount({ accountId, jobs: upsertJobs(state.jobs.all[accountId], fresh, 'end') })
     },

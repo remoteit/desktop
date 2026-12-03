@@ -214,8 +214,7 @@ export default createModel<RootModel>()({
           }
           // Asked for by its id and not found: it is gone (deleted, moved) — out of the list as held.
           if (response !== 'ERROR' && !product && current()) {
-            readAlone.missing(`${accountId}/${id}`, started)
-            dispatch.products.dropProduct({ accountId, id })
+            if (readAlone.missing(`${accountId}/${id}`, started)) dispatch.products.dropProduct({ accountId, id })
           }
           return product ?? null
         },
@@ -458,6 +457,10 @@ export default createModel<RootModel>()({
     ) {
       const held = state.products[accountId]?.all || []
       const key = (id: string) => `${accountId}/${id}`
+      readAlone.seen(
+        products.map(product => key(product.id)),
+        since
+      )
       // Each as the list sums it up, keeping what its own read found beyond that (join keys, warnings) — unless read on
       // its own since the list was asked for: found, as that read found it; gone, left out.
       const listed = products
