@@ -120,22 +120,13 @@ export const startOf = (answer: unknown): number =>
   (answer && typeof answer === 'object' ? started.get(answer) : undefined) ?? requestStarted()
 
 /* The store's slices kept by account: each model's lookups by account id (a path in its state, '' for the state itself),
-   or how it drops an account kept otherwise. Apart from those, what is this run's alone (`perRun`): the counts of reads
-   in flight, kept through a forgetting (a read still out counts itself over), never stored and always loaded empty — a
-   count stored as the app closed mid-read would never be counted down, and a slice an older build stored without one
-   must still have one to count into. */
+   or how it drops an account kept otherwise. Apart from those, what is this run's alone (`perRun`): the reads in flight
+   (models/lists), never stored and always loaded empty — a read stored as the app closed mid-read would never end. */
 type AccountKeyed = {
   lookups: string[]
   perRun?: string[]
   forget?: (slice: any, forgotten: Forgotten) => any
-  // An account's entry once its reads were voided while it is kept (UNREAD_ACCOUNTS): none loading — a read voided never
-  // says it is done — and read again when it is next looked at.
-  unread?: (entry: any) => any
 }
-
-// What a read voided left of an account's list: not loading, and not read — so it is read again (fetchIfEmpty), every
-// page it had loaded.
-const unreadList = (entry: any) => ({ ...entry, fetching: false, initialized: false })
 
 export const ACCOUNT_STATE: Record<string, AccountKeyed> = {
   accounts: { lookups: ['locks'] },
@@ -145,15 +136,16 @@ export const ACCOUNT_STATE: Record<string, AccountKeyed> = {
   devices: {
     lookups: [''],
     forget: slice => Object.fromEntries(Object.entries(slice).filter(([id]) => id !== CONNECTIONS_ACCOUNT)),
-    unread: entry => ({ ...unreadList(entry), fetchingMore: false, append: false }),
   },
-  files: { lookups: ['all'], perRun: ['reading'] },
-  jobs: { lookups: ['all'], perRun: ['reading'] },
-  networks: { lookups: ['all'], perRun: ['reading'] },
+  files: { lookups: ['all'] },
+  jobs: { lookups: ['all'] },
+  // Every list's state (models/lists): it forgets by its own reducer; its reads, and its detail reads, are this run's.
+  lists: { lookups: [], perRun: ['reading', 'details'] },
+  networks: { lookups: ['all'] },
   organization: { lookups: ['accounts'] },
-  partnerStats: { lookups: [''], unread: unreadList },
-  products: { lookups: [''], unread: unreadList },
-  search: { lookups: ['results'], perRun: ['reading'] },
+  partnerStats: { lookups: [''] },
+  products: { lookups: [''] },
+  search: { lookups: ['results'] },
   sessions: {
     lookups: [],
     forget: (slice, forgotten) => ({
@@ -183,29 +175,13 @@ export function forgetSlice<S>(model: string, slice: S, forgotten: Forgotten): S
   return keyed.forget ? keyed.forget(next, forgotten) : next
 }
 
-/** The action every slice ACCOUNT_STATE names listens to as an account is let in (accounts.letIn): its reads still out
- *  are voided (forgetAccounts), and what they left loading is let go (ACCOUNT_STATE unread). */
-export const UNREAD_ACCOUNTS = 'accountScope/unread'
-
-/** A model's state with these accounts' entries as a voided read leaves them (ACCOUNT_STATE unread). */
-export function unreadSlice<S>(model: string, slice: S, accountIds: string[]): S {
-  const keyed = ACCOUNT_STATE[model]
-  if (!keyed?.unread || !isLookup(slice)) return slice
-  const unread = (lookup: unknown) =>
-    isLookup(lookup)
-      ? Object.fromEntries(
-          Object.entries(lookup).map(([id, entry]) => [id, accountIds.includes(id) ? keyed.unread!(entry) : entry])
-        )
-      : lookup
-  let next: any = slice
-  for (const path of keyed.lookups) next = path ? { ...next, [path]: unread(next[path]) } : unread(next)
-  return next
-}
+/** The action sent as accounts are let in (accounts.letIn), once their reads still out were voided (forgetAccounts): the
+ *  lists' state (models/lists) lets go of them. */
+export const LET_IN_ACCOUNTS = 'accountScope/letIn'
 
 /** The reducers each model ACCOUNT_STATE names spreads into its own: so any store made of the models forgets. */
 export const forgetsAccounts = (model: string) => ({
   [FORGET_ACCOUNTS]: (slice: any, forgotten: Forgotten) => forgetSlice(model, slice, forgotten),
-  [UNREAD_ACCOUNTS]: (slice: any, accountIds: string[]) => unreadSlice(model, slice, accountIds),
 })
 
 /** The models with state of this run alone (ACCOUNT_STATE's perRun): none of it is stored. */
@@ -217,37 +193,4 @@ export function withoutPerRun<T>(state: T, model: string): T {
   const perRun = ACCOUNT_STATE[model]?.perRun
   if (!perRun || !isLookup(state)) return state
   return { ...state, ...Object.fromEntries(perRun.map(path => [path, {}])) }
-}
-
-/* Reads in flight, by account (files, networks, jobs, search): an account shows as loading only while a read of it is
-   out — a read of the account looked at before, still out after a switch, never says this one is loading, nor does its
-   end say this one is done. A count, as reads of one account overlap (a list and one item). */
-export type AccountReads = ILookup<number>
-
-/** Whether a read of this account is out. */
-export const isReading = (reads: AccountReads | undefined, accountId: string | undefined): boolean =>
-  !!accountId && (reads?.[accountId] || 0) > 0
-
-/** A model's reducer: one more read of an account out (+1), or one over (-1). */
-export function countRead<S extends { reading: AccountReads }>(state: S, { accountId, step }: ReadStep): S {
-  const count = (state.reading[accountId] || 0) + step
-  if (count > 0) state.reading[accountId] = count
-  else delete state.reading[accountId]
-  return state
-}
-export type ReadStep = { accountId: string; step: 1 | -1 }
-
-/** A read of an account, counted out while it is (countRead). `current` says whether what it read may still land:
- *  not once the account was forgotten (readFor). */
-export async function reading<T>(
-  count: (step: ReadStep) => unknown,
-  accountId: string,
-  read: (current: () => boolean) => Promise<T>
-) {
-  count({ accountId, step: 1 })
-  try {
-    return await read(readFor(accountId))
-  } finally {
-    count({ accountId, step: -1 })
-  }
 }

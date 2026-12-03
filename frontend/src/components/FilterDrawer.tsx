@@ -60,7 +60,6 @@ export const FilterDrawer: React.FC = () => {
   const disabledView = !!disableServed && disabledAccess
 
   const update = values => {
-    values = { ...values, from: defaultState.from }
     devices.set({ ...values, accountId })
     devices.fetchList({ accountId })
   }

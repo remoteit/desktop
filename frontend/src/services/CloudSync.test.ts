@@ -1,10 +1,9 @@
 import { describe, it, expect, vi } from 'vitest'
 
-const { dispatch, state, attributes } = vi.hoisted(() => {
+const { dispatch, state } = vi.hoisted(() => {
   const fetch = () => vi.fn(async () => {})
   return {
     state: { active: 'A' },
-    attributes: vi.fn(),
     dispatch: {
       ui: { set: vi.fn() },
       accounts: { fetch: fetch() },
@@ -28,7 +27,6 @@ const { dispatch, state, attributes } = vi.hoisted(() => {
 
 vi.mock('./Network', () => ({ default: { on: vi.fn(), off: vi.fn() } }))
 vi.mock('../store', () => ({ store: { getState: () => state }, dispatch }))
-vi.mock('../selectors/devices', () => ({ selectDeviceModelAttributes: attributes }))
 vi.mock('../selectors/accounts', () => ({ selectActiveAccountId: (s: any) => s.active }))
 
 import cloudSync from './CloudSync'
@@ -46,18 +44,16 @@ describe('CloudSync.call', () => {
 })
 
 describe('CloudSync.all', () => {
-  it('reads every page loaded of the account it read at once, its stored paging left as it is', async () => {
+  it('reads every page loaded of the account it read again, in place, though another is chosen meanwhile', async () => {
     vi.spyOn(console, 'log').mockImplementation(() => {})
     state.active = 'A'
-    attributes.mockReturnValue({ from: 100, size: 100 })
-    dispatch.devices.fetchList.mockImplementation(async () => {
+    dispatch.jobs.fetch.mockImplementation(async () => {
       state.active = 'B'
     })
 
     await cloudSync.all()
 
-    expect(attributes).toHaveBeenCalledWith(expect.anything(), 'A')
-    expect(dispatch.devices.fetchList).toHaveBeenCalledWith({ accountId: 'A', page: { from: 0, size: 200 } })
+    expect(dispatch.devices.fetchList).toHaveBeenCalledWith({ accountId: 'A', whole: true })
     expect(dispatch.devices.set).not.toHaveBeenCalled()
     expect(dispatch.connections.fetch).toHaveBeenCalledWith({ prune: true })
   })

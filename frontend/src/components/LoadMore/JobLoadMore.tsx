@@ -4,17 +4,19 @@ import { useDispatch, useSelector } from 'react-redux'
 import { Dispatch, State } from '../../store'
 import { LoadMore } from './LoadMore'
 import { selectActiveAccountId } from '../../selectors/accounts'
-import { isReading } from '../../models/accountScope'
+import { listState } from '../../models/lists'
+import { jobsKey } from '../../models/jobs'
 
 export const JobLoadMore: React.FC = () => {
   const { fileID } = useParams<{ fileID?: string }>()
+  const accountId = useSelector(selectActiveAccountId)
+  // The list's state (models/lists): the offset of its last page that answered, and whether a read of it is out.
+  const from = useSelector((state: State) => listState(state, 'jobs', jobsKey(accountId, fileID)).from)
+  const fetching = useSelector((state: State) => listState(state, 'jobs', jobsKey(accountId, fileID)).loading)
   // Fallbacks guard against persisted state from older builds that pre-date these fields.
-  const from = useSelector((state: State) => state.jobs.from ?? 0)
   const size = useSelector((state: State) => state.jobs.size || 50)
   const total = useSelector((state: State) => state.jobs.total ?? 0)
   const dispatch = useDispatch<Dispatch>()
-  const accountId = useSelector(selectActiveAccountId)
-  const fetching = useSelector((state: State) => isReading(state.jobs.reading, accountId))
 
   return (
     <LoadMore

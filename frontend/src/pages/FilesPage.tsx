@@ -18,7 +18,7 @@ import { Link } from '../components/Link'
 import { Notice } from '../components/Notice'
 import { FileStorageUsage } from '../components/FileStorageUsage'
 import { selectActiveAccountId } from '../selectors/accounts'
-import { isReading } from '../models/accountScope'
+import { listState } from '../models/lists'
 
 type Props = {
   scripts?: boolean
@@ -34,7 +34,7 @@ export const FilesPage: React.FC<Props> = ({ scripts }) => {
   const files = useSelector(scripts ? selectScripts : selectFiles)
   const role = useSelector(selectRole)
   const accountId = useSelector(selectActiveAccountId)
-  const fetching = useSelector((state: State) => isReading(state.files.reading, accountId))
+  const fetching = useSelector((state: State) => listState(state, 'files', accountId).loading)
   // Loading until the account's files are read, or its read has ended without them.
   const initialized = useSelector((state: State) => !!state.files.all[accountId]) || !fetching
   const { t } = useTranslation()

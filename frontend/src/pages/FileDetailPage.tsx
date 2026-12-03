@@ -10,7 +10,7 @@ import { Container } from '../components/Container'
 import { FileEditorForm } from '../components/FileEditorForm'
 import { FileVersions } from '../components/FileVersions'
 import { selectActiveAccountId } from '../selectors/accounts'
-import { isReading } from '../models/accountScope'
+import { listState } from '../models/lists'
 
 export const FileDetailPage: React.FC = () => {
   const dispatch = useDispatch<Dispatch>()
@@ -21,7 +21,7 @@ export const FileDetailPage: React.FC = () => {
   const manager = role.permissions.includes('MANAGE')
   const permissions = useSelector(selectPermissions)
   const file = useSelector((state: State) => selectFile(state, undefined, fileID))
-  const fetching = useSelector((state: State) => isReading(state.files.reading, accountId))
+  const fetching = useSelector((state: State) => listState(state, 'files', accountId).loading)
 
   const [form, setForm] = useState<IFileForm | undefined>()
   const [defaultForm, setDefaultForm] = useState<IFileForm | undefined>()

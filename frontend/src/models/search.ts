@@ -6,19 +6,18 @@ import { selectActiveAccountId } from '../selectors/accounts'
 import { selectDeviceModelAttributes } from '../selectors/devices'
 import { alphaSort } from '../helpers/utilHelper'
 import { RootModel } from '.'
-import { AccountReads, accountReached, countRead, forgetsAccounts, readFor, reading } from './accountScope'
+import { accountReached, forgetsAccounts, readFor } from './accountScope'
+import { readList } from './lists'
 
 type ISearchState = ILookup<any> & {
   /** Each account's results, for the latest search of it: shown only in the account searched (accountScope). */
   results: ILookup<ISearch[]>
   /** Searches of each account out now. */
-  reading: AccountReads
   cloudSearch: boolean
 }
 
 const searchState: ISearchState = {
   results: {},
-  reading: {},
   cloudSearch: true,
 }
 
@@ -79,7 +78,7 @@ export default createModel<RootModel>()({
           }
         }`
 
-      await reading(dispatch.search.countRead, id, async () => {
+      await readList(dispatch, { list: 'search', key: id }, async () => {
         const response = await graphQLBasicRequest(
           ` query Search($id: String, $size: Int, $name: String, $serviceId: [String!]) {
                 login {
@@ -93,9 +92,10 @@ export default createModel<RootModel>()({
             serviceId: isServiceId ? [name] : undefined,
           }
         )
-        if (response === 'ERROR' || latest[id] !== search || !current()) return
+        if (response === 'ERROR' || latest[id] !== search || !current()) return undefined
         const results = await dispatch.search.parse({ response, id })
         await dispatch.search.setAccount({ accountId: id, results })
+        return true
       })
     },
     // An account's results: to that account, while it is reached (accountScope).
@@ -158,7 +158,6 @@ export default createModel<RootModel>()({
 
   reducers: {
     ...forgetsAccounts('search'),
-    countRead,
     reset(state: ISearchState) {
       state = { ...searchState }
       return state

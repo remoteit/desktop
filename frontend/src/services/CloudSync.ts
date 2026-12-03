@@ -1,6 +1,5 @@
 import network from './Network'
 import { store, dispatch } from '../store'
-import { selectDeviceModelAttributes } from '../selectors/devices'
 import { selectActiveAccountId } from '../selectors/accounts'
 
 class CloudSync {
@@ -80,15 +79,11 @@ class CloudSync {
   all = async ({ prune = true }: { prune?: boolean } = {}) => {
     console.log('CLOUD SYNC ALL')
     const accountId = await this.core(false, true)
-    // Every page loaded as the read starts, read again at once, the stored paging left as it is.
-    const devices = () => {
-      const { from, size } = selectDeviceModelAttributes(store.getState(), accountId)
-      return dispatch.devices.fetchList({ accountId, page: { from: 0, size: from + size } })
-    }
     await this.call([
       () => dispatch.files.fetch(accountId),
       () => dispatch.jobs.fetch({ accountId }),
-      devices,
+      // Every page it had loaded, read again in place, page by page (models/lists).
+      () => dispatch.devices.fetchList({ accountId, whole: true }),
       () => dispatch.networks.fetch({ accountId }),
       () => dispatch.connections.fetch({ prune }),
       () => dispatch.products.fetch(accountId),

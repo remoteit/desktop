@@ -49,7 +49,9 @@ vi.mock('../store', () => ({ store: {} }))
 
 import devices, { defaultState } from './devices'
 
-const stateWith = (over: Partial<typeof defaultState> = {}) => ({ devices: { acct: { ...defaultState, ...over } } })
+const stateWith = (over: Partial<typeof defaultState> & { from?: number } = {}) => ({
+  devices: { acct: { ...defaultState, from: 0, ...over } },
+})
 
 let dispatch: any
 const effects = () => {
@@ -64,54 +66,50 @@ beforeEach(() => {
     devices: { set: vi.fn(), fetchList: vi.fn() },
     accounts: { truncateMergeDevices: vi.fn(), appendUniqueDevices: vi.fn() },
     search: { updateSearch: vi.fn() },
+    lists: { started: vi.fn(), ended: vi.fn() },
   }
 })
 
 describe('a failed device list fetch keeps the held list', () => {
+  const ended = () => dispatch.lists.ended.mock.calls.map(([{ ok, from, more }]: any) => ({ ok, from, more }))
+
   it.each([
     { response: 'ERROR', over: { query: 'new' } },
-    { response: 'ERROR', over: { searched: true, append: true } },
+    { response: 'ERROR', over: { searched: true } },
     { response: undefined, over: {} },
   ])(
-    'writes no devices, totals, initialized or appliedName and reports failure ($response, $over)',
+    'writes no devices, totals or appliedName, leaves the list unread (models/lists) and reports failure ($response, $over)',
     async ({ response, over }) => {
       graphQLFetchDeviceList.mockResolvedValue(response)
       expect(await effects().fetchList({ accountId: 'acct' }, stateWith(over))).toBe(false)
-      expect(dispatch.devices.set.mock.calls).toEqual([
-        [{ fetching: true, accountId: 'acct' }],
-        [{ fetching: false, append: false, accountId: 'acct' }],
-      ])
+      expect(dispatch.devices.set).not.toHaveBeenCalled()
+      expect(ended()).toEqual([{ ok: false, from: undefined, more: false }])
       expect(dispatch.accounts.truncateMergeDevices).not.toHaveBeenCalled()
       expect(dispatch.accounts.appendUniqueDevices).not.toHaveBeenCalled()
       expect(dispatch.search.updateSearch).not.toHaveBeenCalled()
     }
   )
 
-  it('a successful fetch still replaces the list and marks it initialized', async () => {
+  it('a successful fetch still replaces the list and marks it read, from its first page', async () => {
     const fetched = { id: 'd1' }
     graphQLFetchDeviceList.mockResolvedValue({ data: { data: { login: { account: { devices: { total: 1 } } } } } })
     graphQLDeviceAdaptor.mockReturnValue([fetched])
-    expect(await effects().fetchList({ accountId: 'acct' }, stateWith({ query: 'new' }))).toBe(true)
+    expect(await effects().fetchList({ accountId: 'acct' }, stateWith({ query: 'new', from: 100 }))).toBe(true)
     expect(dispatch.accounts.truncateMergeDevices).toHaveBeenCalledWith({ devices: [fetched], accountId: 'acct' })
     expect(dispatch.devices.set.mock.calls).toEqual([
-      [{ fetching: true, accountId: 'acct' }],
       [{ total: 1, accountId: 'acct' }],
-      [{ fetching: false, append: false, initialized: true, appliedName: 'new', accountId: 'acct' }],
+      [{ appliedName: 'new', accountId: 'acct' }],
     ])
+    expect(ended()).toEqual([{ ok: true, from: 0, more: false }])
   })
 
-  it('fetchPage puts the held page back only when its fetch fails', async () => {
-    dispatch.devices.fetchList.mockResolvedValue(false)
-    await effects().fetchPage({ from: 100, append: true, accountId: 'acct' }, stateWith({ from: 50 }))
-    expect(dispatch.devices.set.mock.calls).toEqual([
-      [{ from: 100, append: true, accountId: 'acct' }],
-      [{ from: 50, accountId: 'acct' }],
-    ])
-
-    dispatch.devices.set.mockClear()
-    dispatch.devices.fetchList.mockResolvedValue(true)
-    await effects().fetchPage({ from: 100, append: true, accountId: 'acct' }, stateWith({ from: 50 }))
-    expect(dispatch.devices.set.mock.calls).toEqual([[{ from: 100, append: true, accountId: 'acct' }]])
+  it('the next page is asked for after the last that answered, and appended', async () => {
+    graphQLFetchDeviceList.mockResolvedValue({ data: { data: { login: { account: { devices: { total: 200 } } } } } })
+    graphQLDeviceAdaptor.mockReturnValue([{ id: 'd2' }])
+    expect(await effects().fetchList({ accountId: 'acct', more: true }, stateWith({ from: 50 }))).toBe(true)
+    expect(graphQLFetchDeviceList.mock.calls[0][0]).toMatchObject({ from: 100, size: 50 })
+    expect(dispatch.accounts.appendUniqueDevices).toHaveBeenCalled()
+    expect(ended()).toEqual([{ ok: true, from: 100, more: true }])
   })
 })
 
@@ -214,7 +212,6 @@ describe('disable, restore, decommission (graphql-api docs/DEVICE-DISABLE.md)', 
 })
 
 describe('duplicates (graphql-api docs/PROXY-GROUPS.md §11, wave 3)', () => {
-
   beforeEach(() => {
     dispatch.ui = { set: vi.fn() }
     dispatch.devices.fetchSingleFull = vi.fn()
@@ -249,9 +246,7 @@ describe('duplicates (graphql-api docs/PROXY-GROUPS.md §11, wave 3)', () => {
 
   it('making a copy the original reads both devices again', async () => {
     graphQLMakeOriginal.mockResolvedValue(undefined)
-    expect(
-      await effects().makeOriginal({ id: 'Y1', originalId: 'X1', accountId: 'org' })
-    ).toBeUndefined()
+    expect(await effects().makeOriginal({ id: 'Y1', originalId: 'X1', accountId: 'org' })).toBeUndefined()
     expect(graphQLMakeOriginal).toHaveBeenCalledWith('Y1')
     expect(dispatch.devices.fetchSingleFull.mock.calls.map((c: any) => c[0].id)).toEqual(['Y1', 'X1'])
     expect(requestDuplicateCopies).toHaveBeenCalledWith('org', true)
@@ -262,7 +257,9 @@ describe('leaving a device shared with me', () => {
   it('takes it out of my own account only: an organization it is also shared with keeps it', async () => {
     graphQLUnShareDevice.mockResolvedValue({ data: {} })
     const dispatch: any = { ui: { set: vi.fn() }, devices: { cleanupFor: vi.fn(), cleanup: vi.fn() } }
-    await (devices as any).effects(dispatch).leave({ id: 'MAC', name: 'Mac' }, { auth: { user: { id: 'me', email: 'me@x.test' } } })
+    await (devices as any)
+      .effects(dispatch)
+      .leave({ id: 'MAC', name: 'Mac' }, { auth: { user: { id: 'me', email: 'me@x.test' } } })
     expect(graphQLUnShareDevice).toHaveBeenCalledWith({ deviceId: 'MAC', email: ['me@x.test'] })
     expect(dispatch.devices.cleanupFor).toHaveBeenCalledWith({ ids: ['MAC'], accountIds: ['me'] })
     expect(dispatch.devices.cleanup).not.toHaveBeenCalled()

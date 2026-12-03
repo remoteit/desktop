@@ -27,7 +27,8 @@ import { selectActiveAccountId } from '../selectors/accounts'
 import { graphQLGetErrors } from './graphQL'
 import { agent } from './browser'
 import { emit } from './Controller'
-import { CONNECTIONS_ACCOUNT, isReading } from '../models/accountScope'
+import { CONNECTIONS_ACCOUNT } from '../models/accountScope'
+import { listState } from '../models/lists'
 
 const stateTimes = new CloudTimes()
 const connectTimes = new CloudTimes()
@@ -590,7 +591,8 @@ ${await productFullEventFields()}
 
         if (!event.job.target) {
           const state = store.getState()
-          if (!isReading(state.jobs.reading, event.job.owner.id)) dispatch.jobs.fetchSingle({ accountId: event.job.owner.id, jobId: event.job.id })
+          if (!listState(state, 'jobs', event.job.owner.id).loading)
+            dispatch.jobs.fetchSingle({ accountId: event.job.owner.id, jobId: event.job.id })
           break
         }
 

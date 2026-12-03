@@ -17,7 +17,7 @@ vi.mock('../selectors/accounts', () => ({
 }))
 
 import accounts from './accounts'
-import { UNREAD_ACCOUNTS, accountCache, requestStarted, startedAt } from './accountScope'
+import { LET_IN_ACCOUNTS, accountCache, requestStarted, startedAt } from './accountScope'
 
 const URL = 'https://login.test/upgrade?sid=s1&need=sso%3Aorg_1'
 const NEED = { code: 'SSO_REQUIRED', accountId: 'ACME', url: URL }
@@ -203,7 +203,7 @@ describe('letIn', () => {
     ])
     // The store keeps its slices — settings, drafts shown — to be read again in place; no read voided stays loading.
     expect(dispatch.accounts.forget).not.toHaveBeenCalled()
-    expect(dispatch).toHaveBeenCalledWith({ type: UNREAD_ACCOUNTS, payload: ['ACME', 'BETA'] })
+    expect(dispatch).toHaveBeenCalledWith({ type: LET_IN_ACCOUNTS, payload: ['ACME', 'BETA'] })
   })
 
   it('the account looked at is read again whole by its reopen: sessions and connections are not read twice', async () => {

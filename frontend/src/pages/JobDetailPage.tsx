@@ -28,7 +28,7 @@ import { DataDisplay } from '../components/DataDisplay'
 import { Gutters } from '../components/Gutters'
 import { JobRunPanel, JobRunStatus, useJobRuns, useJobWatch } from '../components/JobRunPanel'
 import { radius, spacing } from '../styling'
-import { isReading } from '../models/accountScope'
+import { listState } from '../models/lists'
 
 type Props = {
   showBack?: boolean
@@ -50,8 +50,8 @@ export const JobDetailPage: React.FC<Props> = () => {
   const file = isPrivateScript ? undefined : script
   const scriptFileRef = file || (!isPrivateScript ? job?.file : undefined)
   const files = useSelector((state: State) => state.files.all[accountId] || [])
-  const fetching = useSelector((state: State) => isReading(state.files.reading, accountId))
-  const jobsFetching = useSelector((state: State) => isReading(state.jobs.reading, accountId))
+  const fetching = useSelector((state: State) => listState(state, 'files', accountId).loading)
+  const jobsFetching = useSelector((state: State) => listState(state, 'jobs', accountId).loading)
   const scriptName = file?.name || jobName(job)
 
   // Track fetches we've already attempted so empty/missing results don't loop

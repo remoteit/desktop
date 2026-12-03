@@ -68,7 +68,8 @@ import applicationTypes from './applicationTypes'
 import organization from './organization'
 import search from './search'
 import sessions from './sessions'
-import { ACCOUNT_STATE, accountCache, isReading, readFor } from './accountScope'
+import { ACCOUNT_STATE, accountCache, readFor } from './accountScope'
+import lists, { listGeneration, listState, needsRead } from './lists'
 import { createElement, act } from 'react'
 import { createRoot } from 'react-dom/client'
 import { Provider } from 'react-redux'
@@ -97,6 +98,7 @@ function makeStore() {
       organization,
       search,
       sessions,
+      lists,
       auth: stub({ user: { id: 'ME', email: 'me@x' } }),
       user: stub({ id: 'ME' }),
       ui: stub({ columns: [], deviceTimeSeries: undefined, serviceTimeSeries: undefined, silent: undefined }),
@@ -377,18 +379,18 @@ describe.each(Object.entries(scenarios))('an answer for A, after A is %s', (scen
 /* Loading is each account's own: a read of A still out after a switch to B never shows B as loading, nor does its end
    show B as done. */
 const loads = [
-  { name: 'files', key: 'files', start: (d: any, id: string) => d.files.fetch(id), reads: (s: any) => s.files.reading },
+  { name: 'files', key: 'files', start: (d: any, id: string) => d.files.fetch(id), list: 'files' },
   {
     name: 'networks',
     key: 'networks',
     start: (d: any, id: string) => d.networks.fetch({ accountId: id }),
-    reads: (s: any) => s.networks.reading,
+    list: 'networks',
   },
   {
     name: 'jobs',
     key: 'jobs',
     start: (d: any, id: string) => d.jobs.fetch({ accountId: id }),
-    reads: (s: any) => s.jobs.reading,
+    list: 'jobs',
   },
   {
     name: 'search',
@@ -397,11 +399,13 @@ const loads = [
       d.accounts.set({ activeId: id })
       return d.search.fetch('x')
     },
-    reads: (s: any) => s.search.reading,
+    list: 'search',
   },
 ]
 
-describe.each(loads)('$name loading, by account', ({ key, start, reads }) => {
+describe.each(loads)('$name loading, by account', ({ key, start, list }) => {
+  const reads = (state: any) => state
+  const isReading = (state: any, id: string) => listState(state, list as any, id).loading
   it('says each account’s reads alone', async () => {
     const store = makeStore()
     const dispatch = store.dispatch as any
@@ -515,77 +519,158 @@ describe('an account let in', () => {
     expect(state.accounts.letIn).toBe(1)
   })
 
-  it('a device list read out as it is let in is read again, every page it had, when next looked at, not left loading', async () => {
-    const store = makeStore()
-    const dispatch = store.dispatch as any
+  // A list as one loaded read leaves it: read, at this offset.
+  const loaded = (dispatch: any, list: string, key: string, from = 0) => {
+    const gen = listGeneration({ list: list as any, key })
+    dispatch.lists.started({ list, key, gen, more: false })
+    dispatch.lists.ended({ list, key, gen, more: false, ok: true, from })
+  }
+  const letInB = async (dispatch: any) => {
     dispatch.accounts.set({ locks: { B: { ...NEED, accountId: 'B' } } })
-    dispatch.devices.set({ from: 100, accountId: 'B' })
-    api.list = later('list')
-    const out = dispatch.devices.fetchList({ accountId: 'B' })
-    await new Promise(resolve => setTimeout(resolve, 0))
     api.basic = vi.fn(async () => access())
     api.sessions = vi.fn(async () => 'ERROR')
     await dispatch.accounts.fetchAccess()
-    pending.find(request => request.key === 'list')!.resolve(login({ devices: { items: [{ id: 'old' }], total: 1 } }))
-    await out
-    const b = (store.getState() as any).devices.B
-    expect({ fetching: b.fetching, initialized: b.initialized, from: b.from }).toEqual({
-      fetching: false,
-      initialized: false,
-      from: 100,
-    })
-    expect(b.all.map((d: any) => d.id)).toEqual(['B-held'])
-    // Looked at again: every page it had, at once.
-    api.list = vi.fn(async () => login({ devices: { items: [{ id: 'again' }], total: 1 } }))
-    await dispatch.devices.fetchIfEmpty('B')
-    expect(api.list.mock.calls[0][0]).toMatchObject({ from: 0, size: 100 + b.size })
+  }
+  const items = (...ids: string[]) => login({ devices: { items: ids.map(id => ({ id })), total: 1000 } })
+
+  it('its lists need reading again, none left loading — devices, networks, products, partner stats, files, jobs', async () => {
+    const store = makeStore()
+    const dispatch = store.dispatch as any
+    const kinds = ['devices', 'networks', 'products', 'partnerStats', 'files', 'jobs']
+    for (const list of kinds) {
+      loaded(dispatch, list, 'B', list === 'devices' ? 100 : 0)
+      loaded(dispatch, list, 'A')
+      dispatch.lists.started({ list, key: 'B', gen: listGeneration({ list: list as any, key: 'B' }), more: true })
+    }
+    await letInB(dispatch)
+    const state = store.getState() as any
+    for (const list of kinds) {
+      expect({ list, ...listState(state, list as any, 'B') }).toEqual({
+        list,
+        loaded: true,
+        stale: true,
+        from: list === 'devices' ? 100 : 0,
+        loading: false,
+        loadingMore: false,
+      })
+      expect({ list, A: needsRead(state, list as any, 'A') }).toEqual({ list, A: false })
+    }
+    // What they hold is kept meanwhile.
+    expect(state.devices.B.all.map((d: any) => d.id)).toEqual(['B-held'])
   })
 
-  it('no list of it is left loading by a read voided — devices, products, partner stats — and each is read again', async () => {
+  it('an inactive account’s networks are read again on its next look, shown meanwhile', async () => {
     const store = makeStore()
     const dispatch = store.dispatch as any
-    dispatch.accounts.set({ locks: { B: { ...NEED, accountId: 'B' } } })
-    dispatch.products.set({ initialized: true, fetching: true, accountId: 'B' })
-    dispatch.partnerStats.set({ initialized: true, fetching: true, accountId: 'B' })
-    dispatch.devices.set({ fetching: true, fetchingMore: true, from: 100, accountId: 'B' })
-    api.basic = vi.fn(async () => access())
-    api.sessions = vi.fn(async () => 'ERROR')
-    await dispatch.accounts.fetchAccess()
-    const state = store.getState() as any
-    const flags = ({ fetching, initialized }: any) => ({ fetching, initialized })
-    expect(flags(state.products.B)).toEqual({ fetching: false, initialized: false })
-    expect(flags(state.partnerStats.B)).toEqual({ fetching: false, initialized: false })
-    expect({ ...flags(state.devices.B), more: state.devices.B.fetchingMore, from: state.devices.B.from }).toEqual({
-      fetching: false,
-      initialized: false,
-      more: false,
-      from: 100,
+    loaded(dispatch, 'networks', 'B')
+    await dispatch.networks.fetchIfEmpty('B')
+    expect(pending.filter(request => request.key === 'networks')).toHaveLength(0)
+    await letInB(dispatch)
+    void dispatch.networks.fetchIfEmpty('B')
+    await new Promise(resolve => setTimeout(resolve, 0))
+    expect(pending.filter(request => request.key === 'networks')).toHaveLength(1)
+  })
+
+  it('a device list let go of is read again whole on its next look, page by page under graphql’s cap', async () => {
+    const store = makeStore()
+    const dispatch = store.dispatch as any
+    loaded(dispatch, 'devices', 'B', 2950)
+    await letInB(dispatch)
+    const asked: any[] = []
+    api.list = vi.fn(async (options: any) => {
+      asked.push([options.from, options.size])
+      return items(...Array.from({ length: options.size }, (_, i) => `d${options.from + i}`))
     })
-    // Kept as they were: what they hold, and the other account's.
-    expect(state.devices.B.all.map((d: any) => d.id)).toEqual(['B-held'])
-    expect(state.devices.A.initialized).toBe(true)
+    await dispatch.devices.fetchIfEmpty('B')
+    // Every row it had (to 2950 + 50), at most 1,000 a request.
+    expect(asked).toEqual([
+      [0, 1000],
+      [1000, 1000],
+      [2000, 1000],
+    ])
+    const state = store.getState() as any
+    expect(state.devices.B.all).toHaveLength(3000)
+    expect(listState(state, 'devices', 'B')).toMatchObject({ loaded: true, stale: false, from: 2950, loading: false })
+  })
+
+  it('Load More moves on only once its page answers: one voided by a let-in, or failed, leaves the offset', async () => {
+    const store = makeStore()
+    const dispatch = store.dispatch as any
+    loaded(dispatch, 'devices', 'B', 50)
+    api.list = later('list')
+    const voided = dispatch.devices.fetchList({ accountId: 'B', more: true })
+    await new Promise(resolve => setTimeout(resolve, 0))
+    expect(listState(store.getState() as any, 'devices', 'B').loadingMore).toBe(true)
+    await letInB(dispatch)
+    pending.find(request => request.key === 'list')!.resolve(items('late'))
+    await voided
+    expect(listState(store.getState() as any, 'devices', 'B')).toMatchObject({ from: 50, loading: false })
+    expect((store.getState() as any).devices.B.all.map((d: any) => d.id)).toEqual(['B-held'])
+
+    api.list = vi.fn(async () => 'ERROR')
+    await dispatch.devices.fetchList({ accountId: 'B', more: true })
+    expect(listState(store.getState() as any, 'devices', 'B').from).toBe(50)
+
+    api.list = vi.fn(async (options: any) => (options.from === 100 ? items('next') : 'ERROR'))
+    await dispatch.devices.fetchList({ accountId: 'B', more: true })
+    expect(listState(store.getState() as any, 'devices', 'B').from).toBe(100)
   })
 
   it('a read voided as it is let in never undoes one made since', async () => {
     const store = makeStore()
     const dispatch = store.dispatch as any
-    dispatch.accounts.set({ locks: { B: { ...NEED, accountId: 'B' } } })
     api.list = later('list')
     const before = dispatch.devices.fetchList({ accountId: 'B' })
     await new Promise(resolve => setTimeout(resolve, 0))
-    api.basic = vi.fn(async () => access())
-    api.sessions = vi.fn(async () => 'ERROR')
-    await dispatch.accounts.fetchAccess()
+    await letInB(dispatch)
     const since = dispatch.devices.fetchList({ accountId: 'B' })
     await new Promise(resolve => setTimeout(resolve, 0))
     const [first, second] = pending.filter(request => request.key === 'list')
-    second.resolve(login({ devices: { items: [{ id: 'new' }], total: 1 } }))
+    second.resolve(items('new'))
     await since
-    first.resolve(login({ devices: { items: [{ id: 'old' }], total: 1 } }))
+    first.resolve(items('old'))
     await before
-    const b = (store.getState() as any).devices.B
-    expect({ initialized: b.initialized, fetching: b.fetching }).toEqual({ initialized: true, fetching: false })
-    expect(b.all.map((d: any) => d.id)).toEqual(['new'])
+    const state = store.getState() as any
+    expect(listState(state, 'devices', 'B')).toMatchObject({ loaded: true, stale: false, loading: false })
+    expect(state.devices.B.all.map((d: any) => d.id)).toEqual(['new'])
+  })
+
+  it('a detail read under another account, voided by the let-in, needs reading again', async () => {
+    const store = makeStore()
+    const dispatch = store.dispatch as any
+    loaded(dispatch, 'detail', 'A/device')
+    api.full = later('full')
+    const out = dispatch.devices.fetchSingleFull({ id: 'other', accountId: 'A' })
+    await new Promise(resolve => setTimeout(resolve, 0))
+    expect(listState(store.getState() as any, 'detail', 'A/other').loading).toBe(true)
+    await letInB(dispatch)
+    pending
+      .find(request => request.key === 'full')!
+      .resolve({ data: { data: { login: { device: [{ id: 'other' }] } } } })
+    await out
+    const state = store.getState() as any
+    expect(listState(state, 'detail', 'A/other').loading).toBe(false)
+    expect(listState(state, 'detail', 'A/device').stale).toBe(true)
+  })
+
+  it('forgotten and reached again, its lists start afresh', async () => {
+    const store = makeStore()
+    const dispatch = store.dispatch as any
+    loaded(dispatch, 'devices', 'B', 100)
+    dispatch.lists.started({
+      list: 'devices',
+      key: 'B',
+      gen: listGeneration({ list: 'devices', key: 'B' }),
+      more: false,
+    })
+    await dispatch.accounts.forget(['B'])
+    expect(listState(store.getState() as any, 'devices', 'B')).toEqual({
+      loaded: false,
+      stale: false,
+      from: 0,
+      loading: false,
+      loadingMore: false,
+    })
   })
 
   it('is read again where it is shown: what was read of it while locked is not kept', async () => {

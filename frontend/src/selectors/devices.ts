@@ -1,5 +1,6 @@
 import { State } from '../store'
-import { defaultState, IDeviceState } from '../models/devices'
+import { defaultState, IDeviceModel, IDeviceState } from '../models/devices'
+import { listState } from '../models/lists'
 import { createSelector } from 'reselect'
 import { selectActiveAccountId } from './accounts'
 import { removeObject, removeObjectAttribute } from '../helpers/utilHelper'
@@ -65,8 +66,22 @@ export const getAllDevices = createSelector(
   devices => Object.keys(devices).reduce((all: IDevice[], accountId) => all.concat(devices[accountId].all), []) || []
 )
 
-export const selectDeviceModelAttributes = createSelector([getDeviceModel], deviceModel =>
-  removeObjectAttribute(deviceModel, 'all')
+const getLists = (state: State) => state.lists
+
+/** The account's device list as views see it: its settings, and its state as a list (models/lists) — the one source of
+ *  whether it is being read, was read, and how far it is paged. */
+export const selectDeviceModelAttributes = createSelector(
+  [getDeviceModel, getLists, selectActiveAccountId],
+  (deviceModel, lists, accountId): Omit<IDeviceModel, 'all'> => {
+    const list = listState({ lists }, 'devices', accountId)
+    return {
+      ...removeObjectAttribute(deviceModel, 'all'),
+      fetching: list.loading,
+      fetchingMore: list.loadingMore,
+      initialized: list.loaded,
+      from: list.from,
+    }
+  }
 )
 
 export const selectById = createSelector([getDevices, getAllDevices, optionalId], (devices, allDevices, id) => {

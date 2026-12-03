@@ -13,7 +13,7 @@ import { TargetPlatform } from './TargetPlatform'
 import { useHistory } from 'react-router-dom'
 import { Icon } from './Icon'
 import { selectActiveAccountId } from '../selectors/accounts'
-import { isReading } from '../models/accountScope'
+import { listState } from '../models/lists'
 
 type Props = { inputRef?: React.RefObject<HTMLInputElement>; onClose?: () => void }
 
@@ -34,7 +34,7 @@ export const GlobalSearch: React.FC<Props> = ({ inputRef, onClose }) => {
   const dispatch = useDispatch<Dispatch>()
   const accountId = useSelector(selectActiveAccountId)
   const search = useSelector((state: State) => state.search.results[accountId])
-  const fetching = useSelector((state: State) => isReading(state.search.reading, accountId))
+  const fetching = useSelector((state: State) => listState(state, 'search', accountId).loading)
   const data = sortSearch([...(search || [])])
   const [query, setQuery] = useState<string>(queryDefault)
 
@@ -53,7 +53,7 @@ export const GlobalSearch: React.FC<Props> = ({ inputRef, onClose }) => {
 
   const clear = () => {
     setQuery('')
-    dispatch.devices.set({ query: '', searched: false, from: 0, accountId })
+    dispatch.devices.set({ query: '', searched: false, accountId })
     dispatch.devices.fetchList({ accountId })
   }
 
@@ -69,7 +69,7 @@ export const GlobalSearch: React.FC<Props> = ({ inputRef, onClose }) => {
 
   const submit = () => {
     console.log('SUBMIT', query)
-    dispatch.devices.set({ query, searched: true, from: 0, accountId })
+    dispatch.devices.set({ query, searched: true, accountId })
     dispatch.devices.fetchList({ accountId })
     onClose?.()
     history.push(`/devices`)

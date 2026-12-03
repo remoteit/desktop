@@ -621,6 +621,7 @@ export default createModel<RootModel>()({
       dispatch.jobs.reset()
       dispatch.tags.reset()
       dispatch.products.reset()
+      dispatch.lists.reset()
     },
     /** Test Settings' stage switch. This signs out of the old login server; the reload at the end of
      *  signedOut boots every endpoint on the new stage, where init drops the old stage's accounts. */

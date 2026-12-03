@@ -1,0 +1,186 @@
+import { createModel } from '@rematch/core'
+import type { RootModel } from '.'
+import type { State } from '../store'
+import {
+  CONNECTIONS_ACCOUNT,
+  FORGET_ACCOUNTS,
+  Forgotten,
+  LET_IN_ACCOUNTS,
+  accountGeneration,
+  forgettings,
+  isForgotten,
+} from './accountScope'
+
+/* EVERY LIST'S STATE, AND THE ONE LOADER THAT KEEPS IT. Each account's lists (its devices, networks, products, partner
+   stats, files, jobs, search results) and each detail read (a device, a service or a network read on its own, under
+   whichever account lists it) have one state here: whether a read of it is out (and one of a next page), whether it was
+   read, the offset of the last page that answered, and whether it needs reading again. Only readList changes it, and
+   only three things undo it, here and nowhere else:
+
+   - a read voided (its account forgotten or let in meanwhile, accountScope): it never says it is done — the state it
+     counted into was reset as it was voided;
+   - an account forgotten (FORGET_ACCOUNTS): its lists' state goes with it, so one reached again starts afresh;
+   - an account let in (LET_IN_ACCOUNTS): its lists need reading again, keeping what they hold and how far they were
+     paged, and nothing of them is loading.
+
+   Every loader asks needsRead before it skips a read, so a list let go of is read again wherever it is next looked at.
+   A detail read is of what is kept by no account (accountScope readSince): any forgetting voids it, and every one needs
+   reading again then. */
+
+export type ListName = 'devices' | 'detail' | 'networks' | 'products' | 'partnerStats' | 'files' | 'jobs' | 'search'
+
+// Detail reads, voided by any forgetting (accountScope readSince): keyed `<accountId>/<id>`.
+const ANY_FORGETTING: ListName[] = ['detail']
+
+/** What is kept of a list across runs. */
+export type ListEntry = { loaded: boolean; stale: boolean; from: number }
+/** Its reads out, this run alone, counted under the generation they started in: one voided never counts down. */
+type ListReads = { gen: string; reads: number; more: number }
+
+export type ListsState = {
+  /** Each list's, kept across runs: what a list was read as is stored with what it holds. */
+  entries: { [list: string]: ILookup<ListEntry> }
+  /** Each detail read's, this run alone: one for every device ever opened would only grow. */
+  details: ILookup<ListEntry>
+  reading: ILookup<ListReads>
+}
+
+export type ListKey = { list: ListName; key: string }
+
+const defaultState: ListsState = { entries: {}, details: {}, reading: {} }
+
+// Where a list's entries are kept.
+const table = (state: Partial<ListsState> | undefined, list: ListName): ILookup<ListEntry> | undefined =>
+  list === 'detail' ? state?.details : state?.entries?.[list]
+
+const accountOf = (key: string) => key.split('/')[0]
+
+/** A detail read's key: what is read (a device, a service, a network), under the account it is read for. */
+export const detailKey = (accountId: string, id: string) => `${accountId}/${id}`
+const readingKey = ({ list, key }: ListKey) => `${list} ${key}`
+
+/** The generation a read of this list starts in: its account's, or — a detail read — that of every forgetting. */
+export const listGeneration = ({ list, key }: ListKey): string =>
+  ANY_FORGETTING.includes(list) ? `any.${forgettings()}` : accountGeneration(accountOf(key))
+
+/** A list's state as views see it. */
+export type ListView = { loaded: boolean; stale: boolean; from: number; loading: boolean; loadingMore: boolean }
+
+export function listState(state: Pick<State, 'lists'>, list: ListName, key?: string): ListView {
+  const entry = key ? table(state.lists, list)?.[key] : undefined
+  const reads = key ? state.lists?.reading[readingKey({ list, key })] : undefined
+  return {
+    loaded: !!entry?.loaded,
+    stale: !!entry?.stale,
+    from: entry?.from ?? 0,
+    loading: (reads?.reads || 0) > 0,
+    loadingMore: (reads?.more || 0) > 0,
+  }
+}
+
+/** Whether a list must be read before it is shown: never read, or let go of since. */
+export const needsRead = (state: Pick<State, 'lists'>, list: ListName, key: string) => {
+  const { loaded, stale } = listState(state, list, key)
+  return !loaded || stale
+}
+
+type Read<T> = (current: () => boolean) => Promise<T | undefined>
+type Options<T> = {
+  /** A read of a next page: counted apart (loadingMore). */
+  more?: boolean
+  /** The offset of the last page this read loaded, once it answered: kept only then. Default 0. */
+  from?: number | ((result: T) => number)
+  /** A read of part of the list (one item of it): counted while it is out, but it never says the list was read. */
+  part?: boolean
+}
+
+type Dispatch = { lists: { started: (p: any) => unknown; ended: (p: any) => unknown } }
+
+/** THE loader: a read of a list, counted while it is out, its answer (undefined: none) kept by `read` only while
+ *  `current()` says the read is still of the list as it is, and the list then marked read — at the offset it reached —
+ *  or, failed, left as it was (its offset that of the last page that answered). A read voided changes nothing here. */
+export async function readList<T>(
+  dispatch: Dispatch,
+  target: ListKey,
+  read: Read<T>,
+  { more = false, from = 0, part = false }: Options<T> = {}
+): Promise<T | undefined> {
+  const gen = listGeneration(target)
+  const current = () => listGeneration(target) === gen
+  dispatch.lists.started({ ...target, gen, more })
+  let result: T | undefined
+  try {
+    result = await read(current)
+  } finally {
+    const ok = !part && result !== undefined && current()
+    const offset = ok ? (typeof from === 'function' ? from(result as T) : from) : undefined
+    dispatch.lists.ended({ ...target, gen, more, ok, from: offset })
+  }
+  return current() ? result : undefined
+}
+
+// Every list's reading reset to the generation as it is now, and its entry let go of (stale), where `which` says.
+function letGo(state: ListsState, which: (list: ListName, key: string) => boolean) {
+  const stale = (list: ListName, entries: ILookup<ListEntry>) =>
+    Object.fromEntries(
+      Object.entries(entries).map(([key, entry]) => [key, which(list, key) ? { ...entry, stale: true } : entry])
+    )
+  for (const list of Object.keys(state.entries) as ListName[]) state.entries[list] = stale(list, state.entries[list])
+  state.details = stale('detail', state.details || {})
+  for (const id of Object.keys(state.reading)) {
+    const [list, key] = [id.slice(0, id.indexOf(' ')) as ListName, id.slice(id.indexOf(' ') + 1)]
+    if (which(list, key)) delete state.reading[id]
+  }
+  return state
+}
+
+export default createModel<RootModel>()({
+  state: { ...defaultState },
+  reducers: {
+    started(state: ListsState, { list, key, gen, more }: ListKey & { gen: string; more: boolean }) {
+      const id = readingKey({ list, key })
+      const reads = state.reading[id]?.gen === gen ? state.reading[id] : { gen, reads: 0, more: 0 }
+      state.reading[id] = { gen, reads: reads.reads + 1, more: reads.more + (more ? 1 : 0) }
+      return state
+    },
+    ended(
+      state: ListsState,
+      { list, key, gen, more, ok, from }: ListKey & { gen: string; more: boolean; ok: boolean; from?: number }
+    ) {
+      const id = readingKey({ list, key })
+      const reads = state.reading[id]
+      // Voided: what it counted into was reset as it was, and what it says is of nothing kept.
+      if (reads?.gen !== gen) return state
+      const left = { gen, reads: reads.reads - 1, more: reads.more - (more ? 1 : 0) }
+      if (left.reads > 0) state.reading[id] = left
+      else delete state.reading[id]
+      const read = { loaded: true, stale: false, from: from ?? 0 }
+      if (ok && list === 'detail') state.details = { ...state.details, [key]: read }
+      else if (ok) state.entries[list] = { ...state.entries[list], [key]: read }
+      return state
+    },
+    /** These lists need reading again where they are next looked at (a cache expired), kept as they are. */
+    expire(state: ListsState, { list, keys }: { list: ListName; keys: string[] }) {
+      for (const key of keys)
+        if (state.entries[list]?.[key]) state.entries[list][key] = { ...state.entries[list][key], stale: true }
+      return state
+    },
+    reset() {
+      return { ...defaultState }
+    },
+    // An account forgotten: its lists' state goes, so one reached again starts afresh; every detail read was voided.
+    [FORGET_ACCOUNTS](state: ListsState, forgotten: Forgotten) {
+      const gone = (key: string) => accountOf(key) !== CONNECTIONS_ACCOUNT && isForgotten(forgotten, accountOf(key))
+      const kept = (entries: ILookup<ListEntry> = {}) =>
+        Object.fromEntries(Object.entries(entries).filter(([key]) => !gone(key)))
+      for (const list of Object.keys(state.entries)) state.entries[list] = kept(state.entries[list])
+      state.details = kept(state.details)
+      for (const id of Object.keys(state.reading)) if (gone(id.slice(id.indexOf(' ') + 1))) delete state.reading[id]
+      return letGo(state, list => ANY_FORGETTING.includes(list))
+    },
+    // Accounts let in: their lists need reading again, and every detail read was voided.
+    [LET_IN_ACCOUNTS](state: ListsState, accountIds: string[]) {
+      return letGo(state, (list, key) => ANY_FORGETTING.includes(list) || accountIds.includes(accountOf(key)))
+    },
+  },
+})

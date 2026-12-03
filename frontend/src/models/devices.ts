@@ -62,19 +62,16 @@ import { RootModel } from '.'
 import { State, store } from '../store'
 import { inOrder } from '../helpers/inOrder'
 import { accountReached, forgetsAccounts, readFor, readSince } from './accountScope'
+import { detailKey, needsRead, readList } from './lists'
 
 export type IDeviceState = {
   all: IDevice[]
-  initialized: boolean
   accountId: string
   total: number
   results: number
   searched: boolean
-  fetching: boolean
-  fetchingMore: boolean
   query: string
   appliedName: string
-  append: boolean
   filter: 'all' | 'active' | 'inactive'
   sort: string
   tag?: ITagFilter
@@ -84,24 +81,31 @@ export type IDeviceState = {
   // Browsers' remote.it clients in the list (services/browserClients): left out unless shown.
   browsers?: BrowsersShown
   size: number
-  from: number
   eventsUrl: string
   sortServiceOption: ISortServiceType
   customAttributes: string[]
 }
 
+/** A device list as views see it: its settings, and its state as a list (models/lists) — whether it is being read (a next
+ *  page apart), was read, and the offset of the last page that answered. */
+export type IDeviceModel = IDeviceState & {
+  fetching: boolean
+  fetchingMore: boolean
+  initialized: boolean
+  from: number
+}
+
+// The rows read at once where a list is read again whole, page by page: well under graphql's cap on one page (10,000).
+export const REREAD_PAGE = 1000
+
 export const defaultState: IDeviceState = {
   all: [],
-  initialized: false,
   accountId: '',
   total: 0,
   results: 0,
   searched: false,
-  fetching: true,
-  fetchingMore: false,
   query: '',
   appliedName: '',
-  append: false,
   filter: 'all',
   sort: 'state,name',
   tag: undefined,
@@ -110,7 +114,6 @@ export const defaultState: IDeviceState = {
   applicationTypes: undefined,
   browsers: 'hide',
   size: 50,
-  from: 0,
   eventsUrl: '',
   sortServiceOption: 'ATOZ',
   customAttributes: [],
@@ -129,24 +132,25 @@ const defaultAccountState: IDeviceAccountState = {
 export default createModel<RootModel>()({
   state: { ...defaultAccountState },
   effects: dispatch => ({
-    /** The list read as its paging says — or as `page` says, for this read alone (a sync reading every page loaded at
-     *  once): what is stored of its paging is not changed for it, so nothing else reads it half-changed. */
-    async fetchList({ accountId, page }: { accountId: string; page?: { from: number; size: number } }, state) {
+    /** The list read, through the one loader (models/lists): its first page, a filter or a sort being new (default);
+     *  the next page (`more`), after the last that answered; or every page it had loaded (`whole`: read again in place,
+     *  page by page, each well under graphql's cap). Its offset moves only as a page answers. */
+    async fetchList({ accountId, more, whole }: { accountId: string; more?: boolean; whole?: boolean }, state) {
       const deviceModel = selectDeviceModelAttributes(state, accountId)
       const columns = selectActiveColumns(state, accountId)
       const { set, graphQLListProcessor } = dispatch.devices
       const { truncateMergeDevices, appendUniqueDevices } = dispatch.accounts
-      const { query, owner, filter, append, searched } = deviceModel
+      const { query, owner, filter, searched, size } = deviceModel
       const { deviceTimeSeries, serviceTimeSeries } = selectTimeSeries(state)
 
-      const options: gqlOptions = {
+      const options = (from: number, rows: number): gqlOptions => ({
         accountId,
         name: query,
         columns,
         deviceTimeSeries,
         serviceTimeSeries,
-        size: page?.size ?? deviceModel.size,
-        from: page?.from ?? deviceModel.from,
+        size: rows,
+        from,
         tag: deviceModel.tag,
         sort: deviceModel.sort,
         platform: deviceModel.platform,
@@ -154,53 +158,51 @@ export default createModel<RootModel>()({
         browser: browserArg(deviceModel.browsers),
         state: filter === 'all' ? undefined : filter,
         owner: owner === 'all' ? undefined : owner === 'me',
-      }
+      })
+      // The pages this read asks for: [offset, rows] each.
+      const next = (Math.floor(deviceModel.from / size) + 1) * size
+      const until = whole ? deviceModel.from + size : size
+      const pages: [number, number][] = []
+      if (more) pages.push([next, size])
+      else for (let from = 0; from < until; from += REREAD_PAGE) pages.push([from, Math.min(REREAD_PAGE, until - from)])
 
-      set({ fetching: true, accountId })
-      const current = readFor(accountId)
-      const result = await graphQLListProcessor(options)
-      // Read before the account was forgotten or let in: what it says is of a reach that ended (accountScope). What it
-      // left loading was let go as it was voided (accounts.letIn: accountScope UNREAD_ACCOUNTS).
-      if (!current()) return false
+      // The offset reached: that of the next page, or the stored one where every page it had was read again.
+      const reached = more ? next : whole ? deviceModel.from : 0
+      const read = await readList(
+        dispatch,
+        { list: 'devices', key: accountId },
+        async current => {
+          let total = 0
+          for (const [index, [from, rows]] of pages.entries()) {
+            const result = await graphQLListProcessor(options(from, rows))
+            if (!result || !current()) return undefined
+            total = result.total
+            if (index === 0 && !more) await truncateMergeDevices({ devices: result.devices, accountId })
+            else await appendUniqueDevices({ devices: result.devices, accountId })
+            if (!current()) return undefined
+            if (result.devices.length < rows) break
+          }
+          return total
+        },
+        { more, from: reached }
+      )
+      // A failed read must not mark the account read: DevicesPage reads a read empty list as "no devices" and
+      // redirects to /add. The list as it was stays, paged as far as the last page that answered.
+      if (read === undefined) return false
 
-      // A failed fetch must not mark the account initialized: DevicesPage reads an
-      // initialized empty list as "no devices" and redirects to /add.
-      if (!result) {
-        set({ fetching: false, append: false, accountId })
-        return false
-      }
-
-      const { devices, total } = result
-      if (searched) set({ results: total, accountId })
-      else set({ total, accountId })
-
-      if (append) {
-        await appendUniqueDevices({ devices, accountId })
-      } else {
-        await truncateMergeDevices({ devices, accountId })
-      }
-
+      if (searched) set({ results: read, accountId })
+      else set({ total: read, accountId })
       dispatch.search.updateSearch()
       // Record the name the current list was actually filtered by (the live `query` can
       // be ahead of the results until re-submitted) so new devices match the same view.
-      set({ fetching: false, append: false, initialized: true, appliedName: query, accountId })
+      set({ appliedName: query, accountId })
       return true
     },
 
-    async fetchPage({ from, append = false, accountId }: { from: number; append?: boolean; accountId: string }, state) {
-      const previous = selectDeviceModelAttributes(state, accountId).from
-      const current = readFor(accountId)
-      await dispatch.devices.set({ from, append, accountId })
-      // A failed page goes back to the one before; not one of a list forgotten meanwhile, read anew from where it is now.
-      if (!(await dispatch.devices.fetchList({ accountId })) && current())
-        await dispatch.devices.set({ from: previous, accountId })
-    },
-
     async fetchIfEmpty(accountId: string, state) {
-      const deviceModel = selectDeviceModelAttributes(state, accountId)
-      if (!deviceModel.initialized) {
-        // Every page it has loaded (none, the first): one let go of keeps its paging (accountScope unread).
-        await dispatch.devices.fetchList({ accountId, page: { from: 0, size: deviceModel.from + deviceModel.size } })
+      // Never read, or let go of since (models/lists): every page it had, read again.
+      if (needsRead(state, 'devices', accountId)) {
+        await dispatch.devices.fetchList({ accountId, whole: true })
         await dispatch.applicationTypes.fetch(accountId)
       }
     },
@@ -225,7 +227,35 @@ export default createModel<RootModel>()({
       }
     },
 
-    async fetchSingleFull(
+    async fetchSingleFull({
+      id,
+      hidden,
+      redirect,
+      thisDevice,
+      newDevice,
+      isService,
+      accountId,
+      silent,
+    }: {
+      id: string // service or device id
+      hidden?: boolean
+      redirect?: string
+      thisDevice?: boolean
+      newDevice?: boolean
+      isService?: boolean
+      accountId: string
+      silent?: boolean
+    }) {
+      if (!id) return
+      // The device as this sign-in reaches it, through whichever account: a detail read (models/lists), which any
+      // forgetting voids — the view showing it reads it again. A silent one is counted nowhere.
+      const read = (current: () => boolean) =>
+        dispatch.devices.readFull({ id, hidden, redirect, thisDevice, newDevice, isService, accountId, current })
+      if (silent) await read(readSince())
+      else await readList(dispatch, { list: 'detail', key: detailKey(accountId, id) }, read)
+    },
+
+    async readFull(
       {
         id,
         hidden,
@@ -234,36 +264,23 @@ export default createModel<RootModel>()({
         newDevice,
         isService,
         accountId,
-        silent,
+        current,
       }: {
-        id: string // service or device id
+        id: string
         hidden?: boolean
         redirect?: string
         thisDevice?: boolean
         newDevice?: boolean
         isService?: boolean
         accountId: string
-        silent?: boolean
+        current: () => boolean
       },
-      state
-    ) {
-      if (!id) return
-
+      state: State
+    ): Promise<true | undefined> {
       let result: IDevice | undefined
-
-      if (!silent) dispatch.devices.set({ fetching: true, accountId })
       const { serviceTimeSeries, deviceTimeSeries } = selectTimeSeries(state)
-
-      // The device as this sign-in reaches it, through whichever account: a read out as any account is forgotten is of
-      // a reach that may have ended (accountScope).
-      const current = readSince()
-      const ofAccount = readFor(accountId)
       const gqlResponse = await graphQLFetchFullDevice(id, accountId, serviceTimeSeries, deviceTimeSeries)
-      if (!current()) {
-        // Its account's list still as it was (that one not forgotten): no longer fetching.
-        if (!silent && ofAccount()) dispatch.devices.set({ fetching: false, accountId })
-        return
-      }
+      if (!current()) return undefined
       if (gqlResponse !== 'ERROR') {
         const gqlData = gqlResponse?.data?.data?.login || {}
         result = graphQLDeviceAdaptor({
@@ -294,7 +311,7 @@ export default createModel<RootModel>()({
         console.log('FETCHED FULL DEVICE', { id, device: result, accountId, matchesFilter })
         await dispatch.connections.updateConnectionState({ devices: [result], accountId })
         // Asked again where it is written: an account may have been forgotten while connections were updated.
-        if (!current()) return
+        if (!current()) return undefined
         await dispatch.accounts.setDevice({
           id: result.id,
           device: result,
@@ -323,7 +340,7 @@ export default createModel<RootModel>()({
         }
       }
 
-      if (!silent) dispatch.devices.set({ fetching: false, accountId })
+      return true
     },
 
     async fetchCount({ accountId, ...params }: Partial<IOrganizationRole> & { accountId: string }) {
@@ -382,17 +399,12 @@ export default createModel<RootModel>()({
 
     async expire(_: void, state) {
       const activeAccountId = selectActiveAccountId(state)
-      const rootState = structuredClone(state.devices)
-      const expired: string[] = []
-
-      for (const accountId in rootState) {
-        if (['default', 'connections', activeAccountId].includes(accountId)) continue
-        rootState[accountId].initialized = false
-        expired.push(accountId)
-      }
-
+      const expired = Object.keys(state.devices).filter(
+        accountId => !['default', 'connections', activeAccountId].includes(accountId)
+      )
       console.log('EXPIRE DEVICES CACHE', expired)
-      await dispatch.devices.rootSet(rootState)
+      // Read again where each is next looked at (models/lists), kept as they are meanwhile.
+      dispatch.lists.expire({ list: 'devices', keys: expired })
     },
 
     // Re-scopes against the plan's log limit here, so a caller doesn't reach

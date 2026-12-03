@@ -30,7 +30,7 @@ export const SearchField: React.FC = () => {
       sx={{ width: '100%', display: 'flex', alignItems: 'center', position: 'relative' }}
       onSubmit={e => {
         e.preventDefault()
-        devices.set({ searched: true, from: 0, accountId })
+        devices.set({ searched: true, accountId })
         devices.fetchList({ accountId })
       }}
     >
@@ -41,7 +41,7 @@ export const SearchField: React.FC = () => {
         sx={{ marginRight: `${spacing.sm}px` }}
         onKeyPress={e => {
           if (e.key === 'Enter' && query.trim().length < 2) {
-            devices.set({ query: '', searched: false, from: 0, accountId })
+            devices.set({ query: '', searched: false, accountId })
             devices.fetchList({ accountId })
           }
         }}
@@ -59,7 +59,7 @@ export const SearchField: React.FC = () => {
             <IconButton
               type="button"
               onClick={() => {
-                devices.set({ query: '', searched: false, from: 0, accountId })
+                devices.set({ query: '', searched: false, accountId })
                 devices.fetchList({ accountId })
               }}
               size="large"

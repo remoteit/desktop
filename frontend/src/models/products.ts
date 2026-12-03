@@ -23,7 +23,8 @@ import {
 import { registrationCodesToRetire } from '../helpers/productCredentials'
 import { selectActiveAccountId } from '../selectors/accounts'
 import { State } from '../store'
-import { accountReached, forgetsAccounts, readFor } from './accountScope'
+import { accountReached, forgetsAccounts } from './accountScope'
+import { listState, needsRead, readList } from './lists'
 
 export interface IProductService {
   id: string
@@ -104,15 +105,11 @@ export type IJoinKeyInput = {
 }
 
 export type ProductsState = {
-  initialized: boolean
-  fetching: boolean
   all: IDeviceProduct[]
   selected: string[]
 }
 
 export const defaultState: ProductsState = {
-  initialized: false,
-  fetching: false,
   all: [],
   selected: [],
 }
@@ -130,38 +127,52 @@ const defaultAccountState: ProductsAccountState = {
   default: { ...defaultState },
 }
 
-// Helper to get product model for a specific account
-export function getProductModel(state: State, accountId?: string): ProductsState {
-  const activeAccountId = selectActiveAccountId(state)
-  return state.products[accountId || activeAccountId] || state.products.default || defaultState
+/** An account's products as views see them: and their state as a list (models/lists) — the one source of whether they
+ *  are being read and were read. */
+export function getProductModel(
+  state: State,
+  accountId?: string
+): ProductsState & { fetching: boolean; initialized: boolean } {
+  const id = accountId || selectActiveAccountId(state)
+  const list = listState(state, 'products', id)
+  return {
+    ...(state.products[id] || state.products.default || defaultState),
+    fetching: list.loading,
+    initialized: list.loaded,
+  }
 }
 
 export default createModel<RootModel>()({
   state: { ...defaultAccountState },
   effects: dispatch => ({
     async fetch(accountId: string) {
-      dispatch.products.set({ fetching: true, accountId })
-      const current = readFor(accountId)
-      const response = await graphQLDeviceProducts({ accountId })
-      if (!current()) return
-      if (response !== 'ERROR') {
+      await readList(dispatch, { list: 'products', key: accountId }, async current => {
+        const response = await graphQLDeviceProducts({ accountId })
+        if (response === 'ERROR' || !current()) return undefined
         const products = response?.data?.data?.login?.account?.deviceProducts?.items || []
         console.log('LOADED PRODUCTS', products)
-        dispatch.products.set({ all: products, initialized: true, accountId })
-      }
-      dispatch.products.set({ fetching: false, accountId })
+        dispatch.products.set({ all: products, accountId })
+        return true
+      })
     },
 
     async fetchIfEmpty(accountId: string, state) {
-      if (!getProductModel(state, accountId).initialized) await dispatch.products.fetch(accountId)
+      if (needsRead(state, 'products', accountId)) await dispatch.products.fetch(accountId)
     },
 
     async fetchSingle({ id, accountId }: { id: string; accountId: string }) {
-      dispatch.products.set({ fetching: true, accountId })
-      const response = await graphQLDeviceProduct(id, accountId)
-      const product = response !== 'ERROR' ? response?.data?.data?.login?.account?.deviceProducts?.items?.[0] : undefined
-      if (product) dispatch.products.storeProduct({ accountId, product })
-      dispatch.products.set({ fetching: false, accountId })
+      const product = await readList(
+        dispatch,
+        { list: 'products', key: accountId },
+        async current => {
+          const response = await graphQLDeviceProduct(id, accountId)
+          const product =
+            response !== 'ERROR' ? response?.data?.data?.login?.account?.deviceProducts?.items?.[0] : undefined
+          if (product && current()) dispatch.products.storeProduct({ accountId, product })
+          return product ?? null
+        },
+        { part: true }
+      )
       return product || null
     },
 
@@ -390,7 +401,7 @@ export default createModel<RootModel>()({
     async set(params: Partial<ProductsState> & { accountId: string }, state) {
       const { accountId, ...values } = params
       if (!accountReached(state, accountId)) return
-      await dispatch.products.rootSet({ [accountId]: { ...getProductModel(state, accountId), ...values } })
+      await dispatch.products.rootSet({ [accountId]: { ...(state.products[accountId] || defaultState), ...values } })
     },
   }),
   reducers: {

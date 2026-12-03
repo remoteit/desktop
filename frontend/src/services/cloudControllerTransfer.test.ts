@@ -36,6 +36,7 @@ vi.mock('../i18n', () => ({ default: { t: (k: string) => k } }))
 
 import accounts from '../models/accounts'
 import devices from '../models/devices'
+import lists from '../models/lists'
 import cloudController from './cloudController'
 
 const stub = (state: object = {}, effects: string[] = []) => ({
@@ -51,6 +52,7 @@ function makeStore() {
     models: {
       accounts,
       devices,
+      lists,
       auth: stub({ user: { id: 'ME', email: 'me@x' } }),
       user: stub({ id: 'ME' }),
       ui: stub({ columns: [], deviceTimeSeries: undefined, serviceTimeSeries: undefined, silent: undefined }),
@@ -66,7 +68,6 @@ function makeStore() {
     dispatch.devices.set({
       all: ids.map(id => ({ id, accountId, services: [] })),
       total: ids.length,
-      initialized: true,
       accountId,
     })
   return { dispatch, listed }

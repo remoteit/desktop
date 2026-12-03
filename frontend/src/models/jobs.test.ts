@@ -24,14 +24,15 @@ describe('jobs', () => {
     })
   })
 
-  it("keeps the paging of the latest read: an earlier one, of the account left, answering later changes it not", async () => {
+  it('keeps the total of the latest read: an earlier one, of the account left, answering later changes it not', async () => {
     const answers: ((value: unknown) => void)[] = []
     graphQLJobs.mockImplementation(() => new Promise(resolve => answers.push(resolve)))
     const dispatch: any = {
-      jobs: { set: vi.fn(), setAccount: vi.fn(), appendJobs: vi.fn(), countRead: vi.fn(), parse: async () => [] },
+      jobs: { set: vi.fn(), setAccount: vi.fn(), appendJobs: vi.fn(), parse: async () => [] },
+      lists: { started: vi.fn(), ended: vi.fn() },
     }
     const fx = (jobs as any).effects(dispatch)
-    const state = { jobs: { size: 50 } }
+    const state = { jobs: { size: 50 }, lists: { entries: {}, details: {}, reading: {} } }
     const first = fx.fetch({ accountId: 'A' }, state)
     const second = fx.fetch({ accountId: 'B' }, state)
     await new Promise(resolve => setTimeout(resolve, 0))

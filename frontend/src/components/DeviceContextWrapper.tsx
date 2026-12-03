@@ -4,7 +4,8 @@ import { DeviceContext } from '../services/Context'
 import { selectNetwork } from '../models/networks'
 import { REGEX_FIRST_PATH, REGEX_SERVICE_ID } from '../constants'
 import { useLocation, useParams } from 'react-router-dom'
-import { useDispatch, useSelector } from 'react-redux'
+import { shallowEqual, useDispatch, useSelector } from 'react-redux'
+import { detailKey, listState } from '../models/lists'
 import { State, Dispatch } from '../store'
 import { selectSharedNetwork } from '../models/networks'
 import { selectConnection } from '../selectors/connections'
@@ -28,18 +29,23 @@ export const DeviceContextWrapper: React.FC<{ children: React.ReactNode }> = ({ 
   const thisId = useSelector((state: State) => state.backend.thisId)
   const { fetching, initialized } = useSelector(selectDeviceModelAttributes)
 
-  const waiting = fetching || !initialized
-
   const dispatch = useDispatch<Dispatch>()
 
   const activeAccountId = useSelector(selectActiveAccountId)
   const location = useLocation()
   const instance: IInstance | undefined = network || device
+  // Read in the account it is listed in, else the one in use: its detail read's state (models/lists) — out now, or let
+  // go of (voided by a forgetting or a let-in, under whichever account) and so read again here.
+  const accountId = device?.accountId || network?.accountId || activeAccountId
+  const detail = useSelector((state: State) => {
+    const id = deviceID || (network?.cloud ? network.id : serviceID)
+    return id ? listState(state, 'detail', detailKey(accountId, id)) : undefined
+  }, shallowEqual)
+
+  const waiting = fetching || !initialized || !!detail?.loading
 
   useEffect(() => {
-    if ((instance?.loaded && device?.loaded) || waiting) return
-    // Read in the account it is listed in, else the one in use.
-    const accountId = device?.accountId || activeAccountId
+    if ((instance?.loaded && device?.loaded && !detail?.stale) || waiting) return
 
     if (deviceID && !(remoteUI && thisId)) {
       console.log('LOADING DEVICE DATA', deviceID)
@@ -54,7 +60,7 @@ export const DeviceContextWrapper: React.FC<{ children: React.ReactNode }> = ({ 
         dispatch.devices.fetchSingleFull({ id: serviceID, hidden: true, redirect, isService: true, accountId })
       }
     }
-  }, [deviceID, serviceID, waiting, thisId, instance?.loaded, device?.loaded])
+  }, [deviceID, serviceID, waiting, thisId, instance?.loaded, device?.loaded, detail?.stale])
 
   return (
     <DeviceContext.Provider value={{ user, service, device, network, instance, connection, connections, waiting }}>

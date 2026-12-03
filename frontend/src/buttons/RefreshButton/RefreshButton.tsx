@@ -99,7 +99,7 @@ export const RefreshButton: React.FC<ButtonProps> = props => {
       if (device) {
         await dispatch.devices.fetchSingleFull({ id: device.id, accountId: device.accountId })
       } else {
-        await dispatch.devices.fetchPage({ from: 0, accountId })
+        await dispatch.devices.fetchList({ accountId })
       }
     })
 
@@ -156,8 +156,8 @@ export const RefreshButton: React.FC<ButtonProps> = props => {
 
   const refresh = async () => {
     if (fetching) {
+      // A read cancelled ends through the one loader (models/lists), which counts it over.
       await cloudSync.cancel()
-      await dispatch.devices.set({ fetching: false, accountId })
       return
     }
     await cloudSync.call(methods)

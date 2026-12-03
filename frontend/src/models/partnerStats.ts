@@ -1,6 +1,7 @@
 import { createModel } from '@rematch/core'
 import { RootModel } from '.'
-import { accountReached, forgetsAccounts, readFor } from './accountScope'
+import { accountReached, forgetsAccounts } from './accountScope'
+import { listState, needsRead, readList } from './lists'
 import { graphQLPartnerEntities } from '../services/graphQLRequest'
 import { selectActiveAccountId } from '../selectors/accounts'
 import { State } from '../store'
@@ -37,15 +38,11 @@ export interface IPartnerEntity {
 }
 
 export type PartnerStatsState = {
-  initialized: boolean
-  fetching: boolean
   all: IPartnerEntity[]
   flattened: IPartnerEntity[] // All partners including children
 }
 
 export const defaultState: PartnerStatsState = {
-  initialized: false,
-  fetching: false,
   all: [],
   flattened: [],
 }
@@ -58,10 +55,19 @@ const defaultAccountState: PartnerStatsAccountState = {
   default: { ...defaultState },
 }
 
-// Helper to get partner stats state for a specific account
-export function getPartnerStats(state: State, accountId?: string): PartnerStatsState {
-  const activeAccountId = selectActiveAccountId(state)
-  return state.partnerStats[accountId || activeAccountId] || state.partnerStats.default || defaultState
+/** An account's partner stats as views see them: and their state as a list (models/lists) — the one source of whether
+ *  they are being read and were read. */
+export function getPartnerStats(
+  state: State,
+  accountId?: string
+): PartnerStatsState & { fetching: boolean; initialized: boolean } {
+  const id = accountId || selectActiveAccountId(state)
+  const list = listState(state, 'partnerStats', id)
+  return {
+    ...(state.partnerStats[id] || state.partnerStats.default || defaultState),
+    fetching: list.loading,
+    initialized: list.loaded,
+  }
 }
 
 export function getHasPartner(state: State, accountId?: string): boolean {
@@ -132,27 +138,27 @@ export default createModel<RootModel>()({
   state: { ...defaultAccountState },
   effects: dispatch => ({
     async fetch(accountId: string) {
-      dispatch.partnerStats.set({ fetching: true, accountId })
-      const current = readFor(accountId)
-      const response = await graphQLPartnerEntities(accountId)
-      if (!current()) return
-      if (response !== 'ERROR') {
+      await readList(dispatch, { list: 'partnerStats', key: accountId }, async current => {
+        const response = await graphQLPartnerEntities(accountId)
+        if (response === 'ERROR' || !current()) return undefined
         const entities = response?.data?.data?.login?.account?.partnerEntities || []
         const flattened = flattenPartners(entities)
-        dispatch.partnerStats.set({ all: entities, flattened, initialized: true, accountId })
-      }
-      dispatch.partnerStats.set({ fetching: false, accountId })
+        dispatch.partnerStats.set({ all: entities, flattened, accountId })
+        return true
+      })
     },
 
     async fetchIfEmpty(accountId: string, state) {
-      if (!getPartnerStats(state, accountId).initialized) await dispatch.partnerStats.fetch(accountId)
+      if (needsRead(state, 'partnerStats', accountId)) await dispatch.partnerStats.fetch(accountId)
     },
 
     // An account's partner stats: to that account, while it is reached (accountScope).
     async set(params: Partial<PartnerStatsState> & { accountId: string }, state) {
       const { accountId, ...values } = params
       if (!accountReached(state, accountId)) return
-      await dispatch.partnerStats.rootSet({ [accountId]: { ...getPartnerStats(state, accountId), ...values } })
+      await dispatch.partnerStats.rootSet({
+        [accountId]: { ...(state.partnerStats[accountId] || defaultState), ...values },
+      })
     },
   }),
   reducers: {

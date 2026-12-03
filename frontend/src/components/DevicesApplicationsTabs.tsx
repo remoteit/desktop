@@ -2,7 +2,6 @@ import React from 'react'
 import isEqual from 'lodash.isequal'
 import { useTranslation } from 'react-i18next'
 import { Dispatch } from '../store'
-import { defaultState } from '../models/devices'
 import { useSelector, useDispatch } from 'react-redux'
 import { selectApplicationTypesGrouped } from '../selectors/applications'
 import { selectDeviceModelAttributes } from '../selectors/devices'
@@ -25,7 +24,7 @@ export const DevicesApplicationsTabs: React.FC = () => {
   let selection = allTypes.findIndex(type => isEqual(applicationTypes, type.ids))
 
   const update = async (updated?: number[]) => {
-    await dispatch.devices.set({ applicationTypes: updated, from: defaultState.from, accountId })
+    await dispatch.devices.set({ applicationTypes: updated, accountId })
     await dispatch.devices.fetchList({ accountId })
   }
 

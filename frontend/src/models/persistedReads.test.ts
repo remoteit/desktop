@@ -1,42 +1,36 @@
 import { describe, it, expect, vi } from 'vitest'
 
-/* Reads in flight (accountScope's `reading` counts) are this run's alone: a count stored as the app closed mid-read
-   would never be counted down, and its account would show as reading for good — jobs.loadMore refusing. The store
-   neither writes them nor restores them, for every persisted model that keeps one. */
+/* What is a run's alone (accountScope ACCOUNT_STATE perRun) — the lists' reads in flight and their detail reads
+   (models/lists) — is neither stored nor restored: a read stored as the app closed mid-read would never end, and its
+   list would show as loading for good. */
 
 vi.mock('../services/browser', () => ({ default: {}, getLocalStorage: vi.fn(), setLocalStorage: vi.fn() }))
 
 import { readsTransform } from '../store'
-import { models } from './index'
 import { PERSISTED_MODELS } from './persistedModels'
-import { PER_RUN_MODELS, countRead } from './accountScope'
+import { ACCOUNT_STATE, PER_RUN_MODELS } from './accountScope'
 
-const counted = PERSISTED_MODELS.filter(name => 'reading' in ((models as any)[name].state || {}))
-
-describe('reads in flight across a reload', () => {
-  it('every persisted model that counts reads says so (accountScope ACCOUNT_STATE perRun)', () => {
-    expect(counted.length).toBeGreaterThan(0)
-    for (const name of counted) expect(PER_RUN_MODELS).toContain(name)
+describe('a run’s own state across a reload', () => {
+  it('the lists keep their reads and detail reads to the run, and are stored otherwise', () => {
+    expect(PER_RUN_MODELS).toEqual(['lists'])
+    expect(PERSISTED_MODELS).toContain('lists')
+    expect(ACCOUNT_STATE.lists.perRun).toEqual(['reading', 'details'])
   })
 
-  it.each(counted)('%s: a count is neither stored nor restored, and the rest is kept', name => {
-    const slice = { ...(models as any)[name].state, reading: { A: 1, B: 2 }, marker: 'kept' }
-    const stored = (readsTransform as any).in(slice, name, {})
-    expect(stored.reading).toEqual({})
-    expect(stored.marker).toBe('kept')
-    // A build before this one stored the counts: they go as the state loads.
-    const restored = (readsTransform as any).out(slice, name, {})
-    expect(restored.reading).toEqual({})
-    expect(restored.marker).toBe('kept')
+  it('reads in flight and detail reads are neither stored nor restored, and the rest is kept', () => {
+    const slice = {
+      entries: { devices: { A: { loaded: true, stale: false, from: 50 } } },
+      details: { 'A/d': { loaded: true, stale: false, from: 0 } },
+      reading: { 'devices A': { gen: '0.0', reads: 1, more: 0 } },
+    }
+    for (const direction of ['in', 'out'] as const) {
+      const kept = (readsTransform as any)[direction](slice, 'lists', {})
+      expect(kept).toEqual({ entries: slice.entries, details: {}, reading: {} })
+    }
   })
 
-  it.each(counted)('%s: a slice an older build stored, with no count, loads with an empty one to count into', name => {
-    const { reading, ...older } = { ...(models as any)[name].state, marker: 'kept' }
-    const restored = (readsTransform as any).out(older, name, {})
-    expect(restored.reading).toEqual({})
-    expect(restored.marker).toBe('kept')
-    expect(() => countRead(restored, { accountId: 'A', step: 1 })).not.toThrow()
-    expect(restored.reading).toEqual({ A: 1 })
+  it('a slice an older build stored without them loads with empty ones', () => {
+    const restored = (readsTransform as any).out({ entries: {} }, 'lists', {})
+    expect(restored).toEqual({ entries: {}, details: {}, reading: {} })
   })
-
 })

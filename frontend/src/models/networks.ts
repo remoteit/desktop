@@ -19,7 +19,8 @@ import {
 } from '../services/graphQLMutation'
 import { AxiosResponse } from 'axios'
 import { RootModel } from '.'
-import { AccountReads, accountReached, countRead, forgetsAccounts, readFor, reading } from './accountScope'
+import { accountReached, forgetsAccounts } from './accountScope'
+import { detailKey, needsRead, readList } from './lists'
 import i18n from '../i18n'
 
 export const DEFAULT_ID = 'local'
@@ -90,14 +91,11 @@ export type addConnectionProps = {
 }
 
 type INetworksAccountState = {
-  /** Reads of each account's networks out now (accountScope). */
-  reading: AccountReads
   all: ILookup<INetwork[]>
   default: INetwork
 }
 
 const defaultAccountState: INetworksAccountState = {
-  reading: {},
   default: defaultCloudNetwork,
   all: {},
 }
@@ -110,9 +108,9 @@ export default createModel<RootModel>()({
     },
 
     async fetch({ accountId, fetchAll }: { accountId: string; fetchAll?: boolean }) {
-      await reading(dispatch.networks.countRead, accountId, async current => {
+      await readList(dispatch, { list: 'networks', key: accountId }, async current => {
         const response = await graphQLPreloadNetworks(accountId)
-        if (response === 'ERROR' || !current()) return
+        if (response === 'ERROR' || !current()) return undefined
 
         const networks = await dispatch.networks.parse({ response, accountId })
         await dispatch.networks.preloadNetworkDevices({
@@ -121,9 +119,10 @@ export default createModel<RootModel>()({
           accountId,
         })
         // Asked again where it is written: the account may have been forgotten while its devices were read.
-        if (!current()) return
+        if (!current()) return undefined
         await dispatch.networks.setNetworks({ networks, accountId })
         console.log('LOADED NETWORKS', networks)
+        return true
       })
     },
 
@@ -131,31 +130,31 @@ export default createModel<RootModel>()({
       await dispatch.networks.fetch({ accountId, fetchAll: true })
     },
 
+    /** One network, read on its own: a detail read (models/lists), read again by the view showing it once voided. */
     async fetchSingle({ network, redirect }: { network: INetwork; redirect?: string }) {
       if (!network || !network.cloud) return
 
       const { accountId } = network
-      await dispatch.devices.set({ fetching: true, accountId })
-      const current = readFor(accountId)
-      const gqlResponse = await graphQLFetchNetworkSingle(network.id)
-      if (!current()) return
+      await readList(dispatch, { list: 'detail', key: detailKey(accountId, network.id) }, async current => {
+        const gqlResponse = await graphQLFetchNetworkSingle(network.id)
+        if (!current()) return undefined
 
-      if (gqlResponse === 'ERROR') {
-        dispatch.devices.set({ fetching: false, accountId })
-        if (redirect) dispatch.ui.set({ redirect })
-        return
-      }
+        if (gqlResponse === 'ERROR') {
+          if (redirect) dispatch.ui.set({ redirect })
+          return undefined
+        }
 
-      const gqlNetworks = [gqlResponse?.data?.data?.login?.network]
-      await dispatch.networks.preloadNetworkDevices({ gqlNetworks, accountId, fetchAll: true })
-      if (!current()) return
-      await dispatch.networks.setNetwork({ ...network, loaded: true })
-
-      dispatch.devices.set({ fetching: false, accountId })
+        const gqlNetworks = [gqlResponse?.data?.data?.login?.network]
+        await dispatch.networks.preloadNetworkDevices({ gqlNetworks, accountId, fetchAll: true })
+        if (!current()) return undefined
+        await dispatch.networks.setNetwork({ ...network, loaded: true })
+        return true
+      })
     },
 
     async fetchIfEmpty(accountId: string, state) {
-      if (!state.networks.all[accountId]) await dispatch.networks.fetch({ accountId })
+      // Never read, or let go of since (models/lists): read again, what it holds shown meanwhile.
+      if (needsRead(state, 'networks', accountId)) await dispatch.networks.fetch({ accountId })
     },
 
     async preloadNetworkDevices(props: { gqlNetworks?: any[]; accountId: string; fetchAll?: boolean }, state) {
@@ -338,7 +337,6 @@ export default createModel<RootModel>()({
   }),
   reducers: {
     ...forgetsAccounts('networks'),
-    countRead,
     putAccount(state: INetworksAccountState, { accountId, networks }: { accountId: string; networks: INetwork[] }) {
       state.all = { ...state.all, [accountId]: [...networks] }
       return state
