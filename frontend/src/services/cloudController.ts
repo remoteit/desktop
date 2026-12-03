@@ -9,24 +9,13 @@ import { getAccountIds, accountFromDevice } from '../models/accounts'
 import { getWebSocketURL, getTestHeader } from '../helpers/apiHelper'
 import { DEVICE_TYPE } from '@common/applications'
 import { getToken } from './remoteit'
-import { oidcAccessToken, oidcSignIns, oidcSubscribe } from './oidc'
-import {
-  getSignIns,
-  requestSignIn,
-  RequestFor,
-  selectAccountRoutes,
-  selectPersonIds,
-  selectPersonSub,
-  selectRowOf,
-  rowGone,
-} from '../selectors/signIns'
+import { oidcAccessToken } from './oidc'
 import { resourceForEventsURL } from '../constants'
 import { version } from '../helpers/versionHelper'
 import { store } from '../store'
 import { notify } from './Notifications'
 import { productFullEventFields } from './productMaxDevices'
-import { deviceRows, selectById } from '../selectors/devices'
-import { RowKey, rowAccount, rowKey, rowSub } from '../helpers/rowKey'
+import { selectById } from '../selectors/devices'
 import { combinedName } from '@common/nameHelper'
 import {
   setConnection,
@@ -38,6 +27,11 @@ import { selectActiveAccountId } from '../selectors/accounts'
 import { graphQLGetErrors } from './graphQL'
 import { agent } from './browser'
 import { emit } from './Controller'
+import { CONNECTIONS_ACCOUNT } from '../models/accountScope'
+import type { IDeviceState } from '../models/devices'
+import { deviceRows } from '../models/deviceCache'
+import { cached, writtenNow } from '../models/itemCache'
+import { listState } from '../models/lists'
 
 const stateTimes = new CloudTimes()
 const connectTimes = new CloudTimes()
@@ -46,59 +40,34 @@ const connectTimes = new CloudTimes()
 // audience (resourceForEventsURL says when); otherwise it presents the graphql token — on the
 // unified front that is the right audience, not a stand-in, and on the legacy shared-domain URL the
 // authorizer's dual-accept window admits it until that contract retires.
-// `sub`: the sign-in whose token it is; absent, the page's own person.
-export async function wsAuthorization(sub?: string): Promise<string> {
+export async function wsAuthorization(): Promise<string> {
   const resource = resourceForEventsURL(getWebSocketURL() || '')
-  if (!resource) return await getToken(sub)
-  const token = await oidcAccessToken(resource, sub)
+  if (!resource) return await getToken()
+  const token = await oidcAccessToken(resource)
   return token ? 'Bearer ' + token : ''
 }
 
-/** wsAuthorization for a socket about one thing (a job's output): as the sign-in that serves the account it is in. */
-export const wsAuthorizationFor = (requestFor: RequestFor): Promise<string> =>
-  wsAuthorization(requestSignIn(store.getState(), requestFor))
-
-/* Every row's list that holds a device (helpers/rowKey), each with its own copy: a device shared with two people
-   signed in here is in both their lists, and one of an organization two of them reach is in its row under each; an
-   event about it comes once (it is passed over on the other's socket), so what it says of the device goes into every
-   copy. The rows' lists alone: not those kept beside them by other names. */
-function copiesOf(state: any, deviceId?: string): [row: RowKey, device: IDevice][] {
+/* Every account's list that holds a device, each with its own copy: a device the user owns and shares with an
+   organization they are in is in both lists. An event about it comes once, so what it says of the device goes into
+   every copy — the one shown when the user switches accounts included. The accounts' lists alone: not those kept
+   beside them by other names. */
+export function copiesOf(state: any, deviceId?: string): [accountId: string, device: IDevice][] {
   if (!deviceId) return []
-  const held = deviceRows(state.devices || {}).flatMap(row => {
-    const device = state.devices[row]?.all?.find((d: IDevice) => d.id === deviceId)
-    return device ? [[row, device] as [RowKey, IDevice]] : []
-  })
-  if (!held.length) return held
   const accounts = getAccountIds(state)
-  return held.filter(([row]) => accounts.includes(rowAccount(row)))
+  return Object.entries<IDeviceState>(state.devices || {}).flatMap(([accountId, list]) => {
+    if (!accounts.includes(accountId)) return []
+    // Verified copies only: one a list left out since (unverified) no longer says the account reaches it.
+    const device = cached(list?.items, deviceId)
+    return device && !device.unverified ? [[accountId, device] as [string, IDevice]] : []
+  })
 }
 
-// A row as a model is told it: the account, and the sign-in whose row of it.
-const rowOf = (row: RowKey) => ({ accountId: rowAccount(row), sub: rowSub(row) })
-
-/* Every row of an account that a model keeps something for (`byRow`, its lookup) — one for each sign-in here that
-   has read it — and the row the account is looked at through, first, kept yet or not. An event is handled once here
-   though each sign-in's socket brings it (seenBefore), so what it adds is added to each of the account's rows, read as
-   that row's own sign-in: not to the row looked at alone. `quiet` on the rest: a sign-in that may not see what was
-   added says nothing of it. */
-function rowsOf(state: any, byRow: ILookup<unknown> | undefined, accountId: string) {
-  const looked = selectRowOf(state, accountId)
-  const rest = (Object.keys(byRow || {}) as RowKey[]).filter(
-    row => row !== looked && rowAccount(row) === accountId && !rowGone(state, row)
-  )
-  return [{ ...rowOf(looked) }, ...rest.map(row => ({ ...rowOf(row), quiet: true }))]
+/** The accounts whose lists hold a device (copiesOf); where none does, the one the event was found in. */
+function accountsOf(deviceId: string | undefined, fallback: string): string[] {
+  const held = copiesOf(store.getState(), deviceId).map(([accountId]) => accountId)
+  return held.length ? held : [fallback]
 }
 
-// How long an event delivered to one sign-in's socket is remembered, so its copy on another's is passed over.
-const SEEN_FOR_MS = 60_000
-
-/* ONE SOCKET PER SIGN-IN. The stream answers a subscribe with the events its token's person may see, so each sign-in
-   in use has a socket of its own, subscribed with its own token: the controller the app uses is the page's own
-   person's (`sub` ''), and it keeps one more of itself for every sign-in beside them (`others`), opened and closed as
-   they join and leave. Every socket's events go through the one pipeline into the same state, kept by account id; an
-   event two sign-ins both see (a device shared with both, an organization both belong to) is handled once — so what
-   is done with one never rests on whose copy came first: where it matters who "you" are (a share, a transfer, a
-   notice), it is everyone signed in here (authUserIds), not the one person whose socket brought it. */
 class CloudController {
   initialized: boolean = false
   socket?: ReconnectingWebSocket
@@ -106,16 +75,10 @@ class CloudController {
   pingInterval = 5 * 60 * 1000 + Math.floor(Math.random() * 60 * 1000) // 5 + random 60 seconds
   pongReceived: number = Date.now()
   timer?: NodeJS.Timeout
-  others = new Map<string, CloudController>()
-  unfollow?: () => void
-  seen = new Map<string, number>()
-
-  constructor(readonly sub: string = '', readonly main?: CloudController) {}
 
   // Idempotent: connect() is a no-op when the socket is up, so a second signedIn()
   // recovers a closed socket rather than returning early and leaving it dead.
   init() {
-    this.followSignIns()
     this.connect()
     if (this.initialized) return
     network.on('connect', this.reconnect)
@@ -123,43 +86,11 @@ class CloudController {
     this.initialized = true
   }
 
-  /** A socket for each sign-in beside the page's own person, as they are now and as they change. */
-  followSignIns = () => {
-    if (this.main) return
-    this.unfollow ??= oidcSubscribe(this.followSignIns)
-    const subs = oidcSignIns()
-      .filter(signIn => !signIn.primary)
-      .map(signIn => signIn.sub)
-    this.others.forEach((other, sub) => {
-      if (subs.includes(sub)) return
-      other.stop()
-      this.others.delete(sub)
-    })
-    subs.forEach(sub => {
-      if (this.others.has(sub)) return
-      const other = new CloudController(sub, this)
-      this.others.set(sub, other)
-      // Opened with the page's own socket: at once when that is up, else by its connect().
-      if (this.socket) other.open()
-    })
-  }
-
-  /** The person this socket's events are seen by: the sign-in's own account. */
-  viewerId(state = store.getState()): string {
-    return (this.sub && getSignIns(state)[this.sub]?.id) || state.auth.user?.id || ''
-  }
-
   log(...args) {
     console.log(`%cCLOUD SOCKET ${args[0]}`, 'color:cyan;font-weight:bold', ...args.slice(1))
   }
 
-  /** This socket, then each further sign-in's. */
   connect() {
-    this.open()
-    this.others.forEach(other => other.open())
-  }
-
-  open() {
     if (this.socket instanceof ReconnectingWebSocket) {
       this.log('ALREADY CONNECTED')
       return
@@ -197,8 +128,6 @@ class CloudController {
     }
     this.log('PING')
     this.socket?.send('ping')
-    // The refresh button's ping (the page's own socket) asks every sign-in's.
-    this.others.forEach(other => other.socket?.send('ping'))
   }
 
   reconnect = () => {
@@ -210,7 +139,6 @@ class CloudController {
   }
 
   close = () => {
-    this.others.forEach(other => other.close())
     this.log('CLOSE')
     this.socket?.removeEventListener('open', this.onOpen)
     this.socket?.removeEventListener('message', this.onMessage)
@@ -227,22 +155,12 @@ class CloudController {
    */
   reset = () => {
     this.log('RESET')
-    this.unfollow?.()
-    this.unfollow = undefined
-    this.others.forEach(other => other.stop())
-    this.others.clear()
-    this.seen.clear()
-    this.stop()
-    network.off('connect', this.reconnect)
-    network.off('disconnect', this.close)
-    this.initialized = false
-  }
-
-  /** This socket and its ping, ended. */
-  stop() {
     this.close()
     if (this.timer) clearInterval(this.timer)
     this.timer = undefined
+    network.off('connect', this.reconnect)
+    network.off('disconnect', this.close)
+    this.initialized = false
   }
 
   onClose = event => this.log('CLOSED', event)
@@ -271,7 +189,7 @@ class CloudController {
       // this flag continue to receive single-event frames.
       supportsBatch: true,
       headers: {
-        authorization: await wsAuthorization(this.sub || undefined),
+        authorization: await wsAuthorization(),
         'User-Agent': `remoteit/${version} ${agent()}`,
         ...getTestHeader(),
       },
@@ -435,40 +353,12 @@ ${await productFullEventFields()}
   // (`{data: {event: {...}}}` or `{errors: [...]}`); converting from the
   // raw WS string lives in `onMessage`.
   handleParsed = (payload: any) => {
-    const main = this.main ?? this
-    if (main.others.size && main.seenBefore(payload)) return
     let event = this.toCloudEvent(payload)
     if (!event) return
 
     this.log('EVENT', event)
     event = this.update(event)
     notify(event)
-  }
-
-  /** Whether this event has come already, on another sign-in's socket. Told by what happened, to what, when and by
-   *  whom: the same event is the same in each sign-in's copy, whatever else each may be shown of it. */
-  seenBefore(payload: any): boolean {
-    const event = payload?.data?.event
-    if (!event) return false
-    const key = JSON.stringify([
-      event.type,
-      event.state,
-      event.action,
-      event.timestamp,
-      event.session,
-      event.actor?.id,
-      (event.target || []).map(target => target?.id),
-      event.job?.id,
-      event.job?.status,
-      event.jobDevice?.id,
-      event.jobDevice?.status,
-      event.owner?.id,
-    ])
-    const now = Date.now()
-    this.seen.forEach((at, old) => now - at > SEEN_FOR_MS && this.seen.delete(old))
-    if (this.seen.has(key)) return true
-    this.seen.set(key, now)
-    return false
   }
 
   errors(data) {
@@ -500,9 +390,7 @@ ${await productFullEventFields()}
         actor: getManufacturerUser(event.manufacturer, reverseProxy) || event.actor,
         users: event.users,
         owner: event.owner,
-        // The person who saw it: the sign-in whose socket it came on. "You" in what follows is that person.
-        authUserId: this.viewerId(state),
-        authUserIds: selectPersonIds(state),
+        authUserId: state.auth.user?.id || '',
         platform: event.platform,
         sessionId: event.session,
         source: event.source,
@@ -524,8 +412,7 @@ ${await productFullEventFields()}
         },
         target: event.target.map(t => {
           const [service, device] = selectById(state, undefined, t.id)
-          // The record of whoever connected, where they are signed in here (helpers/connectionRecords).
-          const connection = findLocalConnection(state, t.id, event.session, selectPersonSub(state, event.actor?.id))
+          const connection = findLocalConnection(state, t.id, event.session)
           return {
             id: t.id,
             name: combinedName(t, t.device),
@@ -556,10 +443,10 @@ ${await productFullEventFields()}
         event.target.forEach(target => {
           if (stateTimes.outdated(event.timestamp, target.id)) return
 
-          // Every row's copy of the device (copiesOf); where no list holds it, the one the event found.
+          // Every account's copy of the device (copiesOf); where no list holds it, the one the event found.
           const held = copiesOf(store.getState(), target.device?.id)
-          const copies: [string, IDevice, RowKey?][] = held.length
-            ? held.map(([row, copy]) => [rowAccount(row), structuredClone(copy), row])
+          const copies: [string, IDevice][] = held.length
+            ? held.map(([accountId, copy]) => [accountId, structuredClone(copy)])
             : target.device
             ? [[target.accountId, target.device]]
             : []
@@ -580,50 +467,52 @@ ${await productFullEventFields()}
 
           // Update connection state
           // Only on change: on desktop this store copy can be older than the backend's and would overwrite it
-          // Every record of the service: each sign-in that connected to it has its own (helpers/connectionRecords), and
-          // the service being up or down is said of them all — the event is handled once, whoever's copy it found.
-          const online = onlineState === 'active'
-          const records = (store.getState().connections?.all || []).filter(connection => connection.id === target.id)
-          const stated = records.length ? records : target.connection ? [target.connection] : []
-          stated.forEach(connection => {
-            if (connection.online !== online) setConnection({ ...structuredClone(connection), online })
-          })
+          if (target.connection && target.connection.online !== (onlineState === 'active')) {
+            target.connection.online = onlineState === 'active'
+            setConnection(target.connection)
+          }
 
-          // if device exists
-          copies.forEach(([accountId, device, row]) => {
-            dispatch.accounts.setDevice({ id: device.id, device, accountId, row })
-            dispatch.devices.sortByState({ accountId, row })
+          // if device exists: its presence alone, kept over a read of the whole device out now, which still lands
+          // (models/itemCache cachePatch). One no account holds yet goes in as the event found it.
+          const at = writtenNow()
+          copies.forEach(([accountId, device]) => {
+            // As above: the device where it is the target, else its service that is.
+            const paths: ILookup<unknown> =
+              device.id === target.id
+                ? { state: onlineState, [onlineState === 'active' ? 'onlineSince' : 'offlineSince']: event.timestamp }
+                : target.service?.id
+                ? { [`services.${target.service.id}.state`]: onlineState }
+                : {}
+            if (held.length) dispatch.devices.patch({ accountId, id: device.id, paths, at })
+            else dispatch.accounts.setDevice({ id: device.id, device, accountId })
+            dispatch.devices.sortByState(accountId)
           })
 
           // A service not here yet, of a device that is: added since the device was read — or its add not yet in the
           // store, the device taking it up first. Read the device, whose service then has the state this event gave.
           if (!target.service && target.deviceId && target.id !== target.deviceId) {
-            const lists = copiesOf(store.getState(), target.deviceId).map(([row]) => rowOf(row))
             const [, loaded] = selectById(store.getState(), undefined, target.deviceId)
-            const rows: { accountId: string; sub?: string }[] = lists.length
-              ? lists
-              : loaded
-              ? [{ accountId: target.accountId }]
-              : []
-            rows.forEach(row =>
-              dispatch.devices.fetchSingleFull({ id: target.deviceId, hidden: true, silent: true, ...row })
+            const lists = copiesOf(store.getState(), target.deviceId).map(([accountId]) => accountId)
+            const accounts = lists.length ? lists : loaded ? [target.accountId] : []
+            accounts.forEach(accountId =>
+              dispatch.devices.fetchSingleFull({ id: target.deviceId, hidden: true, silent: true, accountId })
             )
           }
 
           // New unknown device discovered
           if (!target.device && target.id === target.deviceId && onlineState === 'active') {
             const state = store.getState()
+            const ownerId = target.owner?.id
 
             // Device created within one minute of the event
             if (
-              target.owner?.id === selectActiveAccountId(state) &&
+              ownerId &&
+              ownerId === selectActiveAccountId(state) &&
               event.timestamp - target.deviceCreated.getTime() < 1000 * 60
             ) {
               if (state.ui.registrationCommand) dispatch.ui.set({ redirect: `/devices/${target.deviceId}` })
               dispatch.ui.set({ successMessage: `${target.name} registered successfully!` })
-              rowsOf(state, state.devices, target.owner.id).forEach(row =>
-                dispatch.devices.fetchSingleFull({ id: target.deviceId, newDevice: true, ...row })
-              )
+              dispatch.devices.fetchSingleFull({ id: target.deviceId, newDevice: true, accountId: ownerId })
             }
           }
         })
@@ -651,13 +540,9 @@ ${await productFullEventFields()}
             setConnection(target.connection)
           }
 
-          // session state: in each row whose list holds the device (copiesOf) — the row's own account and sign-in, a
-          // device shared with two people here being in a row of each one's account — else the row the event's
-          // account is looked at through
+          // session state: in each account whose list holds the device (copiesOf), as sessions are read account by
+          // account — else the account the event was found in
           if (event.state === 'connected') {
-            const state = store.getState()
-            const holding = copiesOf(state, target.deviceId).map(([row]) => rowOf(row))
-            const rows = holding.length ? holding : [rowOf(selectRowOf(state, target.accountId ?? ''))]
             const session: ISession = {
               id: event.sessionId,
               manufacturer: event.manufacturerType,
@@ -676,8 +561,8 @@ ${await productFullEventFields()}
                 name: target.name,
               },
             }
-            rows.forEach(({ accountId, sub }) =>
-              dispatch.sessions.setSession({ ...session, sub, target: { ...session.target, accountId } })
+            accountsOf(target.deviceId, target.accountId).forEach(accountId =>
+              dispatch.sessions.setSession({ ...session, target: { ...session.target, accountId } })
             )
           } else {
             dispatch.sessions.removeSession(event.sessionId)
@@ -686,33 +571,30 @@ ${await productFullEventFields()}
         break
 
       case 'DEVICE_SHARE':
+        // don't handle actions you've done
+        if (event.authUserId === event.actor.id) break
+
         const state = store.getState()
         const accountIds = getAccountIds(state)
-        // don't handle actions you've done — but an account here that the sign-in who did it does not reach (another
-        // person signed in beside them) learns of it from this event alone
-        const actorSub = selectPersonSub(state, event.actor.id)
-        const routes = actorSub === undefined ? {} : selectAccountRoutes(state)
-        const doneFor = (id: string) =>
-          actorSub !== undefined && (routes[id]?.reach.some(who => who.sub === actorSub) ?? true)
-        const accountsTo = event.users.filter(u => accountIds.includes(u.id) && !doneFor(u.id)).map(u => u.id)
-        if (!accountsTo.length) break
-        const shared = event.target.filter(target => target.typeID === DEVICE_TYPE)
+        const accountsTo = event.users.map(u => u.id).filter(id => accountIds.includes(id))
+        const accountTo = accountsTo.length > 0
 
-        // device unshared from me or my org: out of their lists alone — whoever else here has it (its owner, another
-        // person it is shared with) keeps it, and its connections; gone from here only when no one does
-        if (event.action === 'remove') {
-          dispatch.devices.cleanupFor({ ids: shared.map(target => target.id), accountIds: accountsTo })
+        // device unshared from me or my org: out of those accounts' lists alone — whoever else here has it (its owner,
+        // another organization it is shared with) keeps it, and its connections; gone from here only when no one does
+        if (accountTo && event.action === 'remove') {
+          const ids = event.target.filter(target => target.typeID === DEVICE_TYPE).map(target => target.id)
+          if (ids.length) dispatch.devices.cleanupFor({ ids, accountIds: accountsTo })
         }
 
         // device shared or updated with me or my org
-        else if (['add', 'update'].includes(event.action)) {
-          shared.forEach(target =>
-            accountsTo.forEach(accountId =>
-              rowsOf(state, state.devices, accountId).forEach(row =>
-                dispatch.devices.fetchSingleFull({ id: target.deviceId, newDevice: event.action === 'add', ...row })
+        // — read into each of those accounts here, not whichever is being looked at
+        else if (accountTo && ['add', 'update'].includes(event.action)) {
+          event.target.forEach(target => {
+            if (target.typeID === DEVICE_TYPE)
+              accountsTo.forEach(accountId =>
+                dispatch.devices.fetchSingleFull({ id: target.deviceId, newDevice: event.action === 'add', accountId })
               )
-            )
-          )
+          })
         }
         break
 
@@ -721,63 +603,60 @@ ${await productFullEventFields()}
         if (!event.job) break
         console.log('JOB EVENT', event.job)
 
-        // Each row of the job's account that has read its jobs holds the job: every one is told.
-        const jobId = event.job.id
-        const jobRows = rowsOf(store.getState(), store.getState().jobs.all, event.job.owner.id).map(
-          ({ accountId, sub }) => ({ accountId, sub })
-        )
-
         if (!event.job.target) {
           const state = store.getState()
-          if (!state.jobs.fetching) jobRows.forEach(row => dispatch.jobs.fetchSingle({ ...row, jobId }))
+          if (!listState(state, 'jobs', event.job.owner.id).loading)
+            dispatch.jobs.fetchSingle({ accountId: event.job.owner.id, jobId: event.job.id })
           break
         }
 
         const jobDevice = event.job.jobDevice
         const jobDevices = event.job.target.jobDevices
 
-        const changed: IJob = {
-          ...event.job.target,
-          status: event.job.status,
-          jobDevices: jobDevice
-            ? jobDevices.map(jd => (jd.device.id === jobDevice.device.id ? { ...jd, status: jobDevice.status } : jd))
-            : jobDevices,
-        }
-        const succeeded = event.type === 'JOB' && event.job.status === 'SUCCESS'
-        jobRows.forEach(row => {
-          dispatch.jobs.setJobs({ accountId: row.accountId, row: rowKey(row.accountId, row.sub), jobs: [changed] })
-
-          // A run's event changes its job's counts, which only the job read again says (its runs are not all held).
-          if (jobDevice) dispatch.jobs.refreshSoon({ ...row, jobId })
-
-          if (succeeded) dispatch.jobs.fetchSingle({ ...row, jobId })
+        // As the event says, now: newer than every read of it sent before (models/itemCache).
+        dispatch.jobs.write({
+          at: writtenNow(),
+          list: 'add',
+          accountId: event.job.owner.id,
+          jobs: [
+            {
+              ...event.job.target,
+              status: event.job.status,
+              jobDevices: jobDevice
+                ? jobDevices.map(jd =>
+                    jd.device.id === jobDevice.device.id ? { ...jd, status: jobDevice.status } : jd
+                  )
+                : jobDevices,
+            },
+          ],
         })
+
+        // A run's event changes its job's counts, which only the job read again says (its runs are not all held).
+        if (jobDevice) dispatch.jobs.refreshSoon({ accountId: event.job.owner.id, jobId: event.job.id })
+
+        if (event.type === 'JOB' && event.job?.status === 'SUCCESS') {
+          dispatch.jobs.fetchSingle({ accountId: event.job.owner.id, jobId: event.job.id })
+        }
 
         break
 
       case 'DEVICE_REFRESH':
-        // Each device, in every row's list that holds it (copiesOf): read again for each, as the row's sign-in.
-        const refresh = new Map<string, { row: { accountId: string; sub?: string }; ids: string[] }>()
+        // Each device, in every account's list that holds it (copiesOf): read again for each.
+        const refresh: ILookup<string[]> = {}
         event.target.forEach(target => {
           // Check that it's the bulk service and that the device is loaded in the ui
           if (target.typeID !== DEVICE_TYPE || !target.device) return
-          const lists = copiesOf(store.getState(), target.deviceId).map(([row]) => rowOf(row))
-          ;(lists.length ? lists : [{ accountId: target.accountId, sub: undefined }]).forEach(row => {
-            const key = `${row.accountId} ${row.sub ?? '-'}`
-            if (!refresh.has(key)) refresh.set(key, { row, ids: [] })
-            refresh.get(key)!.ids.push(target.deviceId)
-          })
+          accountsOf(target.deviceId, target.accountId).forEach(accountId =>
+            (refresh[accountId] ??= []).push(target.deviceId)
+          )
         })
-        refresh.forEach(({ row, ids: refreshIds }) => {
+        Object.entries(refresh).forEach(([accountId, ids]) => {
           // avoid double loading device if on the device page
-          for (const id of [...refreshIds]) {
-            if (window.location.href.includes(id)) {
-              dispatch.devices.fetchSingleFull({ id, hidden: true, silent: true, ...row })
-              refreshIds.splice(refreshIds.indexOf(id), 1)
-            }
-          }
+          const onPage = ids.filter(id => window.location.href.includes(id))
+          onPage.forEach(id => dispatch.devices.fetchSingleFull({ id, hidden: true, silent: true, accountId }))
           // fetch the rest
-          if (refreshIds.length) dispatch.devices.fetchDevices({ ids: refreshIds, ...row })
+          const rest = ids.filter(id => !onPage.includes(id))
+          if (rest.length) dispatch.devices.fetchDevices({ ids: rest, accountId })
         })
         break
 
@@ -790,30 +669,37 @@ ${await productFullEventFields()}
         if (deleteIds.length) dispatch.devices.cleanup(deleteIds)
         break
 
-      case 'DEVICE_TRANSFER':
-        event.target.forEach(async target => {
-          const newOwnerId = target.owner?.id
-          // To any of the people signed in here: the old owner's copy may be the one handled, the new owner's passed over
-          const isReceiving = !!newOwnerId && event.authUserIds.includes(newOwnerId)
-
-          this.log('DEVICE TRANSFER EVENT', { isReceiving, newOwnerId, authUserIds: event.authUserIds }, event)
-
-          if (isReceiving) {
-            // Held here already — by the old owner signed in beside the new, or shared before: out of that list first
-            if (target.device) await dispatch.accounts.removeDevice(target.deviceId)
-            // NEW OWNER: Refresh device list to show transferred device
+      case 'DEVICE_TRANSFER': {
+        const receiving = event.target.filter(target => target.owner?.id === event.authUserId)
+        this.log('DEVICE TRANSFER EVENT', { receiving: receiving.length, authUserId: event.authUserId }, event)
+        // Those transferred to this person, held here already — shared with them before, or in the list of an
+        // organization that owned it: out of every other list, all at once with each list's count. In the new owner's
+        // list it stays as it is until read again — so a failed read loses nothing: one shown is read again in place,
+        // counted once; one held hidden (read for a network) is read in as a new device, shown and counted where it
+        // matches the list's filter, else left hidden. The copy kept for saved connections stays too: it is what they
+        // open by.
+        const transfer = async () => {
+          const owner = event.authUserId
+          const ids = receiving.map(target => target.deviceId).filter((id): id is string => !!id)
+          const shown = new Set(
+            deviceRows(store.getState().devices[owner], owner)
+              .filter(d => ids.includes(d.id) && !d.hidden)
+              .map(d => d.id)
+          )
+          if (ids.length) await dispatch.accounts.removeDevices({ ids, keep: [CONNECTIONS_ACCOUNT, owner] })
+          receiving.forEach(target => {
             dispatch.ui.set({ successMessage: `${target.name} was transferred to you!` })
-            rowsOf(store.getState(), store.getState().devices, newOwnerId).forEach(row =>
-              dispatch.devices.fetchSingleFull({ id: target.deviceId, newDevice: true, ...row })
-            )
-          } else {
-            // OLD OWNER or ORG MEMBER: Remove from local list
-            if (target.device) {
-              dispatch.devices.cleanup([target.deviceId])
-            }
-          }
+            const newDevice = !shown.has(target.deviceId)
+            dispatch.devices.fetchSingleFull({ id: target.deviceId, newDevice, accountId: owner })
+          })
+        }
+        void transfer()
+        // OLD OWNER or ORG MEMBER: Remove from local list
+        event.target.forEach(target => {
+          if (!receiving.includes(target) && target.device) dispatch.devices.cleanup([target.deviceId])
         })
         break
+      }
 
       case 'LICENSE_UPDATED':
         setTimeout(

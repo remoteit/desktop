@@ -16,12 +16,14 @@ import { windowOpen } from '../../services/browser'
 import { spacing } from '../../styling'
 import { getPartnerStats } from '../../models/partnerStats'
 import { Dispatch } from '../../store'
+import { selectActiveAccountId } from '../../selectors/accounts'
 
 export const PartnerStatsDetailPanel: React.FC = () => {
   const { t } = useTranslation()
   const { partnerId } = useParams<{ partnerId: string }>()
   const history = useHistory()
   const dispatch = useDispatch<Dispatch>()
+  const accountId = useSelector(selectActiveAccountId)
   const [exporting, setExporting] = useState(false)
   const [editingName, setEditingName] = useState(false)
   const [editedName, setEditedName] = useState('')
@@ -79,7 +81,7 @@ export const PartnerStatsDetailPanel: React.FC = () => {
     if (result !== 'ERROR' && result?.data?.data?.updatePartner) {
       setEditingName(false)
       setEditedName('')
-      dispatch.partnerStats.fetch()
+      dispatch.partnerStats.fetch(accountId)
     } else {
       alert(t('partnerStatsDetailPanel.updateNameFailed', 'Failed to update partner name.'))
     }

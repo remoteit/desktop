@@ -20,6 +20,7 @@ import { getHasPartner } from '../models/partnerStats'
 import { useThisDevice, useThisDevicePage } from '../hooks/useThisDevice'
 import { useDeviceSessions } from '../hooks/useDeviceSessions'
 import { useServiceShortcutsSupport } from '../hooks/useServiceShortcutsSupport'
+import { selectActiveAccountId } from '../selectors/accounts'
 
 const listSx = (theme: Theme) => ({
   position: 'static',
@@ -46,6 +47,7 @@ export const SidebarNav: React.FC = () => {
   const rootPaths = useSelector((state: State) => !browser.isElectron && state.ui.layout.hideSidebar)
   const mobile = useMobile()
   const dispatch = useDispatch<Dispatch>()
+  const accountId = useSelector(selectActiveAccountId)
   const pathname = path => (rootPaths ? path : defaultSelectedPage[path] || path)
   const { t } = useTranslation()
 
@@ -178,7 +180,7 @@ export const SidebarNav: React.FC = () => {
           to="/partner-stats"
           icon="chart-pie"
           dense
-          onClick={() => dispatch.partnerStats.fetchIfEmpty()}
+          onClick={() => dispatch.partnerStats.fetchIfEmpty(accountId)}
         />
       )}
       <ListItemLocation title={t('nav.logs', 'Logs')} to="/logs" icon="rectangle-history" dense exactMatch />

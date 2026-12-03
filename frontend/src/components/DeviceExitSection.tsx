@@ -1,4 +1,4 @@
-import React, { useState } from 'react'
+import React, { useCallback, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { TFunction } from 'i18next'
 import { Box, ListItem, ListItemIcon } from '@mui/material'
@@ -23,7 +23,7 @@ import { ListItemSetting } from './ListItemSetting'
 import { Notice } from './Notice'
 import { SelectSetting } from './SelectSetting'
 import { TransferUsageHintText, useTransferUsageHint } from './TransferUsage'
-import { useReadCallback, useReadEffect } from '../hooks/useReadAgain'
+import { useAccountLocked } from '../hooks/useAccountLocked'
 
 /* remote.it Protect and the exit it routes through (graphql-api docs/PROXY-GROUPS.md §13, §15), apart, as the device's
    own app ("remote.it Protect", "Route through") and its menu show them: a Protect switch, and a Route through picker
@@ -49,9 +49,14 @@ export const DeviceExitChoice: React.FC<{ device: IDevice }> = ({ device }) => {
   const manage = device.permissions.includes('MANAGE')
   const settings = useDeviceSettings(device.id)
   const protectSetting = settings.setting('protect')
+  const locked = useAccountLocked(device.accountId)
 
-  const load = useReadCallback(async () => {
+  // Only the last read asked for lands: one made while the account was locked may answer after it was let in.
+  const reads = useRef(0)
+  const load = useCallback(async () => {
+    const read = ++reads.current
     const answer = await graphQLDeviceExit(device.id)
+    if (read !== reads.current) return
     setInfo(answer && typeof answer === 'object' ? answer : null)
     if (!answer || typeof answer !== 'object') return
     const [forDevice, kept, keeps] = await Promise.all([
@@ -59,14 +64,15 @@ export const DeviceExitChoice: React.FC<{ device: IDevice }> = ({ device }) => {
       graphQLDeviceProtect(device.id),
       keepProtectServed(),
     ])
+    if (read !== reads.current) return
     setOffered(Array.isArray(forDevice) ? forDevice : [])
     setProtect(kept && typeof kept === 'object' ? kept : null)
     setKeepProtect(keeps)
   }, [device.id])
 
-  useReadEffect(() => {
+  useEffect(() => {
     load()
-  }, [load])
+  }, [load, locked])
 
   const state = info ? protectState(info, protect, offered, manage) : null
   const charged = manage && (state?.exit?.remoteit || !!offered.find(each => each.id === state?.route)?.remoteit)

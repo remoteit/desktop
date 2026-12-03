@@ -4,12 +4,14 @@ import { Dispatch } from '../store'
 import { Stack, List, ListSubheader, Paper } from '@mui/material'
 import { InlineTextFieldSetting } from './InlineTextFieldSetting'
 import { ResellerLogo } from './ResellerLogo'
-import { useDispatch } from 'react-redux'
+import { useDispatch, useSelector } from 'react-redux'
 import { lightColors, darkColors, radius } from '../styling'
+import { selectActiveAccountId } from '../selectors/accounts'
 
 export const ResellerSettings: React.FC<{ reseller?: IReseller | null }> = ({ reseller }) => {
   const { t } = useTranslation()
   const dispatch = useDispatch<Dispatch>()
+  const accountId = useSelector(selectActiveAccountId)
 
   if (!reseller) return null
 
@@ -21,7 +23,7 @@ export const ResellerSettings: React.FC<{ reseller?: IReseller | null }> = ({ re
         value={reseller.logoUrl}
         label={t('resellerSettings.logoUrl', 'Logo URL')}
         resetValue={reseller.logoUrl}
-        onSave={value => dispatch.organization.setReseller({ logoUrl: value.toString() })}
+        onSave={value => dispatch.organization.setReseller({ logoUrl: value.toString(), accountId })}
       />
       {reseller.logoUrl && (
         <Stack

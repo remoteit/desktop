@@ -29,7 +29,7 @@ import { SignRequest, Signed, StandingKey } from '../services/releaseSigner'
 type Props = {
   built: Built
   publisher: string
-  // The account whose publisher it is, where not the person's own: the release is published as its sign-in.
+  // The account whose publisher it is, where not the person's own: graphql authorizes the uploads by its publisher.
   account?: string
   keys: StandingKey[]
   onPublished: (result: { manifest: string; devices: number }) => void

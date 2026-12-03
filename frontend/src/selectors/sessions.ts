@@ -1,9 +1,9 @@
 import { createSelector } from 'reselect'
-import { optionalId } from './state'
-import { selectConnections, selectLookedAtSessions } from './connections'
+import { getSessions, optionalId } from './state'
+import { selectConnections } from './connections'
 
 export const selectSessionUsers = createSelector(
-  [selectConnections, selectLookedAtSessions, optionalId],
+  [selectConnections, getSessions, optionalId],
   (connections, sessions, id) => {
     let ids: string[] = []
     const activeSessionIds = connections.map(c => c.sessionId)

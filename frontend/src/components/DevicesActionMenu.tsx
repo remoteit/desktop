@@ -108,7 +108,7 @@ export const DevicesActionMenu: React.FC = () => {
         deviceIds={selected}
         onClose={() => setMoving(false)}
         onDone={() => {
-          dispatch.devices.fetchDevices({ ids: selected })
+          dispatch.devices.fetchDevices({ ids: selected, accountId })
         }}
       />
       <DisableConfirm

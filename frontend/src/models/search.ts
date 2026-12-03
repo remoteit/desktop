@@ -6,18 +6,24 @@ import { selectActiveAccountId } from '../selectors/accounts'
 import { selectDeviceModelAttributes } from '../selectors/devices'
 import { alphaSort } from '../helpers/utilHelper'
 import { RootModel } from '.'
+import { accountReached, forgetsAccounts, readFor } from './accountScope'
+import { readList } from './lists'
 
 type ISearchState = ILookup<any> & {
-  search: ISearch[]
-  fetching: boolean
+  /** Each account's results, for the latest search of it: shown only in the account searched (accountScope). */
+  results: ILookup<ISearch[]>
+  /** Searches of each account out now. */
   cloudSearch: boolean
 }
 
 const searchState: ISearchState = {
-  search: [],
-  fetching: false,
+  results: {},
   cloudSearch: true,
 }
+
+// The latest search of each account: an earlier one answering later is not shown over it.
+const latest: ILookup<number> = {}
+let searches = 0
 
 export default createModel<RootModel>()({
   state: { ...searchState },
@@ -35,9 +41,9 @@ export default createModel<RootModel>()({
       name = name.trim()
       const isServiceId = REGEX_SERVICE_ID.test(name)
 
-      dispatch.search.set({ fetching: true })
-
       const id = selectActiveAccountId(state)
+      const search = (latest[id] = ++searches)
+      const current = readFor(id)
       const size = 10
       const accountQuery = `
         account(id: $id) {
@@ -72,33 +78,42 @@ export default createModel<RootModel>()({
           }
         }`
 
-      const response = await graphQLBasicRequest(
-        ` query Search($id: String, $size: Int, $name: String, $serviceId: [String!]) {
-              login {
-                ${accountQuery}
-              }
-            }`,
-        {
-          id,
-          size,
-          name: isServiceId ? undefined : name,
-          serviceId: isServiceId ? [name] : undefined,
-        }
+      await readList(
+        dispatch,
+        { list: 'search', key: id },
+        async () => {
+          const response = await graphQLBasicRequest(
+            ` query Search($id: String, $size: Int, $name: String, $serviceId: [String!]) {
+                login {
+                  ${accountQuery}
+                }
+              }`,
+            {
+              id,
+              size,
+              name: isServiceId ? undefined : name,
+              serviceId: isServiceId ? [name] : undefined,
+            }
+          )
+          if (response === 'ERROR' || latest[id] !== search || !current()) return undefined
+          const results = await dispatch.search.parse({ response, id })
+          if (latest[id] !== search || !current()) return undefined
+          await dispatch.search.setAccount({ accountId: id, results })
+          return true
+        },
+        { replaces: true }
       )
-
-      if (response === 'ERROR') {
-        dispatch.search.set({ fetching: false })
-        return
-      }
-      const search = await dispatch.search.parse({ response, id })
-      await dispatch.search.set({ search })
-      dispatch.search.set({ fetching: false })
+    },
+    // An account's results: to that account, while it is reached (accountScope).
+    async setAccount({ accountId, results }: { accountId: string; results: ISearch[] }, state) {
+      if (!accountReached(state, accountId)) return
+      dispatch.search.set({ results: { ...state.search.results, [accountId]: results } })
     },
 
-    async parse({ response }: { response: any; id: string }): Promise<ISearch[]> {
+    async parse({ response, id }: { response: any; id: string }): Promise<ISearch[]> {
       const data = response?.data?.data?.login?.account
 
-      const accountId = data.id
+      const accountId = data.id || id
       const devices = data.devices.items
       const networks = data.networks
       const parsedDevices = devices.map(device =>
@@ -148,6 +163,7 @@ export default createModel<RootModel>()({
   }),
 
   reducers: {
+    ...forgetsAccounts('search'),
     reset(state: ISearchState) {
       state = { ...searchState }
       return state

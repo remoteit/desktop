@@ -1,13 +1,13 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { rowKey } from '../helpers/rowKey'
 
-const { request, state } = vi.hoisted(() => ({ request: vi.fn(), state: { ui: {} } as Record<string, any> }))
+const { request, storeState } = vi.hoisted(() => ({ request: vi.fn(), storeState: { ui: {} } as any }))
 vi.mock('../store', () => ({
-  store: { getState: () => state, dispatch: { ui: { set: vi.fn(), deprecated: vi.fn() } } },
+  store: {
+    getState: () => storeState,
+    dispatch: { ui: { set: vi.fn(), deprecated: vi.fn() }, accounts: { lock: vi.fn() } },
+  },
 }))
-vi.mock('./remoteit', () => ({
-  apiRequest: vi.fn((_method, _url, send, sub) => send({ authorization: `token-of:${sub ?? 'primary'}` })),
-}))
+vi.mock('./remoteit', () => ({ apiRequest: vi.fn((_method, _url, send) => send({ authorization: 'token' })) }))
 vi.mock('../helpers/apiHelper', () => ({ getApiURL: () => 'https://api.test/graphql' }))
 vi.mock('./Network', () => ({ default: { offline: vi.fn() } }))
 vi.mock('axios', () => ({ default: { request } }))
@@ -21,6 +21,8 @@ import {
   resetDeviceSessionInfo,
   subscribeDeviceSessionInfo,
 } from './deviceSessionInfo'
+import { EVERY_ACCOUNT, forgetAccounts } from '../models/accountScope'
+import { OAUTH_ISSUER } from '../constants'
 
 const settled = () =>
   new Promise<void>(resolve => {
@@ -32,8 +34,6 @@ const settled = () =>
 
 beforeEach(() => {
   resetDeviceSessionInfo()
-  Object.keys(state).forEach(key => delete state[key])
-  state.ui = {}
   request.mockReset()
   vi.spyOn(console, 'error').mockImplementation(() => {})
 })
@@ -368,39 +368,153 @@ describe('device session info', () => {
   })
 })
 
-// The ids are in the query's text, where nothing reads whose they are: each sign-in is asked about its own devices.
-describe('with several sign-ins in use', () => {
-  it('asks each sign-in about the devices it serves, in a query of its own', async () => {
-    Object.assign(state, {
-      auth: { user: { id: 'me' } },
-      user: { email: 'me@x.test' },
-      accounts: {
-        membership: [],
-        signIns: { 'sub-work': { sub: 'sub-work', id: 'work', email: 'work@x.test', membership: [] } },
-      },
-      devices: {
-        me: { all: [{ id: 'A', services: [] }] },
-        [rowKey('work', 'sub-work')]: { all: [{ id: 'B', services: [] }] },
+describe('an account forgotten (models/accountScope)', () => {
+  const answer = (id: string, subnetName: string) => ({
+    data: { data: { login: { device: [{ id, subnetName, services: [] }] } } },
+  })
+  const unseen = { data: { data: { login: { device: [] } } } }
+
+  it('takes what was read of every device, and reads those again for what is reached now', async () => {
+    request.mockResolvedValueOnce(answer('A', 'a.on.remote.it'))
+    requestDeviceSessionInfo('A')
+    await settled()
+    expect(deviceSessionInfo('A')?.subnetName).toBe('a.on.remote.it')
+
+    // A was only the forgotten account's: no longer seen.
+    request.mockResolvedValueOnce(unseen)
+    forgetAccounts(['ORG'])
+    expect(deviceSessionInfo('A')).toBeUndefined()
+    await settled()
+    expect(deviceSessionInfo('A')?.subnetName).toBeNull()
+    expect(request).toHaveBeenCalledTimes(2)
+  })
+
+  it('drops a read out as it was forgotten, and answers its waiters with the read made after', async () => {
+    let first: (value: unknown) => void = () => {}
+    request.mockReturnValueOnce(new Promise(resolve => (first = resolve)))
+    const waiting = readDeviceSessionName('A', 'S')
+    await vi.waitFor(() => expect(request).toHaveBeenCalledTimes(1))
+    request.mockResolvedValueOnce({
+      data: {
+        data: { login: { device: [{ id: 'A', subnetName: 'now', services: [{ id: 'S', subnetName: 's-now' }] }] } },
       },
     })
-    request.mockImplementation(async ({ data }: { data: { query: string } }) => ({
+    forgetAccounts(['ORG'])
+    first({
       data: {
         data: {
-          login: {
-            device: ['A', 'B'].filter(id => data.query.includes(`"${id}"`)).map(id => ({ id, subnetName: id })),
-          },
+          login: { device: [{ id: 'A', subnetName: 'before', services: [{ id: 'S', subnetName: 's-before' }] }] },
         },
       },
-      headers: {},
-    }))
+    })
+    expect(await waiting).toBe('s-now')
+    expect(deviceSessionInfo('A')?.subnetName).toBe('now')
+  })
+
+  it('with every account forgotten (signed out), nothing is kept and nothing read again', async () => {
+    request.mockResolvedValueOnce(answer('A', 'a.on.remote.it'))
     requestDeviceSessionInfo('A')
-    requestDeviceSessionInfo('B')
-    await vi.waitFor(() => expect(deviceSessionInfo('B')?.subnetName).toBe('B'))
-    expect(deviceSessionInfo('A')?.subnetName).toBe('A')
-    const asked = request.mock.calls.map(([sent]) => [sent.headers.authorization, sent.data.query.match(/\[.*?\]/)[0]])
-    expect(asked.sort()).toEqual([
-      ['token-of:primary', '["A"]'],
-      ['token-of:sub-work', '["B"]'],
-    ])
+    await settled()
+    forgetAccounts(EVERY_ACCOUNT)
+    await new Promise(resolve => setTimeout(resolve, 0))
+    expect(deviceSessionInfo('A')).toBeUndefined()
+    expect(request).toHaveBeenCalledTimes(1)
+  })
+
+  it('with every account forgotten, one asked for is not read, and one waited on is settled with none', async () => {
+    let out: (value: unknown) => void = () => {}
+    request.mockReturnValueOnce(new Promise(resolve => (out = resolve)))
+    const waiting = readDeviceSessionName('A', 'S')
+    await vi.waitFor(() => expect(request).toHaveBeenCalledTimes(1))
+    requestDeviceSessionInfo('QUEUED')
+    forgetAccounts(EVERY_ACCOUNT)
+    expect(await waiting).toBeUndefined()
+    out(answer('A', 'a'))
+    await new Promise(resolve => setTimeout(resolve, 10))
+    expect(request).toHaveBeenCalledTimes(1)
+    expect(deviceSessionInfo('A')).toBeUndefined()
+    expect(deviceSessionInfo('QUEUED')).toBeUndefined()
+  })
+})
+
+/* A device of an org whose sign-in rule this sign-in does not meet (services/accessNeeds): its read is refused. A
+   refusal is no answer — nothing is kept of it — and once the org is let in (accounts.letIn forgets it), the device is
+   read again, for whoever still shows it. */
+describe('a read refused for an org’s sign-in rule', () => {
+  const sso = {
+    message: 'Acme requires its sign-in',
+    path: ['login', 'device', 1],
+    extensions: { code: 'SSO_REQUIRED', accountId: 'ORG', url: `${OAUTH_ISSUER}/upgrade?sid=s1` },
+  }
+  const refused = {
+    data: { data: { login: { device: [{ id: 'OPEN', subnetName: 'open', services: [] }, null] } }, errors: [sso] },
+  }
+  const answer = { data: { data: { login: { device: [{ id: 'LOCKED', subnetName: 'locked', services: [] }] } } } }
+
+  it('keeps nothing of the device refused, the rest of its batch answered', async () => {
+    request.mockResolvedValueOnce(refused)
+    requestDeviceSessionInfo('OPEN')
+    requestDeviceSessionInfo('LOCKED')
+    await settled()
+    expect(deviceSessionInfo('OPEN')?.subnetName).toBe('open')
+    expect(deviceSessionInfo('LOCKED')).toBeUndefined()
+    expect(deviceSessionName('LOCKED', 'S')).toBeUndefined()
+  })
+
+  it('keeps nothing of a device left out of the answer as its org is locked, and reads it once let in', async () => {
+    // Saved as a connection too: the devices of saved connections are kept by no account.
+    storeState.devices = {
+      ORG: { all: [{ id: 'LOCKED' }] },
+      ME: { all: [{ id: 'OPEN' }] },
+      connections: { all: [{ id: 'LOCKED' }] },
+    }
+    storeState.accounts = { locks: { ORG: { code: 'SSO_REQUIRED', accountId: 'ORG' } } }
+    try {
+      request.mockResolvedValueOnce({
+        data: { data: { login: { device: [{ id: 'OPEN', subnetName: 'open', services: [] }] } } },
+      })
+      requestDeviceSessionInfo('OPEN')
+      requestDeviceSessionInfo('LOCKED')
+      await settled()
+      expect(deviceSessionInfo('LOCKED')).toBeUndefined()
+      storeState.accounts = { locks: {} }
+      request.mockResolvedValueOnce(answer)
+      forgetAccounts(['ORG'])
+      await settled()
+      expect(deviceSessionInfo('LOCKED')?.subnetName).toBe('locked')
+    } finally {
+      delete storeState.devices
+      delete storeState.accounts
+    }
+  })
+
+  it('keeps nothing of a device no account here lists, left out while an org is locked', async () => {
+    storeState.devices = { ME: { all: [{ id: 'OPEN' }] }, connections: { all: [{ id: 'SAVED' }] } }
+    storeState.accounts = { locks: { ORG: { code: 'SSO_REQUIRED', accountId: 'ORG' } } }
+    try {
+      request.mockResolvedValueOnce({
+        data: { data: { login: { device: [{ id: 'OPEN', subnetName: 'open', services: [] }] } } },
+      })
+      requestDeviceSessionInfo('OPEN')
+      requestDeviceSessionInfo('SAVED')
+      await settled()
+      expect(deviceSessionInfo('SAVED')).toBeUndefined()
+    } finally {
+      delete storeState.devices
+      delete storeState.accounts
+    }
+  })
+
+  it('reads the device again once the org is let in', async () => {
+    request.mockResolvedValueOnce(refused)
+    requestDeviceSessionInfo('OPEN')
+    requestDeviceSessionInfo('LOCKED')
+    await settled()
+    request.mockResolvedValueOnce(answer)
+    forgetAccounts(['ORG'])
+    await settled()
+    expect(request).toHaveBeenCalledTimes(2)
+    expect(request.mock.calls[1][0].data.query).toContain('"LOCKED"')
+    expect(deviceSessionInfo('LOCKED')?.subnetName).toBe('locked')
   })
 })

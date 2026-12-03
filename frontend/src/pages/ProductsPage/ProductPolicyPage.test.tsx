@@ -20,7 +20,8 @@ vi.mock('../../store', () => ({ dispatch: { products: { refreshCredentials } } }
 vi.mock('react-redux', () => ({ useSelector: (select: any) => select({}) }))
 vi.mock('react-router-dom', () => ({ useParams: () => ({ productId: 'P1' }) }))
 vi.mock('../../selectors/products', () => ({
-  getProductModel: () => ({ all: [{ id: 'P1', name: 'Pumps', registrationWarning: 'Use join keys' }] }),
+  selectProductById: (_: unknown, id: string) =>
+    id === 'P1' ? { id: 'P1', name: 'Pumps', registrationWarning: 'Use join keys' } : undefined,
 }))
 vi.mock('../../selectors/accounts', () => ({ selectActiveAccountId: () => 'A1' }))
 vi.mock('../../selectors/organizations', () => ({ selectPermissions: () => permissions.current }))

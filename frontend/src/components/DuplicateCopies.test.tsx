@@ -116,7 +116,7 @@ describe('DuplicateCopies', () => {
       'Each becomes a device of its own: enabled, starting from the setup of Pump'
     )
     await act(async () => button('Keep All').click())
-    expect(keepDuplicates).toHaveBeenCalledWith({ ids: ['Y1', 'Y2'] })
+    expect(keepDuplicates).toHaveBeenCalledWith({ ids: ['Y1', 'Y2'], accountId: 'A1' })
   })
 
   it("shows graphql's refusal", async () => {

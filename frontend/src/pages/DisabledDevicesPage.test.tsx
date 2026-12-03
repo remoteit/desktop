@@ -1,43 +1,37 @@
 import React, { act } from 'react'
-import { createRoot } from 'react-dom/client'
-import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { createRoot, Root } from 'react-dom/client'
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 
-// The list read again where it is — another sign-in comes to serve the account (hooks/useReadAgain) — keeps what the
-// person had ticked, where it is still listed; and one that cannot be read then shows none of what was read before.
-const { fetchDisabled, restore } = vi.hoisted(() => ({ fetchDisabled: vi.fn(), restore: vi.fn() }))
-vi.mock('react-redux', () => ({
-  useSelector: (select: any) => select({ ui: { destroying: false } }),
-  useDispatch: () => ({ devices: { restore } }),
+/* What the page read, ticked or is decommissioning is kept with the account it is of: switched to another account
+   (on mobile the route stays), none of it is shown or acted on there — not when that account's read fails, nor when
+   the one before answers late. */
+
+const h = vi.hoisted(() => ({
+  accountId: 'A',
+  restore: vi.fn(),
+  fetch: vi.fn(),
 }))
+
 vi.mock('../store', () => ({}))
-vi.mock('../selectors/accounts', () => ({ selectActiveAccountId: () => 'ACME' }))
+vi.mock('react-redux', () => ({
+  useDispatch: () => ({ devices: { restore: h.restore } }),
+  useSelector: (select: any) => (select.active ? h.accountId : select({ ui: { destroying: false } })),
+}))
+vi.mock('../selectors/accounts', () => ({ selectActiveAccountId: Object.assign(() => h.accountId, { active: true }) }))
 vi.mock('../services/deviceDisable', () => ({
   deviceDisableFields: async () => '',
-  disabledAdaptor: () => ({ disabled: true }),
-  graphQLFetchDisabledDevices: fetchDisabled,
+  disabledAdaptor: (d: any) => ({ disabled: true, disabledAt: undefined, disabledReason: d.reason }),
+  graphQLFetchDisabledDevices: (...a: any[]) => h.fetch(...a),
 }))
 vi.mock('../hooks/useDeviceDisable', () => ({
-  useDecommissionRule: () => () => false,
   useDeviceDisable: () => true,
   useDisabledDevicesAccess: () => true,
+  useDecommissionRule: () => () => true,
 }))
 vi.mock('../components/DisabledDeviceNotice', () => ({ disabledDescription: () => '' }))
-vi.mock('../components/DecommissionDialog', () => ({ DecommissionDialog: () => null }))
-vi.mock('../components/ListItemCheckbox', () => ({
-  ListItemCheckbox: ({ checked, onClick, label, children }: any) => (
-    <div>
-      <label data-row>
-        <input type="checkbox" checked={checked} onChange={event => onClick(event.target.checked)} />
-        {label}
-      </label>
-      {children}
-    </div>
-  ),
-}))
-vi.mock('../components/LoadingMessage', () => ({ LoadingMessage: () => <div data-loading /> }))
-vi.mock('../components/TargetPlatform', () => ({ TargetPlatform: () => null }))
-vi.mock('../buttons/IconButton', () => ({
-  IconButton: ({ title, onClick }: any) => <button data-action={title} onClick={onClick} />,
+vi.mock('../components/DecommissionDialog', () => ({
+  DecommissionDialog: ({ open, devices }: any) =>
+    open ? <div data-decommissioning={devices.map((d: any) => d.id).join(',')} /> : null,
 }))
 vi.mock('../components/Container', () => ({
   Container: ({ header, children }: any) => (
@@ -47,77 +41,164 @@ vi.mock('../components/Container', () => ({
     </div>
   ),
 }))
-vi.mock('../components/Gutters', () => ({ Gutters: ({ children }: any) => <>{children}</> }))
-vi.mock('../components/Notice', () => ({ Notice: ({ children }: any) => <div data-notice>{children}</div> }))
-vi.mock('../components/Title', () => ({ Title: ({ children }: any) => <>{children}</> }))
-vi.mock('../components/Body', () => ({ Body: ({ children }: any) => <div data-body>{children}</div> }))
+vi.mock('../components/TargetPlatform', () => ({ TargetPlatform: () => null }))
 vi.mock('../components/Icon', () => ({ Icon: () => null }))
+vi.mock('../buttons/IconButton', () => ({
+  IconButton: ({ title, onClick, disabled }: any) => <button data-icon={title} disabled={disabled} onClick={onClick} />,
+}))
+vi.mock('../components/ListItemCheckbox', () => ({
+  ListItemCheckbox: ({ label, checked, onClick, children }: any) => (
+    <div>
+      <input type="checkbox" data-row checked={checked} onChange={() => onClick(!checked)} />
+      {label}
+      {children}
+    </div>
+  ),
+}))
 vi.mock('react-i18next', () => ({
-  useTranslation: () => ({ t: (_key: string, text: any) => (typeof text === 'string' ? text : _key) }),
+  useTranslation: () => ({
+    t: (_key: string, a: any) =>
+      typeof a === 'string'
+        ? a
+        : (a.count === 1 ? a.defaultValue_one : a.defaultValue_other).replace('{{count}}', a.count),
+  }),
 }))
 
+import { ThemeProvider, createTheme } from '@mui/material/styles'
+import { jssTheme } from '../styling/theme'
 import { DisabledDevicesPage } from './DisabledDevicesPage'
-import { forgetAccountCaches } from '../services/accountCaches'
-;(globalThis as any).IS_REACT_ACT_ENVIRONMENT = true
 
-const listed = (...ids: string[]) => ({
+const theme = createTheme(jssTheme(false))
+;(globalThis as any).IS_REACT_ACT_ENVIRONMENT = true
+;(globalThis as any).ResizeObserver ??= class {
+  observe() {}
+  unobserve() {}
+  disconnect() {}
+}
+
+const page = (...ids: string[]) => ({
   data: { data: { login: { account: { devices: { total: ids.length, items: ids.map(id => ({ id, name: id })) } } } } },
 })
-const rows = (container: HTMLElement) =>
-  [...container.querySelectorAll<HTMLInputElement>('[data-row] input')].map(input => [
-    input.parentElement!.textContent,
-    input.checked,
-  ])
+const restoreButton = () =>
+  [...document.body.querySelectorAll('button')].find(b => b.textContent === 'Restore') as HTMLButtonElement | undefined
+const decommissionButton = () =>
+  [...document.body.querySelectorAll('button')].find(b => b.textContent === 'Decommission…') as
+    | HTMLButtonElement
+    | undefined
+const text = () => document.body.textContent || ''
 
-async function open() {
+let root: Root
+const render = async () => {
+  await act(async () =>
+    root.render(
+      <ThemeProvider theme={theme}>
+        <DisabledDevicesPage />
+      </ThemeProvider>
+    )
+  )
+}
+const tickAll = async () => {
+  for (const box of document.body.querySelectorAll<HTMLInputElement>('input[data-row]'))
+    await act(async () => box.click())
+}
+
+beforeEach(() => {
+  document.body.innerHTML = ''
   const container = document.createElement('div')
   document.body.appendChild(container)
-  await act(async () => createRoot(container).render(<DisabledDevicesPage />))
-  return container
-}
-const tick = (container: HTMLElement, name: string) =>
-  act(async () =>
-    [...container.querySelectorAll<HTMLInputElement>('[data-row] input')]
-      .find(input => input.parentElement!.textContent === name)!
-      .click()
-  )
+  root = createRoot(container)
+  h.accountId = 'A'
+  h.restore.mockReset().mockResolvedValue(false)
+  h.fetch.mockReset()
+})
+afterEach(async () => {
+  await act(async () => root.unmount())
+})
 
-beforeEach(() => fetchDisabled.mockReset())
+describe('DisabledDevicesPage across an account switch', () => {
+  it('another account whose read fails: nothing of the one before is shown, ticked or restored', async () => {
+    h.fetch.mockResolvedValueOnce(page('a1', 'a2'))
+    await render()
+    await tickAll()
+    expect(text()).toContain('2 selected')
+    expect(restoreButton()?.disabled).toBe(false)
 
-describe('the disabled devices, read again as another sign-in', () => {
-  it('keep what was ticked where it is still listed, and drop only what is not', async () => {
-    fetchDisabled.mockResolvedValueOnce(listed('pi', 'nas', 'cam'))
-    const container = await open()
-    await tick(container, 'pi')
-    await tick(container, 'cam')
-
-    // The sign-in now serving the account manages two of them.
-    fetchDisabled.mockResolvedValueOnce(listed('pi', 'nas'))
-    await act(async () => forgetAccountCaches(['ACME']))
-    expect(fetchDisabled).toHaveBeenCalledTimes(2)
-    expect(rows(container)).toEqual([
-      ['pi', true],
-      ['nas', false],
-    ])
+    h.fetch.mockResolvedValueOnce('ERROR')
+    h.accountId = 'B'
+    await render()
+    expect(h.fetch).toHaveBeenLastCalledWith('B', 0, '')
+    expect(text()).toContain('Disabled devices could not be read.')
+    expect(text()).not.toContain('selected')
+    expect(restoreButton()).toBeUndefined()
+    expect(decommissionButton()).toBeUndefined()
+    expect(h.restore).not.toHaveBeenCalled()
   })
 
-  it('show none of what was read before when they cannot be read', async () => {
-    fetchDisabled.mockResolvedValueOnce(listed('pi', 'nas'))
-    const container = await open()
-    await tick(container, 'pi')
-
-    fetchDisabled.mockResolvedValueOnce('ERROR')
-    await act(async () => forgetAccountCaches(['ACME']))
-    expect(rows(container)).toEqual([])
-    expect(container.querySelector('[data-notice]')!.textContent).toBe('Disabled devices could not be read.')
+  it('a late answer for the account switched from lands nowhere', async () => {
+    let answerA: (v: unknown) => void = () => {}
+    h.fetch.mockReturnValueOnce(new Promise(resolve => (answerA = resolve)))
+    await render()
+    h.fetch.mockResolvedValueOnce(page('b1'))
+    h.accountId = 'B'
+    await render()
+    await act(async () => answerA(page('a1', 'a2')))
+    expect(document.body.querySelectorAll('input[data-row]')).toHaveLength(1)
+    expect(text()).toContain('b1')
+    expect(text()).not.toContain('a1')
   })
 
-  // The rows are the page's own, in no stored list: a restore says whose they are.
-  it('restore a row as the account the list was read for', async () => {
-    fetchDisabled.mockResolvedValue(listed('pi'))
-    restore.mockReset().mockResolvedValue(false)
-    const container = await open()
-    await act(async () => container.querySelector<HTMLButtonElement>('[data-action="Restore"]')!.click())
-    expect(restore).toHaveBeenCalledWith({ ids: ['pi'], accountId: 'ACME' })
+  it("the selection is the account's own: switched back, nothing is still ticked; bulk Restore names only its devices", async () => {
+    h.fetch.mockResolvedValueOnce(page('a1'))
+    await render()
+    await tickAll()
+    h.fetch.mockResolvedValueOnce(page('b1', 'b2'))
+    h.accountId = 'B'
+    await render()
+    expect(text()).not.toContain('selected')
+    expect(restoreButton()?.disabled).toBe(true)
+    await tickAll()
+    await act(async () => restoreButton()!.click())
+    expect(h.restore).toHaveBeenCalledWith({ ids: ['b1', 'b2'], accountId: 'B' })
+  })
+
+  it("a restore ending after a switch reads nothing for the account before, and the shown one's read still lands", async () => {
+    h.fetch.mockResolvedValueOnce(page('a1'))
+    await render()
+    let restored: (v: boolean) => void = () => {}
+    h.restore.mockReturnValueOnce(new Promise(resolve => (restored = resolve)))
+    await act(async () => (document.body.querySelector('[data-icon="Restore"]') as HTMLButtonElement).click())
+    let answerB: (v: unknown) => void = () => {}
+    h.fetch.mockReturnValueOnce(new Promise(resolve => (answerB = resolve)))
+    h.accountId = 'B'
+    await render()
+    await act(async () => restored(true))
+    expect(h.fetch).toHaveBeenCalledTimes(2)
+    await act(async () => answerB(page('b1')))
+    expect(text()).toContain('b1')
+  })
+
+  it('a dialog opened under one account is not open under the next', async () => {
+    h.fetch.mockResolvedValueOnce(page('a1'))
+    await render()
+    await tickAll()
+    await act(async () => decommissionButton()!.click())
+    expect(document.body.querySelector('[data-decommissioning]')?.getAttribute('data-decommissioning')).toBe('a1')
+    h.fetch.mockResolvedValueOnce('ERROR')
+    h.accountId = 'B'
+    await render()
+    expect(document.body.querySelector('[data-decommissioning]')).toBeNull()
+  })
+
+  it('a later page that fails keeps the pages read of the same account', async () => {
+    h.fetch.mockResolvedValueOnce({
+      data: { data: { login: { account: { devices: { total: 3, items: [{ id: 'a1', name: 'a1' }] } } } } },
+    })
+    await render()
+    h.fetch.mockResolvedValueOnce('ERROR')
+    const more = [...document.body.querySelectorAll('button')].find(b => b.textContent === 'Load more')!
+    await act(async () => more.click())
+    expect(h.fetch).toHaveBeenLastCalledWith('A', 1, '')
+    expect(text()).toContain('Disabled devices could not be read.')
+    expect(text()).toContain('3 disabled devices')
   })
 })

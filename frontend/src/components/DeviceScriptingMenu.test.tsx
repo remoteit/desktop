@@ -13,15 +13,19 @@ vi.mock('./Icon', () => ({ Icon: () => null }))
 
 import '../store'
 import { DeviceScriptingMenu } from './DeviceScriptingMenu'
+import { heldRows } from '../test/cacheState'
 
 const device = (ownerId: string, hidden = false) =>
   ({ id: 'DEVICE', permissions: ['SCRIPTING'], owner: { id: ownerId }, hidden } as IDevice)
 
 const offered = (shown: IDevice, lists: Record<string, IDevice[]> = {}, activeId = 'ORG-B') => {
   redux.state = {
-    accounts: { activeId, membership: [] },
+    accounts: { activeId },
     auth: { user: { id: 'USER' } },
-    devices: { default: { all: [] }, ...Object.fromEntries(Object.entries(lists).map(([id, all]) => [id, { all }])) },
+    devices: {
+      default: heldRows([]),
+      ...Object.fromEntries(Object.entries(lists).map(([id, all]) => [id, heldRows(all)])),
+    },
   }
   return renderToStaticMarkup(<DeviceScriptingMenu device={shown} />).includes('SCRIPT')
 }

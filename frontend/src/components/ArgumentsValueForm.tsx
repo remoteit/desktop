@@ -3,11 +3,14 @@ import { useTranslation } from 'react-i18next'
 import { useSelector, useDispatch } from 'react-redux'
 import { TextField, MenuItem, Typography, Box, Stack } from '@mui/material'
 import { State, Dispatch } from '../store'
-import { selectActiveAccountId, selectRow } from '../selectors/accounts'
+import { selectActiveAccountId } from '../selectors/accounts'
 import { Quote } from './Quote'
 import { FileUpload } from './FileUpload'
 import { FileUploadProgress } from './FileUploadProgress'
 import { radius } from '../styling'
+import { getFiles } from '../selectors/state'
+
+const EMPTY_FILES: IFile[] = []
 
 type Props = {
   arguments: IFileArgument[]
@@ -30,7 +33,7 @@ export const ArgumentsValueForm: React.FC<Props> = ({ arguments: argDefs, values
   const { t } = useTranslation()
   // Get ALL files (both scripts and non-scripts) for FileSelect type
   const accountId = useSelector(selectActiveAccountId)
-  const files = useSelector((state: State) => state.files.all[selectRow(state, accountId)] || [])
+  const files = useSelector((state: State) => getFiles(state)[accountId] || EMPTY_FILES)
 
   // Sort arguments by order
   const sortedArgs = [...argDefs].sort((a, b) => a.order - b.order)
@@ -87,6 +90,7 @@ const ArgumentInput: React.FC<ArgumentInputProps> = ({ argument, value, onChange
   const { t } = useTranslation()
   const { name, desc, argumentType, options } = argument
   const dispatch = useDispatch<Dispatch>()
+  const accountId = useSelector(selectActiveAccountId)
   const [uploading, setUploading] = useState(false)
 
   switch (argumentType) {
@@ -187,13 +191,16 @@ const ArgumentInput: React.FC<ArgumentInputProps> = ({ argument, value, onChange
               if (!file) return
               setUploading(true)
               const fileId = await dispatch.files.upload({
-                name: file.name,
-                description: '',
-                executable: false,
-                deviceIds: [],
-                access: 'NONE',
-                fileId: '',
-                file,
+                form: {
+                  name: file.name,
+                  description: '',
+                  executable: false,
+                  deviceIds: [],
+                  access: 'NONE',
+                  fileId: '',
+                  file,
+                },
+                accountId,
               })
               setUploading(false)
               if (fileId) onChange(fileId)

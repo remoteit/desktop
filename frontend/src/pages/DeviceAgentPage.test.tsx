@@ -1,6 +1,11 @@
 import React, { act } from 'react'
 import { createRoot } from 'react-dom/client'
 import { describe, it, expect, vi, beforeEach } from 'vitest'
+// No store here: no account is locked (hooks/useAccountLocked).
+vi.mock('react-redux', async importOriginal => ({
+  ...(await importOriginal<typeof import('react-redux')>()),
+  useSelector: (select: any) => select({}),
+}))
 
 // The device agent page: a device whose package its admin holds or locks reads blocked, with the mechanism — not as
 // a failed upgrade.
@@ -99,7 +104,13 @@ describe('DeviceAgentPage', () => {
   })
 
   // A daemon with no package is updated by what carries it: connectd takes no release, and nothing here upgrades it.
-  const PACKAGELESS = { ...DAEMON, running: 'connectd-go 5.6.1.20261113000137', package: null, target: null, distribution: 'none' }
+  const PACKAGELESS = {
+    ...DAEMON,
+    running: 'connectd-go 5.6.1.20261113000137',
+    package: null,
+    target: null,
+    distribution: 'none',
+  }
 
   it("a browser's client updates with the portal: no target, no update, no Upgrades", async () => {
     context.device.targetPlatform = 1231
@@ -116,7 +127,9 @@ describe('DeviceAgentPage', () => {
   it("another packageless daemon — a phone's app — is updated by what carries it", async () => {
     daemon.mockResolvedValue(PACKAGELESS)
     const el = await render()
-    expect(el.querySelector('[data-setting="mobile"] [data-label]')!.textContent).toBe('Updated by the app that carries it')
+    expect(el.querySelector('[data-setting="mobile"] [data-label]')!.textContent).toBe(
+      'Updated by the app that carries it'
+    )
     expect(el.textContent).not.toContain('Upgrades')
   })
 
@@ -164,34 +177,55 @@ describe('DeviceAgentPage', () => {
 
   it('Home Assistant, a phone and updates turned off say who', async () => {
     daemon.mockResolvedValue({ ...DAEMON, updatedBy: 'home-assistant', howToUpdate: 'HOME_ASSISTANT', available: null })
-    expect((await render()).querySelector('[data-setting="house"] [data-label]')!.textContent).toBe('Updated by Home Assistant')
+    expect((await render()).querySelector('[data-setting="house"] [data-label]')!.textContent).toBe(
+      'Updated by Home Assistant'
+    )
     document.body.innerHTML = ''
-    daemon.mockResolvedValue({ ...DAEMON, package: { version: '1.1.0.9', format: 'ios' }, updatedBy: 'app-store', howToUpdate: 'APP_STORE' })
-    expect((await render()).querySelector('[data-setting="mobile"] [data-label]')!.textContent).toBe('Updated by the App Store')
+    daemon.mockResolvedValue({
+      ...DAEMON,
+      package: { version: '1.1.0.9', format: 'ios' },
+      updatedBy: 'app-store',
+      howToUpdate: 'APP_STORE',
+    })
+    expect((await render()).querySelector('[data-setting="mobile"] [data-label]')!.textContent).toBe(
+      'Updated by the App Store'
+    )
     document.body.innerHTML = ''
     daemon.mockResolvedValue({ ...DAEMON, updatedBy: 'policy', howToUpdate: 'POLICY' })
     const el = await render()
-    expect(el.querySelector('[data-setting="toggle-off"] [data-label]')!.textContent).toBe('Updates turned off on the device')
+    expect(el.querySelector('[data-setting="toggle-off"] [data-label]')!.textContent).toBe(
+      'Updates turned off on the device'
+    )
     // Its admin's setting is the one to change: Upgrades stays.
     expect(el.textContent).toContain('Upgrades')
   })
 
-  it('below its kind\'s minimum: a warning first, with why and how its own updater brings it up to date', async () => {
+  it("below its kind's minimum: a warning first, with why and how its own updater brings it up to date", async () => {
     daemon.mockResolvedValue({
       ...DAEMON,
       package: { version: '1.1.0.20261101000000', format: 'container' },
       updatedBy: 'image',
       howToUpdate: 'IMAGE',
-      supported: { supported: false, minimum: '1.1.0.20261108160000', kind: 'image', message: 'Its sign-in was retired.' },
+      supported: {
+        supported: false,
+        minimum: '1.1.0.20261108160000',
+        kind: 'image',
+        message: 'Its sign-in was retired.',
+      },
     })
     const el = await render()
     const notice = el.querySelector('[data-notice]')!
     expect(notice.textContent).toContain('Too old: remote.it needs 1.1.0.20261108160000 or newer here')
-    expect(notice.textContent).toContain('Its sign-in was retired. Pull the image again and recreate the container to update it')
+    expect(notice.textContent).toContain(
+      'Its sign-in was retired. Pull the image again and recreate the container to update it'
+    )
   })
 
   it('at or above it, or with no minimum: no warning', async () => {
-    daemon.mockResolvedValue({ ...DAEMON, supported: { supported: true, minimum: '2026-11-01', kind: '*', message: null } })
+    daemon.mockResolvedValue({
+      ...DAEMON,
+      supported: { supported: true, minimum: '2026-11-01', kind: '*', message: null },
+    })
     expect((await render()).querySelector('[data-notice]')).toBeNull()
     document.body.innerHTML = ''
     daemon.mockResolvedValue({ ...DAEMON, supported: null })

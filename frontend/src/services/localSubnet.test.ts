@@ -1,22 +1,12 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import { rowKey } from '../helpers/rowKey'
-
-// Work's own account, in its row: under the sign-in that read it.
-const WORK = rowKey('work', 'sub-work')
 
 // The DNS beacon's sign-in answer (graphql-api docs/PROXY-GROUPS.md §15, "The portal and an installed daemon"): whether
 // the daemon here would serve this person once they sign in on it, and the app's sign-in link — read only from an API
 // that has the fields, and only a link of the app's own shape.
-const { request, browser, state } = vi.hoisted(() => ({
+const { request, browser } = vi.hoisted(() => ({
   request: vi.fn(),
   browser: { isElectron: false },
-  state: {} as Record<string, any>, // who is signed in, where a test says
 }))
-vi.mock('../selectors/signIns', async importOriginal => {
-  const signIns = await importOriginal<typeof import('../selectors/signIns')>()
-  signIns.readStateWith(() => ({ ...state } as any))
-  return signIns
-})
 vi.mock('./graphQL', () => ({ graphQLBasicRequest: (...args: unknown[]) => request(...args) }))
 vi.mock('./browser', () => ({ default: browser }))
 
@@ -273,26 +263,19 @@ describe('whether an agent is here', () => {
     expect(made).toBe(2)
   })
 
-  it('is asked again when the sign-ins change, at that pace, and when a service is opened with an answer over a minute old', async () => {
+  it('is asked again when a service is opened with an answer over a minute old', async () => {
     const mod = await follow()
     await pass(2_000)
-    const { forgetAccountCaches } = await import('./accountCaches')
-    forgetAccountCaches(['a'])
-    await pass(2_000)
     expect(made).toBe(1)
-    await pass(60_000)
-    forgetAccountCaches(['a'])
-    await pass(2_000)
-    expect(made).toBe(2)
     await pass(61_000)
     // Behind the page: it has the answer there is, at once.
     const opened = mod.localSubnetName('S1', NAME)
     expect(await opened).toBeNull()
     await pass(2_000)
-    expect(made).toBe(3)
+    expect(made).toBe(2)
     await mod.localSubnetName('S2', NAME)
     await pass(2_000)
-    expect(made).toBe(3)
+    expect(made).toBe(2)
   })
 
   it('is asked again by a sign-in on this machine where none was known, every ten seconds at most; not where one is here', async () => {
@@ -565,135 +548,5 @@ describe('whether an agent is here', () => {
       expect(await none).toBeNull()
       expect(mod.localPresent()).toBe(true)
     })
-  })
-})
-
-/* graphql ties a probe to the person who made it. A service of an account another sign-in serves is asked of that
-   sign-in's own probe — made, waited for and read as them. */
-describe('with several sign-ins in use', () => {
-  const made: (string | undefined)[] = []
-  const read: [string, string | undefined][] = []
-  beforeEach(() => {
-    made.length = 0
-    read.length = 0
-    Object.assign(state, {
-      auth: { user: { id: 'me' } },
-      accounts: {
-        membership: [],
-        signIns: { 'sub-work': { sub: 'sub-work', id: 'work', email: 'work@x.test', membership: [] } },
-      },
-      devices: {
-        me: { all: [{ id: 'd-me', services: [{ id: 's-me' }] }] },
-        [WORK]: { all: [{ id: 'd-work', services: [{ id: 's-work' }] }] },
-      },
-    })
-    request.mockImplementation(
-      async (query: string, variables: any, _silent?: boolean, requestFor?: { sub: string }) => {
-        const data = (d: any) => ({ data: { data: d } })
-        const who = requestFor?.sub || 'primary'
-        if (query.includes('CreateSubnetProbe')) {
-          made.push(requestFor?.sub)
-          return data({ createSubnetProbe: { token: `token-of-${who}`, name: `${who}-probe.on.solo.remote.it` } })
-        }
-        // Only the person who made a probe can read it.
-        const own = variables.token === `token-of-${who}`
-        if (query.includes('SubnetProbeSeen')) return data({ subnetProbe: { seen: own } })
-        if (query.includes('query SubnetProbe(')) {
-          read.push([variables.id, requestFor?.sub])
-          return data({ subnetProbe: { seen: own, name: own ? `${variables.id}.on.solo.remote.it` : null } })
-        }
-        throw new Error(`unexpected ${query}`)
-      }
-    )
-  })
-
-  it('a service is asked of the probe of the sign-in that serves it, made and read as them', async () => {
-    const { localSubnetName } = await load()
-    expect(await localSubnetName('s-work', 'pi')).toEqual({ name: 's-work.on.solo.remote.it' })
-    expect(await localSubnetName('s-me', 'mac')).toEqual({ name: 's-me.on.solo.remote.it' })
-    expect(made).toEqual(['sub-work', undefined])
-    expect(read).toEqual([
-      ['s-work', 'sub-work'],
-      ['s-me', undefined],
-    ])
-    // One probe for each: the next service of the same sign-in makes no other.
-    await localSubnetName('d-work', 'pi-device')
-    expect(made).toHaveLength(2)
-    Object.keys(state).forEach(key => delete state[key])
-  })
-
-  it('with none here, no sign-in but the first to ask sends a probe: it is the machine’s answer', async () => {
-    vi.useFakeTimers()
-    const answering = request.getMockImplementation()!
-    request.mockImplementation(async (query: string, ...rest: any[]) =>
-      query.includes('SubnetProbeSeen')
-        ? { data: { data: { subnetProbe: { seen: false } } } }
-        : answering(query, ...rest)
-    )
-    const { localSubnetName, followLocalAgent } = await load()
-    const stop = followLocalAgent()
-    await vi.advanceTimersByTimeAsync(2_000)
-    expect(await localSubnetName('s-work', 'pi')).toBeNull()
-    expect(await localSubnetName('s-me', 'mac')).toBeNull()
-    expect(made).toEqual([undefined])
-    stop()
-    vi.useRealTimers()
-    Object.keys(state).forEach(key => delete state[key])
-  })
-
-  it('a sign-in’s probe given up as the page was hidden is no try of it', async () => {
-    vi.useFakeTimers()
-    let hidden = false
-    const spy = vi.spyOn(document, 'hidden', 'get').mockImplementation(() => hidden)
-    const { localSubnetName, followLocalAgent } = await load()
-    const stop = followLocalAgent()
-    await vi.advanceTimersByTimeAsync(1_000)
-    const asked = localSubnetName('s-work', 'pi')
-    await vi.advanceTimersByTimeAsync(50)
-    hidden = true
-    await vi.advanceTimersByTimeAsync(1_000)
-    expect(await asked).toBeUndefined()
-    hidden = false
-    const again = localSubnetName('s-work', 'pi')
-    await vi.advanceTimersByTimeAsync(1_000)
-    expect(await again).toEqual({ name: 's-work.on.solo.remote.it' })
-    stop()
-    spy.mockRestore()
-    vi.useRealTimers()
-    Object.keys(state).forEach(key => delete state[key])
-  })
-
-  it('each sign-in has one probe under way, and its own token when one comes back', async () => {
-    vi.useFakeTimers()
-    const { localSubnetName, followLocalAgent } = await load()
-    const stop = followLocalAgent()
-    const asked = [localSubnetName('s-work', 'pi'), localSubnetName('d-work', 'x'), localSubnetName('s-me', 'mac')]
-    await vi.advanceTimersByTimeAsync(1_000)
-    expect((await Promise.all(asked)).every(Boolean)).toBe(true)
-    expect(made).toEqual([undefined, 'sub-work'])
-    stop()
-    vi.useRealTimers()
-    Object.keys(state).forEach(key => delete state[key])
-  })
-
-  it('whoever shows an answer is told to ask again when another sign-in comes to serve an account, and asks as them', async () => {
-    const { localSubnetName, onLocalForgotten } = await load()
-    const { forgetAccountCaches } = await import('./accountCaches')
-    const told = vi.fn()
-    const off = onLocalForgotten(told)
-    await localSubnetName('s-work', 'pi')
-    expect(read).toEqual([['s-work', 'sub-work']])
-    told.mockClear() // told that an agent is here
-    // The service's account is the page's own person's to serve from now on: the same name, another's answer.
-    state.devices = { me: { all: [...state.devices.me.all, ...state.devices[WORK].all] } }
-    forgetAccountCaches(['work'])
-    expect(told).toHaveBeenCalledTimes(1)
-    await localSubnetName('s-work', 'pi')
-    expect(read).toEqual([
-      ['s-work', 'sub-work'],
-      ['s-work', undefined],
-    ])
-    off()
-    Object.keys(state).forEach(key => delete state[key])
   })
 })

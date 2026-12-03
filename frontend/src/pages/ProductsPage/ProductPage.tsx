@@ -1,6 +1,6 @@
-import React from 'react'
+import React, { useEffect } from 'react'
 import { useParams, useHistory } from 'react-router-dom'
-import { useSelector } from 'react-redux'
+import { shallowEqual, useSelector } from 'react-redux'
 import { useTranslation } from 'react-i18next'
 import { Typography, List, Stack, ListItemText } from '@mui/material'
 import { Container } from '../../components/Container'
@@ -15,29 +15,38 @@ import { ColorChip } from '../../components/ColorChip'
 import { ProductTagEditor } from '../../components/ProductTagEditor'
 import { ProductPolicyLink } from '../../components/ProductPolicyLink'
 import { dispatch } from '../../store'
-import { getProductModel } from '../../selectors/products'
+import { getProductModel, selectProductById } from '../../selectors/products'
+import { listState } from '../../models/lists'
+import { productKey } from '../../models/products'
+import { State } from '../../store'
 import { spacing } from '../../styling'
 import { Gutters } from '../../components/Gutters'
-import { useReadEffect } from '../../hooks/useReadAgain'
+import { selectActiveAccountId } from '../../selectors/accounts'
 
 export const ProductPage: React.FC = () => {
   const { t } = useTranslation()
+  const accountId = useSelector(selectActiveAccountId)
   const { productId } = useParams<{ productId: string }>()
   const history = useHistory()
-  const { all: products, fetching, initialized } = useSelector(getProductModel)
-  const product = products.find(p => p.id === productId)
+  const { fetching: listFetching, initialized } = useSelector(getProductModel)
+  const product = useSelector((state: State) => selectProductById(state, productId))
+  // Its own read (models/lists, a detail read): out, or voided while out — then read again.
+  const own = useSelector(
+    (state: State) => listState(state, 'products', productKey(accountId, productId)),
+    shallowEqual
+  )
 
-  useReadEffect(() => {
+  useEffect(() => {
     if (productId) {
-      dispatch.products.fetchSingle(productId)
+      dispatch.products.fetchSingle({ id: productId, accountId })
     }
-  }, [productId])
+  }, [productId, own.voids])
 
-  useReadEffect(() => {
-    dispatch.tags.fetchIfEmpty()
+  useEffect(() => {
+    dispatch.tags.fetchIfEmpty(accountId)
   }, [])
 
-  if (fetching && !initialized) {
+  if (!product && ((listFetching && !initialized) || own.loading)) {
     return (
       <Container gutterBottom>
         <LoadingMessage message={t('productPage.loadingProduct', 'Loading product...')} />
@@ -54,10 +63,7 @@ export const ProductPage: React.FC = () => {
             {t('productPage.productNotFound', 'Product not found')}
           </Typography>
           <Typography variant="body2" color="textSecondary" gutterBottom>
-            {t(
-              'productPage.productNotFoundHint',
-              "The product may have been deleted or you don't have access to it."
-            )}
+            {t('productPage.productNotFoundHint', "The product may have been deleted or you don't have access to it.")}
           </Typography>
         </Body>
       </Container>

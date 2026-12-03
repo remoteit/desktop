@@ -10,12 +10,14 @@ import { InlineTextFieldSetting } from './InlineTextFieldSetting'
 import { AccordionMenuItem } from './AccordionMenuItem'
 import { useLabel } from '../hooks/useLabel'
 import { radius } from '../styling'
+import { selectActiveAccountId } from '../selectors/accounts'
 
 export const OrganizationTheme: React.FC<{ color?: string }> = ({ color }) => {
   const { t } = useTranslation()
   const [open, setOpen] = useState<boolean>(!!color)
   // const organization = useSelector(selectOrganization)
   const dispatch = useDispatch<Dispatch>()
+  const accountId = useSelector(selectActiveAccountId)
   const getColor = useLabel()
   const labels = useSelector((state: State) => state.labels)
   const label = labels.find(l => l.color === color) || labels[0]
@@ -28,7 +30,7 @@ export const OrganizationTheme: React.FC<{ color?: string }> = ({ color }) => {
   }
 
   const onSave = (key: string, value: number | string) => {
-    dispatch.organization.setReseller({ [key]: value })
+    dispatch.organization.setReseller({ [key]: value, accountId })
     // dispatch.ui.set({ themeModified: Math.random() })
   }
 

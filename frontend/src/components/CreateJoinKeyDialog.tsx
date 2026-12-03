@@ -9,6 +9,8 @@ import { Icon } from './Icon'
 import { dispatch } from '../store'
 import { PRODUCT_JOIN_KEY_FILE, downloadJoinKey } from '../helpers/joinKeyFile'
 import { JoinKeyContainer } from './JoinKeyContainer'
+import { selectActiveAccountId } from '../selectors/accounts'
+import { useSelector } from 'react-redux'
 
 type Props = {
   product: Pick<IDeviceProduct, 'id' | 'name' | 'lifecycle'>
@@ -35,6 +37,7 @@ const wholeNumber = (value: string) => /^\d+$/.test(value.trim()) && Number(valu
 // one copy.
 export const CreateJoinKeyDialog: React.FC<Props> = ({ product, onCreate, onClose }) => {
   const { t } = useTranslation()
+  const accountId = useSelector(selectActiveAccountId)
   const [form, setForm] = useState<Form>(EMPTY)
   const [errors, setErrors] = useState<Partial<Record<keyof Form, string>>>({})
   const [reason, setReason] = useState<string>()
@@ -75,7 +78,7 @@ export const CreateJoinKeyDialog: React.FC<Props> = ({ product, onCreate, onClos
       joinRate: form.joinRate ? Number(form.joinRate) : undefined,
       maxJoins: form.maxJoins ? Number(form.maxJoins) : undefined,
     }
-    const result = await (onCreate ?? dispatch.products.createJoinKey)(input)
+    const result = await (onCreate ? onCreate(input) : dispatch.products.createJoinKey({ ...input, accountId }))
     setCreating(false)
     if (result.key) setCreated({ name, key: result.key })
     else if (result.reason) setReason(result.reason)

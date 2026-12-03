@@ -18,6 +18,7 @@ import { Title } from '../components/Title'
 import { Icon } from '../components/Icon'
 import { RoleSshAdmin } from '../components/RoleSshAdmin'
 import { useDeviceSessions } from '../hooks/useDeviceSessions'
+import { selectActiveAccountId } from '../selectors/accounts'
 
 const NAME_MAX_LENGTH = 64
 
@@ -25,6 +26,7 @@ export const OrganizationRolePage: React.FC = () => {
   const { t } = useTranslation()
   const { roleID } = useParams<{ roleID?: string }>()
   const dispatch = useDispatch<Dispatch>()
+  const accountId = useSelector(selectActiveAccountId)
   const disabled = useSelector((state: State) => state.organization.updating)
   const roles = useSelector((state: State) => selectOrganization(state).roles)
   const deviceSessions = useDeviceSessions()
@@ -67,7 +69,7 @@ export const OrganizationRolePage: React.FC = () => {
                   )}
                 </>
               }
-              onDelete={async () => await dispatch.organization.removeRole(form)}
+              onDelete={async () => await dispatch.organization.removeRole({ role: form, accountId })}
             />
           )}
         </Typography>
@@ -141,7 +143,7 @@ export const OrganizationRolePage: React.FC = () => {
               setSaving(true)
               if (form.tag && form.tag.values.length === 0) form.tag = undefined
               if (!form.tag && form.access === 'TAG') form.access = 'NONE'
-              await dispatch.organization.setRole(form)
+              await dispatch.organization.setRole({ role: form, accountId })
               setSaving(false)
               changeForm(form)
             }}

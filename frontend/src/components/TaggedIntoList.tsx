@@ -1,11 +1,11 @@
-import React, { useState } from 'react'
+import React, { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { List, ListItem, ListItemText, ListSubheader } from '@mui/material'
 import { UNSUPPORTED } from '../services/graphQLDaemon'
 import { TaggedInto, graphQLRemoveNetworkDeviceRule, graphQLTaggedInto } from '../services/graphQLDeviceNetworks'
 import { useDeviceSessions } from '../hooks/useDeviceSessions'
 import { IconButton } from '../buttons/IconButton'
-import { useReadEffect } from '../hooks/useReadAgain'
+import { useAccountLocked } from '../hooks/useAccountLocked'
 
 /* Where this account's tags reach: other accounts' networks taking its devices by its tags, each set by someone who
    administers both (presence-server docs/device-principals.md §2). Tagging a device here can put it on those networks,
@@ -17,16 +17,19 @@ export const TaggedIntoList: React.FC<{ accountId?: string }> = ({ accountId }) 
   const enabled = useDeviceSessions()
   const [rules, setRules] = useState<TaggedInto[]>()
   const [busy, setBusy] = useState(false)
+  const locked = useAccountLocked(accountId)
 
+  // Only the last read asked for lands: one made while the account was locked may answer after it was let in.
+  const reads = useRef(0)
   const load = async () => {
+    const read = ++reads.current
     const result = await graphQLTaggedInto(accountId || '')
-    // Not read: nothing shown, rather than what was read before (as another sign-in, or of something else).
-    setRules(result !== 'ERROR' && result !== UNSUPPORTED ? result : undefined)
+    if (read === reads.current && result !== 'ERROR' && result !== UNSUPPORTED) setRules(result)
   }
 
-  useReadEffect(() => {
+  useEffect(() => {
     if (enabled) load()
-  }, [enabled, accountId])
+  }, [enabled, accountId, locked])
 
   if (!enabled || !rules?.length) return null
 
@@ -34,7 +37,7 @@ export const TaggedIntoList: React.FC<{ accountId?: string }> = ({ accountId }) 
     if (!window.confirm(t('taggedInto.confirm', 'Take these devices off {{name}}?', { name: rule.network?.name })))
       return
     setBusy(true)
-    await graphQLRemoveNetworkDeviceRule(rule.id, accountId ? { account: accountId } : undefined)
+    await graphQLRemoveNetworkDeviceRule(rule.id)
     await load()
     setBusy(false)
   }

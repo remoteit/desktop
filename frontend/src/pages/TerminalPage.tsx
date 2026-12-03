@@ -7,7 +7,6 @@ import '@xterm/xterm/css/xterm.css'
 import { openSSH, resetBrowserClient, SSHSession } from '../services/browserClient'
 import { graphQLBasicRequest } from '../services/graphQL'
 import { browserSignIn } from '../services/browserSignIns'
-import { oidcSignIns } from '../services/oidc'
 import { TerminalTouchControls } from './TerminalTouchControls'
 
 /* A terminal on a device's SSH service through this browser's remote.it client — nothing to install
@@ -17,9 +16,8 @@ import { TerminalTouchControls } from './TerminalTouchControls'
    own questions are asked, and an unknown host key, in the terminal itself, as ssh does; none of them is kept, but an
    accepted host key, by the client. A session that fails, or does not open in RESET_OFFER_MS, offers to reset this
    browser's client — one whose device was removed cannot sign in again — and opens the terminal anew.
-   `as`: the portal's sign-in that reaches the service, where that is not the page's own person's
-   (helpers/terminalHelper). It is signed in on the client first (services/browserSignIns), and the login, host key
-   and certificate are asked as it. */
+   The page's own person is signed in on the client first (services/browserSignIns), so the session carries their
+   sign-in — joins, MFA and SSO apply to it as to a machine's. */
 const RESET_OFFER_MS = 20_000
 const TOUCH_QUERY = '(any-pointer: coarse)'
 
@@ -33,7 +31,6 @@ export const TerminalPage: React.FC = () => {
   const port = Number(params.get('port') || 22)
   const title = params.get('title') || name
   const serviceId = params.get('service') || ''
-  const as = params.get('as') || ''
   const [offerReset, setOfferReset] = useState(false)
   const [resetting, setResetting] = useState(false)
   const [terminal, setTerminal] = useState<Terminal>()
@@ -122,21 +119,17 @@ export const TerminalPage: React.FC = () => {
 
     ;(async () => {
       term.write(`\x1b[2m${name}:${port} — through remote.it, in this browser\x1b[0m\r\n`)
-      // Asked as the sign-in that reaches it, while it is one of this page's: signed in on the client first.
-      const sub = as && oidcSignIns().some(signIn => signIn.sub === as && !signIn.primary) ? as : undefined
-      const asked = sub ? { sub } : undefined
-      if (sub) {
-        const who = await graphQLBasicRequest('query TerminalSignIn { login { id email } }', {}, true, asked)
-        const login = who === 'ERROR' ? undefined : who?.data?.data?.login
-        const ready = login?.id ? await browserSignIn(sub, login.id).catch(() => false) : false
-        if (disposed) return
-        if (!ready)
-          term.write(
-            `\x1b[33m${
-              login?.email || 'That account'
-            } could not be signed in on this browser's remote.it client: the connection may be refused.\x1b[0m\r\n`
-          )
-      }
+      // The page's own person signed in on the client first: the session is theirs.
+      const who = await graphQLBasicRequest('query TerminalSignIn { login { id email } }', {}, true)
+      const login = who === 'ERROR' ? undefined : who?.data?.data?.login
+      const ready = login?.id ? await browserSignIn(login.id).catch(() => false) : false
+      if (disposed) return
+      if (!ready)
+        term.write(
+          `\x1b[33m${
+            login?.email || 'Your account'
+          } could not be signed in on this browser's remote.it client: the connection may be refused.\x1b[0m\r\n`
+        )
       // Their own account on the device, when they have one; otherwise asked, as ssh does.
       const own = serviceId
         ? await graphQLBasicRequest(
@@ -145,8 +138,7 @@ export const TerminalPage: React.FC = () => {
                 sshHostKey(serviceId: $serviceId)
               }`,
             { serviceId },
-            false,
-            asked
+            false
           )
         : 'ERROR'
       if (disposed) return
@@ -211,8 +203,7 @@ export const TerminalPage: React.FC = () => {
                   sshCertificate(serviceId: $serviceId, publicKey: $publicKey, login: $login)
                 }`,
               { serviceId, publicKey, login: user },
-              false,
-              asked
+              false
             )
             return result === 'ERROR' ? null : result?.data?.data?.sshCertificate ?? null
           },

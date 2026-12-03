@@ -1,41 +1,40 @@
 import i18n from '../i18n'
 import { State } from '../store'
-import { oidcSignIns } from '../services/oidc'
-import {
-  ISignIn,
-  getSignIns,
-  rowGone,
-  selectAccountRoutes,
-  selectActiveSub,
-  selectRowOf,
-  storedRows,
-  selectSignInSub,
-} from '../selectors/signIns'
 import { createModel } from '@rematch/core'
-import { deviceRows, getDeviceModelFn, getDevices } from '../selectors/devices'
-import { RowKey, rowAccount, rowKey, rowSub } from '../helpers/rowKey'
 import { selectActiveAccountId } from '../selectors/accounts'
 import { graphQLCreateOrganization, graphQLLeaveMembership } from '../services/graphQLMutation'
 import { graphQLBasicRequest, refusalOf } from '../services/graphQL'
 import { AxiosResponse } from 'axios'
-import { mergeDevice } from './devices'
-import { forgetAccountCaches, forgetRowCaches, rowChanged } from '../services/accountCaches'
+import { deviceNewer } from './deviceCache'
+import { writtenNow } from './itemCache'
+import type { AccessCode, AccessNeed } from '../services/accessNeeds'
 import { RootModel } from '.'
+import {
+  FORGET_ACCOUNTS,
+  LET_IN_ACCOUNTS,
+  accountReached,
+  forgetAccounts,
+  forgetsAccounts,
+  requestStarted,
+  startOf,
+} from './accountScope'
 
 export type IAccountsState = {
   membership: IMembership[]
   activeId?: string // user.id
-  // With activeId, the selected ROW: the sign-in ('' the page's own person) whose row of the account was picked.
-  activeSub?: string
-  // What is stored is kept by row (helpers/rowKey), to this version of it: less on state stored before (keepByRow).
-  byRow?: boolean | number
-  // The sign-ins in use beside the page's own person, by sub (selectors/signIns): each one's account and organizations.
-  signIns?: ILookup<ISignIn>
-  // The page's own person's sub, as last signed in: says whose the stored data is when another person's page boots.
-  primarySub?: string
   standaloneOrganizations?: boolean
   pendingOrganizationClosures?: PendingOrganizationClosure[]
+  /** Accounts this sign-in does not meet the sign-in rule of (services/accessNeeds), by id. */
+  locks?: ILookup<AccessNeed>
+  /** A locked account the person opened: asked about it (AccessUpgradeDialog). */
+  prompt?: string
+  /** How many times an account was let in (letIn): a read made before one is not one made since
+   *  (hooks/useAccountLocked useLetIn). */
+  letIn?: number
 }
+
+// graphql's `login { access { status } }`, as the code its refusals carry.
+const ACCESS_STATUS: ILookup<AccessCode> = { sso_required: 'SSO_REQUIRED', step_up_required: 'STEP_UP_REQUIRED' }
 
 export type PendingOrganizationClosure = { organizationId: string; name: string }
 
@@ -53,84 +52,32 @@ function membershipFrom(data): IMembership {
   }
 }
 
-/* What a change to the sign-ins or the memberships does to the rows: those `gone`, those `moved` — still rows, but
-   served by another sign-in than the one their stored data was read as — and those `added`. */
-function rowsAfter(state: State, change: Partial<IAccountsState>) {
-  const before = selectAccountRoutes(state)
-  const after = selectAccountRoutes({ ...state, accounts: { ...state.accounts, ...change } } as State)
-  const ids = Object.keys(before)
-  return {
-    gone: ids.filter(id => !after[id]),
-    moved: ids.filter(id => after[id] && after[id].sub !== before[id].sub),
-    added: Object.keys(after).filter(id => !before[id]),
-  }
-}
+// Membership reads made: only the latest one's answer is taken.
+let membershipReads = 0
 
-/* WHAT THE STORE KEEPS BY ROW (helpers/rowKey): each of these models keeps an account's data once for every sign-in
-   that has read it, and says how it loses accounts (`forget`), loses rows (`forgetRows`) and has its rows said again
-   (`rekey`). */
-const BY_ROW = [
-  'devices',
-  'products',
-  'partnerStats',
-  'networks',
-  'files',
-  'jobs',
-  'tags',
-  'organization',
-  'applicationTypes',
-] as const
-
-/* The rows kept under a sign-in that no longer reaches their account: it left, or left the organization — and the
-   rows of an account that is no row at all any more. */
-const goneRows = (state: State): RowKey[] => storedRows(state).filter(row => rowGone(state, row))
-
-/* State stored by row to this version. Before it, every account's data was under its plain id (1: the devices alone
-   by row; 2: everything by row, with the sign-in an organization was looked at through kept apart from the selected
-   row, by account id — `via`). */
-const KEPT_BY_ROW = 3
+// Where the locks stand (settleLocks): when the newest access read applied started, and each account's newest refusal
+// since.
+let accessAt = 0
+const refusedAt = new Map<string, number>()
+// When each account was last forgotten (left, unjoined, another role): a refusal from a request made before puts no lock
+// back.
+const forgottenAt = new Map<string, number>()
+// The access read each account was last read again for (let in, or recovered from a refusal it outdates).
+const recovered = new Map<string, number>()
 
 const accountsState: IAccountsState = {
   membership: [],
   activeId: undefined,
-  signIns: {},
-  byRow: KEPT_BY_ROW,
 }
-
-const SIGN_IN_QUERY = ` query SignIn {
-    login {
-      id
-      email
-      membership {
-        created
-        customRole {
-          id
-          name
-        }
-        license
-        organization {
-          name
-          account {
-            id
-            email
-            picture
-          }
-        }
-      }
-    }
-  }`
-
-// Each reading of the further sign-ins, counted: only the last one asked for writes what it found (fetchSignIns).
-let signInsRead = 0
 
 export default createModel<RootModel>()({
   state: { ...accountsState },
   effects: dispatch => ({
-    async fetch() {
+    /** The memberships read again. An account reached now with another role is read again too — but by a full sync
+     *  that read them (`syncing`: CloudSync.core), which reads everything after them anyway. */
+    async fetch({ syncing }: { syncing?: boolean } = {}) {
       void dispatch.accounts.fetchOrganizationClosures()
-      // Beside the primary's own, and done with it: what is read next by account (organization.fetch, in the cloud
-      // sync) then asks about every sign-in's rows as they are now.
-      const signIns = dispatch.accounts.fetchSignIns()
+      const read = ++membershipReads
       const result = await graphQLBasicRequest(
         ` query Accounts {
               login {
@@ -153,144 +100,145 @@ export default createModel<RootModel>()({
               }
             }`
       )
-      if (result !== 'ERROR') await dispatch.accounts.parse(result)
-      await signIns
+      // Only the latest read's memberships: an older one answering after would look like the change back.
+      if (result === 'ERROR' || read !== membershipReads) return
+      const changed: string[] = await dispatch.accounts.parse(result)
+      if (syncing || !changed.length) return
+      await Promise.all(changed.map(id => dispatch.accounts.reopen(id)))
+      // Every account's sessions are read at once: those of one forgotten for its role are read again however it is shown.
+      void dispatch.sessions.fetch()
     },
-    async parse(gqlResponse: AxiosResponse<any>, state) {
+    /** Answers the accounts reached now with another role: forgotten, to be read again. */
+    async parse(gqlResponse: AxiosResponse<any>, state): Promise<string[]> {
       const gqlData = gqlResponse.data?.data?.login
       console.log('MEMBERSHIPS', gqlData)
-      if (!gqlData) return
+      if (!gqlData) return []
       const membership = gqlData.membership || []
       const memberships: IMembership[] = membership.map(membershipFrom)
       // Only an organization the user has left is stale - their own id means they
       // deliberately selected their personal account, which selectDefaultAccountId reads.
       const activeId = state.accounts.activeId
       const userId = state.auth.user?.id || state.user.id
-      // A row another sign-in serves is that sign-in's to keep or drop (fetchSignIns).
-      const others = Object.values(getSignIns(state)).some(
-        signIn => signIn.id === activeId || signIn.membership.some(m => m.account.id === activeId)
-      )
-      const stale = !!activeId && activeId !== userId && !others && !memberships.some(m => m.account.id === activeId)
+      const stale = !!activeId && activeId !== userId && !memberships.some(m => m.account.id === activeId)
       if (stale) dispatch.ui.set({ selected: [], selectionAnchor: undefined })
-      // An organization the primary no longer belongs to, that another sign-in still reaches, is that sign-in's now.
-      const { moved } = rowsAfter(state, { membership: memberships })
+      // Accounts no longer reached (an organization left, a join ended): what was read of them goes, so a device only they
+      // reached is never shown from the cache without asking again. So does what was read of one reached now with
+      // another role — through another joined sign-in, or changed by an admin: it was read with the access it had, and
+      // is read again.
+      const left = state.accounts.membership
+        .map(m => m.account.id)
+        .filter(id => id !== userId && !memberships.some(m => m.account.id === id))
+      const changed = state.accounts.membership
+        .filter(before => memberships.some(m => m.account.id === before.account.id && m.roleId !== before.roleId))
+        .map(m => m.account.id)
       dispatch.accounts.set({ membership: memberships, ...(stale ? { activeId: undefined } : {}) })
-      if (moved.length) await dispatch.accounts.readAgain(moved)
+      if (left.length || changed.length) await dispatch.accounts.forget([...left, ...changed])
+      void dispatch.accounts.fetchAccess()
+      return changed
     },
-    /* Every further sign-in's own account and organizations, asked with that sign-in's token: its rows join the
-       switcher, and requests about them are made as it. A sign-in no longer in use loses its rows and what was
-       stored for them; one that could not be asked this time keeps what was known. */
-    async fetchSignIns(_: void, state) {
-      const read = ++signInsRead
-      const others = oidcSignIns().filter(signIn => !signIn.primary)
-      if (!others.length && !Object.keys(getSignIns(state)).length) return
-      const known = getSignIns(state)
-      const found = await Promise.all(
-        others.map(async ({ sub, email }): Promise<ISignIn | undefined> => {
-          const result = await graphQLBasicRequest(SIGN_IN_QUERY, {}, true, { sub })
-          const login = result === 'ERROR' ? undefined : result.data?.data?.login
-          if (!login?.id) return known[sub]
-          return {
-            sub,
-            id: login.id,
-            email: login.email || email || '',
-            membership: (login.membership || []).map(membershipFrom),
-          }
-        })
+    /** Every org's state for this sign-in (graphql `login { access }`): the locks, said again. Nothing from an API
+     *  without it. Answers whether it was read: a caller acting on what no lock says (pruning) acts only on one. */
+    async fetchAccess(): Promise<boolean> {
+      const result = await graphQLBasicRequest(
+        '{ login { access { organizationId status via as proofUntil url } } }',
+        {},
+        true
       )
-      // Asked again since (an account brought into use meanwhile): that reading has them all, and is the one kept —
-      // this one's answers, of fewer accounts, would take the new one's rows and what is stored for them away.
-      if (read !== signInsRead) return
-      // Asked of the sign-ins as they are now: one that left while the answers came is not put back.
-      const inUse = new Set(oidcSignIns().map(signIn => signIn.sub))
-      const signIns: ILookup<ISignIn> = {}
-      found.forEach(signIn => signIn && inUse.has(signIn.sub) && (signIns[signIn.sub] = signIn))
-      await dispatch.accounts.setSignIns(signIns)
+      if (result === 'ERROR') return false
+      const access = result.data?.data?.login?.access
+      if (!Array.isArray(access)) return false
+      // Loaded when used: the sign-in's module is no part of the store's.
+      const { oidcUpgradeURL } = await import('../services/oidc')
+      const locks: ILookup<AccessNeed> = {}
+      for (const each of access) {
+        const code = ACCESS_STATUS[each?.status]
+        const url = oidcUpgradeURL(each?.url)
+        if (code && url && typeof each.organizationId === 'string')
+          locks[each.organizationId] = { code, accountId: each.organizationId, account: each.as || undefined, url }
+      }
+      // Placed by the attempt that answered (a dropped read is sent again: post).
+      await dispatch.accounts.settleLocks({ locks, at: startOf(result), whole: true })
+      return true
     },
-    async setSignIns(signIns: ILookup<ISignIn>, state) {
-      const { gone, moved, added } = rowsAfter(state, { signIns })
-      await dispatch.accounts.set({ signIns })
-      // This browser's client signs in the same accounts (services/browserSignIns), and signs out one that left. Loaded
-      // when used: the client's channel is no part of the store's.
-      const primary = state.auth.user?.id || state.user.id
-      void import('../services/browserSignIns').then(({ syncBrowserSignIns }) =>
-        syncBrowserSignIns(Object.values(signIns), primary)
-      )
-      // A sign-in that left, or left an organization: its rows go, every other row stays as it was read.
-      dispatch.accounts.forgetRows(goneRows({ ...state, accounts: { ...state.accounts, signIns } } as State))
-      if (gone.length) {
-        if (state.accounts.activeId && gone.includes(state.accounts.activeId)) {
-          await dispatch.accounts.select(state.auth.user?.id || state.user.id)
+    /** Refusals that said an account needs more of this sign-in: locked, beside those known. `at`: when the refused
+     *  request started (accountScope startOf). */
+    async lock({ needs, at }: { needs: AccessNeed[]; at: number }) {
+      const locks: ILookup<AccessNeed> = {}
+      needs.forEach(need => (locks[need.accountId] = { ...locks[need.accountId], ...need }))
+      await dispatch.accounts.settleLocks({ locks, at, whole: false })
+    },
+    /** The one way the locks change: an answer placed by when its request started — the whole of them (`whole`:
+     *  fetchAccess), or some locked (a refusal). One older than what is known already changes nothing: an access read
+     *  out while a newer one cleared a lock never puts it back, nor clears one a newer refusal set; a refusal older than
+     *  the newest access read never locks again what it cleared. Each account no longer locked is let in. */
+    async settleLocks({ locks, at, whole }: { locks: ILookup<AccessNeed>; at: number; whole: boolean }, state) {
+      const known = state.accounts.locks || {}
+      if (at < accessAt) {
+        // A refusal older than the newest access read, for an account that read found open: no lock — but what was
+        // refused was read before the account was open, and is read again once (letIn), as for any account let in.
+        // Once an access read: one recovery for every refusal it outdates, none where that read let the account in.
+        const open = whole
+          ? []
+          : Object.keys(locks).filter(id => !known[id] && accountReached(state, id) && recovered.get(id) !== accessAt)
+        open.forEach(id => recovered.set(id, accessAt))
+        if (open.length) await dispatch.accounts.letIn(open)
+        return
+      }
+      let next: ILookup<AccessNeed>
+      if (whole) {
+        accessAt = at
+        next = { ...locks }
+        // A refusal newer than this read still stands; one older is what this read says now.
+        for (const [id, refused] of [...refusedAt]) {
+          if (refused <= at) refusedAt.delete(id)
+          else if (known[id]) next[id] = known[id]
         }
-        dispatch.accounts.forgetData(gone)
+      } else {
+        next = { ...known }
+        // Each account's newest refusal says what it needs: an older one answering after it changes nothing — nor one
+        // made before its account was left (forgotten): it puts no lock back.
+        for (const id of Object.keys(locks)) {
+          if (at < (refusedAt.get(id) || 0) || at < (forgottenAt.get(id) || 0)) continue
+          next[id] = { ...known[id], ...locks[id] }
+          refusedAt.set(id, at)
+        }
       }
-      // A row two sign-ins reach, whose serving one left or was put behind another: the other's from now on.
-      if (moved.length) await dispatch.accounts.readAgain(moved)
-      // The new rows' organizations (names, licenses, limits) are read as the sign-in that serves them: a sign-in's
-      // that joins, and one an account already here has joined since.
-      else if (added.length) void dispatch.organization.fetch()
+      const letIn = Object.keys(known).filter(id => !next[id])
+      if (whole) letIn.forEach(id => recovered.set(id, at))
+      dispatch.accounts.set({ locks: next })
+      if (letIn.length) await dispatch.accounts.letIn(letIn)
     },
-    /** Accounts whose sign-in changed out from under them — the one they were looked at through left, or left the
-     *  organization — and another reaches them still. Everything is kept by row, so nothing of the other sign-in's is
-     *  stale: the rows that are gone are dropped, and the selected account is looked at through the row it has now,
-     *  which is read if it never was. */
-    async readAgain(accountIds: string[], state) {
+    /** Accounts let in — however: an upgrade made here, in another tab, or by the menu app on the same session. What
+     *  was read of each while it was locked is no answer: it goes from every cache beside the store, and each read of it
+     *  still out lands nowhere (forgetAccounts: its generation changes, so what is shown of it reads again). The store
+     *  keeps no refusal — a refused read writes nothing — so its slices stay, settings and all, and are read again in
+     *  place: each account reopened (everything, where it is the one looked at; until then its details may never have
+     *  been read, and the switcher cannot open it), every account's sessions, and the devices of saved connections — of
+     *  which those it left out while locked come back; none is pruned for it, a lock elsewhere may still hide one. */
+    async letIn(accountIds: string[], state) {
+      forgetAccounts(accountIds)
+      // Every list of theirs needs reading again (models/lists), and none is loading: the one looked at is read again
+      // now by its reopen — another, should the person switch first, wherever it is next looked at.
+      dispatch({ type: LET_IN_ACCOUNTS, payload: accountIds })
       const active = selectActiveAccountId(state)
-      const runs =
-        accountIds.includes(active) && Object.keys(state.jobs?.all || {}).some(row => rowAccount(row) === active)
-      dispatch.accounts.forgetRows(goneRows(state))
-      void dispatch.organization.fetch()
-      if (!accountIds.includes(active)) return
-      // Its runs too where they had been read, which a change of row does not read (the runs page does, and it is
-      // not opened again by this).
-      await dispatch.accounts.select(active)
-      if (runs && !state.jobs.all[selectRowOf(state, active)]) dispatch.jobs.fetch({ accountId: active })
+      dispatch.accounts.countLetIn()
+      await Promise.all(accountIds.map(id => dispatch.accounts.reopen(id)))
+      // The one looked at was read again whole (reopen: sessions and connections with it).
+      if (accountIds.includes(active)) return
+      void dispatch.sessions.fetch()
+      void dispatch.connections.fetch({ prune: false })
     },
-    /** What is stored for accounts that are no longer rows: every row of them, out of every model. */
-    forgetData(accountIds: string[]) {
-      if (!accountIds.length) return
-      BY_ROW.forEach(model => dispatch[model].forget(accountIds))
-      forgetAccountCaches(accountIds)
+    /** An account opened: asked about where it is locked. */
+    async open(accountId: string, state) {
+      await dispatch.accounts.select(accountId)
+      if (state.accounts.locks?.[accountId]) dispatch.accounts.set({ prompt: accountId })
     },
-    /** Rows that are no more — a sign-in that left takes its rows with it — out of every model; every other row,
-     *  the same account's under another sign-in included, stays. */
-    forgetRows(rows: RowKey[]) {
-      if (!rows.length) return
-      BY_ROW.forEach(model => dispatch[model].forgetRows(rows))
-      forgetRowCaches(rows)
-    },
-    /** Every row said again, each by its new key, in every model: the page's person changed, and with it whose row a
-     *  plain key is (models/auth adoptAccountData). A row not said is dropped. */
-    rekey(rows: ILookup<RowKey>) {
-      BY_ROW.forEach(model => dispatch[model].rekey(rows))
-    },
-    /** A row of the switcher picked: the account selected AS the sign-in the row is under (`sub`, '' the page's own
-     *  person). Each sign-in's row of it is kept as read, so nothing is dropped: the row is read if it never was, and
-     *  what a page reads for itself is read again as it (select). A sign-in that does not reach the account picks
-     *  nothing: the account is selected as it is looked at. */
-    async selectAs({ accountId, sub }: { accountId: string; sub: string }, state) {
-      const reaches = selectAccountRoutes(state)[accountId]?.reach.some(who => who.sub === sub)
-      await dispatch.accounts.select(reaches ? { accountId, sub } : accountId)
-    },
-    /** State stored before it was kept by row had every account's data under its plain id — which is now the page's
-     *  own person's row of it. What was read as another sign-in (its own account, an organization it serves) is
-     *  dropped, once, the moment the stored state is read back (store.ts) — before anything asks of it — and read
-     *  again into that sign-in's row when the row is looked at. */
-    keepByRow(_: void, state) {
-      const kept = state.accounts.byRow === true ? 1 : state.accounts.byRow || 0
-      if (kept === KEPT_BY_ROW) return
-      // The sign-in each account was looked at through then (`via`, where another was picked for it): whose what is
-      // stored under a plain id was read as. Of it, the selected account's becomes the selected row; the rest is not
-      // kept — an account not selected is looked at through the page's own person's row where they belong to it.
-      const via: ILookup<string> = (state.accounts as { via?: ILookup<string> }).via || {}
-      const active = selectActiveAccountId(state)
-      const activeSub = state.accounts.activeSub ?? via[active]
-      if (kept < 2) {
-        const routes = selectAccountRoutes(state)
-        const readAs = (id: string) => via[id] ?? routes[id]?.reach[0]?.sub ?? ''
-        dispatch.accounts.forgetRows(storedRows(state).filter(row => !rowSub(row) && !!readAs(rowAccount(row))))
-      }
-      dispatch.accounts.set({ byRow: KEPT_BY_ROW, activeSub, ...({ via: undefined } as object) })
+    /** An account that is open now: read again — everything, where it is the one looked at. */
+    async reopen(accountId: string, state) {
+      if (state.accounts.prompt === accountId) dispatch.accounts.set({ prompt: undefined })
+      if (selectActiveAccountId(state) !== accountId) return void dispatch.organization.fetch()
+      const { default: cloudSync } = await import('../services/CloudSync')
+      await cloudSync.all({ prune: false })
     },
     async fetchOrganizationClosures() {
       const result = await graphQLBasicRequest('{ pendingOrganizationClosures { organizationId name } }', {}, true)
@@ -302,38 +250,28 @@ export default createModel<RootModel>()({
         pendingOrganizationClosures: pending,
       })
     },
-    /** An organization created and owned by `owner` (the sub of a sign-in in use, '' the page's own person): it
-     *  joins that sign-in's rows, and is looked at through them. */
     async createOrganization({
       name,
       submissionId,
-      owner = '',
     }: {
       name: string
       submissionId: string
-      owner?: string
     }): Promise<string | undefined> {
-      const result = await graphQLCreateOrganization(name, submissionId, owner)
+      const result = await graphQLCreateOrganization(name, submissionId)
       if (result === 'ERROR' || 'reason' in result) return refusalOf(result) ?? ''
       const data = result.data?.data?.createOrganization
       if (!data) return ''
       const member = membershipFrom(data)
-      if (owner) {
-        dispatch.accounts.addSignInMembership({ sub: owner, member })
-        await dispatch.organization.setActive({
-          id: member.account.id,
-          name: member.name,
-          row: rowKey(member.account.id, owner),
-        })
-      } else {
-        await dispatch.organization.setActive({ id: member.account.id, name: member.name })
-        dispatch.accounts.addMembership(member)
-      }
+      // A member first: an account's details are written only while it is reached (accountScope).
+      dispatch.accounts.addMembership(member)
+      await dispatch.organization.setActive({ id: member.account.id, name: member.name })
       void dispatch.organization.fetch()
     },
     async organizationClosed(id: string, state) {
       const active = selectActiveAccountId(state) === id
       dispatch.accounts.removeMembership(id)
+      // Gone from the memberships here, so no later read finds it left: what was read of it goes now.
+      await dispatch.accounts.forget([id])
       if (active) await dispatch.accounts.select(state.user.id)
       void dispatch.accounts.fetchOrganizationClosures()
       void dispatch.organization.fetch()
@@ -343,45 +281,25 @@ export default createModel<RootModel>()({
       The one way to switch accounts - every account scoped list has to be re-fetched
       or it keeps showing the previous account's data. Callers own their navigation.
     */
-    async select(row: string | { accountId: string; sub: string }, state) {
-      const accountId = typeof row === 'string' ? row : row.accountId
-      const before = selectActiveAccountId(state)
+    async select(accountId: string, state) {
       await dispatch.logs.reset()
-      // The row selected: the account, under the sign-in said; with none said, the row it is looked at through — the
-      // selected one where it is selected already, else the page's own person's where they belong to it, else the
-      // first sign-in's that does (selectors/signIns selectAccountRoutes).
-      const sub = typeof row === 'string' ? selectSignInSub(state, accountId) || '' : row.sub
-      // What was ticked is the row's left: another account's, or the same account's under another sign-in, whose list
-      // may not have those devices — a change made to the selection would be to devices no longer shown.
-      if (accountId !== before || sub !== selectActiveSub(state))
+      if (accountId !== selectActiveAccountId(state))
         await dispatch.ui.set({ selected: [], selectionAnchor: undefined })
-      // Its runs where the row left had them read and this one's never were: the runs page is not opened again by a
-      // change of row alone.
-      const runs = accountId === before && !!state.jobs?.all?.[selectRowOf(state, accountId)]
-      await dispatch.accounts.set({ activeId: accountId, activeSub: sub })
-      // Another row, looked at through another sign-in: what a page reads for itself by a device's or a service's id,
-      // which may be in both rows, is read again as this one (hooks/useReadAgain).
-      if (selectActiveSub(state) !== sub) rowChanged()
-      if (runs && !state.jobs.all[rowKey(accountId, sub)]) dispatch.jobs.fetch({ accountId, sub })
-      dispatch.networks.fetchIfEmpty()
-      dispatch.devices.fetchIfEmpty()
-      dispatch.files.fetchIfEmpty()
-      dispatch.tags.fetchIfEmpty()
-      dispatch.products.fetchIfEmpty()
-      dispatch.partnerStats.fetchIfEmpty()
+      await dispatch.accounts.set({ activeId: accountId })
+      dispatch.networks.fetchIfEmpty(accountId)
+      dispatch.devices.fetchIfEmpty(accountId)
+      dispatch.files.fetchIfEmpty(accountId)
+      dispatch.tags.fetchIfEmpty(accountId)
+      dispatch.products.fetchIfEmpty(accountId)
+      dispatch.partnerStats.fetchIfEmpty(accountId)
     },
-    /** The page's own person leaves an organization: asked as them outright, whichever sign-in serves its row — it is
-     *  their membership the pages that offer this list, and their membership that goes from here. */
     async leaveMembership(id: string, state) {
       const { membership } = state.accounts
-      const result = await graphQLLeaveMembership(id, '')
+      const result = await graphQLLeaveMembership(id)
       if (result !== 'ERROR') {
-        const remaining = membership.filter(m => m.account.id !== id)
-        dispatch.accounts.set({ membership: remaining })
-        // Theirs no longer: their row of it goes. Another sign-in's row of it, where one here belongs to it still,
-        // stays as read — and its organization is read for whoever looks at it next.
-        dispatch.accounts.forgetRows([rowKey(id)])
-        if (selectAccountRoutes(state)[id]?.reach.some(who => who.sub)) void dispatch.organization.fetch()
+        dispatch.accounts.set({ membership: membership.filter(m => m.account.id !== id) })
+        // Gone from the memberships here, so no later read finds it left: what was read of it goes now.
+        await dispatch.accounts.forget([id])
         await dispatch.accounts.select(state.user.id)
         dispatch.ui.set({
           successMessage: i18n.t('notices:organization.left', {
@@ -390,158 +308,130 @@ export default createModel<RootModel>()({
         })
       }
     },
-    /* A row's device list. Each of these takes the account, and where the caller acts for one row of it — an answer
-       to what was asked as that row, a list gone through row by row — the `row` (helpers/rowKey); with none it is
-       the row the account is looked at through (selectRowOf). */
-    async setDevices({ devices, accountId, row }: { devices: IDevice[]; accountId?: string; row?: RowKey }) {
-      await dispatch.devices.set({ all: devices, accountId, row })
-    },
-    /*
-       Takes new list of devices and merges the existing into them
-       -- forgets any existing devices that are not in the new devices
-       -- used when new device list query is made
-    */
-    async truncateMergeDevices(
-      { devices, accountId, row }: { devices?: IDevice[]; accountId: string; row?: RowKey },
-      state
-    ) {
+    /** A list read's devices (stamped `at`, when its request was sent): written through the account's cache, and its
+     *  list replaced by what the read lists (devices.write). */
+    async truncateMergeDevices({
+      devices,
+      accountId,
+      at,
+      stamps,
+    }: {
+      devices?: IDevice[]
+      accountId: string
+      at: number
+      stamps?: ILookup<number>
+    }) {
       if (!devices) return
-      const all = rowDevices(state, accountId, row)
-      const mergedDevices = devices.map(device => {
-        const overwrite = all.find(o => o.id === device.id)
-        if (!overwrite) return device
-        return mergeDevice(overwrite, device)
-      })
-
-      await dispatch.accounts.setDevices({ devices: mergedDevices, accountId, row })
+      await dispatch.devices.write({ accountId, devices, at, list: 'replace', merge: true, read: true, stamps })
     },
-    /*     
-      Keeps the existing devices and device list order and merges in newly loaded device data
-      -- For adding hidden device data or fully loaded device data
-    */
-    async mergeDevices({ devices, accountId, row }: { devices?: IDevice[]; accountId: string; row?: RowKey }, state) {
-      if (!devices || !devices.length) return
-      const all = rowDevices(state, accountId, row)
-      const devicesMap = new Map(devices.map(device => [device.id, device]))
-
-      let mergedDevices: IDevice[] = all.map(overwrite => {
-        const device = devicesMap.get(overwrite.id)
-        if (device) {
-          return mergeDevice(overwrite, device)
-        } else {
-          return overwrite
-        }
-      })
-
-      const append: IDevice[] = devices.filter(k => !all.find(ow => ow.id === k.id))
-      if (append.length) console.log('APPENDING DEVICES IN MERGE', { mergeDevice, append })
-
-      await dispatch.accounts.setDevices({ devices: [...mergedDevices, ...append], accountId, row })
-    },
-    /* 
-      Used when loading more devices from device list 
-    */
-    async appendUniqueDevices(
-      { devices, accountId, row }: { devices?: IDevice[]; accountId: string; row?: RowKey },
-      state
-    ) {
+    /** Devices read beside the list (a network's, by id): into the account's cache alone. */
+    async mergeDevices({ devices, accountId, at }: { devices?: IDevice[]; accountId: string; at: number }) {
       if (!devices?.length) return
-
-      accountId = accountId || devices[0]?.accountId
-      if (!accountId) return console.error('APPEND DEVICES WITH MISSING ACCOUNT ID', { accountId, devices })
-
-      const devicesMap = new Map(devices.map(device => [device.id, device]))
-      const existingDevices = rowDevices(state, accountId, row).filter(ed => !devicesMap.has(ed.id))
-
-      await dispatch.accounts.setDevices({
-        devices: [...existingDevices, ...devices],
-        accountId,
-        row,
-      })
+      await dispatch.devices.write({ accountId, devices, at, merge: true, read: true })
     },
+    /** A next page's devices: into the cache, and the list after what it holds. */
+    async appendUniqueDevices({ devices, accountId, at }: { devices?: IDevice[]; accountId: string; at: number }) {
+      if (!devices?.length) return
+      await dispatch.devices.write({ accountId, devices, at, list: 'append', read: true })
+    },
+    /** One device, as a read or a change says (`at`: when its request was sent; now by default) — or gone (no
+     *  `device`). One put at the top as new (`prepend`) joins the list and is counted, once: a second read of it finds it
+     *  listed. One the list does not show yet joins it at its end, unless it is held hidden (read for a network, a page)
+     *  or kept out (`suppressAdd`: not matching the list's filter). */
     async setDevice(
       {
         id,
         accountId,
-        row,
         device,
         prepend,
         suppressAdd,
+        at = writtenNow(),
+        read,
       }: {
         id: string
-        accountId?: string
-        row?: RowKey
+        accountId: string
         device?: IDevice
         prepend?: boolean
         suppressAdd?: boolean
+        at?: number
+        /** What a read of the server said: the saved connections follow it (devices.write). */
+        read?: boolean
       },
       state
     ) {
-      accountId = accountId || device?.accountId
-      if (!accountId) return console.error('SET DEVICE WITH MISSING ACCOUNT ID', { id, accountId, device })
-
-      const previousDevices = rowDevices(state, accountId, row)
-      let updated = false
-
-      const devices = previousDevices
-        .map(d => {
-          if (d.id === id) {
-            updated = true
-            return device ? { ...device, hidden: d.hidden } : null
-          }
-          return d
-        })
-        .filter((d): d is IDevice => !!d)
-
-      // Add if new (unless suppressed because it doesn't match the active filter)
-      if (!updated && device && !suppressAdd) prepend ? devices.unshift(device) : devices.push(device)
-      await dispatch.accounts.setDevices({ devices, accountId, row })
+      if (!device) return void (await dispatch.devices.remove({ accountId, ids: [id], at }))
+      const model = state.devices[accountId]
+      const listed = !!model?.ids?.includes(id)
+      const known = !!model?.items?.[id]?.item
+      const list =
+        suppressAdd || listed ? undefined : prepend ? 'prepend' : known || device.hidden ? undefined : 'append'
+      // Registered: listed and counted, whichever read of it answers first — unless found gone since this read was sent.
+      // What it says of the device is written only where newer than what is held (models/itemCache).
+      const gone = model?.items?.[id] && !model.items[id].item && model.items[id].at > at
+      if (list === 'prepend' && gone) return
+      await dispatch.devices.write({ accountId, devices: [device], at, list, read })
+      if (list === 'prepend') dispatch.devices.incrementTotal(accountId)
     },
     /* 
       Remove all references to a device for cleanup after device is deleted
      */
     async removeDevice(id: string) {
-      await dispatch.accounts.removeDeviceFrom({ id })
+      await dispatch.accounts.removeDevices({ ids: [id] })
     },
-    /** Out of the lists of `accountIds` alone — every row of each — or of `rows` alone, where given: a device those
-     *  lost that others here may still have. True when another row's list holds it still (the lists kept beside the
-     *  rows' do not count). */
+    /** Several devices out of every list (but those of the accounts in `keep`): one reducer of the lists as they are
+     *  when it runs, so removals side by side never count down from the same total, nor put back each other's. */
+    async removeDevices(params: { ids: string[]; keep?: string[]; only?: string[] }) {
+      dispatch.devices.withoutDevices(params)
+    },
+    /** Drop what was read of these accounts — in the store and every cache beside it — and every read of them still
+     *  out (accountScope). */
+    async forget(accountIds: string[]) {
+      const at = requestStarted()
+      accountIds.forEach(id => forgottenAt.set(id, at))
+      forgetAccounts(accountIds)
+      dispatch({ type: FORGET_ACCOUNTS, payload: accountIds })
+      // The devices of saved connections went with them (ACCOUNT_STATE): read again, for what is reached now — a
+      // connection to a device only these accounts reached is dropped as no list has it.
+      void dispatch.connections.fetch()
+    },
+    /** Take a device out of these accounts' lists alone (a share with them ended). Answers whether another account
+     *  here still lists it — its owner's, another it is shared with — so its connections and networks stay. */
     async removeDeviceFrom(
-      { id, accountIds, rows }: { id: string; accountIds?: string[]; rows?: RowKey[] },
+      { id, accountIds, at = writtenNow() }: { id: string; accountIds: string[]; at?: number },
       state
     ): Promise<boolean> {
       const accounts = getAccountIds(state)
       let kept = false
-      for (const row of deviceRows(state.devices)) {
-        const accountId = rowAccount(row)
-        const all = state.devices[row].all
-        if ((accountIds && !accountIds.includes(accountId)) || (rows && !rows.includes(row))) {
-          kept ||= accounts.includes(accountId) && all.some(d => d.id === id)
+      for (const accountId in state.devices) {
+        const model = state.devices[accountId]
+        const device = model?.items?.[id]?.item
+        if (!accountIds.includes(accountId)) {
+          // A copy a list left out since (unverified) vouches for nothing.
+          kept ||= accounts.includes(accountId) && !!device && !device.unverified
           continue
         }
-        const filtered = all.filter(d => d.id !== id)
-        if (filtered.length !== all.length) {
-          await dispatch.accounts.setDevices({ devices: filtered, accountId, row })
-          // A disabled device was never in the total (graphql leaves it out of the list).
-          if (!all.find(d => d.id === id)?.disabled)
-            await dispatch.devices.set({ total: state.devices[row].total - 1, accountId, row })
+        // Not held (yet): gone all the same as of this read — a list sent before it, answering after, never puts it in.
+        if (!device) {
+          if (model?.items) await dispatch.devices.remove({ accountId, ids: [id], at })
+          continue
         }
+        // Removed only where this read is newer than what the cache holds of it (models/itemCache): a newer read that
+        // found it keeps it — here still, as another account's copy would be.
+        if (!deviceNewer(state, accountId, id, at)) {
+          kept ||= accounts.includes(accountId)
+          continue
+        }
+        const counted = model.ids?.includes(id) && !device.disabled
+        await dispatch.devices.remove({ accountId, ids: [id], at })
+        if (counted) await dispatch.devices.set({ total: Math.max(0, model.total - 1), accountId })
       }
       return kept
     },
   }),
   reducers: {
+    ...forgetsAccounts('accounts'),
     addMembership(state: IAccountsState, member: IMembership) {
       state.membership = [...state.membership.filter(existing => existing.account.id !== member.account.id), member]
-      return state
-    },
-    /** A sign-in in use joined an organization: the page's own person's are addMembership's. A sign-in that has left
-     *  meanwhile is not put back. */
-    addSignInMembership(state: IAccountsState, { sub, member }: { sub: string; member: IMembership }) {
-      const signIn = state.signIns?.[sub]
-      if (!signIn) return state
-      const membership = [...signIn.membership.filter(existing => existing.account.id !== member.account.id), member]
-      state.signIns = { ...state.signIns, [sub]: { ...signIn, membership } }
       return state
     },
     removeMembership(state: IAccountsState, id: string) {
@@ -555,6 +445,11 @@ export default createModel<RootModel>()({
       state = { ...accountsState }
       return state
     },
+    /** An account let in: counted from the state as it is now, not as an access read began with it. */
+    countLetIn(state: IAccountsState) {
+      state.letIn = (state.letIn || 0) + 1
+      return state
+    },
     set(state: IAccountsState, params: Partial<IAccountsState>) {
       Object.keys(params).forEach(key => (state[key] = params[key]))
       return state
@@ -562,13 +457,9 @@ export default createModel<RootModel>()({
   },
 })
 
-// A row's devices: the row said, else the one the account is looked at through.
-const rowDevices = (state: State, accountId: string, row?: RowKey): IDevice[] =>
-  row === undefined ? getDevices(state, accountId) : getDeviceModelFn(state.devices, row).all || []
-
 export function accountFromDevice(state: State, ownerId: string, access: string[]) {
   const userId = state.auth.user?.id || state.user.id
-  const orgIds = getAccountIds(state).filter(id => id !== userId)
+  const orgIds = state.accounts.membership.map(m => m.account.id)
   orgIds.push(userId) // add current user to accounts
 
   // My device
@@ -582,20 +473,8 @@ export function accountFromDevice(state: State, ownerId: string, access: string[
   return userId
 }
 
-/** Every account that is a row: the page's own person first, the organizations they belong to, then each further
- *  sign-in's own account and organizations. */
 export function getAccountIds(state: State) {
   let ids = state.accounts.membership.map(m => m.account.id)
   state.auth.user && ids.unshift(state.auth.user.id)
-  Object.keys(selectAccountRoutes(state)).forEach(id => ids.includes(id) || ids.push(id))
   return ids
-}
-
-/** Account ids by each sign-in that reaches them ('' the page's own person): what is kept by row is read once for
- *  every row — an organization two sign-ins belong to by each of them. */
-export function accountIdsByReach(state: State, ids: string[]): [sub: string, ids: string[]][] {
-  const routes = selectAccountRoutes(state)
-  const groups: ILookup<string[]> = {}
-  ids.forEach(id => (routes[id]?.reach || [{ sub: '' }]).forEach(who => (groups[who.sub] ??= []).push(id)))
-  return Object.entries(groups)
 }

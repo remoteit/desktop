@@ -38,8 +38,8 @@ export const DuplicateCopyNotice: React.FC<{ device: IDevice }> = ({ device }) =
     setReason(undefined)
     const refused =
       action === 'keep'
-        ? await dispatch.devices.keepDuplicates({ ids: [device.id], fromOriginal })
-        : await dispatch.devices.makeOriginal({ id: device.id, originalId: original.id })
+        ? await dispatch.devices.keepDuplicates({ ids: [device.id], fromOriginal, accountId: device.accountId })
+        : await dispatch.devices.makeOriginal({ id: device.id, originalId: original.id, accountId: device.accountId })
     if (refused !== undefined) setReason(refused || t('duplicateCopy.notChanged', 'Nothing was changed.'))
   }
 

@@ -29,6 +29,7 @@ import { Page } from '../pages/Page'
 import { Logo } from '@common/brand/Logo'
 import { ViewAsBanner } from './ViewAsBanner'
 import { AnnouncementDialog } from './AnnouncementDialog'
+import { AccessUpgradeDialog } from './AccessUpgradeDialog'
 import { AnnouncementBanner } from './AnnouncementBanner'
 import { isChatPopout } from '../services/chatPopout'
 
@@ -225,6 +226,7 @@ export const App: React.FC = () => {
           </>
         )}
         {!isChatPopout && <AnnouncementDialog />}
+        {!isChatPopout && <AccessUpgradeDialog />}
       </PersistGate>
     </Page>
   )

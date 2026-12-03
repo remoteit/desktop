@@ -8,6 +8,7 @@ export const PERSISTED_MODELS = [
   'devices',
   'files',
   'jobs',
+  'lists',
   'networks',
   'organization',
   'plans',

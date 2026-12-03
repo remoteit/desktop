@@ -2,10 +2,9 @@ import React, { act } from 'react'
 import { createRoot, Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-const { openWebAddress, decide, dropped, known, request, opened } = vi.hoisted(() => ({
+const { openWebAddress, decide, known, request, opened } = vi.hoisted(() => ({
   openWebAddress: vi.fn(),
   decide: vi.fn(),
-  dropped: { value: 0 },
   known: { value: undefined as string | undefined },
   request: vi.fn(),
   opened: vi.fn(),
@@ -22,10 +21,6 @@ vi.mock('../services/webAddress', () => ({
   webTarget: () => ({ web: true }),
 }))
 vi.mock('../hooks/useDeviceSessions', () => ({ useDeviceSessions: () => true }))
-vi.mock('../hooks/useReadAgain', async () => ({
-  useReadAgain: () => dropped.value,
-  useReadEffect: (await import('react')).useEffect,
-}))
 vi.mock('../buttons/IconButton', () => ({
   IconButton: ({ title, onClick, disabled }: any) => (
     <button onClick={onClick} disabled={disabled}>
@@ -46,7 +41,6 @@ let container: HTMLDivElement
 let root: Root
 beforeEach(() => {
   openWebAddress.mockReset().mockResolvedValue(true)
-  dropped.value = 0
   known.value = undefined
   request.mockReset()
   opened.mockReset()
@@ -83,7 +77,7 @@ describe('the web address panel', () => {
     expect(button().disabled).toBe(false)
   })
 
-  it('says a refusal in graphql’s words, or that it could not, until another sign-in serves it', async () => {
+  it('says a refusal in graphql’s words, or that it could not', async () => {
     openWebAddress.mockResolvedValueOnce({ reason: 'No proxy is in service' })
     await render()
     await open()
@@ -94,9 +88,6 @@ describe('the web address panel', () => {
     expect(container.textContent).not.toContain('No proxy is in service')
     expect(container.textContent).toContain('Could not open it: try again')
     expect(button().disabled).toBe(false)
-    dropped.value = 1
-    await render()
-    expect(container.textContent).not.toContain('Could not open it')
   })
 
   it('shows its address, to copy, once there is one', async () => {

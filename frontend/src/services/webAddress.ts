@@ -7,14 +7,13 @@ import { httpsOnly } from '../helpers/utilHelper'
 import { within as withinMs } from '../helpers/within'
 import { selectDeviceSessions } from '../hooks/useDeviceSessions'
 import { selectById } from '../selectors/devices'
-import { requestSignIn } from '../selectors/signIns'
 import { deviceSessionInfo, deviceSessionName, readDeviceSessionName } from './deviceSessionInfo'
 import { graphQLBasicRequest, graphQLGetErrors } from './graphQL'
 import { UNSUPPORTED, withoutDeviceSessions } from './graphQLDaemon'
 import { defaultHttpOnName } from './graphQLDetectedScheme'
-import { accountCache } from './accountCaches'
 import { localSubnetName, subnetWebPort, subnetWebURL } from './localSubnet'
 import { post } from './post'
+import { accountCache, readSince } from '../models/accountScope'
 
 /* A web service's address on remote.it's proxies (graphql-api docs/WEB-ADDRESSES.md): one for each service, the same
    from one visit to the next, where each visitor signs in and goes through as themselves. Where the new proxies are
@@ -180,8 +179,8 @@ async function graphQLOpenWebAddress(
 ): Promise<{ url: string } | { reason: string } | typeof UNSUPPORTED> {
   const query = `mutation OpenWebAddress($serviceId: String!) { openWebAddress(serviceId: $serviceId) }`
   const variables = { serviceId }
-  // Made as the sign-in that serves the service.
-  const response = await post({ query, variables }, '', false, false, { about: [serviceId] })
+  const current = readSince()
+  const response = await post({ query, variables })
   if (response === 'ERROR') return { reason: '' }
   const errors = graphQLGetErrors(response, true, { query, variables }) as
     | undefined
@@ -197,7 +196,8 @@ async function graphQLOpenWebAddress(
   }
   const url = httpsOnly(response.data?.data?.openWebAddress)
   if (!url) return { reason: '' }
-  keep(known, serviceId, url)
+  // Opened, so the address is the caller's; kept only if no account was forgotten meanwhile (the cache was emptied).
+  if (current()) keep(known, serviceId, url)
   return { url }
 }
 
@@ -208,9 +208,13 @@ export type WebAddressOpened = true | { reason: string }
 const known = new Map<string, string>()
 const read = new Set<string>()
 let wanted = new Map<string, string>()
+
+/* An account forgotten (models/accountScope): the addresses are not kept by the account they were read for, so all go,
+   and a read out then lands nowhere — what is shown asks again (hooks/useWebAddress). */
 accountCache(() => {
   known.clear()
   read.clear()
+  wanted = new Map()
   listeners.forEach(listener => listener())
 })
 
@@ -229,26 +233,21 @@ export function requestWebAddress({ id, deviceID }: WebTarget) {
 async function readWanted() {
   const asked = wanted
   wanted = new Map()
-  const bySignIn: ILookup<string[]> = {}
-  new Set(asked.values()).forEach(id =>
-    (bySignIn[requestSignIn(store.getState(), { about: [id] }) || ''] ??= []).push(id)
+  const ids = [...new Set(asked.values())]
+  const current = readSince()
+  const response = await graphQLBasicRequest(
+    `query WebAddresses($ids: [String!]!) { login { device(id: $ids) { id services { id webAddress } } } }`,
+    { ids },
+    true
   )
-  await Promise.all(
-    Object.entries(bySignIn).map(async ([sub, ids]) => {
-      const response = await graphQLBasicRequest(
-        `query WebAddresses($ids: [String!]!) { login { device(id: $ids) { id services { id webAddress } } } }`,
-        { ids },
-        true,
-        { sub, about: ids }
-      )
-      if (response === 'ERROR') return asked.forEach((deviceID, id) => ids.includes(deviceID) && read.delete(id))
-      for (const device of response.data?.data?.login?.device ?? [])
-        for (const service of device.services ?? []) {
-          const url = httpsOnly(service.webAddress)
-          if (url && asked.has(service.id)) known.set(service.id, url)
-        }
-    })
-  )
+  if (!current()) return
+  if (response === 'ERROR') asked.forEach((_deviceID, id) => read.delete(id))
+  else
+    for (const device of response.data?.data?.login?.device ?? [])
+      for (const service of device.services ?? []) {
+        const url = httpsOnly(service.webAddress)
+        if (url && asked.has(service.id)) known.set(service.id, url)
+      }
   listeners.forEach(listener => listener())
 }
 

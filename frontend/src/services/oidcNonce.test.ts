@@ -249,3 +249,118 @@ describe('DPoP server nonces', () => {
     expect(serverTimeCalls).toBe(1)
   })
 })
+
+/* A token minted before its session changed (an SSO proof added, a stronger sign-in): the API refuses it with 401
+   `{error: 'unauthorized', code: 'STALE_SESSION'}` (multi-account contract §2.5). The token is dropped, a new one minted,
+   and the request made once more on it. */
+describe('a stale session', () => {
+  const stale = () => json({ error: 'unauthorized', code: 'STALE_SESSION' }, 401)
+
+  it('refreshes the token and retries once', async () => {
+    signedIn()
+    const graph = 'https://graph.test'
+    answer = (url, __, n) => Promise.resolve(url === TOKEN ? bound() : n === 1 ? stale() : json({ ok: true }))
+
+    expect(await oidc.oidcResourceRequest(graph, '/graphql')).toEqual({ status: 200, body: { ok: true } })
+    expect(urls()).toEqual([TOKEN, `${graph}/graphql`, TOKEN, `${graph}/graphql`])
+  })
+
+  it('does not loop on one that stays stale', async () => {
+    signedIn()
+    const graph = 'https://graph.test'
+    answer = url => Promise.resolve(url === TOKEN ? bound() : stale())
+
+    expect(await oidc.oidcResourceRequest(graph, '/graphql')).toMatchObject({ status: 401 })
+    expect(urls()).toEqual([TOKEN, `${graph}/graphql`, TOKEN, `${graph}/graphql`])
+  })
+
+  const staleWithNonce = (nonce: string) =>
+    json({ error: 'unauthorized', code: 'STALE_SESSION' }, 401, { 'DPoP-Nonce': nonce })
+
+  it('drops a stale token that came with a new nonce, and retries once on a new token carrying it', async () => {
+    signedIn()
+    const graph = 'https://graph.test'
+    answer = (url, __, n) =>
+      Promise.resolve(url === TOKEN ? bound() : n === 1 ? staleWithNonce('sn-1') : json({ ok: true }))
+
+    expect(await oidc.oidcResourceRequest(graph, '/graphql')).toEqual({ status: 200, body: { ok: true } })
+    expect(urls()).toEqual([TOKEN, `${graph}/graphql`, TOKEN, `${graph}/graphql`])
+    expect(proofOf(calls(graph)[1]).nonce).toBe('sn-1')
+  })
+
+  it('still drops a stale token after a nonce was asked for', async () => {
+    signedIn()
+    const graph = 'https://graph.test'
+    answer = (url, __, n) =>
+      Promise.resolve(
+        url === TOKEN ? bound() : n === 1 ? resourceWantsNonce('rn-1') : n === 2 ? stale() : json({ ok: true })
+      )
+
+    expect(await oidc.oidcResourceRequest(graph, '/graphql')).toEqual({ status: 200, body: { ok: true } })
+    expect(urls()).toEqual([TOKEN, `${graph}/graphql`, `${graph}/graphql`, TOKEN, `${graph}/graphql`])
+  })
+
+  it('still answers a nonce asked for after a stale token was dropped', async () => {
+    signedIn()
+    const graph = 'https://graph.test'
+    answer = (url, __, n) =>
+      Promise.resolve(
+        url === TOKEN ? bound() : n === 1 ? stale() : n === 2 ? resourceWantsNonce('rn-2') : json({ ok: true })
+      )
+
+    expect(await oidc.oidcResourceRequest(graph, '/graphql')).toEqual({ status: 200, body: { ok: true } })
+    expect(urls()).toEqual([TOKEN, `${graph}/graphql`, TOKEN, `${graph}/graphql`, `${graph}/graphql`])
+    expect(proofOf(calls(graph)[2]).nonce).toBe('rn-2')
+  })
+
+  it('makes each retry once at most when both refusals keep coming', async () => {
+    signedIn()
+    const graph = 'https://graph.test'
+    answer = (url, __, n) => Promise.resolve(url === TOKEN ? bound() : staleWithNonce(`again-${n}`))
+
+    expect(await oidc.oidcResourceRequest(graph, '/graphql')).toMatchObject({ status: 401 })
+    expect(calls(graph)).toHaveLength(3)
+  })
+
+  it('makes neither retry once another account is the one signed in', async () => {
+    signedIn()
+    const graph = 'https://graph.test'
+    answer = (url, __, n) => {
+      if (url === TOKEN) return Promise.resolve(bound())
+      // Another tab switches account while the request is out.
+      const tokens = { refresh_token: 'rb', id_token: idToken('b', ISSUER) }
+      window.localStorage.setItem('oidc.tokens', JSON.stringify(tokens))
+      return Promise.resolve(n === 1 ? staleWithNonce('sn-1') : json({ ok: true }))
+    }
+
+    expect(await oidc.oidcResourceRequest(graph, '/graphql')).toMatchObject({ status: 401 })
+    expect(urls()).toEqual([TOKEN, `${graph}/graphql`])
+  })
+
+  it('sends no retry once another account is signed in while its new token is got', async () => {
+    signedIn()
+    const graph = 'https://graph.test'
+    answer = (url, __, n) => {
+      if (url !== TOKEN) return Promise.resolve(n === 1 ? stale() : json({ ok: true }))
+      // The second token is got as another tab switches account.
+      if (n === 2) {
+        const tokens = { refresh_token: 'rb', id_token: idToken('b', ISSUER) }
+        window.localStorage.setItem('oidc.tokens', JSON.stringify(tokens))
+      }
+      return Promise.resolve(bound())
+    }
+
+    expect(await oidc.oidcResourceRequest(graph, '/graphql')).toMatchObject({ status: 401 })
+    expect(urls()).toEqual([TOKEN, `${graph}/graphql`, TOKEN])
+  })
+
+  it('leaves any other 401 to the caller, with no new token', async () => {
+    signedIn()
+    const graph = 'https://graph.test'
+    answer = url =>
+      Promise.resolve(url === TOKEN ? bound() : json({ error: 'unauthorized', code: 'REVOKED_SESSION' }, 401))
+
+    expect(await oidc.oidcResourceRequest(graph, '/graphql')).toMatchObject({ status: 401 })
+    expect(urls()).toEqual([TOKEN, `${graph}/graphql`])
+  })
+})

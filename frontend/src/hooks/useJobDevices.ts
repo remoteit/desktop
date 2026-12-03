@@ -1,7 +1,7 @@
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { fetchJobDevice, fetchJobDevices, JOB_DEVICE_PAGE } from '../services/jobDevices'
 import { jobRunCounts, jobRunTotal } from '../helpers/jobHelper'
-import { useReadCallback, useReadEffect } from './useReadAgain'
+import { useAccountLocked } from './useAccountLocked'
 
 // What says a job changed: its status, its time, and its runs counted (each run's own status is not held).
 export const jobChangeKey = (job?: IJob) =>
@@ -25,6 +25,7 @@ export function useJobDevices(accountId: string, job: IJob | undefined, jobDevic
   const timer = useRef<ReturnType<typeof setTimeout>>()
   const jobId = job?.id
   const key = jobChangeKey(job)
+  const locked = useAccountLocked(accountId)
 
   useEffect(() => {
     setLoaded(undefined)
@@ -32,31 +33,26 @@ export function useJobDevices(accountId: string, job: IJob | undefined, jobDevic
     size.current = JOB_DEVICE_PAGE
   }, [jobId, accountId])
 
-  useReadEffect(
-    again => {
-      if (!jobId) return
-      const load = async () => {
-        const mine = ++request.current
-        last.current = Date.now()
-        setFetching(true)
-        const result = await fetchJobDevices(accountId, jobId, 0, size.current)
-        if (mine !== request.current) return
-        setFetching(false)
-        if (result !== 'ERROR') setLoaded(result)
-        // A refresh that fails keeps what is shown; the read made as another sign-in, failing, must not.
-        else if (again) setLoaded(undefined)
-      }
-      const wait = 1000 - (Date.now() - last.current)
-      if (timer.current) clearTimeout(timer.current)
-      if (wait <= 0) void load()
-      else timer.current = setTimeout(load, wait)
-      return () => timer.current && clearTimeout(timer.current)
-    },
-    [key, accountId]
-  )
+  useEffect(() => {
+    if (!jobId) return
+    const load = async () => {
+      const mine = ++request.current
+      last.current = Date.now()
+      setFetching(true)
+      const result = await fetchJobDevices(accountId, jobId, 0, size.current)
+      if (mine !== request.current) return
+      setFetching(false)
+      if (result !== 'ERROR') setLoaded(result)
+    }
+    const wait = 1000 - (Date.now() - last.current)
+    if (timer.current) clearTimeout(timer.current)
+    if (wait <= 0) void load()
+    else timer.current = setTimeout(load, wait)
+    return () => timer.current && clearTimeout(timer.current)
+  }, [key, accountId, locked])
 
   // The next page, after those held. Whichever read is asked last wins (request); a re-read reads this page too.
-  const loadMore = useReadCallback(async () => {
+  const loadMore = useCallback(async () => {
     if (!jobId || !loaded) return
     const mine = ++request.current
     const from = loaded.length
@@ -71,22 +67,16 @@ export function useJobDevices(accountId: string, job: IJob | undefined, jobDevic
   const runs = loaded || job?.jobDevices || []
   const shown = runs.find(jd => jd.id === jobDeviceId)
 
-  useReadEffect(
-    again => {
-      if (!jobId || !jobDeviceId || !loaded || shown) return
-      let current = true
-      fetchJobDevice(accountId, jobId, jobDeviceId).then(result => {
-        if (!current) return
-        if (result && result !== 'ERROR') setSelected(result)
-        // As the list above: not kept through a failed read as another sign-in.
-        else if (again) setSelected(undefined)
-      })
-      return () => {
-        current = false
-      }
-    },
-    [jobDeviceId, key, !!loaded, !!shown]
-  )
+  useEffect(() => {
+    if (!jobId || !jobDeviceId || !loaded || shown) return
+    let current = true
+    fetchJobDevice(accountId, jobId, jobDeviceId).then(result => {
+      if (current && result && result !== 'ERROR') setSelected(result)
+    })
+    return () => {
+      current = false
+    }
+  }, [jobDeviceId, key, !!loaded, !!shown, accountId, locked])
 
   return {
     runs,

@@ -7,15 +7,17 @@ import { defaultState } from '../models/ui'
 import { spacing } from '../styling'
 import { Drawer } from './Drawer'
 import { Icon } from './Icon'
+import { selectActiveAccountId } from '../selectors/accounts'
 
 export const ColumnsDrawer: React.FC = () => {
   const attributes = useSelector(selectAllActiveAttributes).filter(a => a.column)
   const selected = useSelector((state: State) => state.ui.columns)
   const { ui, devices } = useDispatch<Dispatch>()
+  const accountId = useSelector(selectActiveAccountId)
 
   const add = name => {
     ui.setPersistent({ columns: [...selected, name] })
-    devices.fetchList()
+    devices.fetchList({ accountId })
   }
   const remove = index => {
     const columns = [...selected]
@@ -29,7 +31,7 @@ export const ColumnsDrawer: React.FC = () => {
       columnWidths: { ...defaultState.columnWidths },
       drawerMenu: null,
     })
-    devices.fetchList()
+    devices.fetchList({ accountId })
   }
 
   return (

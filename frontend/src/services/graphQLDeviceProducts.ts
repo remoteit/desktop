@@ -1,5 +1,4 @@
 import { graphQLBasicRequest, graphQLRequestWithReason } from './graphQL'
-import type { RequestFor } from '../selectors/signIns'
 
 const SERVICE_FIELDS = 'id name type { id name } host port enabled'
 
@@ -18,15 +17,12 @@ export async function graphQLPlatformTypes() {
   )
 }
 
-export async function graphQLDeviceProducts(
-  options?: {
-    accountId?: string
-    size?: number
-    from?: number
-    after?: string
-  },
-  requestFor?: RequestFor
-) {
+export async function graphQLDeviceProducts(options?: {
+  accountId?: string
+  size?: number
+  from?: number
+  after?: string
+}) {
   return await graphQLBasicRequest(
     ` query DeviceProducts($accountId: String, $size: Int, $from: Int, $after: ID) {
         login {
@@ -52,9 +48,7 @@ export async function graphQLDeviceProducts(
           }
         }
       }`,
-    options || {},
-    false,
-    requestFor
+    options || {}
   )
 }
 
@@ -62,7 +56,7 @@ export async function graphQLDeviceProducts(
 export const JOIN_KEY_FIELDS =
   'id name creator { id email } created expires revoked lastUsed joins maxJoins joinRate inForce unused suggestion'
 
-export async function graphQLDeviceProduct(id: string, accountId?: string, requestFor?: RequestFor) {
+export async function graphQLDeviceProduct(id: string, accountId?: string) {
   return await graphQLBasicRequest(
     ` query DeviceProduct($id: String!, $accountId: String) {
         login {
@@ -102,9 +96,7 @@ export async function graphQLDeviceProduct(id: string, accountId?: string, reque
           }
         }
       }`,
-    { id, accountId },
-    false,
-    requestFor
+    { id, accountId }
   )
 }
 
@@ -172,15 +164,12 @@ export async function graphQLAddDeviceProductService(
   )
 }
 
-// `productId`: a product's service is in no stored list by its own id, so its product says whose request it is.
-export async function graphQLRemoveDeviceProductService(id: string, productId: string) {
+export async function graphQLRemoveDeviceProductService(id: string) {
   return await graphQLBasicRequest(
     ` mutation RemoveDeviceProductService($id: ID!) {
         removeDeviceProductService(id: $id)
       }`,
-    { id },
-    false,
-    { about: [productId] }
+    { id }
   )
 }
 

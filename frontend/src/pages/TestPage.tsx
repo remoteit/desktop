@@ -44,6 +44,7 @@ import sleep from '../helpers/sleep'
 import { selectVirtualDevicesSetting } from '../hooks/useVirtualDevices'
 import { resetVirtualDevicesMode } from '../services/graphQLVirtualDevices'
 import { selectDeviceSessionsSetting } from '../hooks/useDeviceSessions'
+import { selectActiveAccountId } from '../selectors/accounts'
 
 const cloudPair = (key: string, name: string, tree: string) => ({
   key,
@@ -56,6 +57,7 @@ const host = (url: string) => new URL(url).host
 export const TestPage: React.FC = () => {
   const { t } = useTranslation()
   const dispatch = useDispatch<Dispatch>()
+  const accountId = useSelector(selectActiveAccountId)
   const [testHeader, setTestHeader] = useState<string>(window.localStorage.getItem(TEST_HEADER) || '')
   const { tests, informed } = useSelector((state: State) => state.plans)
   const apis = useSelector((state: State) => state.ui.apis)
@@ -460,7 +462,7 @@ export const TestPage: React.FC = () => {
           onClick={() => {
             resetVirtualDevicesMode()
             dispatch.ui.setPersistent({ virtualDevices: !virtualDevices })
-            dispatch.devices.fetchList()
+            dispatch.devices.fetchList({ accountId })
           }}
         />
         <ListItemSetting
