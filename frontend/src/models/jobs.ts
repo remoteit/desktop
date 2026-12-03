@@ -69,7 +69,7 @@ export default createModel<RootModel>()({
           const total = result?.data?.data?.login?.account?.jobs?.total ?? 0
           const jobs = await dispatch.jobs.parse(result)
           // Asked again where it is written: superseded or let go of while it was parsed, it writes nothing.
-          if (!current()) return undefined
+          if (!current() || !jobs) return undefined
           console.log('LOADED JOBS', accountId, jobs)
           // A complete first page says which runs are gone (deleted elsewhere): the file's, or the account's.
           const complete = from === 0 && jobs.length >= total ? { file: fileID } : undefined
@@ -152,7 +152,7 @@ export default createModel<RootModel>()({
           if (result === 'ERROR' || !current()) return undefined
           const at = startOf(result)
           const jobs = await dispatch.jobs.parse(result)
-          if (!current()) return undefined
+          if (!current() || !jobs) return undefined
           console.log('LOADED JOB', accountId, jobs)
           // Found: into the cache and the list. Asked for by its id and not found: gone. Either only where this read is
           // newer than what the cache holds of it.
@@ -172,7 +172,7 @@ export default createModel<RootModel>()({
           if (result === 'ERROR' || !current()) return undefined
           const at = startOf(result)
           const jobs = await dispatch.jobs.parse(result)
-          if (!current()) return undefined
+          if (!current() || !jobs) return undefined
           console.log('LOADED FILE JOBS', accountId, jobs)
           await dispatch.jobs.write({ accountId, jobs, at, list: 'add' })
           return true
@@ -184,8 +184,10 @@ export default createModel<RootModel>()({
       if (needsRead(state, 'jobs', accountId)) dispatch.jobs.fetch({ accountId })
     },
     async parse(result: AxiosResponse<any>): Promise<IJob[]> {
+      // No account in the answer (not reached, or no longer): no runs said — nothing written, nothing found gone.
       const data = result.data?.data?.login?.account
-      return data?.jobs.items.map(j => ({ ...j, jobDevices: (j.jobDevices || []).map(parseJobDevice) })) || []
+      if (!data?.jobs) return undefined as unknown as IJob[]
+      return data.jobs.items.map(j => ({ ...j, jobDevices: (j.jobDevices || []).map(parseJobDevice) })) || []
     },
     // A job read again soon, quietly, at most once in REFRESH_MS: its runs' events (one a run) come by the thousand from
     // a large job, and each changes only its counts.
@@ -417,6 +419,14 @@ export default createModel<RootModel>()({
       state.items = { ...state.items, [accountId]: items }
       // Shown only while held: one gone (by this read or a newer) is out.
       state.ids = { ...state.ids, [accountId]: ids.filter(id => items[id]?.item) }
+      // A run read or started on its own joins its file's own list too, where that was read (its latest, then).
+      if (listed)
+        for (const job of jobs) {
+          const key = job.file?.id && jobsKey(accountId, job.file.id)
+          const own = key ? state.fileIds?.[key] : undefined
+          if (key && own && !own.includes(job.id) && items[job.id]?.item)
+            state.fileIds = { ...state.fileIds, [key]: [job.id, ...own] }
+        }
       if (fileList) {
         const was = state.fileIds?.[fileList.key] || []
         const own = fileList.more ? [...was, ...read.filter(id => !was.includes(id))] : listAsRead(items, was, read, at)

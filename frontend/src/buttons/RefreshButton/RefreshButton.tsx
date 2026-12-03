@@ -258,7 +258,8 @@ export const RefreshButton: React.FC<ButtonProps> = props => {
       await cloudSync.cancel()
       return
     }
-    await cloudSync.call(methods)
+    // At once, every one: a Refresh stopped has no read queued behind another to start later over a newer one's.
+    await cloudSync.call(methods, true)
     await cloudSync.core(!methods.length)
     dispatch.devices.expire()
     cloudController.ping()

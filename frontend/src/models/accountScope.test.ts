@@ -2173,4 +2173,38 @@ describe('per-item cache: overlapping reads in any order', () => {
     })
     expect(cached<any>(state().devices.A.items, 'D').name).toBe('page2')
   })
+
+  it('a run read on its own joins its script’s own list: saved, it is the latest (r11)', () => {
+    const { dispatch, state } = store()
+    const run = (id: string) => ({ id, file: { id: 'F' } })
+    dispatch.jobs.cache({
+      accountId: 'A',
+      jobs: [run('old')],
+      at: at(1),
+      list: 'add',
+      fileList: { key: 'A/F', more: false },
+    })
+    dispatch.jobs.cache({ accountId: 'A', jobs: [run('new')], at: at(2), list: 'add', listed: true })
+    expect(state().jobs.fileIds['A/F']).toEqual(['new', 'old'])
+  })
+
+  it('runs answered for no account are no read: nothing written, nothing gone (r11)', async () => {
+    const { dispatch, state } = store()
+    dispatch.jobs.cache({ accountId: 'A', jobs: [{ id: 'R' }], at: at(1), list: 'replace' })
+    api.jobs = vi.fn(async () => ({ data: { data: { login: { account: null } } } }))
+    await dispatch.jobs.fetchSingle({ accountId: 'A', jobId: 'R' })
+    await dispatch.jobs.fetch({ accountId: 'A' })
+    expect(rowsOf(state().jobs, 'A').map((j: any) => j.id)).toEqual(['R'])
+  })
+
+  it('an automatic load shares a read of the list out rather than replacing it (r11)', async () => {
+    pending.length = 0
+    const { dispatch } = store()
+    api.files = later('files')
+    void dispatch.files.fetchIfEmpty('B')
+    await new Promise(resolve => setTimeout(resolve, 0))
+    void dispatch.files.fetchIfEmpty('B')
+    await new Promise(resolve => setTimeout(resolve, 0))
+    expect(pending.filter(request => request.key === 'files')).toHaveLength(1)
+  })
 })

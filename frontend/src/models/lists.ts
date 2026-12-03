@@ -114,10 +114,11 @@ export function listState(state: Pick<State, 'lists'>, list: ListName, key?: str
   }
 }
 
-/** Whether a list must be read before it is shown: never read, or let go of since. */
+/** Whether a list must be read before it is shown: never read, or let go of since — and no read of it out now, which
+ *  an automatic load shares rather than replaces (an explicit Refresh replaces it). */
 export const needsRead = (state: Pick<State, 'lists'>, list: ListName, key: string) => {
-  const { loaded, stale } = listState(state, list, key)
-  return !loaded || stale
+  const { loaded, stale, loading } = listState(state, list, key)
+  return (!loaded || stale) && !loading
 }
 
 type Read<T> = (current: () => boolean) => Promise<T | undefined>
