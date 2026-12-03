@@ -5,7 +5,7 @@ import cloudController from '../../services/cloudController'
 import cloudSync from '../../services/CloudSync'
 import { emit } from '../../services/Controller'
 import { Dispatch, State } from '../../store'
-import { VALID_JOB_ID_LENGTH, GUIDE_START_DATE, ADMIN_ADDONS_ROUTE } from '../../constants'
+import { VALID_JOB_ID_LENGTH, GUIDE_START_DATE, ADMIN_ADDONS_ROUTE, REGEX_SERVICE_ID } from '../../constants'
 import { useParams, useRouteMatch } from 'react-router-dom'
 import { selectDeviceModelAttributes, selectDevice, selectDeviceService } from '../../selectors/devices'
 import { selectNetwork, selectSharedNetwork } from '../../models/networks'
@@ -19,7 +19,15 @@ export const RefreshButton: React.FC<ButtonProps> = props => {
   const { t } = useTranslation()
   const dispatch = useDispatch<Dispatch>()
   const accountId = useSelector(selectActiveAccountId)
-  const { deviceID, serviceID, networkID, fileID, jobID, userId, partnerId } = useParams<{
+  const {
+    deviceID,
+    serviceID: routeServiceID,
+    networkID,
+    fileID,
+    jobID,
+    userId,
+    partnerId,
+  } = useParams<{
     deviceID?: string
     serviceID?: string
     networkID?: string
@@ -28,6 +36,8 @@ export const RefreshButton: React.FC<ButtonProps> = props => {
     userId?: string
     partnerId?: string
   }>()
+  // A service id as the page takes one (DeviceContextWrapper): not a route's action segment (users, share).
+  const serviceID = routeServiceID && REGEX_SERVICE_ID.test(routeServiceID) ? routeServiceID : undefined
   const device = useSelector((state: State) => selectDevice(state, undefined, deviceID))
   const listRead = useSelector((state: State) => selectDeviceModelAttributes(state).initialized)
   // A service route's own read, as the page makes it (DeviceContextWrapper): its cloud network's, or its device's under
@@ -94,8 +104,13 @@ export const RefreshButton: React.FC<ButtonProps> = props => {
     // a job's page
   } else if (pageJobID && pageJobID.length >= VALID_JOB_ID_LENGTH) {
     title = t('refreshButton.script', 'Refresh script')
-    if (fileID) methods.push(async () => await dispatch.files.fetchSingle({ fileId: fileID, accountId }))
-    methods.push(async () => await dispatch.jobs.fetchSingle({ jobId: pageJobID, accountId, replace: true }))
+    // At once: the job the page waits on is never held behind the script's read.
+    methods.push(() =>
+      Promise.all([
+        fileID ? dispatch.files.fetchSingle({ fileId: fileID, accountId }) : undefined,
+        dispatch.jobs.fetchSingle({ jobId: pageJobID, accountId, replace: true }),
+      ])
+    )
 
     // scripting pages
   } else if (scriptingPage) {

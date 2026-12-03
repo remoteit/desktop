@@ -19,7 +19,7 @@ import {
 } from '../services/graphQLMutation'
 import { AxiosResponse } from 'axios'
 import { RootModel } from '.'
-import { accountReached, forgetsAccounts } from './accountScope'
+import { accountReached, forgetsAccounts, requestStarted } from './accountScope'
 import { detailKey, needsRead, readList } from './lists'
 import i18n from '../i18n'
 
@@ -100,6 +100,9 @@ const defaultAccountState: INetworksAccountState = {
   all: {},
 }
 
+// When each network read whole on its own last started (fetchSingle): a list read asked for before never undoes it.
+const readWhole = new Map<string, number>()
+
 export default createModel<RootModel>()({
   state: { ...defaultAccountState },
   effects: dispatch => ({
@@ -109,6 +112,7 @@ export default createModel<RootModel>()({
 
     async fetch({ accountId, fetchAll }: { accountId: string; fetchAll?: boolean }) {
       await readList(dispatch, { list: 'networks', key: accountId }, async current => {
+        const started = requestStarted()
         const response = await graphQLPreloadNetworks(accountId)
         if (response === 'ERROR' || !current()) return undefined
 
@@ -121,7 +125,7 @@ export default createModel<RootModel>()({
         })
         // Asked again where it is written: the account may have been forgotten while its devices were read.
         if (!current()) return undefined
-        await dispatch.networks.setNetworks({ networks, accountId })
+        await dispatch.networks.setNetworks({ networks, accountId, since: started })
         console.log('LOADED NETWORKS', networks)
         return true
       }, { replaces: true })
@@ -137,6 +141,7 @@ export default createModel<RootModel>()({
 
       const { accountId } = network
       await readList(dispatch, { list: 'detail', key: detailKey(accountId, network.id) }, async current => {
+        const started = requestStarted()
         const gqlResponse = await graphQLFetchNetworkSingle(network.id)
         if (!current()) return undefined
 
@@ -149,6 +154,7 @@ export default createModel<RootModel>()({
         await dispatch.networks.preloadNetworkDevices({ gqlNetworks, accountId, fetchAll: true, current })
         if (!current()) return undefined
         // Loaded, on the network as it is now: what a read of the list wrote meanwhile stays.
+        readWhole.set(network.id, started)
         await dispatch.networks.markLoaded(network)
         return true
       }, { replaces: true })
@@ -341,9 +347,17 @@ export default createModel<RootModel>()({
     },
 
     // An account's networks as read: to that account, while it is reached (accountScope).
-    async setNetworks({ networks, accountId }: { networks: INetwork[]; accountId: string }, state) {
+    async setNetworks(
+      { networks, accountId, since }: { networks: INetwork[]; accountId: string; since?: number },
+      state
+    ) {
       if (!accountReached(state, accountId)) return
-      dispatch.networks.putAccount({ accountId, networks })
+      // A network read whole on its own (fetchSingle) since this list read was asked for stays so: the list, landing
+      // after, does not undo it. One read before is the list's to replace.
+      const merged = networks.map(network =>
+        since !== undefined && (readWhole.get(network.id) || 0) > since ? { ...network, loaded: true } : network
+      )
+      dispatch.networks.putAccount({ accountId, networks: merged })
     },
   }),
   reducers: {

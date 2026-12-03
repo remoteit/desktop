@@ -1095,6 +1095,38 @@ describe('an account let in', () => {
     ])
   })
 
+  it('a network read whole on its own after its list was asked for stays loaded as that list lands', async () => {
+    const store = makeStore()
+    const dispatch = store.dispatch as any
+    const net = { id: 'N2', accountId: 'A', cloud: true, name: 'n', serviceIds: [] }
+    dispatch.networks.putAccount({ accountId: 'A', networks: [net] })
+    api.networks = later('networks')
+    api.single = vi.fn(async () => ({ data: { data: { login: { network: { id: 'N2', connections: [] } } } } }))
+    const list = dispatch.networks.fetch({ accountId: 'A' })
+    await new Promise(resolve => setTimeout(resolve, 0))
+    await dispatch.networks.fetchSingle({ network: net })
+    pending
+      .find(request => request.key === 'networks')!
+      .resolve(
+        login({
+          networks: [
+            {
+              id: 'N2',
+              name: 'n',
+              owner: { id: 'A' },
+              permissions: [],
+              created: 0,
+              connections: [],
+              access: [],
+              tags: [],
+            },
+          ],
+        })
+      )
+    await list
+    expect((store.getState() as any).networks.all.A.find((n: any) => n.id === 'N2').loaded).toBe(true)
+  })
+
   it('partner stats, whose rows are not stored, keep their state to the run', async () => {
     const store = makeStore()
     const dispatch = store.dispatch as any

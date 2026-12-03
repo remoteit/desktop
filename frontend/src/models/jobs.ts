@@ -69,7 +69,7 @@ export default createModel<RootModel>()({
           if (!current()) return undefined
           console.log('LOADED JOBS', accountId, jobs)
           const merge = from > 0 || !!fileID
-          if (merge) await dispatch.jobs.appendJobs({ accountId, jobs })
+          if (merge) await dispatch.jobs.appendJobs({ accountId, jobs, since: started })
           else {
             await dispatch.jobs.replaceAccount({ accountId, jobs, since: started })
             // The account's rows replaced: each file's list within them (its rows, its offset), as they are now, starts
@@ -312,9 +312,11 @@ export default createModel<RootModel>()({
       // Prepends new entries — fetchSingle uses this so freshly-saved jobs appear at the top.
       dispatch.jobs.setAccount({ accountId, jobs: upsertJobs(state.jobs.all[accountId], jobs, 'start') })
     },
-    async appendJobs({ accountId, jobs }: { accountId: string; jobs: IJob[] }, state) {
-      // Appends new entries — preserves server order for paginated and filtered fetches.
-      dispatch.jobs.setAccount({ accountId, jobs: upsertJobs(state.jobs.all[accountId], jobs, 'end') })
+    async appendJobs({ accountId, jobs, since }: { accountId: string; jobs: IJob[]; since?: number }, state) {
+      // Appends new entries — preserves server order for paginated and filtered fetches. A job read on its own since
+      // the page was asked for (readSingle) is newer: kept as it is.
+      const fresh = since === undefined ? jobs : jobs.filter(job => (readAlone.get(job.id) || 0) <= since)
+      dispatch.jobs.setAccount({ accountId, jobs: upsertJobs(state.jobs.all[accountId], fresh, 'end') })
     },
     // An account's jobs: to that account, while it is reached (accountScope).
     async setAccount({ jobs, accountId }: { jobs: IJob[]; accountId: string }, state) {
