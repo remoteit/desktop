@@ -132,6 +132,9 @@ const credentialsOf = (product: IDeviceProduct) =>
 
 // When each product's credentials were last read (a full read, or a credentials read): an older read never puts them back.
 const credentialsAt = new Map<string, number>()
+// When the credentials a product list carries (registration code, command) were last read by one.
+const summaryAt = new Map<string, number>()
+const SUMMARY_CREDENTIALS = ['registrationCode', 'registrationCommand']
 // The products being read on their own now, by key: a page mounting shares the read out.
 const singleReads = new Map<string, { gen: string; read: Promise<IDeviceProduct | null> }>()
 let credentialRefreshCount = 0
@@ -340,15 +343,18 @@ export default createModel<RootModel>()({
       // Voided (its account let in or forgotten meanwhile): no answer — nothing merged, nothing cleared.
       if (credentialRefreshes.get(key) !== request || !current()) return
       const fresh = response !== 'ERROR' ? response?.data?.data?.login?.account?.deviceProducts?.items?.[0] : undefined
-      // Ordered with the reads that carry credentials (its full reads, and these): an older one never puts them back. A
-      // list read carries none, so says nothing of them.
+      // Ordered with the reads that carry all of them (its full reads, and these): an older one never puts them back. A
+      // list read carries two (its registration code and command): those, read by a list since, are the list's.
       const at = startOf(response)
-      if (fresh && at < (credentialsAt.get(`${accountId}/${productId}`) ?? -Infinity)) return
-      if (fresh) credentialsAt.set(`${accountId}/${productId}`, at)
+      const productKey = `${accountId}/${productId}`
+      if (fresh && at < (credentialsAt.get(productKey) ?? -Infinity)) return
+      if (fresh) credentialsAt.set(productKey, at)
+      const summarized = fresh && at < (summaryAt.get(productKey) ?? -Infinity)
+      const fields = CREDENTIAL_FIELDS.filter(field => !summarized || !SUMMARY_CREDENTIALS.includes(field))
       dispatch.products.mergeCredentials({
         accountId,
         productId,
-        credentials: Object.fromEntries(CREDENTIAL_FIELDS.map(field => [field, fresh?.[field]])) as IProductCredentials,
+        credentials: Object.fromEntries(fields.map(field => [field, fresh?.[field]])) as IProductCredentials,
       })
     },
 
@@ -498,8 +504,9 @@ export default createModel<RootModel>()({
           if (readAlone.since(key(product.id), since) && own) return own
           // Credentials it carries (registration code, command) only where none were read since it was asked for.
           const credentialsNewer = (credentialsAt.get(key(product.id)) ?? -Infinity) > since
-          // Taken, the credentials it carries are as of this read: an older credential read never puts others back.
-          if (!credentialsNewer) credentialsAt.set(key(product.id), since)
+          // Taken, the credentials it carries (registration code, command) are as of this read: an older credential read
+          // never puts others back in those two.
+          if (!credentialsNewer) summaryAt.set(key(product.id), since)
           return { ...own, ...product, ...(credentialsNewer && own ? credentialsOf(own) : {}) }
         })
       // One read on its own the list does not list stays — unless the list is every one, and it was not read since.

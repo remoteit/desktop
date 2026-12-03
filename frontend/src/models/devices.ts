@@ -348,6 +348,9 @@ export default createModel<RootModel>()({
             })[0]
       let gqlResponse = await read()
       if (!current()) return undefined
+      // An answer older than one of it held already (overlapping reads of it) is no news: not even adapted — adapting
+      // writes saved connections.
+      if (gqlResponse !== 'ERROR' && !devicesReadAlone.newer(`${accountId}/${id}`, startOf(gqlResponse))) return true
       let result = adapt(gqlResponse)
       // Not found: asked again once access is read again (no account locked) before it is taken as gone — what only a
       // locked account reaches is left out of every answer (services/accessNeeds), one newly locked before any lock
@@ -363,7 +366,8 @@ export default createModel<RootModel>()({
           if (again !== 'ERROR') {
             gqlResponse = again
             result = adapt(again)
-            gone = !result
+            // Gone only while no account is locked as it answers: one locked meanwhile leaves its devices out.
+            gone = !result && !Object.keys(store.getState().accounts?.locks || {}).length
           }
         }
       }

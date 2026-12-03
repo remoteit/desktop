@@ -208,7 +208,7 @@ export const RefreshButton: React.FC<ButtonProps> = props => {
       // The device of the route, read before its row is: the same detail read the page waits on, replaced.
       // In Remote UI on this device, the page reads the service, not the device (DeviceContextWrapper).
       if (deviceID && remoteUI && thisId && serviceID) {
-        await routeRead()
+        await Promise.all([routeRead(), blockingList()])
       } else if (device || deviceID) {
         // The list too where it was never read, or is being read (stalled, perhaps): the page waits on it, and a device
         // not found resolves only by it — its read out replaced by one of every page it had.

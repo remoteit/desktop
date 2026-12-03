@@ -367,6 +367,12 @@ export class ReadAlone {
         for (const key of [...map.keys()]) if (isForgotten(forgotten, accountOf(key))) map.delete(key)
     })
   }
+  /** Whether what a read started at `at` found of the item would be news (found would take it), asked before acting on it. */
+  newer(key: string, at: number): boolean {
+    if (at < (this.reads.get(key)?.at ?? -Infinity) || at < (this.listed.get(key) ?? -Infinity)) return false
+    const snapshot = this.complete.get(accountOf(key))
+    return !(snapshot && at < snapshot.at && !snapshot.keys.has(key))
+  }
   /** A read of the item on its own found it. Answers whether that is news: not where a newer read — of it, or a list
    *  listing it — answered already. */
   found(key: string, at: number): boolean {
