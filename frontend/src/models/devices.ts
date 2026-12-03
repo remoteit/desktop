@@ -124,6 +124,9 @@ type IDeviceAccountState = {
   [accountId: string]: IDeviceState
 }
 
+// The devices being registered, by detail key: until a read of one lands, any read of it registers it.
+const registering = new Set<string>()
+
 const settingsWrites = inOrder(() => store.getState().auth.user?.id)
 
 const defaultAccountState: IDeviceAccountState = {
@@ -271,11 +274,28 @@ export default createModel<RootModel>()({
       if (!id) return
       // The device as this sign-in reaches it, through whichever account: a detail read (models/lists), which any
       // forgetting voids — the view showing it reads it again. A silent one is counted nowhere.
-      const read = (current: () => boolean) =>
-        dispatch.devices.readFull({ id, hidden, redirect, thisDevice, newDevice, isService, accountId, current })
+      // A device being registered (newDevice) stays so through a read replacing its read: it is still to be counted and
+      // shown at the top of the list.
+      const key = detailKey(accountId, id)
+      const registers = !!newDevice || registering.has(key)
+      if (newDevice) registering.add(key)
+      const read = async (current: () => boolean) => {
+        const done = await dispatch.devices.readFull({
+          id,
+          hidden: registers ? undefined : hidden,
+          redirect,
+          thisDevice,
+          newDevice: registers,
+          isService,
+          accountId,
+          current,
+        })
+        if (done && registers) registering.delete(key)
+        return done
+      }
       if (silent) await read(readSince())
       // Read again (a refresh), it replaces the read of it still out: the older never lands over the newer.
-      else await readList(dispatch, { list: 'detail', key: detailKey(accountId, id) }, read, { replaces: true })
+      else await readList(dispatch, { list: 'detail', key }, read, { replaces: true })
     },
 
     async readFull(

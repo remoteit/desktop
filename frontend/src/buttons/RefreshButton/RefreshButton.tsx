@@ -18,8 +18,9 @@ export const RefreshButton: React.FC<ButtonProps> = props => {
   const { t } = useTranslation()
   const dispatch = useDispatch<Dispatch>()
   const accountId = useSelector(selectActiveAccountId)
-  const { deviceID, fileID, jobID, userId, partnerId } = useParams<{
+  const { deviceID, serviceID, fileID, jobID, userId, partnerId } = useParams<{
     deviceID?: string
+    serviceID?: string
     fileID?: string
     jobID?: string
     userId?: string
@@ -62,6 +63,9 @@ export const RefreshButton: React.FC<ButtonProps> = props => {
   if (connectionPage) {
     title = t('refreshButton.connections', 'Refresh connections')
     methods.push(dispatch.connections.fetch)
+    // The route's service too: the page waits on its own read, replaced here.
+    if (serviceID)
+      methods.push(() => dispatch.devices.fetchSingleFull({ id: serviceID, accountId, isService: true, hidden: true }))
 
     // network pages
   } else if (networkPage) {

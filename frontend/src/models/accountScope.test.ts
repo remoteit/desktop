@@ -1041,6 +1041,25 @@ describe('an account let in', () => {
     expect(pending.filter(request => request.key === 'jobs')).toHaveLength(1)
   })
 
+  it('a device being registered stays so through a refresh replacing its read: counted and shown', async () => {
+    const store = makeStore()
+    const dispatch = store.dispatch as any
+    api.full = later('full')
+    const total = (store.getState() as any).devices.A.total
+    void dispatch.devices.fetchSingleFull({ id: 'new-device', accountId: 'A', newDevice: true })
+    await new Promise(resolve => setTimeout(resolve, 0))
+    const refresh = dispatch.devices.fetchSingleFull({ id: 'new-device', accountId: 'A', hidden: true })
+    await new Promise(resolve => setTimeout(resolve, 0))
+    pending
+      .filter(request => request.key === 'full')[1]
+      .resolve({ data: { data: { login: { device: [{ id: 'new-device' }] } } } })
+    await refresh
+    const state = store.getState() as any
+    const added = state.devices.A.all.find((d: any) => d.id === 'new-device')
+    expect(added && !added.hidden).toBe(true)
+    expect(state.devices.A.total).toBe(total + 1)
+  })
+
   it('partner stats, whose rows are not stored, keep their state to the run', async () => {
     const store = makeStore()
     const dispatch = store.dispatch as any

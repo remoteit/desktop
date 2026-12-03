@@ -11,7 +11,7 @@ import { getJobLogs, triggerBrowserDownload } from '../services/jobLogs'
 import { fetchJobTargets, parseJobDevice } from '../services/jobDevices'
 import { jobRunsComplete } from '../helpers/jobHelper'
 import { RootModel } from '.'
-import { accountReached, forgetsAccounts, readFor } from './accountScope'
+import { accountReached, forgetsAccounts } from './accountScope'
 import { detailKey, listGeneration, listState, needsRead, readList } from './lists'
 import i18n from '../i18n'
 
@@ -171,11 +171,10 @@ export default createModel<RootModel>()({
     // a large job, and each changes only its counts.
     async refreshSoon({ accountId, jobId }: { accountId: string; jobId: string }) {
       if (refreshing[jobId]) return
+      // Through the job's own read (fetchSingle): one at a time, and none landing over one a refresh made since.
       refreshing[jobId] = setTimeout(async () => {
         delete refreshing[jobId]
-        const current = readFor(accountId)
-        const result = await graphQLJobs({ accountId, ids: [jobId] })
-        if (result !== 'ERROR' && current()) dispatch.jobs.setJobs({ accountId, jobs: await dispatch.jobs.parse(result) })
+        await dispatch.jobs.fetchSingle({ accountId, jobId })
       }, REFRESH_MS)
     },
     // Every device a job ran on, for a new run made from it: those it holds where they are all of them, else read.
