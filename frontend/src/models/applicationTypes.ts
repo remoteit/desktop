@@ -86,7 +86,12 @@ function sortFunction(a: IApplicationType, b: IApplicationType) {
 }
 
 export function findType(all?: IApplicationType[], typeId?: number): IApplicationType {
-  return all?.find(t => t.id === typeId) || all?.[0] || emptyServiceType
+  return findExactType(all, typeId) || all?.[0] || emptyServiceType
+}
+
+// Hidden types such as 33 are missing from the list, and the first type's proxy flag dropped their port
+export function findExactType(all?: IApplicationType[], typeId?: number) {
+  return all?.find(t => t.id === typeId)
 }
 
 export function getType(all: IApplicationType[], port?: number) {
@@ -95,9 +100,7 @@ export function getType(all: IApplicationType[], port?: number) {
 }
 
 export function isReverseProxy(state: State, typeId?: number) {
-  if (!typeId) return false
-  const applicationType = findType(state.applicationTypes.all, typeId)
-  return applicationType?.proxy
+  return !!findExactType(state.applicationTypes.all, typeId)?.proxy
 }
 
 const emptyServiceType: IApplicationType = {
