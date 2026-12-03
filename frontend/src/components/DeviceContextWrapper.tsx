@@ -1,4 +1,4 @@
-import React, { useEffect } from 'react'
+import React, { useEffect, useRef } from 'react'
 import { selectDeviceService } from '../selectors/devices'
 import { DeviceContext } from '../services/Context'
 import { selectNetwork } from '../models/networks'
@@ -52,27 +52,36 @@ export const DeviceContextWrapper: React.FC<{ children: React.ReactNode }> = ({ 
   )
 
   const waiting = fetching || !initialized || !!own?.loading || !!ofNetwork?.loading
+  // Each read let go of is read again once: one failing stays stale, read again when next let go of — never in a loop.
+  const tried = useRef(new Set<string>())
+  const ownTry = own?.stale ? `own ${accountId}/${ownId} ${own.voids}` : ''
+  const networkTry = ofNetwork?.stale ? `network ${network?.accountId}/${network?.id} ${ofNetwork.voids}` : ''
+  const ownStale = !!ownTry && !tried.current.has(ownTry)
+  const networkStale = !!networkTry && !tried.current.has(networkTry)
 
   useEffect(() => {
-    if ((instance?.loaded && device?.loaded && !own?.stale && !ofNetwork?.stale) || waiting) return
+    if ((instance?.loaded && device?.loaded && !ownStale && !networkStale) || waiting) return
 
     // Away from the page only where nothing of it could be shown: one read again in the background stays.
     const initial = !(instance?.loaded && device?.loaded)
     if (deviceID && !(remoteUI && thisId)) {
       console.log('LOADING DEVICE DATA', deviceID)
       const redirect = initial ? '/devices' : undefined
+      if (ownStale) tried.current.add(ownTry)
       dispatch.devices.fetchSingleFull({ id: deviceID, hidden: true, redirect, accountId })
     } else if (serviceID) {
       const redirect = initial ? location.pathname.match(REGEX_FIRST_PATH)?.[0] : undefined
-      if (network && network.cloud && (!network.loaded || ofNetwork?.stale)) {
+      if (network && network.cloud && (!network.loaded || networkStale)) {
+        if (networkStale) tried.current.add(networkTry)
         console.log('LOADING NETWORK DATA', network, redirect)
         dispatch.networks.fetchSingle({ network, redirect })
       } else {
         console.log('LOADING SERVICE DATA', serviceID, redirect)
+        if (ownStale) tried.current.add(ownTry)
         dispatch.devices.fetchSingleFull({ id: serviceID, hidden: true, redirect, isService: true, accountId })
       }
     }
-  }, [deviceID, serviceID, waiting, thisId, instance?.loaded, device?.loaded, own?.stale, ofNetwork?.stale])
+  }, [deviceID, serviceID, waiting, thisId, instance?.loaded, device?.loaded, ownStale, networkStale])
 
   return (
     <DeviceContext.Provider value={{ user, service, device, network, instance, connection, connections, waiting }}>

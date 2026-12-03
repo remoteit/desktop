@@ -698,7 +698,7 @@ describe('an account let in', () => {
     expect((state.jobs.all.A || []).map((j: any) => j.id)).toEqual([])
   })
 
-  it('a read voided while out is counted, so a view that started it reads again — runs, a search, a refresh cancelled', async () => {
+  it('a list let go of with a read out is counted, so a view showing it reads again; one superseded is not', async () => {
     const store = makeStore()
     const dispatch = store.dispatch as any
     for (const list of ['jobs', 'search', 'devices'])
@@ -710,7 +710,8 @@ describe('an account let in', () => {
         voids: 1,
         loading: false,
       })
-    // A refresh clicked again while one is out lets it go: not loading, so another can start.
+    // A refresh clicked again while one is out lets it go: not loading, so another can start — and, replaced by the
+    // read that follows, it is no list let go of: nothing reads it again for it (a read never supersedes itself on).
     dispatch.lists.started({
       list: 'devices',
       key: 'A',
@@ -718,7 +719,17 @@ describe('an account let in', () => {
       more: false,
     })
     dispatch.lists.supersede({ list: 'devices', key: 'A' })
-    expect(listState(store.getState() as any, 'devices', 'A')).toMatchObject({ loading: false, voids: 1 })
+    expect(listState(store.getState() as any, 'devices', 'A')).toMatchObject({ loading: false, voids: 0 })
+  })
+
+  it('a detail read again that fails stays to be read again: nothing of it was read fresh', async () => {
+    const store = makeStore()
+    const dispatch = store.dispatch as any
+    loaded(dispatch, 'detail', 'A/D')
+    await letInB(dispatch)
+    api.full = vi.fn(async () => 'ERROR')
+    await dispatch.devices.fetchSingleFull({ id: 'D', accountId: 'A' })
+    expect(listState(store.getState() as any, 'detail', 'A/D')).toMatchObject({ stale: true, loading: false })
   })
 
   it('partner stats, whose rows are not stored, keep their state to the run', async () => {

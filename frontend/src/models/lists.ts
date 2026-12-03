@@ -84,7 +84,8 @@ export type ListView = {
   from: number
   loading: boolean
   loadingMore: boolean
-  /** How many of its reads were voided while out: a view that started one reads again as this moves. */
+  /** How many times it was let go of — its account let in, its rows replaced under it: a view showing it reads it again
+   *  as this moves (a read replacing it moves nothing). */
   voids: number
 }
 
@@ -142,18 +143,26 @@ export async function readList<T>(
   return current() ? result : undefined
 }
 
-// A read of a list out now, voided: no longer counted, and counted as voided.
-function voidReads(state: ListsState, id: string) {
-  if (!state.reading[id]) return
-  delete state.reading[id]
+// A list let go of (its account let in, its rows replaced under it): counted, so a view showing it reads it again.
+const letGoOf = (state: ListsState, id: string) => {
   state.voids = { ...state.voids, [id]: (state.voids?.[id] || 0) + 1 }
+}
+
+// A read of a list out now, voided by a read replacing it: no longer counted.
+function voidReads(state: ListsState, id: string) {
+  delete state.reading[id]
 }
 
 // Every list's reading reset to the generation as it is now, and its entry let go of (stale), where `which` says.
 function letGo(state: ListsState, which: (list: ListName, key: string) => boolean) {
+  const letGone = new Set<string>()
   const stale = (list: ListName, entries: ILookup<ListEntry>) =>
     Object.fromEntries(
-      Object.entries(entries).map(([key, entry]) => [key, which(list, key) ? { ...entry, stale: true } : entry])
+      Object.entries(entries).map(([key, entry]) => {
+        if (!which(list, key)) return [key, entry]
+        letGone.add(readingKey({ list, key }))
+        return [key, { ...entry, stale: true }]
+      })
     )
   for (const place of ['entries', 'run'] as const) {
     state[place] ||= {}
@@ -161,8 +170,12 @@ function letGo(state: ListsState, which: (list: ListName, key: string) => boolea
   }
   for (const id of Object.keys(state.reading)) {
     const [list, key] = [id.slice(0, id.indexOf(' ')) as ListName, id.slice(id.indexOf(' ') + 1)]
-    if (which(list, key)) voidReads(state, id)
+    if (which(list, key)) {
+      delete state.reading[id]
+      letGone.add(id)
+    }
   }
+  letGone.forEach(id => letGoOf(state, id))
   return state
 }
 
@@ -182,7 +195,7 @@ export default createModel<RootModel>()({
     supersede(target: ListKey) {
       const id = readingKey(target)
       superseded.set(id, (superseded.get(id) || 0) + 1)
-      dispatch.lists.unread([target])
+      dispatch.lists.replaced([target])
     },
     /** The lists within an account's (a file's runs within its jobs), as they are now, start afresh: its rows were
      *  replaced under them. Every read of them still out voided. */
@@ -203,8 +216,8 @@ export default createModel<RootModel>()({
       state[place] = { ...state[place], [list]: { ...state[place]?.[list], [key]: entry } }
       return state
     },
-    /** These lists' reads out, voided: none counted now. */
-    unread(state: ListsState, targets: ListKey[]) {
+    /** These lists' reads out, voided by a read replacing them: none counted now. */
+    replaced(state: ListsState, targets: ListKey[]) {
       for (const target of targets) voidReads(state, readingKey(target))
       return state
     },
@@ -241,7 +254,10 @@ export default createModel<RootModel>()({
     drop(state: ListsState, { list, keys }: { list: ListName; keys: string[] }) {
       const entries = table(state, list)
       for (const key of keys) if (entries) delete entries[key]
-      for (const key of keys) voidReads(state, readingKey({ list, key }))
+      for (const key of keys) {
+        delete state.reading[readingKey({ list, key })]
+        letGoOf(state, readingKey({ list, key }))
+      }
       return state
     },
     reset() {

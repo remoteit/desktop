@@ -179,7 +179,7 @@ export default createModel<RootModel>()({
           let total = 0
           const read: IDevice[] = []
           for (const [from, rows] of pages) {
-            const result = await graphQLListProcessor(options(from, rows))
+            const result = await graphQLListProcessor({ ...options(from, rows), current })
             if (!result || !current()) return undefined
             total = result.total
             read.push(...result.devices)
@@ -347,7 +347,8 @@ export default createModel<RootModel>()({
         }
       }
 
-      return true
+      // A failed read keeps nothing fresh: what was read of it before is shown, and it is read again when let go of.
+      return gqlResponse === 'ERROR' ? undefined : true
     },
 
     async fetchCount({ accountId, ...params }: Partial<IOrganizationRole> & { accountId: string }) {
@@ -465,10 +466,12 @@ export default createModel<RootModel>()({
       await dispatch.devices.set({ all, accountId })
     },
 
-    async graphQLListProcessor(options: gqlOptions) {
-      const current = readFor(options.accountId)
+    /** A page of a list, adapted only while the read is current — `current`, the loader's (models/lists): a read
+     *  superseded or voided is never adapted, as the adaptor writes saved connections and attributes. */
+    async graphQLListProcessor({ current: still, ...options }: gqlOptions & { current?: () => boolean }) {
+      const ofAccount = readFor(options.accountId)
+      const current = () => ofAccount() && (!still || still())
       const gqlResponse = await graphQLFetchDeviceList(options)
-      // A read of an account forgotten meanwhile is not adapted: the adaptor writes saved connections and attributes.
       if (!gqlResponse || gqlResponse === 'ERROR' || !current()) return
 
       const [gqlDevices, total] = graphQLMetadata(gqlResponse)

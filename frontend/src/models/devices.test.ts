@@ -103,6 +103,12 @@ describe('a failed device list fetch keeps the held list', () => {
     expect(ended()).toEqual([{ ok: true, from: 0, more: false }])
   })
 
+  it('a page whose read was superseded meanwhile is never adapted: the adaptor writes saved connections', async () => {
+    graphQLFetchDeviceList.mockResolvedValue({ data: { data: { login: { account: { devices: { total: 1 } } } } } })
+    expect(await effects().graphQLListProcessor({ accountId: 'acct', current: () => false })).toBeUndefined()
+    expect(graphQLDeviceAdaptor).not.toHaveBeenCalled()
+  })
+
   it('the next page is asked for after the last that answered, and appended', async () => {
     graphQLFetchDeviceList.mockResolvedValue({ data: { data: { login: { account: { devices: { total: 200 } } } } } })
     graphQLDeviceAdaptor.mockReturnValue([{ id: 'd2' }])

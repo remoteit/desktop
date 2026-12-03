@@ -1,4 +1,4 @@
-import React, { useEffect, useState, useMemo } from 'react'
+import React, { useEffect, useState, useMemo, useSyncExternalStore } from 'react'
 import { useTranslation } from 'react-i18next'
 import reactStringReplace from 'react-string-replace'
 import escapeRegexp from 'escape-string-regexp'
@@ -14,6 +14,7 @@ import { useHistory } from 'react-router-dom'
 import { Icon } from './Icon'
 import { selectActiveAccountId } from '../selectors/accounts'
 import { listState } from '../models/lists'
+import { accountGeneration, subscribeForgettings } from '../models/accountScope'
 
 type Props = { inputRef?: React.RefObject<HTMLInputElement>; onClose?: () => void }
 
@@ -75,11 +76,12 @@ export const GlobalSearch: React.FC<Props> = ({ inputRef, onClose }) => {
     history.push(`/devices`)
   }
 
-  // Again where a search of it was voided while out (models/lists: its account let in).
-  const voids = useSelector((state: State) => listState(state, 'search', accountId).voids)
+  // Again where its account was let in or forgotten (models/accountScope): what was searched before is of a reach that
+  // changed, a search out then voided.
+  const generation = useSyncExternalStore(subscribeForgettings, () => accountGeneration(accountId))
   useEffect(() => {
     if (query) fetch(query)
-  }, [query, voids])
+  }, [query, generation])
 
   return (
     <Box

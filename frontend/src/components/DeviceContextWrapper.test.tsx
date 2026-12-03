@@ -85,4 +85,26 @@ describe('a device page of another account’s device', () => {
     expect(fetchNetwork).not.toHaveBeenCalled()
     expect(fetchSingleFull).not.toHaveBeenCalled()
   })
+
+  it('a network read again that fails is not read again in a loop: once a letting go', async () => {
+    route.deviceID = undefined
+    route.serviceID = 'S'
+    shown.network = { id: 'N', accountId: 'ORG', cloud: true, loaded: true }
+    fetchSingleFull.mockClear()
+    fetchNetwork.mockClear()
+    const stale = { loaded: true, stale: true, from: 0 }
+    state.lists = { ...state.lists, run: { detail: { 'ORG/N': stale } }, reading: {}, voids: { 'detail ORG/N': 1 } }
+    const root = createRoot(document.createElement('div'))
+    await act(async () => root.render(<DeviceContextWrapper>{null}</DeviceContextWrapper>))
+    // Its read out, then failed: stale still.
+    state.lists = { ...state.lists, reading: { 'detail ORG/N': { gen: 'g', reads: 1, more: 0 } } }
+    await act(async () => root.render(<DeviceContextWrapper>{null}</DeviceContextWrapper>))
+    state.lists = { ...state.lists, reading: {} }
+    await act(async () => root.render(<DeviceContextWrapper>{null}</DeviceContextWrapper>))
+    expect(fetchNetwork).toHaveBeenCalledTimes(1)
+    // Let go of again: read once more.
+    state.lists = { ...state.lists, voids: { 'detail ORG/N': 2 } }
+    await act(async () => root.render(<DeviceContextWrapper>{null}</DeviceContextWrapper>))
+    expect(fetchNetwork).toHaveBeenCalledTimes(2)
+  })
 })
