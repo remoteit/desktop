@@ -179,6 +179,7 @@ async function graphQLOpenWebAddress(
 ): Promise<{ url: string } | { reason: string } | typeof UNSUPPORTED> {
   const query = `mutation OpenWebAddress($serviceId: String!) { openWebAddress(serviceId: $serviceId) }`
   const variables = { serviceId }
+  const current = readSince()
   const response = await post({ query, variables })
   if (response === 'ERROR') return { reason: '' }
   const errors = graphQLGetErrors(response, true, { query, variables }) as
@@ -195,7 +196,8 @@ async function graphQLOpenWebAddress(
   }
   const url = httpsOnly(response.data?.data?.openWebAddress)
   if (!url) return { reason: '' }
-  keep(known, serviceId, url)
+  // Opened, so the address is the caller's; kept only if no account was forgotten meanwhile (the cache was emptied).
+  if (current()) keep(known, serviceId, url)
   return { url }
 }
 

@@ -118,4 +118,48 @@ describe('a device transferred to this person, held here already', () => {
     expect(state.devices.ME.total).toBe(3)
     expect(state.devices.connections.all.map((d: any) => d.id)).toEqual(['ONE'])
   })
+
+  it('two events side by side: neither counts down from the other’s total, nor puts back what it took', async () => {
+    full.mockReset()
+    const { listed } = makeStore()
+    await listed('ME', ['MINE'])
+    await listed('ORG', ['ONE', 'TWO', 'ORGS'])
+    full.mockImplementation(async (id: string) => ({ data: { data: { login: { device: [{ id }] } } } }))
+    const transfer = (id: string) =>
+      cloudController.update({
+        type: 'DEVICE_TRANSFER',
+        authUserId: 'ME',
+        target: [{ deviceId: id, name: id, owner: { id: 'ME' }, device: { id } }],
+      } as unknown as ICloudEvent)
+    transfer('ONE')
+    transfer('TWO')
+    await settle()
+
+    const state = holder.store.getState()
+    expect(state.devices.ORG.all.map((d: any) => d.id)).toEqual(['ORGS'])
+    expect(state.devices.ORG.total).toBe(1)
+    expect(state.devices.ME.total).toBe(3)
+  })
+
+  it('one held hidden (read for a network, not in the list as filtered) was never in the count', async () => {
+    full.mockReset()
+    const { dispatch } = makeStore()
+    await dispatch.devices.set({
+      all: [
+        { id: 'MINE', accountId: 'ME', services: [] },
+        { id: 'SHARED', accountId: 'ME', services: [], hidden: true },
+      ],
+      total: 1,
+      initialized: true,
+      accountId: 'ME',
+    })
+    full.mockResolvedValue({ data: { data: { login: { device: [{ id: 'SHARED' }] } } } })
+    cloudController.update({
+      type: 'DEVICE_TRANSFER',
+      authUserId: 'ME',
+      target: [{ deviceId: 'SHARED', name: 'shared', owner: { id: 'ME' }, device: { id: 'SHARED' } }],
+    } as unknown as ICloudEvent)
+    await settle()
+    expect(holder.store.getState().devices.ME.total).toBe(2)
+  })
 })

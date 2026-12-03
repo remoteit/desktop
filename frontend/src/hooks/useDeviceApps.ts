@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useState, useSyncExternalStore } from 'react'
 import { useDispatch } from 'react-redux'
 import type { Dispatch } from '../store'
 import {
@@ -18,7 +18,7 @@ import {
 } from '../services/graphQLDeviceApps'
 import { appServiceOf, isAppService, serviceApp } from '../helpers/appsHelper'
 import { useAccountLocked, useLetIn } from './useAccountLocked'
-import { forgettings } from '../models/accountScope'
+import { forgettings, subscribeForgettings } from '../models/accountScope'
 
 type Read = ReturnType<typeof graphQLDeviceApps>
 
@@ -91,9 +91,13 @@ export function useDeviceApps(
     }
   }, [offers, deviceId, ids, apps === null, locked])
 
+  // An account forgotten (models/accountScope): what was read may have been under access that ended — none shown, and
+  // read anew; a read out from before lands nowhere.
+  const forgets = useSyncExternalStore(subscribeForgettings, forgettings)
+
   useEffect(() => {
     setApps(undefined)
-  }, [deviceId])
+  }, [deviceId, forgets])
 
   // Those shown stay while read again for its account let in.
   useEffect(() => {
@@ -108,7 +112,7 @@ export function useDeviceApps(
       current = false
       watchers.delete(watcher)
     }
-  }, [deviceId, locked])
+  }, [deviceId, locked, forgets])
 
   const readDevice = useCallback(async () => {
     // Read again in the account it is listed in; a device no list here holds (this one's own, unlisted) is not read.

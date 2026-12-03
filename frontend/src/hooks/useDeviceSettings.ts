@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import {
   DeviceSetting,
   DeviceSettingName,
@@ -7,7 +7,7 @@ import {
 } from '../services/graphQLDeviceSettings'
 import { useDeviceSessions } from './useDeviceSessions'
 import { useLetIn } from './useAccountLocked'
-import { forgettings } from '../models/accountScope'
+import { forgettings, subscribeForgettings } from '../models/accountScope'
 
 type Read = ReturnType<typeof graphQLDeviceSettings>
 
@@ -50,9 +50,13 @@ export function useDeviceSettings(deviceId?: string): DeviceSettings {
   const shown = useRef(deviceId)
   shown.current = deviceId
 
+  // An account forgotten (models/accountScope): what was read may have been under access that ended — none shown, and
+  // read anew; a read out from before lands nowhere.
+  const forgets = useSyncExternalStore(subscribeForgettings, forgettings)
+
   useEffect(() => {
     setSettings(enabled && deviceId ? undefined : null)
-  }, [enabled, deviceId])
+  }, [enabled, deviceId, forgets])
 
   // Those shown stay while read again for an account let in.
   useEffect(() => {
@@ -65,7 +69,7 @@ export function useDeviceSettings(deviceId?: string): DeviceSettings {
     return () => {
       current = false
     }
-  }, [enabled, deviceId, letIn])
+  }, [enabled, deviceId, letIn, forgets])
 
   const setting = useCallback((name: DeviceSettingName) => settings?.find(s => s.name === name), [settings])
 

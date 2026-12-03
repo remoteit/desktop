@@ -111,11 +111,13 @@ describe('accounts no longer reached', () => {
     const dispatch: any = {
       ui: { set: vi.fn() },
       accounts: { set: vi.fn(), fetchAccess: vi.fn(), forget: vi.fn(), reopen: vi.fn() },
+      sessions: { fetch: vi.fn() },
     }
     const member = { created: '2026-12-01', customRole: { id: 'MEMBER', name: 'Member' }, organization: { account: { id: 'ORG-A' }, name: 'A' } }
     await (accounts as any).effects(dispatch).parse({ data: { data: { login: { membership: [member] } } } }, before)
     expect(dispatch.accounts.forget).toHaveBeenCalledWith(['ORG-A'])
     expect(dispatch.accounts.reopen).toHaveBeenCalledWith('ORG-A')
+    expect(dispatch.sessions.fetch).toHaveBeenCalled()
   })
 
   it('take what was read of them with them: forgotten in one place, the store and every cache beside it', async () => {

@@ -104,6 +104,8 @@ export default createModel<RootModel>()({
       dispatch.accounts.set({ membership: memberships, ...(stale ? { activeId: undefined } : {}) })
       if (left.length || changed.length) await dispatch.accounts.forget([...left, ...changed])
       await Promise.all(changed.map(id => dispatch.accounts.reopen(id)))
+      // Every account's sessions are read at once: those of one forgotten for its role are read again however it is shown.
+      if (changed.length) void dispatch.sessions.fetch()
       void dispatch.accounts.fetchAccess()
     },
     /** Every org's state for this sign-in (graphql `login { access }`): the locks, said again. Nothing from an API
@@ -308,19 +310,10 @@ export default createModel<RootModel>()({
     async removeDevice(id: string) {
       await dispatch.accounts.removeDevices({ ids: [id] })
     },
-    /** Several devices out of every list (but those of the accounts in `keep`), each list and its count written once:
-     *  removals made one by one, side by side, would each count down from the same total. */
-    async removeDevices({ ids, keep = [] }: { ids: string[]; keep?: string[] }, state) {
-      for (const accountId in state.devices) {
-        if (keep.includes(accountId)) continue
-        const all = state.devices[accountId].all
-        const filtered = all.filter(d => !ids.includes(d.id))
-        if (filtered.length === all.length) continue
-        await dispatch.accounts.setDevices({ devices: filtered, accountId })
-        // A disabled device was never in the total (graphql leaves it out of the list).
-        const counted = all.filter(d => ids.includes(d.id) && !d.disabled).length
-        if (counted) await dispatch.devices.set({ total: state.devices[accountId].total - counted, accountId })
-      }
+    /** Several devices out of every list (but those of the accounts in `keep`): one reducer of the lists as they are
+     *  when it runs, so removals side by side never count down from the same total, nor put back each other's. */
+    async removeDevices({ ids, keep = [] }: { ids: string[]; keep?: string[] }) {
+      dispatch.devices.withoutDevices({ ids, keep })
     },
     /** Drop what was read of these accounts — in the store and every cache beside it — and every read of them still
      *  out (accountScope). */

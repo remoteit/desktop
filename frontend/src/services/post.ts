@@ -5,6 +5,7 @@ import { store } from '../store'
 import network from './Network'
 import sleep from '../helpers/sleep'
 import { noteAccessNeeds, restAccessNeed } from './accessNeeds'
+import { readFor } from '../models/accountScope'
 
 let errorCount = 0
 
@@ -22,6 +23,7 @@ export async function post(
 
   // graphql at its URL; a REST route (a path) under the API's REST root (getApiRestURL: on the unified front, /api).
   const url = (path ? getApiRestURL() : getApiURL()) + path
+  const current = path ? undefined : readOf(data)
   try {
     const response = await apiRequest('POST', url, async headers =>
       headers ? axios.request({ url, method: 'post', headers, data }) : undefined
@@ -30,6 +32,9 @@ export async function post(
       console.warn('Unable to get token for API request.', data)
       return 'ERROR'
     }
+    // A read of an account forgotten while it was out (models/accountScope): no answer, whoever reads it — what it says
+    // is of a reach that ended, and its readers (adaptors writing connections included) never see it.
+    if (current && !current()) return 'ERROR'
     return response
   } catch (error) {
     if (retry && droppedInFlight(error)) {
@@ -41,6 +46,17 @@ export async function post(
     await apiError(error, silent)
     return 'ERROR'
   }
+}
+
+/* A graphql read, by the accounts its variables name (or none: every account still): current while none of them was
+   forgotten since it was sent. A change (mutation) is answered whatever: it was made. */
+function readOf(data: ILookup<any, string>): (() => boolean) | undefined {
+  if (typeof data?.query !== 'string' || /^\s*mutation\b/.test(data.query)) return undefined
+  const named = new Set<string>([''])
+  for (const value of Object.values(data.variables || {}))
+    for (const each of Array.isArray(value) ? value : [value]) if (typeof each === 'string') named.add(each)
+  const reads = [...named].map(readFor)
+  return () => reads.every(read => read())
 }
 
 // Chromium drops in-flight requests with ERR_NETWORK_CHANGED when the OS network shifts (as on the

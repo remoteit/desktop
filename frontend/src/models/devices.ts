@@ -1227,6 +1227,20 @@ export default createModel<RootModel>()({
       Object.keys(params).forEach(key => (state[key] = params[key]))
       return state
     },
+    /** Devices out of every list but those of the accounts in `keep`, in one write of the lists as they are now: the
+     *  count of each goes down by those it counted — not a disabled device (graphql leaves it out), nor one held hidden
+     *  (read for a network, not the list as it is filtered). */
+    withoutDevices(state: IDeviceAccountState, { ids, keep = [] }: { ids: string[]; keep?: string[] }) {
+      for (const accountId of Object.keys(state)) {
+        const model = state[accountId]
+        if (keep.includes(accountId) || !model?.all) continue
+        const removed = model.all.filter(d => ids.includes(d.id))
+        if (!removed.length) continue
+        model.all = model.all.filter(d => !ids.includes(d.id))
+        model.total = Math.max(0, (model.total || 0) - removed.filter(d => !d.disabled && !d.hidden).length)
+      }
+      return state
+    },
   },
 })
 

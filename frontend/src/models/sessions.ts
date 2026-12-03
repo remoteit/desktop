@@ -29,8 +29,10 @@ export default createModel<RootModel>()({
 
       // The accounts this read answers for: an account forgotten meanwhile is of a reach that ended (accountScope), and
       // what a read made since says of it stays.
+      const parsed = await dispatch.sessions.parse({ result, ids })
+      // Asked once parsed, just before it is written.
       const stale = ids.filter(id => !current.get(id)?.())
-      const read = (await dispatch.sessions.parse({ result, ids })).filter(s => !stale.includes(s.target.accountId))
+      const read = parsed.filter(s => !stale.includes(s.target.accountId))
       console.log('SESSIONS', read)
       await dispatch.sessions.setAll({ read, stale })
     },
