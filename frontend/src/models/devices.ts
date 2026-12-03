@@ -60,12 +60,31 @@ import { AxiosResponse } from 'axios'
 import { createModel } from '@rematch/core'
 import { RootModel } from '.'
 import { State, store } from '../store'
+import { CONNECTIONS_ACCOUNT } from './accountScope'
 import { inOrder } from '../helpers/inOrder'
-import { accountGeneration, accountReached, forgetsAccounts, readFor, readSince, startOf } from './accountScope'
-import { ReadAlone, detailKey, listState, needsRead, readList } from './lists'
+import { accountReached, forgetsAccounts, readFor, readSince, startOf } from './accountScope'
+import { detailKey, listState, needsRead, readList } from './lists'
+import {
+  Cache,
+  cacheComplete,
+  cacheDrop,
+  cacheOf,
+  cacheRows,
+  cacheItems,
+  cacheWrite,
+  cached,
+  listAsRead,
+  writtenNow,
+} from './itemCache'
+import { deviceNewer, deviceRows } from './deviceCache'
+export { deviceNewer, deviceRows } from './deviceCache'
 
 export type IDeviceState = {
-  all: IDevice[]
+  /** The list: its devices' ids, in its order — each device as the account's cache holds it (`items`). */
+  ids: string[]
+  /** The account's devices as read, by id, each with the stamp of the read that wrote it (models/itemCache): those of
+   *  its list, and those read on their own (a device's page, a network's) beside it. */
+  items: Cache<IDevice>
   accountId: string
   total: number
   results: number
@@ -102,7 +121,8 @@ export type IDeviceModel = IDeviceState & {
 export const REREAD_PAGE = 10000
 
 export const defaultState: IDeviceState = {
-  all: [],
+  ids: [],
+  items: {},
   accountId: '',
   total: 0,
   results: 0,
@@ -125,13 +145,6 @@ export const defaultState: IDeviceState = {
 type IDeviceAccountState = {
   [accountId: string]: IDeviceState
 }
-
-/** The devices read whole on their own, by account and id, and when: a list read asked for before keeps them as read. */
-export const devicesReadAlone = new ReadAlone()
-
-// The devices being registered, by detail key: until a read of one lands, any read of it registers it.
-// Kept by the account's generation as it began: one forgotten or let in meanwhile ends it (models/accountScope).
-const registering = new Map<string, string>()
 
 const settingsWrites = inOrder(() => store.getState().auth.user?.id)
 
@@ -208,8 +221,10 @@ export default createModel<RootModel>()({
           const once = [...new Map(raw.map(device => [device?.id, device])).values()]
           const read = await graphQLListProcessor({ ...options(0, once.length), current, gqlDevices: once })
           if (!read || !current()) return undefined
-          if (more) await appendUniqueDevices({ devices: read.devices, accountId })
-          else await truncateMergeDevices({ devices: read.devices, accountId, since })
+          // Stamped with when its first page was sent: each device as of then, newer reads of one standing.
+          const at = since ?? writtenNow()
+          if (more) await appendUniqueDevices({ devices: read.devices, accountId, at })
+          else await truncateMergeDevices({ devices: read.devices, accountId, at })
           return current() ? total : undefined
         },
         { more, from: reached, replaces: !more }
@@ -260,7 +275,7 @@ export default createModel<RootModel>()({
       const result = gqlResponse?.data?.data?.login?.account?.device
       const devices = graphQLDeviceAdaptor({ gqlDevices: result, accountId, hidden, ...timeSeries })
       if (devices.length && current()) {
-        await dispatch.accounts.mergeDevices({ devices, accountId })
+        await dispatch.accounts.mergeDevices({ devices, accountId, at: startOf(gqlResponse) })
         await dispatch.connections.updateConnectionState({ devices, accountId })
       }
     },
@@ -286,29 +301,12 @@ export default createModel<RootModel>()({
     }) {
       if (!id) return
       // The device as this sign-in reaches it, through whichever account: a detail read (models/lists), which any
-      // forgetting voids — the view showing it reads it again. A silent one is counted nowhere.
-      // A device being registered (newDevice) stays so through a read replacing its read: it is still to be counted and
-      // shown at the top of the list.
-      const key = detailKey(accountId, id)
-      const registers = !!newDevice || registering.get(key) === accountGeneration(accountId)
-      if (newDevice) registering.set(key, accountGeneration(accountId))
-      const read = async (current: () => boolean) => {
-        const done = await dispatch.devices.readFull({
-          id,
-          hidden: registers ? undefined : hidden,
-          redirect,
-          thisDevice,
-          newDevice: registers,
-          isService,
-          accountId,
-          current,
-        })
-        if (done && registers) registering.delete(key)
-        return done
-      }
+      // forgetting voids — the view showing it reads it again. A silent one is counted nowhere. Overlapping reads of it
+      // need no ordering here: each writes through the account's cache, newest read winning (models/itemCache).
+      const read = (current: () => boolean) =>
+        dispatch.devices.readFull({ id, hidden, redirect, thisDevice, newDevice, isService, accountId, current })
       if (silent) await read(readSince())
-      // Read again (a refresh), it replaces the read of it still out: the older never lands over the newer.
-      else await readList(dispatch, { list: 'detail', key }, read, { replaces: true })
+      else await readList(dispatch, { list: 'detail', key: detailKey(accountId, id) }, read)
     },
 
     async readFull(
@@ -348,9 +346,15 @@ export default createModel<RootModel>()({
             })[0]
       let gqlResponse = await read()
       if (!current()) return undefined
-      // An answer older than one of it held already (overlapping reads of it) is no news: not even adapted — adapting
+      // An answer older than what the cache holds of it (overlapping reads) is no news: not even adapted — adapting
       // writes saved connections.
-      if (gqlResponse !== 'ERROR' && !devicesReadAlone.newer(`${accountId}/${id}`, startOf(gqlResponse))) return true
+      if (gqlResponse !== 'ERROR' && !deviceNewer(store.getState(), accountId, id, startOf(gqlResponse))) {
+        // A device being registered is still listed and counted, as the newer read holds it (accounts.setDevice).
+        const held = newDevice ? cached(store.getState().devices[accountId]?.items, id) : undefined
+        if (held && deviceMatchesFilters(held, selectDeviceModelAttributes(state, accountId), accountId))
+          await dispatch.accounts.setDevice({ id, device: held, accountId, prepend: true, at: startOf(gqlResponse) })
+        return true
+      }
       let result = adapt(gqlResponse)
       // Not found: asked again once access is read again (no account locked) before it is taken as gone — what only a
       // locked account reaches is left out of every answer (services/accessNeeds), one newly locked before any lock
@@ -366,12 +370,9 @@ export default createModel<RootModel>()({
           if (again !== 'ERROR') {
             gqlResponse = again
             result = adapt(again)
-            // Gone only while no account is locked as it answers — one locked meanwhile leaves its devices out — and only
-            // where no newer read of it found it (a miss older than a find is no news).
-            gone =
-              !result &&
-              !Object.keys(store.getState().accounts?.locks || {}).length &&
-              devicesReadAlone.missing(`${accountId}/${id}`, startOf(again))
+            // Gone only while no account is locked as it answers — one locked meanwhile leaves its devices out. The
+            // cache removes it only where this read is newer than what it holds (models/itemCache).
+            gone = !result && !Object.keys(store.getState().accounts?.locks || {}).length
           }
         }
       }
@@ -389,8 +390,6 @@ export default createModel<RootModel>()({
           if (matchesFilter) result.newDevice = true
         }
 
-        // An answer older than one of it held already (overlapping reads of it) is no news: nothing written.
-        if (!devicesReadAlone.found(`${accountId}/${result.id}`, startOf(gqlResponse))) return true
         console.log('FETCHED FULL DEVICE', { id, device: result, accountId, matchesFilter })
         await dispatch.connections.updateConnectionState({ devices: [result], accountId })
         // Asked again where it is written: an account may have been forgotten while connections were updated.
@@ -401,6 +400,7 @@ export default createModel<RootModel>()({
           accountId,
           prepend: newDevice && matchesFilter,
           suppressAdd: newDevice && !matchesFilter,
+          at: startOf(gqlResponse),
         })
       } else {
         if (gqlResponse !== 'ERROR' && !isService && state.ui.silent !== id)
@@ -419,8 +419,9 @@ export default createModel<RootModel>()({
         // Gone as confirmed (above): out of this account's list alone — another account here that has it keeps it,
         // and its connections.
         if (gone) {
-          if (isService) dispatch.connections.forget(id)
-          else dispatch.devices.cleanupFor({ ids: [id], accountIds: [accountId] })
+          const at = startOf(gqlResponse)
+          if (isService) dispatch.connections.forgetIfGone({ id, at })
+          else dispatch.devices.cleanupFor({ ids: [id], accountIds: [accountId], at })
         }
       }
 
@@ -449,7 +450,7 @@ export default createModel<RootModel>()({
 
     async sortByState(accountId: string, state) {
       const deviceModel = getDeviceModel(state, accountId)
-      const all = [...deviceModel.all]
+      const all = cacheRows(deviceModel.items, deviceModel.ids)
 
       const sortKeys = deviceModel.sort.split(',').map(k => {
         const direction = k.startsWith('-') ? -1 : 1
@@ -480,7 +481,7 @@ export default createModel<RootModel>()({
       })
 
       console.log('SORT DEVICES', { accountId, sortKeys })
-      await dispatch.devices.set({ all: result, accountId })
+      dispatch.devices.order({ accountId, ids: result.map(device => device.id) })
     },
 
     async expire(_: void, state) {
@@ -537,11 +538,13 @@ export default createModel<RootModel>()({
     },
 
     async clearLoaded(accountId: string, state) {
-      const all = [...getDeviceModel(state, accountId).all]
-      for (const id in all) {
-        if (all[id].loaded) all[id] = { ...all[id], loaded: false }
-      }
-      await dispatch.devices.set({ all, accountId })
+      const loaded = cacheItems(getDeviceModel(state, accountId).items).filter(device => device.loaded)
+      // As of now: to be read again in detail.
+      await dispatch.devices.write({
+        accountId,
+        devices: loaded.map(device => ({ ...device, loaded: false })),
+        at: writtenNow(),
+      })
     },
 
     /** A page of a list, adapted only while the read is current — `current`, the loader's (models/lists): a read
@@ -943,7 +946,7 @@ export default createModel<RootModel>()({
       // disabled with them, or read again there.
       const hosted = new Map<string, string>()
       for (const accountId in state.devices)
-        for (const device of state.devices[accountId].all) {
+        for (const device of deviceRows(state.devices[accountId], accountId)) {
           if (deviceIds.includes(device.id)) device.hostedDevices?.forEach(h => hosted.set(h.id, accountId))
           else if (device.hostedBy?.id && deviceIds.includes(device.hostedBy.id)) hosted.set(device.id, accountId)
         }
@@ -961,7 +964,7 @@ export default createModel<RootModel>()({
         }
         for (const accountId in state.devices) {
           let listed = 0
-          for (const device of state.devices[accountId].all) {
+          for (const device of deviceRows(state.devices[accountId], accountId)) {
             if (!disabling.includes(device.id) || device.disabled) continue
             await dispatch.accounts.setDevice({
               id: device.id,
@@ -1006,7 +1009,7 @@ export default createModel<RootModel>()({
       if (result !== 'ERROR') {
         for (const id of deviceIds)
           for (const accountId in state.devices) {
-            const device = state.devices[accountId].all.find(d => d.id === id)
+            const device = deviceRows(state.devices[accountId], accountId).find(d => d.id === id)
             if (device?.disabled)
               await dispatch.accounts.setDevice({
                 id,
@@ -1311,9 +1314,9 @@ export default createModel<RootModel>()({
 
     /** A device gone from these accounts only (a share ended): out of their lists, and gone from here — connections,
      *  networks — only when no other account here still has it. */
-    async cleanupFor({ ids, accountIds }: { ids: string[]; accountIds: string[] }) {
+    async cleanupFor({ ids, accountIds, at = writtenNow() }: { ids: string[]; accountIds: string[]; at?: number }) {
       for (const id of ids) {
-        if (!(await dispatch.accounts.removeDeviceFrom({ id, accountIds }))) await dispatch.devices.cleanup([id])
+        if (!(await dispatch.accounts.removeDeviceFrom({ id, accountIds, at }))) await dispatch.devices.cleanup([id])
       }
     },
 
@@ -1327,6 +1330,35 @@ export default createModel<RootModel>()({
       const total = selectDeviceModelAttributes(state, accountId).total + 1
       console.log('INCREMENT TOTAL', { total, accountId })
       await dispatch.devices.set({ total, accountId })
+    },
+
+    /** THE write of an account's devices (models/itemCache): each as a read stamped `at` found it, where no older than
+     *  what is held — and its list as the read says (`list`): replaced by what it lists, added to at its end or top. To
+     *  the account named, while it is reached (accountScope). */
+    async write(
+      params: { accountId: string; devices: IDevice[]; at: number; list?: 'replace' | 'append' | 'prepend' },
+      state
+    ) {
+      if (!accountReached(state, params.accountId)) return
+      dispatch.devices.cache(params)
+    },
+
+    /** These devices gone from the account, as a read stamped `at` says: out of its list, and of its cache where the read
+     *  is no older than what is held. */
+    async remove(params: { accountId: string; ids: string[]; at: number }, state) {
+      if (!accountReached(state, params.accountId)) return
+      dispatch.devices.uncache(params)
+    },
+
+    // An older build's stored lists, as the cache and its ids (models/itemCache): read as of before this run.
+    async migrate(_: void, state) {
+      for (const [accountId, model] of Object.entries(state.devices || {}) as [string, any][]) {
+        if (!Array.isArray(model?.all) || model.items) continue
+        const all: IDevice[] = model.all
+        const ids = all.filter(d => accountId === CONNECTIONS_ACCOUNT || !d.hidden).map(d => d.id)
+        const { all: _, ...rest } = model
+        dispatch.devices.rootSet({ [accountId]: { ...rest, ids, items: cacheOf(all) } })
+      }
     },
 
     // Every write of an account's device list and its view: to the account named, while it is reached (accountScope).
@@ -1353,6 +1385,51 @@ export default createModel<RootModel>()({
       Object.keys(params).forEach(key => (state[key] = params[key]))
       return state
     },
+    cache(
+      state: IDeviceAccountState,
+      {
+        accountId,
+        devices,
+        at,
+        list,
+      }: { accountId: string; devices: IDevice[]; at: number; list?: 'replace' | 'append' | 'prepend' }
+    ) {
+      const model = state[accountId] || { ...defaultState, accountId }
+      let items = cacheWrite(model.items, devices, at, mergeDevice)
+      let ids = model.ids || []
+      const read = devices.map(d => d.id)
+      if (list === 'replace') {
+        // The devices of saved connections: their read is every one there is — one it leaves out is gone. An account's
+        // list is filtered and paged: one it leaves out is only not shown — kept, read again before shown in detail.
+        if (accountId === CONNECTIONS_ACCOUNT) items = cacheComplete(items, read, at)
+        else {
+          const omitted = cacheItems(items).filter(d => !read.includes(d.id))
+          items = cacheWrite(
+            items,
+            omitted.map(d => ({ ...d, loaded: false })),
+            at
+          )
+        }
+        ids = listAsRead(items, ids, read, at)
+      } else if (list === 'append') ids = [...ids, ...read.filter(id => !ids.includes(id))]
+      else if (list === 'prepend') ids = [...read.filter(id => !ids.includes(id)), ...ids]
+      state[accountId] = { ...model, items, ids }
+      return state
+    },
+    uncache(state: IDeviceAccountState, { accountId, ids, at }: { accountId: string; ids: string[]; at: number }) {
+      const model = state[accountId]
+      if (!model) return state
+      const items = cacheDrop(model.items, ids, at)
+      // Out of the list only where gone from the cache: a newer read of it stands.
+      const gone = ids.filter(id => !items[id]?.item)
+      state[accountId] = { ...model, items, ids: (model.ids || []).filter(id => !gone.includes(id)) }
+      return state
+    },
+    /** The list's order, as sorted here: its ids, its devices as they are. */
+    order(state: IDeviceAccountState, { accountId, ids }: { accountId: string; ids: string[] }) {
+      if (state[accountId]) state[accountId] = { ...state[accountId], ids }
+      return state
+    },
     /** Devices out of every list but those of the accounts in `keep` (or of those `only`), in one write of the lists as they are now: the
      *  count of each goes down by those it counted — not a disabled device (graphql leaves it out), nor one held hidden
      *  (read for a network, not the list as it is filtered). */
@@ -1360,13 +1437,23 @@ export default createModel<RootModel>()({
       state: IDeviceAccountState,
       { ids, keep = [], only }: { ids: string[]; keep?: string[]; only?: string[] }
     ) {
+      // Gone (deleted, moved): out of the lists and caches, as of now.
+      const at = writtenNow()
       for (const accountId of Object.keys(state)) {
         const model = state[accountId]
-        if (keep.includes(accountId) || (only && !only.includes(accountId)) || !model?.all) continue
-        const removed = model.all.filter(d => ids.includes(d.id))
-        if (!removed.length) continue
-        model.all = model.all.filter(d => !ids.includes(d.id))
-        const counted = removed.filter(d => !d.disabled && !d.hidden).length
+        if (keep.includes(accountId) || (only && !only.includes(accountId)) || !model?.items) continue
+        const listed = cacheRows(
+          model.items,
+          (model.ids || []).filter(id => ids.includes(id))
+        )
+        if (!listed.length && !ids.some(id => model.items[id]?.item)) continue
+        model.items = cacheDrop(
+          model.items,
+          ids.filter(id => model.items[id]?.item),
+          at
+        )
+        model.ids = (model.ids || []).filter(id => !ids.includes(id))
+        const counted = listed.filter(d => !d.disabled).length
         model.total = Math.max(0, (model.total || 0) - counted)
         // A list searched counts its matches apart (results), and they went too.
         if (model.results) model.results = Math.max(0, model.results - counted)

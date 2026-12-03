@@ -1,16 +1,15 @@
 import i18n from '../i18n'
 import { State } from '../store'
 import { createModel } from '@rematch/core'
-import { getDevices } from '../selectors/devices'
 import { selectActiveAccountId } from '../selectors/accounts'
 import { graphQLCreateOrganization, graphQLLeaveMembership } from '../services/graphQLMutation'
 import { graphQLBasicRequest, refusalOf } from '../services/graphQL'
 import { AxiosResponse } from 'axios'
-import { devicesReadAlone, mergeDevice } from './devices'
+import { deviceNewer } from './deviceCache'
+import { writtenNow } from './itemCache'
 import type { AccessCode, AccessNeed } from '../services/accessNeeds'
 import { RootModel } from '.'
 import {
-  CONNECTIONS_ACCOUNT,
   FORGET_ACCOUNTS,
   LET_IN_ACCOUNTS,
   accountReached,
@@ -309,78 +308,26 @@ export default createModel<RootModel>()({
         })
       }
     },
-    async setDevices({ devices, accountId }: { devices: IDevice[]; accountId: string }) {
-      await dispatch.devices.set({ all: devices, accountId })
-    },
-    /*
-       Takes new list of devices and merges the existing into them
-       -- forgets any existing devices that are not in the new devices
-       -- used when new device list query is made
-    */
-    async truncateMergeDevices(
-      { devices, accountId, since }: { devices?: IDevice[]; accountId: string; since?: number },
-      state
-    ) {
+    /** A list read's devices (stamped `at`, when its request was sent): written through the account's cache, and its
+     *  list replaced by what the read lists (devices.write). */
+    async truncateMergeDevices({ devices, accountId, at }: { devices?: IDevice[]; accountId: string; at: number }) {
       if (!devices) return
-      const all = getDevices(state, accountId)
-      const mergedDevices = devices.map(device => {
-        const overwrite = all.find(o => o.id === device.id)
-        if (!overwrite) return device
-        // Read whole on its own since the list was asked for: that read is newer, kept as it is.
-        // Its visibility the list's: the list lists it.
-        if (since !== undefined && devicesReadAlone.since(`${accountId}/${device.id}`, since))
-          return { ...overwrite, hidden: device.hidden }
-        return mergeDevice(overwrite, device)
-      })
-      // Devices held hidden (read on their own: a device's page, a network's) the list does not list stay: out of the
-      // list either way, and a page showing one keeps what its own read found.
-      // Not the devices of saved connections: that list is every one it holds, and says which are gone.
-      // Kept, but to be read again before shown in detail (loaded no more): the list no longer vouches for them.
-      const held =
-        accountId === CONNECTIONS_ACCOUNT
-          ? []
-          : all
-              .filter(device => device.hidden && !devices.some(read => read.id === device.id))
-              .map(device => ({ ...device, loaded: false }))
-
-      await dispatch.accounts.setDevices({ devices: [...mergedDevices, ...held], accountId })
+      await dispatch.devices.write({ accountId, devices, at, list: 'replace' })
     },
-    /*     
-      Keeps the existing devices and device list order and merges in newly loaded device data
-      -- For adding hidden device data or fully loaded device data
-    */
-    async mergeDevices({ devices, accountId }: { devices?: IDevice[]; accountId: string }, state) {
-      if (!devices || !devices.length) return
-      const all = getDevices(state, accountId)
-      const devicesMap = new Map(devices.map(device => [device.id, device]))
-
-      let mergedDevices: IDevice[] = all.map(overwrite => {
-        const device = devicesMap.get(overwrite.id)
-        if (device) {
-          return mergeDevice(overwrite, device)
-        } else {
-          return overwrite
-        }
-      })
-
-      const append: IDevice[] = devices.filter(k => !all.find(ow => ow.id === k.id))
-      if (append.length) console.log('APPENDING DEVICES IN MERGE', { mergeDevice, append })
-
-      await dispatch.accounts.setDevices({ devices: [...mergedDevices, ...append], accountId })
-    },
-    /* 
-      Used when loading more devices from device list 
-    */
-    async appendUniqueDevices({ devices, accountId }: { devices?: IDevice[]; accountId: string }, state) {
+    /** Devices read beside the list (a network's, by id): into the account's cache alone. */
+    async mergeDevices({ devices, accountId, at }: { devices?: IDevice[]; accountId: string; at: number }) {
       if (!devices?.length) return
-      const devicesMap = new Map(devices.map(device => [device.id, device]))
-      const existingDevices = getDevices(state, accountId).filter(ed => !devicesMap.has(ed.id))
-
-      await dispatch.accounts.setDevices({
-        devices: [...existingDevices, ...devices],
-        accountId,
-      })
+      await dispatch.devices.write({ accountId, devices, at })
     },
+    /** A next page's devices: into the cache, and the list after what it holds. */
+    async appendUniqueDevices({ devices, accountId, at }: { devices?: IDevice[]; accountId: string; at: number }) {
+      if (!devices?.length) return
+      await dispatch.devices.write({ accountId, devices, at, list: 'append' })
+    },
+    /** One device, as a read or a change says (`at`: when its request was sent; now by default) — or gone (no
+     *  `device`). One put at the top as new (`prepend`) joins the list and is counted, once: a second read of it finds it
+     *  listed. One the list does not show yet joins it at its end, unless it is held hidden (read for a network, a page)
+     *  or kept out (`suppressAdd`: not matching the list's filter). */
     async setDevice(
       {
         id,
@@ -388,31 +335,22 @@ export default createModel<RootModel>()({
         device,
         prepend,
         suppressAdd,
-      }: { id: string; accountId: string; device?: IDevice; prepend?: boolean; suppressAdd?: boolean },
+        at = writtenNow(),
+      }: { id: string; accountId: string; device?: IDevice; prepend?: boolean; suppressAdd?: boolean; at?: number },
       state
     ) {
-      const previousDevices = getDevices(state, accountId)
-      let updated = false
-      // Held hidden (read for a network, out of the list as filtered): not counted in the total yet.
-      let wasHidden = false
-
-      const devices = previousDevices
-        .map(d => {
-          if (d.id === id) {
-            updated = true
-            wasHidden = !!d.hidden
-            // Kept hidden as it was, unless it is put at the top of the list as new: shown, as it is counted.
-            return device ? { ...device, hidden: prepend ? device.hidden : d.hidden } : null
-          }
-          return d
-        })
-        .filter((d): d is IDevice => !!d)
-
-      // Add if new (unless suppressed because it doesn't match the active filter). One put at the top as new — added, or
-      // shown from hidden — is counted then, once: a second read of it finds it listed and shown.
-      if (!updated && device && !suppressAdd) prepend ? devices.unshift(device) : devices.push(device)
-      if (device && !suppressAdd && prepend && (!updated || wasHidden)) dispatch.devices.incrementTotal(accountId)
-      await dispatch.accounts.setDevices({ devices, accountId })
+      if (!device) return void (await dispatch.devices.remove({ accountId, ids: [id], at }))
+      const model = state.devices[accountId]
+      const listed = !!model?.ids?.includes(id)
+      const known = !!model?.items?.[id]?.item
+      const list =
+        suppressAdd || listed ? undefined : prepend ? 'prepend' : known || device.hidden ? undefined : 'append'
+      // Registered: listed and counted, whichever read of it answers first — unless found gone since this read was sent.
+      // What it says of the device is written only where newer than what is held (models/itemCache).
+      const gone = model?.items?.[id] && !model.items[id].item && model.items[id].at > at
+      if (list === 'prepend' && gone) return
+      await dispatch.devices.write({ accountId, devices: [device], at, list })
+      if (list === 'prepend') dispatch.devices.incrementTotal(accountId)
     },
     /* 
       Remove all references to a device for cleanup after device is deleted
@@ -438,21 +376,24 @@ export default createModel<RootModel>()({
     },
     /** Take a device out of these accounts' lists alone (a share with them ended). Answers whether another account
      *  here still lists it — its owner's, another it is shared with — so its connections and networks stay. */
-    async removeDeviceFrom({ id, accountIds }: { id: string; accountIds: string[] }, state): Promise<boolean> {
+    async removeDeviceFrom(
+      { id, accountIds, at = writtenNow() }: { id: string; accountIds: string[]; at?: number },
+      state
+    ): Promise<boolean> {
       const accounts = getAccountIds(state)
       let kept = false
       for (const accountId in state.devices) {
-        const all = state.devices[accountId].all
+        const model = state.devices[accountId]
+        const device = model?.items?.[id]?.item
         if (!accountIds.includes(accountId)) {
-          kept ||= accounts.includes(accountId) && all.some(d => d.id === id)
+          kept ||= accounts.includes(accountId) && !!device
           continue
         }
-        const filtered = all.filter(d => d.id !== id)
-        if (filtered.length !== all.length) {
-          await dispatch.accounts.setDevices({ devices: filtered, accountId })
-          if (!all.find(d => d.id === id)?.disabled)
-            await dispatch.devices.set({ total: state.devices[accountId].total - 1, accountId })
-        }
+        // Removed only where this read is newer than what the cache holds of it (models/itemCache).
+        if (!device || !deviceNewer(state, accountId, id, at)) continue
+        const counted = model.ids?.includes(id) && !device.disabled
+        await dispatch.devices.remove({ accountId, ids: [id], at })
+        if (counted) await dispatch.devices.set({ total: Math.max(0, model.total - 1), accountId })
       }
       return kept
     },

@@ -18,8 +18,6 @@ class CloudSync {
   reset() {
     this.initialized = false
     network.off('active', this.onNetworkActive)
-    // A refresh still out goes no further: its answers are the session's that ended.
-    this.stop()
   }
 
   // 'active' rather than 'connect' so a full re-sync waits until the window is in
@@ -49,29 +47,6 @@ class CloudSync {
     if (spinner) await dispatch.ui.set({ fetching: false })
   }
 
-  // The refreshes begun (RefreshButton, whichever is mounted): only the latest one goes on.
-  private refreshes = 0
-  // The refresh running now, until it ends: the latest begun.
-  private running?: number
-  begin(): () => boolean {
-    const run = ++this.refreshes
-    this.running = run
-    return () => run === this.refreshes
-  }
-  /** A refresh ended: running no longer, where it was the one running. */
-  end(own: () => boolean) {
-    if (own()) this.running = undefined
-  }
-  /** The refresh running stopped: it goes no further, and none is running. */
-  stop() {
-    this.refreshes++
-    this.running = undefined
-  }
-  /** Whether a refresh is running now. */
-  refreshing() {
-    return this.running !== undefined
-  }
-
   async cancel() {
     await dispatch.ui.set({ fetching: false })
   }
@@ -79,12 +54,10 @@ class CloudSync {
   /** Memberships first — they say which accounts are reached, and organization depends on them — then the account in
    *  use, read once, named to every read of it: another may be chosen while they are out, and each answer lands in the
    *  account it was read for (models/accountScope). Answers that account. */
-  async core(spinner: boolean = false, readsAll = false, own: () => boolean = () => true): Promise<string> {
+  async core(spinner: boolean = false, readsAll = false): Promise<string> {
     // `readsAll`: the caller reads every list after (all), so an account found with another role is read by it.
-    // `own`: whether the caller's sync is still the one wanted — one replaced starts nothing more.
     await this.call([() => dispatch.accounts.fetch({ syncing: readsAll })], false, spinner)
     const accountId = selectActiveAccountId(store.getState())
-    if (!own()) return accountId
     await this.call(
       [
         dispatch.user.fetch,

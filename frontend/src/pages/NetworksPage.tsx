@@ -27,7 +27,7 @@ export const NetworksPage: React.FC = () => {
   const accountId = useSelector(selectActiveAccountId)
   // Loading until the account's networks are read, or its read has ended without them.
   const initialized = useSelector(
-    (state: State) => !!state.networks.all[accountId] || !listState(state, 'networks', accountId).loading
+    (state: State) => !!state.networks.ids?.[accountId] || !listState(state, 'networks', accountId).loading
   )
   const permissions = useSelector(selectPermissions)
   const loading = useSelector(selectDeviceModelAttributes).fetching

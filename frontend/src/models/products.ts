@@ -24,7 +24,19 @@ import { registrationCodesToRetire } from '../helpers/productCredentials'
 import { selectActiveAccountId } from '../selectors/accounts'
 import { State } from '../store'
 import { accountReached, forgetsAccounts, readFor, startOf } from './accountScope'
-import { ReadAlone, detailKey, listGeneration, listState, needsRead, readList } from './lists'
+import { detailKey, listGeneration, listState, needsRead, readList } from './lists'
+import {
+  Cache,
+  cacheComplete,
+  cacheDrop,
+  cacheNewer,
+  cacheOf,
+  cacheRows,
+  cacheWrite,
+  cached,
+  listAsRead,
+  writtenNow,
+} from './itemCache'
 
 export interface IProductService {
   id: string
@@ -108,12 +120,16 @@ export type IJoinKeyInput = {
 }
 
 export type ProductsState = {
-  all: IDeviceProduct[]
+  /** The list: its products' ids, in its order — each product as the account's cache holds it (`items`). */
+  ids: string[]
+  /** The account's products as read, by id, each with the stamp of the read that wrote it (models/itemCache). */
+  items: Cache<IDeviceProduct>
   selected: string[]
 }
 
 export const defaultState: ProductsState = {
-  all: [],
+  ids: [],
+  items: {},
   selected: [],
 }
 
@@ -121,41 +137,30 @@ type ProductsAccountState = {
   [accountId: string]: ProductsState
 }
 
-// The latest credential refresh asked for, per account and product: a response to an earlier one is superseded and
-// dropped, so a read that started before a change cannot land after it and put the old credentials back.
-const credentialRefreshes = new Map<string, number>()
-// The products read on their own (fetchSingle), by account: kept through a list read that does not list them.
-const readAlone = new ReadAlone()
-// A product's credential fields as held.
-const credentialsOf = (product: IDeviceProduct) =>
-  Object.fromEntries(CREDENTIAL_FIELDS.map(field => [field, product[field]]))
-
-// When each product's credentials were last read (a full read, or a credentials read): an older read never puts them back.
-const credentialsAt = new Map<string, number>()
-// When the credentials a product list carries (registration code, command) were last read by one.
-const summaryAt = new Map<string, number>()
-const SUMMARY_CREDENTIALS = ['registrationCode', 'registrationCommand']
 // The products being read on their own now, by key: a page mounting shares the read out.
 const singleReads = new Map<string, { gen: string; read: Promise<IDeviceProduct | null> }>()
-let credentialRefreshCount = 0
+
+// A product read again: kept as held beyond what this read carries (a list's summary carries no join keys).
+const mergeProduct = (held: IDeviceProduct, read: IDeviceProduct) => ({ ...held, ...read })
 
 const defaultAccountState: ProductsAccountState = {
   default: { ...defaultState },
 }
 
-/** An account's products as views see them: and their state as a list (models/lists) — the one source of whether they
- *  are being read and were read. */
-export function getProductModel(
-  state: State,
-  accountId?: string
-): ProductsState & { fetching: boolean; initialized: boolean } {
+/** An account's products as views see them: its list's rows (`all`) as the cache holds each, and their state as a list
+ *  (models/lists) — the one source of whether they are being read and were read. The same object while none of those
+ *  changed, so views do not draw again. */
+type ProductsView = ProductsState & { all: IDeviceProduct[]; fetching: boolean; initialized: boolean }
+const views = new WeakMap<ProductsState, { fetching: boolean; initialized: boolean; view: ProductsView }>()
+export function getProductModel(state: State, accountId?: string): ProductsView {
   const id = accountId || selectActiveAccountId(state)
   const list = listState(state, 'products', id)
-  return {
-    ...(state.products[id] || state.products.default || defaultState),
-    fetching: list.loading,
-    initialized: list.loaded,
-  }
+  const slice = state.products[id] || state.products.default || defaultState
+  const last = views.get(slice)
+  if (last && last.fetching === list.loading && last.initialized === list.loaded) return last.view
+  const view = { ...slice, all: cacheRows(slice.items, slice.ids), fetching: list.loading, initialized: list.loaded }
+  views.set(slice, { fetching: list.loading, initialized: list.loaded, view })
+  return view
 }
 
 export default createModel<RootModel>()({
@@ -171,13 +176,10 @@ export default createModel<RootModel>()({
           const products = response?.data?.data?.login?.account?.deviceProducts?.items || []
           const total = response?.data?.data?.login?.account?.deviceProducts?.total
           console.log('LOADED PRODUCTS', products)
-          // Complete where it lists as many as there are: then it says which are gone.
-          dispatch.products.replaceAll({
-            accountId,
-            products,
-            complete: typeof total === 'number' && products.length >= total,
-            since: startOf(response),
-          })
+          // Complete where it lists as many as there are: then it says which are gone. Each as of when this read was
+          // sent: a newer read of one stands (models/itemCache).
+          const complete = typeof total === 'number' && products.length >= total
+          dispatch.products.write({ accountId, products, at: startOf(response), list: 'replace', complete })
           return true
         },
         { replaces: true }
@@ -188,15 +190,14 @@ export default createModel<RootModel>()({
       if (needsRead(state, 'products', accountId)) await dispatch.products.fetch(accountId)
     },
 
-    /** A product read on its own. A page mounting shares a read of it out (`replace` unset); a refresh replaces it. */
-    async fetchSingle({ id, accountId, replace }: { id: string; accountId: string; replace?: boolean }) {
+    /** A product read on its own. A page mounting shares a read of it out. Reads of it overlapping need no ordering:
+     *  each writes through the cache, the newest winning (models/itemCache). */
+    async fetchSingle({ id, accountId }: { id: string; accountId: string }) {
       const key = productKey(accountId, id)
-      // A refresh replaces the read out — superseded here, so the read it starts is the one shared after.
-      if (replace) dispatch.lists.supersede({ list: 'products', key })
       // Shared only within its generation: one voided (its account forgotten or let in) is never waited on.
       const gen = listGeneration({ list: 'products', key })
       const out = singleReads.get(key)
-      if (out && out.gen === gen && !replace) return out.read
+      if (out && out.gen === gen) return out.read
       const read = dispatch.products.readSingle({ id, accountId })
       singleReads.set(key, { gen, read })
       try {
@@ -214,21 +215,16 @@ export default createModel<RootModel>()({
         { list: 'products', key: productKey(accountId, id) },
         async current => {
           const response = await graphQLDeviceProduct(id, accountId)
-          const product =
-            response !== 'ERROR' ? response?.data?.data?.login?.account?.deviceProducts?.items?.[0] : undefined
-          const started = startOf(response)
-          // Written only where newer than what a list read since says of it.
-          if (product && current() && readAlone.found(`${accountId}/${product.id}`, started)) {
-            const credentialsKey = `${accountId}/${product.id}`
-            const newer = started > (credentialsAt.get(credentialsKey) ?? -Infinity)
-            if (newer) credentialsAt.set(credentialsKey, started)
-            // Credentials read since (a rotation, a revocation) stay — as the store holds them when this is written.
-            dispatch.products.storeRead({ accountId, product, keepCredentials: !newer })
-          }
-          // Asked for by its id and not found: it is gone (deleted, moved) — out of the list as held.
-          if (response !== 'ERROR' && !product && current()) {
-            if (readAlone.missing(`${accountId}/${id}`, started)) dispatch.products.dropProduct({ accountId, id })
-          }
+          if (response === 'ERROR' || !current()) return undefined
+          const product = response?.data?.data?.login?.account?.deviceProducts?.items?.[0]
+          // Found: into the cache. Asked for by its id and not found: gone. Either only where this read is newer than
+          // what the cache holds of it.
+          dispatch.products.write({
+            accountId,
+            products: product ? [product] : [],
+            at: startOf(response),
+            drop: product ? [] : [id],
+          })
           return product ?? null
         },
         { part: true }
@@ -252,7 +248,7 @@ export default createModel<RootModel>()({
       { productId, revokePrevious, accountId }: { productId: string; revokePrevious?: boolean; accountId: string },
       state
     ) {
-      const product = getProductModel(state, accountId).all.find(p => p.id === productId)
+      const product = cached(state.products[accountId]?.items, productId)
       const retired = product ? registrationCodesToRetire(product, revokePrevious) : []
       const response = await graphQLRotateDeviceProductCode(productId)
       if (response === 'ERROR' || !response?.data?.data?.rotateDeviceProductCode) return false
@@ -335,26 +331,18 @@ export default createModel<RootModel>()({
     // meanwhile is kept. When the read fails they are cleared rather than left stale (a revoked code must not stay on
     // screen as the one to register with); the settings page reads them again.
     async refreshCredentials({ productId, accountId }: { productId: string; accountId: string }) {
-      const key = `${accountId}:${productId}`
-      const request = ++credentialRefreshCount
-      credentialRefreshes.set(key, request)
       const current = readFor(accountId)
+      const sent = writtenNow()
       const response = await graphQLDeviceProduct(productId, accountId)
       // Voided (its account let in or forgotten meanwhile): no answer — nothing merged, nothing cleared.
-      if (credentialRefreshes.get(key) !== request || !current()) return
+      if (!current()) return
       const fresh = response !== 'ERROR' ? response?.data?.data?.login?.account?.deviceProducts?.items?.[0] : undefined
-      // Ordered with the reads that carry all of them (its full reads, and these): an older one never puts them back. A
-      // list read carries two (its registration code and command): those, read by a list since, are the list's.
-      const at = startOf(response)
-      const productKey = `${accountId}/${productId}`
-      if (fresh && at < (credentialsAt.get(productKey) ?? -Infinity)) return
-      if (fresh) credentialsAt.set(productKey, at)
-      const summarized = fresh && at < (summaryAt.get(productKey) ?? -Infinity)
-      const fields = CREDENTIAL_FIELDS.filter(field => !summarized || !SUMMARY_CREDENTIALS.includes(field))
+      // Through the cache like any read of it (models/itemCache): an older one, answering after, changes nothing.
       dispatch.products.mergeCredentials({
         accountId,
         productId,
-        credentials: Object.fromEntries(fields.map(field => [field, fresh?.[field]])) as IProductCredentials,
+        credentials: Object.fromEntries(CREDENTIAL_FIELDS.map(field => [field, fresh?.[field]])) as IProductCredentials,
+        at: response === 'ERROR' ? sent : startOf(response),
       })
     },
 
@@ -387,7 +375,7 @@ export default createModel<RootModel>()({
 
     selectAll({ checked, accountId }: { checked: boolean; accountId: string }, state) {
       dispatch.products.set({
-        selected: checked ? getProductModel(state, accountId).all.map(p => p.id) : [],
+        selected: checked ? getProductModel(state, accountId).ids : [],
         accountId,
       })
     },
@@ -396,7 +384,15 @@ export default createModel<RootModel>()({
       dispatch.products.set({ selected: [], accountId })
     },
 
-    async addService({ productId, input, accountId }: { productId: string; input: ProductServiceInput; accountId: string }) {
+    async addService({
+      productId,
+      input,
+      accountId,
+    }: {
+      productId: string
+      input: ProductServiceInput
+      accountId: string
+    }) {
       const response = await graphQLAddDeviceProductService(productId, input)
       if (response === 'ERROR') return null
       const service: IProductService | undefined = response?.data?.data?.addDeviceProductService
@@ -433,15 +429,26 @@ export default createModel<RootModel>()({
       return product
     },
 
-    async removeService({ productId, serviceId, accountId }: { productId: string; serviceId: string; accountId: string }) {
+    async removeService({
+      productId,
+      serviceId,
+      accountId,
+    }: {
+      productId: string
+      serviceId: string
+      accountId: string
+    }) {
       const response = await graphQLRemoveDeviceProductService(serviceId)
       if (response === 'ERROR') return false
       dispatch.products.removeProductService({ accountId, productId, serviceId })
       return true
     },
 
-    async transferProduct({ productId, email, accountId }: { productId: string; email: string; accountId: string }, state) {
-      const product = getProductModel(state, accountId).all.find(p => p.id === productId)
+    async transferProduct(
+      { productId, email, accountId }: { productId: string; email: string; accountId: string },
+      state
+    ) {
+      const product = cached(state.products[accountId]?.items, productId)
 
       if (!product) return false
 
@@ -461,79 +468,38 @@ export default createModel<RootModel>()({
       return false
     },
 
-    // A product as read: into its account's list, made where it was not read yet, while the account is reached.
-    async storeProduct({ accountId, product }: { accountId: string; product: IDeviceProduct }, state) {
-      if (!accountReached(state, accountId)) return
-      dispatch.products.putProduct({ accountId, product })
+    // A product as a change here answers it: into its account's cache and list, as of now.
+    async storeProduct({ accountId, product }: { accountId: string; product: IDeviceProduct }) {
+      await dispatch.products.write({ accountId, products: [product], at: writtenNow(), list: 'add' })
     },
 
-    /** The account's products as the list read them — and those read on their own (fetchSingle) it does not list,
-     *  kept: a product page's own read is never evicted by a list that does not reach it. */
-    async replaceAll(
-      {
-        accountId,
-        products,
-        complete,
-        since,
-      }: { accountId: string; products: IDeviceProduct[]; complete: boolean; since: number },
+    /** THE write of an account's products (models/itemCache): each as a read stamped `at` found it, where no older than
+     *  what is held — merged into it; those it says are gone (`drop`) removed likewise; its list replaced by what the
+     *  read lists, or added to. To the account named, while it is reached (accountScope). */
+    async write(
+      params: {
+        accountId: string
+        products: IDeviceProduct[]
+        at: number
+        list?: 'replace' | 'add'
+        drop?: string[]
+        complete?: boolean
+      },
       state
     ) {
-      const held = state.products[accountId]?.all || []
-      const key = (id: string) => `${accountId}/${id}`
-      readAlone.seen(
-        products.map(product => key(product.id)),
-        since
-      )
-      if (complete)
-        readAlone.completed(
-          accountId,
-          products.map(item => key(item.id)),
-          since
-        )
-      if (complete)
-        readAlone.omitted(
-          held.filter(product => !products.some(listed => listed.id === product.id)).map(product => key(product.id)),
-          since
-        )
-      // Each as the list sums it up, keeping what its own read found beyond that (join keys, warnings) — unless read on
-      // its own since the list was asked for: found, as that read found it; gone, left out.
-      const listed = products
-        .filter(product => !readAlone.since(key(product.id), since)?.gone)
-        .map(product => {
-          const own = held.find(p => p.id === product.id)
-          if (readAlone.since(key(product.id), since) && own) return own
-          // Credentials it carries (registration code, command) only where none were read since it was asked for.
-          const credentialsNewer = (credentialsAt.get(key(product.id)) ?? -Infinity) > since
-          // Taken, the credentials it carries (registration code, command) are as of this read: an older credential read
-          // never puts others back in those two.
-          if (!credentialsNewer) summaryAt.set(key(product.id), since)
-          return { ...own, ...product, ...(credentialsNewer && own ? credentialsOf(own) : {}) }
+      if (!accountReached(state, params.accountId)) return
+      dispatch.products.cache(params)
+    },
+
+    // An older build's stored lists, as the cache and its ids (models/itemCache): read as of before this run.
+    async migrate(_: void, state) {
+      for (const [accountId, model] of Object.entries(state.products || {}) as [string, any][]) {
+        if (!Array.isArray(model?.all) || model.items) continue
+        const { all, ...rest } = model
+        dispatch.products.rootSet({
+          [accountId]: { ...rest, ids: all.map((p: IDeviceProduct) => p.id), items: cacheOf(all) },
         })
-      // One read on its own the list does not list stays — unless the list is every one, and it was not read since.
-      const extra = held.filter(
-        product =>
-          readAlone.held(key(product.id)) &&
-          !products.some(p => p.id === product.id) &&
-          (!complete || !!readAlone.since(key(product.id), since))
-      )
-      dispatch.products.set({ all: [...listed, ...extra], accountId })
-    },
-
-    // A product read on its own, written — its credentials kept as held now where they were read since (`keepCredentials`).
-    async storeRead(
-      { accountId, product, keepCredentials }: { accountId: string; product: IDeviceProduct; keepCredentials: boolean },
-      state
-    ) {
-      const held = state.products[accountId]?.all?.find(p => p.id === product.id)
-      const kept = keepCredentials && held ? credentialsOf(held) : {}
-      dispatch.products.storeProduct({ accountId, product: { ...product, ...kept } })
-    },
-
-    // A product gone: out of its account's list as it is now.
-    async dropProduct({ accountId, id }: { accountId: string; id: string }, state) {
-      const all = state.products[accountId]?.all
-      if (all?.some(product => product.id === id))
-        dispatch.products.set({ all: all.filter(product => product.id !== id), accountId })
+      }
     },
 
     // An account's products and their view: to that account, while it is reached (accountScope).
@@ -553,14 +519,43 @@ export default createModel<RootModel>()({
       Object.keys(params).forEach(key => (state[key] = params[key]))
       return state
     },
-    // Through storeProduct alone, which asks that the account is reached.
-    putProduct(state: ProductsAccountState, { accountId, product }: { accountId: string; product: IDeviceProduct }) {
+    cache(
+      state: ProductsAccountState,
+      {
+        accountId,
+        products,
+        at,
+        list,
+        drop = [],
+        complete,
+      }: {
+        accountId: string
+        products: IDeviceProduct[]
+        at: number
+        list?: 'replace' | 'add'
+        drop?: string[]
+        complete?: boolean
+      }
+    ) {
       const model = state[accountId] || defaultState
-      const exists = model.all.some(p => p.id === product.id)
-      const all = exists ? model.all.map(p => (p.id === product.id ? product : p)) : [...model.all, product]
-      return { ...state, [accountId]: { ...model, all } }
+      const read = products.map(p => p.id)
+      let items = cacheDrop(cacheWrite(model.items, products, at, mergeProduct), drop, at)
+      // Every product there is: those it leaves out gone (models/itemCache).
+      if (complete) items = cacheComplete(items, read, at)
+      const ids =
+        list === 'replace'
+          ? listAsRead(items, model.ids, read, at)
+          : list === 'add'
+          ? [...model.ids, ...read.filter(id => !model.ids.includes(id))]
+          : model.ids
+      // Shown only while held: one gone (by this read or a newer) is out.
+      const shown = ids.filter(id => items[id]?.item)
+      return {
+        ...state,
+        [accountId]: { ...model, items, ids: shown, selected: model.selected.filter(id => shown.includes(id)) },
+      }
     },
-    // These change only an account's products already read: they never make its list.
+    // Deleted or moved here: gone as of now.
     dropProducts(state: ProductsAccountState, { accountId, ids }: { accountId: string; ids: string[] }) {
       const model = state[accountId]
       if (!model) return state
@@ -568,50 +563,56 @@ export default createModel<RootModel>()({
         ...state,
         [accountId]: {
           ...model,
-          all: model.all.filter(p => !ids.includes(p.id)),
+          items: cacheDrop(model.items, ids, writtenNow()),
+          ids: model.ids.filter(id => !ids.includes(id)),
           selected: model.selected.filter(id => !ids.includes(id)),
         },
       }
     },
+    // These change only an account's products already read, as of now: they never make its list.
     addProductService(
       state: ProductsAccountState,
       { accountId, productId, service }: { accountId: string; productId: string; service: IProductService }
     ) {
       const model = state[accountId]
-      if (!model) return state
-      const all = model.all.map(p => (p.id === productId ? { ...p, services: [...p.services, service] } : p))
-      return { ...state, [accountId]: { ...model, all } }
+      const product = cached(model?.items, productId)
+      if (!product) return state
+      const changed = { ...product, services: [...product.services, service] }
+      return { ...state, [accountId]: { ...model, items: cacheWrite(model.items, [changed], writtenNow()) } }
     },
     removeProductService(
       state: ProductsAccountState,
       { accountId, productId, serviceId }: { accountId: string; productId: string; serviceId: string }
     ) {
       const model = state[accountId]
-      if (!model) return state
-      const all = model.all.map(p =>
-        p.id === productId ? { ...p, services: p.services.filter(s => s.id !== serviceId) } : p
-      )
-      return { ...state, [accountId]: { ...model, all } }
+      const product = cached(model?.items, productId)
+      if (!product) return state
+      const changed = { ...product, services: product.services.filter(s => s.id !== serviceId) }
+      return { ...state, [accountId]: { ...model, items: cacheWrite(model.items, [changed], writtenNow()) } }
     },
+    /** A product's credentials as a read stamped `at` found them: merged where it is no older than what is held. */
     mergeCredentials(
       state: ProductsAccountState,
       {
         accountId,
         productId,
         credentials,
+        at,
       }: {
         accountId: string
         productId: string
         credentials: IProductCredentials
+        at: number
       }
     ) {
       const model = state[accountId]
-      const product = model?.all.find(p => p.id === productId)
+      const product = cached(model?.items, productId)
       // Nothing to change keeps every object as it is, so nothing that watches the product runs again.
       if (!product || CREDENTIAL_FIELDS.every(field => product[field] === credentials[field])) return state
+      if (!cacheNewer(model.items, productId, at)) return state
       return {
         ...state,
-        [accountId]: { ...model, all: model.all.map(p => (p.id === productId ? { ...p, ...credentials } : p)) },
+        [accountId]: { ...model, items: cacheWrite(model.items, [{ ...product, ...credentials }], at) },
       }
     },
   },

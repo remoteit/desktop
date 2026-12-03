@@ -38,10 +38,15 @@ vi.mock('../services/graphQLDeviceProducts', () => ({
 vi.mock('../selectors/accounts', () => ({ selectActiveAccountId: () => 'acct' }))
 
 import products from './products'
+import { sentInOrder } from './accountScope'
+import { cached } from './itemCache'
+import { heldRows, listOf } from '../test/cacheState'
 
 const pump = { id: 'p1', name: 'Pump', services: [{ id: 's1' }] }
 const valve = { id: 'p2', name: 'Valve', services: [] }
-const state = { products: { acct: { initialized: true, fetching: false, all: [pump, valve], selected: ['p1', 'p2'] } } }
+const state = {
+  products: { acct: { initialized: true, fetching: false, ...heldRows([pump, valve]), selected: ['p1', 'p2'] } },
+}
 const ok = { data: { data: {} } }
 
 let dispatch: {
@@ -205,7 +210,9 @@ describe('refreshCredentials', () => {
     graphQLDeviceProduct.mockResolvedValue(productRead({ ...credentials, name: 'Renamed' }))
     await effects().refreshCredentials({ productId: 'p1', accountId: 'org' })
     expect(graphQLDeviceProduct).toHaveBeenCalledWith('p1', 'org')
-    expect(dispatch.products.mergeCredentials).toHaveBeenCalledWith({ accountId: 'org', productId: 'p1', credentials })
+    expect(dispatch.products.mergeCredentials).toHaveBeenCalledWith(
+      expect.objectContaining({ accountId: 'org', productId: 'p1', credentials })
+    )
   })
 
   it('clears the credentials when the read fails, rather than leave them stale', async () => {
@@ -216,32 +223,36 @@ describe('refreshCredentials', () => {
     expect(Object.values(cleared).every(value => value === undefined)).toBe(true)
   })
 
-  it('drops a read superseded by a later one', async () => {
+  it('a read answering after a later one carries its own, older stamp: the cache keeps the later (models/itemCache)', async () => {
     let answerFirst: (value: unknown) => void = () => {}
     graphQLDeviceProduct
-      .mockReturnValueOnce(new Promise(resolve => (answerFirst = resolve)))
-      .mockResolvedValueOnce(productRead(credentials))
+      .mockReturnValueOnce(sentInOrder(() => new Promise(resolve => (answerFirst = resolve))))
+      .mockImplementationOnce(() => sentInOrder(async () => productRead(credentials)))
     const first = effects().refreshCredentials({ productId: 'p1', accountId: 'org' })
     await effects().refreshCredentials({ productId: 'p1', accountId: 'org' })
     answerFirst(productRead({ ...credentials, joinKeys: [] }))
     await first
-    expect(dispatch.products.mergeCredentials).toHaveBeenCalledTimes(1)
-    expect(dispatch.products.mergeCredentials.mock.calls[0][0].credentials.joinKeys).toEqual([joinKey])
+    const [[later], [earlier]] = dispatch.products.mergeCredentials.mock.calls
+    expect(later.credentials.joinKeys).toEqual([joinKey])
+    expect(earlier.at).toBeLessThan(later.at)
+    const held = { org: { ...heldRows([pump]), selected: [] } }
+    const merged = reducers.mergeCredentials(reducers.mergeCredentials(held, later), earlier)
+    expect(cached<any>(merged.org.items, 'p1').joinKeys).toEqual([joinKey])
   })
 })
 
 describe('mergeCredentials', () => {
-  const store = { org: { initialized: true, fetching: false, all: [pump, valve], selected: [] } }
+  const store = { org: { initialized: true, fetching: false, ...heldRows([pump, valve]), selected: [] } }
 
   it('merges the credentials into the one product', () => {
-    const next = reducers.mergeCredentials(store, { accountId: 'org', productId: 'p1', credentials })
-    expect(next.org.all[0]).toEqual({ ...pump, ...credentials })
-    expect(next.org.all[1]).toBe(valve)
+    const next = reducers.mergeCredentials(store, { accountId: 'org', productId: 'p1', credentials, at: 1 })
+    expect(listOf(next.org)[0]).toEqual({ ...pump, ...credentials })
+    expect(listOf(next.org)[1]).toBe(valve)
   })
 
   it('leaves the state as it is when nothing changes', () => {
-    const merged = reducers.mergeCredentials(store, { accountId: 'org', productId: 'p1', credentials })
-    expect(reducers.mergeCredentials(merged, { accountId: 'org', productId: 'p1', credentials })).toBe(merged)
+    const merged = reducers.mergeCredentials(store, { accountId: 'org', productId: 'p1', credentials, at: 1 })
+    expect(reducers.mergeCredentials(merged, { accountId: 'org', productId: 'p1', credentials, at: 2 })).toBe(merged)
   })
 })
 
@@ -257,7 +268,7 @@ describe('replacing a registration code keeps at most two in use', () => {
       { code: 'C0', created: '2026-11-13T00:00:00Z', revoked: '2026-11-13T00:30:00Z' },
     ],
   }
-  const codedState = { products: { acct: { initialized: true, fetching: false, all: [coded], selected: [] } } }
+  const codedState = { products: { acct: { initialized: true, fetching: false, ...heldRows([coded]), selected: [] } } }
   const rotated = { data: { data: { rotateDeviceProductCode: { code: 'C4' } } } }
   const revoked = { data: { data: { revokeDeviceProductCode: { code: 'C' } } } }
 
@@ -295,7 +306,7 @@ describe('replacing a registration code keeps at most two in use', () => {
 describe('rotating a product with join keys leaves earlier reusable codes active', () => {
   const registrationCodes = ['C3', 'C2', 'C1'].map(code => ({ code, created: '2026-11-13T00:00:00Z' }))
   const codedState = {
-    products: { acct: { ...state.products.acct, all: [{ ...pump, registrationCodes, joinKeys: [joinKey] }] } },
+    products: { acct: { ...state.products.acct, ...heldRows([{ ...pump, registrationCodes, joinKeys: [joinKey] }]) } },
   }
 
   it('keeps every earlier code active by default', async () => {

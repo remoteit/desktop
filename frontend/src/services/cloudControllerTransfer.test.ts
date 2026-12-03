@@ -1,6 +1,7 @@
 import { describe, it, expect, vi } from 'vitest'
 import { init } from '@rematch/core'
 import immerPlugin from '@rematch/immer'
+import { heldRows, devicesOf } from '../test/cacheState'
 
 /* A device transferred to this person that is held here already — shared with them before, and in the list of the
    organization that owned it — is in the new owner's list once, counted once, and in no other list. On a real store. */
@@ -66,7 +67,7 @@ function makeStore() {
   dispatch.accounts.set({ membership: [member('ORG')] })
   const listed = (accountId: string, ids: string[]) =>
     dispatch.devices.set({
-      all: ids.map(id => ({ id, accountId, services: [] })),
+      ...heldRows(ids.map(id => ({ id, accountId, services: [] }))),
       total: ids.length,
       accountId,
     })
@@ -94,9 +95,13 @@ describe('a device transferred to this person, held here already', () => {
     await settle()
 
     const state = holder.store.getState()
-    expect(state.devices.ME.all.map((d: any) => d.id).sort()).toEqual(['MINE', 'MOVED'])
+    expect(
+      devicesOf(state.devices.ME)
+        .map((d: any) => d.id)
+        .sort()
+    ).toEqual(['MINE', 'MOVED'])
     expect(state.devices.ME.total).toBe(2)
-    expect(state.devices.ORG.all.map((d: any) => d.id)).toEqual(['ORGS'])
+    expect(devicesOf(state.devices.ORG).map((d: any) => d.id)).toEqual(['ORGS'])
     expect(state.devices.ORG.total).toBe(1)
   })
 
@@ -115,9 +120,13 @@ describe('a device transferred to this person, held here already', () => {
     await settle()
 
     const state = holder.store.getState()
-    expect(state.devices.ME.all.map((d: any) => d.id).sort()).toEqual(['MINE', 'ONE', 'TWO'])
+    expect(
+      devicesOf(state.devices.ME)
+        .map((d: any) => d.id)
+        .sort()
+    ).toEqual(['MINE', 'ONE', 'TWO'])
     expect(state.devices.ME.total).toBe(3)
-    expect(state.devices.connections.all.map((d: any) => d.id)).toEqual(['ONE'])
+    expect(devicesOf(state.devices.connections).map((d: any) => d.id)).toEqual(['ONE'])
   })
 
   it('two events side by side: neither counts down from the other’s total, nor puts back what it took', async () => {
@@ -137,7 +146,7 @@ describe('a device transferred to this person, held here already', () => {
     await settle()
 
     const state = holder.store.getState()
-    expect(state.devices.ORG.all.map((d: any) => d.id)).toEqual(['ORGS'])
+    expect(devicesOf(state.devices.ORG).map((d: any) => d.id)).toEqual(['ORGS'])
     expect(state.devices.ORG.total).toBe(1)
     expect(state.devices.ME.total).toBe(3)
   })
@@ -146,10 +155,12 @@ describe('a device transferred to this person, held here already', () => {
     full.mockReset()
     const { dispatch } = makeStore()
     await dispatch.devices.set({
-      all: [
+      ...heldRows([
         { id: 'MINE', accountId: 'ME', services: [] },
         { id: 'SHARED', accountId: 'ME', services: [], hidden: true },
-      ],
+      ]),
+      // Held hidden beside the list, as a read of it for a network leaves it.
+      ids: ['MINE'],
       total: 1,
       initialized: true,
       accountId: 'ME',
@@ -162,7 +173,7 @@ describe('a device transferred to this person, held here already', () => {
     } as unknown as ICloudEvent)
     await settle()
     expect(holder.store.getState().devices.ME.total).toBe(2)
-    expect(holder.store.getState().devices.ME.all.find((d: any) => d.id === 'SHARED').hidden).toBeFalsy()
+    expect(devicesOf(holder.store.getState().devices.ME).find((d: any) => d.id === 'SHARED').hidden).toBeFalsy()
   })
 
   it('one the new owner’s list shows already stays there, counted once, if reading it again fails', async () => {
@@ -178,8 +189,12 @@ describe('a device transferred to this person, held here already', () => {
     } as unknown as ICloudEvent)
     await settle()
     const state = holder.store.getState()
-    expect(state.devices.ME.all.map((d: any) => d.id).sort()).toEqual(['MINE', 'MOVED'])
+    expect(
+      devicesOf(state.devices.ME)
+        .map((d: any) => d.id)
+        .sort()
+    ).toEqual(['MINE', 'MOVED'])
     expect(state.devices.ME.total).toBe(2)
-    expect(state.devices.ORG.all).toEqual([])
+    expect(devicesOf(state.devices.ORG)).toEqual([])
   })
 })

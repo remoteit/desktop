@@ -12,7 +12,7 @@ import { Icon } from '../../components/Icon'
 import { Body } from '../../components/Body'
 import { ProductHeaderMenu } from '../../components/ProductHeaderMenu'
 import { dispatch, State } from '../../store'
-import { getProductModel } from '../../selectors/products'
+import { selectProductById } from '../../selectors/products'
 import { selectActiveAccountId } from '../../selectors/accounts'
 
 export const ProductTransferPage: React.FC = () => {
@@ -24,8 +24,7 @@ export const ProductTransferPage: React.FC = () => {
     contacts: state.contacts.all,
     transferring: state.ui.transferring,
   }))
-  const { all: products } = useSelector(getProductModel)
-  const product = products.find(p => p.id === productId)
+  const product = useSelector((state: State) => selectProductById(state, productId))
   
   const [open, setOpen] = useState<boolean>(false)
   const [selected, setSelected] = useState<string | undefined>()

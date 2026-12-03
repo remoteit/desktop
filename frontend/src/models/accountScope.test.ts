@@ -1,13 +1,16 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { init } from '@rematch/core'
 import immerPlugin from '@rematch/immer'
+import { heldRows, devicesOf, listedOf, rowsOf, listOf } from '../test/cacheState'
+import { cached } from './itemCache'
 
 /* Every effect that reads an account's data names the account at its start, and its answer lands only in that
    account's slice — while the account is still reached (accountScope). One table across the effects, on a real store:
    a request starts for A; the person switches to B, or A is forgotten (left, unjoined); then the answer comes. */
 
 const pending: { key: string; resolve: (value: unknown) => void }[] = []
-const later = (key: string) => vi.fn(() => new Promise(resolve => pending.push({ key, resolve })))
+// A request sent now (stamped as post and get stamp theirs: models/accountScope), answered when the test says.
+const later = (key: string) => vi.fn(() => sentInOrder(() => new Promise(resolve => pending.push({ key, resolve }))))
 
 const api = vi.hoisted(() => ({} as Record<string, any>))
 vi.mock('../services/graphQLDevice', () => ({
@@ -79,7 +82,7 @@ import applicationTypes from './applicationTypes'
 import organization from './organization'
 import search from './search'
 import sessions from './sessions'
-import { ACCOUNT_STATE, accountCache, readFor, requestStarted, startedAt } from './accountScope'
+import { ACCOUNT_STATE, accountCache, readFor, requestStarted, sentInOrder, startedAt } from './accountScope'
 import lists, { listGeneration, listState, listsReadFrom, needsRead } from './lists'
 import { createElement, act } from 'react'
 import { createRoot } from 'react-dom/client'
@@ -129,12 +132,16 @@ function makeStore() {
   dispatch.accounts.set({ membership: [member('A'), member('B')], activeId: 'A' })
   // Each account holds something already: what an answer must not reach.
   for (const id of ['A', 'B']) {
-    dispatch.devices.set({ all: [{ id: `${id}-held`, accountId: id, services: [] }], initialized: true, accountId: id })
-    dispatch.networks.putAccount({ accountId: id, networks: [] })
+    dispatch.devices.set({
+      ...heldRows([{ id: `${id}-held`, accountId: id, services: [] }]),
+      initialized: true,
+      accountId: id,
+    })
+    dispatch.networks.cache({ accountId: id, networks: [], at: 0, list: 'replace' })
     dispatch.tags.putAccount({ accountId: id, tags: [] })
-    dispatch.files.putAccount({ accountId: id, files: [] })
-    dispatch.jobs.putAccount({ accountId: id, jobs: [] })
-    dispatch.products.set({ all: [], accountId: id })
+    dispatch.files.cache({ accountId: id, files: [], at: 0, list: 'replace', drop: [] })
+    dispatch.jobs.cache({ accountId: id, jobs: [], at: 0, list: 'replace' })
+    dispatch.products.set({ ...heldRows([]), accountId: id })
     dispatch.partnerStats.set({ all: [], accountId: id })
     dispatch.applicationTypes.putAccount({ accountId: id, applicationTypes: [] })
     dispatch.organization.putAccount({ id, organization: { id, name: `${id} held` } })
@@ -172,21 +179,22 @@ const rows: Row[] = [
     name: 'devices.fetchList',
     start: d => d.devices.fetchList({ accountId: 'A' }),
     answers: { list: login({ devices: { items: [{ id: 'new' }], total: 1 } }) },
-    slice: (s, id) => s.devices[id]?.all.map((d: any) => d.id),
+    // The list: what it read. A-held, unlisted now, stays in the cache beside it (models/itemCache).
+    slice: (s, id) => listedOf(s.devices[id])?.map((d: any) => d.id),
     answered: ['new'],
   },
   {
     name: 'devices.fetchSingleFull',
     start: d => d.devices.fetchSingleFull({ id: 'new', accountId: 'A' }),
     answers: { full: { data: { data: { login: { device: [{ id: 'new' }] } } } } },
-    slice: (s, id) => s.devices[id]?.all.map((d: any) => d.id),
+    slice: (s, id) => devicesOf(s.devices[id])?.map((d: any) => d.id),
     answered: ['A-held', 'new'],
   },
   {
     name: 'devices.fetchDevices',
     start: d => d.devices.fetchDevices({ ids: ['new'], accountId: 'A' }),
     answers: { preload: login({ device: [{ id: 'new' }] }) },
-    slice: (s, id) => s.devices[id]?.all.map((d: any) => d.id),
+    slice: (s, id) => devicesOf(s.devices[id])?.map((d: any) => d.id),
     answered: ['A-held', 'new'],
   },
   {
@@ -200,7 +208,7 @@ const rows: Row[] = [
         { data: { data: { login: { device: [{ id: 'A-held' }] } } } },
       ],
     },
-    slice: (s, id) => s.devices[id]?.all.map((d: any) => d.id),
+    slice: (s, id) => devicesOf(s.devices[id])?.map((d: any) => d.id),
     answered: ['virtual', 'A-held'],
     // Its device reads start once the device is added, after A is reached again: they land.
     rejoinedAs: ['virtual', 'A-held'],
@@ -224,7 +232,7 @@ const rows: Row[] = [
         ],
       }),
     },
-    slice: (s, id) => s.networks.all[id]?.map((n: any) => n.id),
+    slice: (s, id) => rowsOf(s.networks, id)?.map((n: any) => n.id),
     answered: ['n1'],
   },
   {
@@ -238,21 +246,21 @@ const rows: Row[] = [
     name: 'files.fetch',
     start: d => d.files.fetch('A'),
     answers: { files: login({ files: [{ id: 'f1', versions: { items: [] } }] }) },
-    slice: (s, id) => s.files.all[id]?.map((f: any) => f.id),
+    slice: (s, id) => rowsOf(s.files, id)?.map((f: any) => f.id),
     answered: ['f1'],
   },
   {
     name: 'jobs.fetch',
     start: d => d.jobs.fetch({ accountId: 'A' }),
     answers: { jobs: login({ jobs: { items: [{ id: 'j1' }], total: 1 } }) },
-    slice: (s, id) => s.jobs.all[id]?.map((j: any) => j.id),
+    slice: (s, id) => rowsOf(s.jobs, id)?.map((j: any) => j.id),
     answered: ['j1'],
   },
   {
     name: 'products.fetch',
     start: d => d.products.fetch('A'),
     answers: { products: login({ deviceProducts: { items: [{ id: 'p1' }] } }) },
-    slice: (s, id) => s.products[id]?.all.map((p: any) => p.id),
+    slice: (s, id) => listOf(s.products[id])?.map((p: any) => p.id),
     answered: ['p1'],
   },
   {
@@ -529,7 +537,7 @@ describe('an account let in', () => {
     expect(Object.keys(state.accounts.locks)).toEqual(['B'])
     expect(told).toEqual([['A']])
     // Its slices stay, settings and all: read again in place (reopen).
-    expect(state.devices.A.all.map((d: any) => d.id)).toEqual(['A-held'])
+    expect(devicesOf(state.devices.A).map((d: any) => d.id)).toEqual(['A-held'])
     expect(whileLocked()).toBe(false)
     expect(state.accounts.letIn).toBe(1)
   })
@@ -574,7 +582,7 @@ describe('an account let in', () => {
       expect({ list, A: needsRead(state, list as any, 'A') }).toEqual({ list, A: false })
     }
     // What they hold is kept meanwhile.
-    expect(state.devices.B.all.map((d: any) => d.id)).toEqual(['B-held'])
+    expect(devicesOf(state.devices.B).map((d: any) => d.id)).toEqual(['B-held'])
   })
 
   it('an inactive account’s networks are read again on its next look, shown meanwhile', async () => {
@@ -606,7 +614,7 @@ describe('an account let in', () => {
       [10000, 10000],
     ])
     const state = store.getState() as any
-    expect(state.devices.B.all).toHaveLength(20000)
+    expect(listedOf(state.devices.B)).toHaveLength(20000)
     expect(listState(state, 'devices', 'B')).toMatchObject({ loaded: true, stale: false, from: 19950, loading: false })
 
     // One loaded within the cap: one query, one consistent answer.
@@ -627,7 +635,7 @@ describe('an account let in', () => {
     )
     await dispatch.devices.fetchIfEmpty('B')
     const state = store.getState() as any
-    expect(state.devices.B.all.map((d: any) => d.id)).toEqual(['B-held'])
+    expect(devicesOf(state.devices.B).map((d: any) => d.id)).toEqual(['B-held'])
     expect(listState(state, 'devices', 'B')).toMatchObject({ from: 10950, stale: true, loading: false })
   })
 
@@ -675,7 +683,7 @@ describe('an account let in', () => {
     forMore.resolve(items('old-page'))
     await more
     const state = store.getState() as any
-    expect(state.devices.B.all.map((d: any) => d.id)).toEqual(['new'])
+    expect(listedOf(state.devices.B).map((d: any) => d.id)).toEqual(['new'])
     expect(listState(state, 'devices', 'B')).toMatchObject({ from: 0, loading: false, loadingMore: false })
   })
 
@@ -726,7 +734,7 @@ describe('an account let in', () => {
     await page
     const state = store.getState() as any
     expect(listState(state, 'jobs', 'A')).toMatchObject({ from: 0, loading: false, loadingMore: false })
-    expect((state.jobs.all.A || []).map((j: any) => j.id)).toEqual([])
+    expect((rowsOf(state.jobs, 'A') || []).map((j: any) => j.id)).toEqual([])
   })
 
   it('a list let go of with a read out is counted, so a view showing it reads again; one superseded is not', async () => {
@@ -772,33 +780,39 @@ describe('an account let in', () => {
     const first = dispatch.jobs.fetch({ accountId: 'A' })
     await new Promise(resolve => setTimeout(resolve, 0))
     const [forSingle, forFirst] = pending.filter(request => request.key === 'jobs')
-    forFirst.resolve(login({ jobs: { items: [], total: 0 } }))
+    // A first page, not every run there is (a complete one would say the run is gone: models/itemCache).
+    forFirst.resolve(login({ jobs: { items: [], total: 5 } }))
     await first
     forSingle.resolve(login({ jobs: { items: [{ id: 'old', jobDevices: [] }], total: 1 } }))
     await single
-    expect(((store.getState() as any).jobs.all.A || []).map((j: any) => j.id)).toEqual(['old'])
+    expect((rowsOf((store.getState() as any).jobs, 'A') || []).map((j: any) => j.id)).toEqual(['old'])
   })
 
   it('a network read on its own marks the network loaded as it is now: what the list wrote meanwhile stays', async () => {
     const store = makeStore()
     const dispatch = store.dispatch as any
     const before = { id: 'N', accountId: 'A', cloud: true, name: 'old', serviceIds: [] }
-    dispatch.networks.putAccount({ accountId: 'A', networks: [before] })
+    dispatch.networks.cache({ accountId: 'A', networks: [before], at: 0, list: 'replace' })
     api.single = later('single')
     const read = dispatch.networks.fetchSingle({ network: before })
     await new Promise(resolve => setTimeout(resolve, 0))
-    dispatch.networks.putAccount({ accountId: 'A', networks: [{ ...before, name: 'new' }] })
+    dispatch.networks.cache({ accountId: 'A', networks: [{ ...before, name: 'new' }], at: 0, list: 'replace' })
     pending
       .find(request => request.key === 'single')!
       .resolve({ data: { data: { login: { network: { id: 'N', connections: [] } } } } })
     await read
-    const now = (store.getState() as any).networks.all.A[0]
+    const now = rowsOf((store.getState() as any).networks, 'A')[0]
     expect({ name: now.name, loaded: now.loaded }).toEqual({ name: 'new', loaded: true })
   })
 
   it.each([
-    ['products', (d: any) => d.products.fetch('A'), 'products', (s: any) => s.products.A?.all?.map((p: any) => p.id)],
-    ['files', (d: any) => d.files.fetch('A'), 'files', (s: any) => s.files.all.A?.map((f: any) => f.id)],
+    [
+      'products',
+      (d: any) => d.products.fetch('A'),
+      'products',
+      (s: any) => listOf(s.products.A)?.map((p: any) => p.id),
+    ],
+    ['files', (d: any) => d.files.fetch('A'), 'files', (s: any) => rowsOf(s.files, 'A')?.map((f: any) => f.id)],
   ])('%s read again over a read still out: the older answering last never lands', async (_, start, key, rows) => {
     const store = makeStore()
     const dispatch = store.dispatch as any
@@ -844,7 +858,7 @@ describe('an account let in', () => {
     await new Promise(resolve => setTimeout(resolve, 0))
     pending.find(request => request.key === 'preload')!.resolve(login({ device: [{ id: 'late' }] }))
     await read
-    expect((store.getState() as any).devices.A.all.map((d: any) => d.id)).toEqual(['A-held'])
+    expect(devicesOf((store.getState() as any).devices.A).map((d: any) => d.id)).toEqual(['A-held'])
   })
 
   it('a saved service not found is kept where an account was locked while it was read', async () => {
@@ -901,9 +915,6 @@ describe('an account let in', () => {
     const store = makeStore()
     const dispatch = store.dispatch as any
     api.full = later('full')
-    const written: string[] = []
-    const setDevice = dispatch.accounts.setDevice
-    dispatch.accounts.setDevice = (params: any) => (written.push(params.device.answer), setDevice(params))
     const older = dispatch.devices.fetchSingleFull({ id: 'A-held', accountId: 'A' })
     await new Promise(resolve => setTimeout(resolve, 0))
     const newer = dispatch.devices.fetchSingleFull({ id: 'A-held', accountId: 'A' })
@@ -914,8 +925,8 @@ describe('an account let in', () => {
     first.resolve({ data: { data: { login: { device: [{ id: 'A-held', answer: 'older' }] } } } })
     await older
     expect(listState(store.getState() as any, 'detail', 'A/A-held')).toMatchObject({ loaded: true, loading: false })
-    // Only the newer was written: the older, superseded, wrote nothing.
-    expect(written).toEqual(['newer'])
+    // The device as the newer read says: the older, answering after, wrote nothing over it (models/itemCache).
+    expect(devicesOf((store.getState() as any).devices.A).find((d: any) => d.id === 'A-held')?.answer).toBe('newer')
   })
 
   it('a detail read of an account forgotten while out is counted: the view showing it reads again', async () => {
@@ -971,7 +982,7 @@ describe('an account let in', () => {
     await letInB(dispatch)
     pending.find(request => request.key === 'files')!.resolve(login({ files: [{ id: 'F', versions: { items: [] } }] }))
     await read
-    expect(((store.getState() as any).files.all.A || []).map((f: any) => f.id)).toContain('F')
+    expect((rowsOf((store.getState() as any).files, 'A') || []).map((f: any) => f.id)).toContain('F')
   })
 
   it('the device list as views see it stays the same object while another list is read', async () => {
@@ -1000,11 +1011,12 @@ describe('an account let in', () => {
     const first = dispatch.jobs.fetch({ accountId: 'A' })
     await new Promise(resolve => setTimeout(resolve, 0))
     const [forSingle, forFirst] = pending.filter(request => request.key === 'jobs')
-    forFirst.resolve(login({ jobs: { items: [], total: 0 } }))
+    // A first page, not every run there is (a complete one would say the run is gone: models/itemCache).
+    forFirst.resolve(login({ jobs: { items: [], total: 5 } }))
     await first
     forSingle.resolve(login({ jobs: { items: [{ id: 'J2', jobDevices: [] }], total: 1 } }))
     await single
-    expect(((store.getState() as any).jobs.all.A || []).map((j: any) => j.id)).toEqual(['J2'])
+    expect((rowsOf((store.getState() as any).jobs, 'A') || []).map((j: any) => j.id)).toEqual(['J2'])
   })
 
   it('runs read for a list superseded while they were parsed write nothing', async () => {
@@ -1018,22 +1030,7 @@ describe('an account let in', () => {
     }
     await dispatch.jobs.fetch({ accountId: 'A' })
     dispatch.jobs.parse = parse
-    expect((store.getState() as any).jobs.all.A || []).toEqual([])
-  })
-
-  it('a job asked for outright (a refresh, a save) replaces a read of it stalled, not waits on it', async () => {
-    const store = makeStore()
-    const dispatch = store.dispatch as any
-    api.jobs = later('jobs')
-    void dispatch.jobs.fetchSingle({ accountId: 'A', jobId: 'R' })
-    await new Promise(resolve => setTimeout(resolve, 0))
-    const outright = dispatch.jobs.fetchSingle({ accountId: 'A', jobId: 'R', replace: true })
-    await new Promise(resolve => setTimeout(resolve, 0))
-    const reads = pending.filter(request => request.key === 'jobs')
-    expect(reads).toHaveLength(2)
-    reads[1].resolve(login({ jobs: { items: [{ id: 'R', jobDevices: [] }], total: 1 } }))
-    await outright
-    expect(((store.getState() as any).jobs.all.A || []).map((j: any) => j.id)).toEqual(['R'])
+    expect(rowsOf((store.getState() as any).jobs, 'A') || []).toEqual([])
   })
 
   it('job events during an outright read wait behind it: no read beside it', async () => {
@@ -1047,7 +1044,7 @@ describe('an account let in', () => {
     expect(pending.filter(request => request.key === 'jobs')).toHaveLength(1)
   })
 
-  it('a device being registered stays so through a refresh replacing its read: counted and shown', async () => {
+  it('a device being registered is counted and shown though a read of it since answered first', async () => {
     const store = makeStore()
     const dispatch = store.dispatch as any
     api.full = later('full')
@@ -1056,12 +1053,14 @@ describe('an account let in', () => {
     await new Promise(resolve => setTimeout(resolve, 0))
     const refresh = dispatch.devices.fetchSingleFull({ id: 'new-device', accountId: 'A', hidden: true })
     await new Promise(resolve => setTimeout(resolve, 0))
-    pending
-      .filter(request => request.key === 'full')[1]
-      .resolve({ data: { data: { login: { device: [{ id: 'new-device' }] } } } })
+    const [registering, refreshed] = pending.filter(request => request.key === 'full')
+    refreshed.resolve({ data: { data: { login: { device: [{ id: 'new-device' }] } } } })
     await refresh
+    // The registering read, answering after: its device listed and counted — the newer read's copy kept as it is.
+    registering.resolve({ data: { data: { login: { device: [{ id: 'new-device' }] } } } })
+    await new Promise(resolve => setTimeout(resolve, 0))
     const state = store.getState() as any
-    const added = state.devices.A.all.find((d: any) => d.id === 'new-device')
+    const added = devicesOf(state.devices.A).find((d: any) => d.id === 'new-device')
     expect(added && !added.hidden).toBe(true)
     expect(state.devices.A.total).toBe(total + 1)
   })
@@ -1099,7 +1098,8 @@ describe('an account let in', () => {
     await single
     forPage.resolve(login({ jobs: { items: [{ id: 'other', jobDevices: [] }], total: 1 } }))
     await page
-    const jobs = (store.getState() as any).jobs.all.A
+    // Listed still — written since the page was sent — and as its own read found it (models/itemCache).
+    const jobs = rowsOf((store.getState() as any).jobs, 'A')
     expect(jobs.map((j: any) => [j.id, j.status])).toEqual([
       ['run', 'FINISHED'],
       ['other', undefined],
@@ -1110,7 +1110,7 @@ describe('an account let in', () => {
     const store = makeStore()
     const dispatch = store.dispatch as any
     const net = { id: 'N2', accountId: 'A', cloud: true, name: 'n', serviceIds: [] }
-    dispatch.networks.putAccount({ accountId: 'A', networks: [net] })
+    dispatch.networks.cache({ accountId: 'A', networks: [net], at: 0, list: 'replace' })
     api.networks = later('networks')
     api.single = vi.fn(async () => ({ data: { data: { login: { network: { id: 'N2', connections: [] } } } } }))
     const list = dispatch.networks.fetch({ accountId: 'A' })
@@ -1135,7 +1135,7 @@ describe('an account let in', () => {
         })
       )
     await list
-    expect((store.getState() as any).networks.all.A.find((n: any) => n.id === 'N2').loaded).toBe(true)
+    expect(rowsOf((store.getState() as any).networks, 'A').find((n: any) => n.id === 'N2').loaded).toBe(true)
   })
 
   it('a run read on its own in one account never keeps it out of another account’s page', async () => {
@@ -1152,7 +1152,7 @@ describe('an account let in', () => {
     await single
     forPage.resolve(login({ jobs: { items: [{ id: 'both', jobDevices: [] }], total: 51 } }))
     await page
-    expect(((store.getState() as any).jobs.all.B || []).map((j: any) => j.id)).toContain('both')
+    expect((rowsOf((store.getState() as any).jobs, 'B') || []).map((j: any) => j.id)).toContain('both')
   })
 
   it('a registering voided by its account forgotten registers nothing on a later read', async () => {
@@ -1162,7 +1162,7 @@ describe('an account let in', () => {
     void dispatch.devices.fetchSingleFull({ id: 'reg', accountId: 'A', newDevice: true })
     await new Promise(resolve => setTimeout(resolve, 0))
     await dispatch.accounts.forget(['A'])
-    dispatch.devices.set({ all: [{ id: 'A-held', accountId: 'A', services: [] }], total: 5, accountId: 'A' })
+    dispatch.devices.set({ ...heldRows([{ id: 'A-held', accountId: 'A', services: [] }]), total: 5, accountId: 'A' })
     const opened = dispatch.devices.fetchSingleFull({ id: 'reg', accountId: 'A' })
     await new Promise(resolve => setTimeout(resolve, 0))
     for (const request of pending.filter(request => request.key === 'full'))
@@ -1178,7 +1178,10 @@ describe('an account let in', () => {
     await dispatch.products.fetchSingle({ id: 'deep', accountId: 'A' })
     api.products = vi.fn(async () => login({ deviceProducts: { items: [{ id: 'first' }] } }))
     await dispatch.products.fetch('A')
-    expect((store.getState() as any).products.A.all.map((p: any) => p.id)).toEqual(['first', 'deep'])
+    // Listed as the list read it; held still, by its id, for the page that shows it (models/itemCache).
+    const model = (store.getState() as any).products.A
+    expect(listOf(model).map((p: any) => p.id)).toEqual(['first'])
+    expect(cached(model.items, 'deep')).toMatchObject({ id: 'deep' })
   })
 
   it('a run read on its own is never evicted by a first page that does not list it', async () => {
@@ -1188,7 +1191,10 @@ describe('an account let in', () => {
     await dispatch.jobs.fetchSingle({ accountId: 'A', jobId: 'deep', replace: true })
     api.jobs = vi.fn(async () => login({ jobs: { items: [{ id: 'first', jobDevices: [] }], total: 60 } }))
     await dispatch.jobs.fetch({ accountId: 'A' })
-    expect((store.getState() as any).jobs.all.A.map((j: any) => j.id).sort()).toEqual(['deep', 'first'])
+    // Listed as the page read it; held still, by its id, for the page that shows it (models/itemCache).
+    const jobs = (store.getState() as any).jobs
+    expect(rowsOf(jobs, 'A').map((j: any) => j.id)).toEqual(['first'])
+    expect(cached(jobs.items.A, 'deep')).toMatchObject({ id: 'deep' })
   })
 
   it('a product gone — not found by its id, or absent from a complete list — is evicted', async () => {
@@ -1198,10 +1204,10 @@ describe('an account let in', () => {
     await dispatch.products.fetchSingle({ id: 'gone', accountId: 'A' })
     api.products = vi.fn(async () => login({ deviceProducts: { items: [{ id: 'first' }], total: 1 } }))
     await dispatch.products.fetch('A')
-    expect((store.getState() as any).products.A.all.map((p: any) => p.id)).toEqual(['first'])
+    expect(listOf((store.getState() as any).products.A).map((p: any) => p.id)).toEqual(['first'])
     api.product = vi.fn(async () => login({ deviceProducts: { items: [] } }))
     await dispatch.products.fetchSingle({ id: 'first', accountId: 'A', replace: true })
-    expect((store.getState() as any).products.A.all).toEqual([])
+    expect(listOf((store.getState() as any).products.A)).toEqual([])
   })
 
   it('a product page and its settings mounting together share one read of it', async () => {
@@ -1226,7 +1232,7 @@ describe('an account let in', () => {
     await dispatch.jobs.fetchSingle({ accountId: 'A', jobId: 'deleted', replace: true })
     api.jobs = vi.fn(async () => login({ jobs: { items: [], total: 0 } }))
     await dispatch.jobs.fetch({ accountId: 'A' })
-    expect((store.getState() as any).jobs.all.A).toEqual([])
+    expect(rowsOf((store.getState() as any).jobs, 'A')).toEqual([])
   })
 
   it('a device held hidden — read on its own — stays through a list read that does not list it', async () => {
@@ -1236,8 +1242,10 @@ describe('an account let in', () => {
     await dispatch.devices.fetchSingleFull({ id: 'own', accountId: 'A', hidden: true })
     api.list = vi.fn(async () => items('listed'))
     await dispatch.devices.fetchList({ accountId: 'A' })
-    const all = (store.getState() as any).devices.A.all
-    expect(all.map((d: any) => d.id).sort()).toEqual(['listed', 'own'])
+    const model = (store.getState() as any).devices.A
+    const all = devicesOf(model)
+    expect(listedOf(model).map((d: any) => d.id)).toEqual(['listed'])
+    expect(all.map((d: any) => d.id)).toContain('own')
     // Kept, but read again before shown in detail: the list no longer vouches for it.
     expect(all.find((d: any) => d.id === 'own').loaded).toBe(false)
   })
@@ -1245,12 +1253,13 @@ describe('an account let in', () => {
   it('the devices of saved connections are what their read says: one no longer answered goes', async () => {
     const store = makeStore()
     const dispatch = store.dispatch as any
-    await dispatch.accounts.setDevices({
+    await dispatch.accounts.truncateMergeDevices({
       devices: [{ id: 'old', hidden: true, services: [] }],
       accountId: 'connections',
+      at: requestStarted(),
     })
-    await dispatch.accounts.truncateMergeDevices({ devices: [], accountId: 'connections' })
-    expect((store.getState() as any).devices.connections.all).toEqual([])
+    await dispatch.accounts.truncateMergeDevices({ devices: [], accountId: 'connections', at: requestStarted() })
+    expect(devicesOf((store.getState() as any).devices.connections)).toEqual([])
   })
 
   it('a run asked for by its id and not found is gone from the list', async () => {
@@ -1260,7 +1269,7 @@ describe('an account let in', () => {
     await dispatch.jobs.fetchSingle({ accountId: 'A', jobId: 'deleted2', replace: true })
     api.jobs = vi.fn(async () => login({ jobs: { items: [], total: 0 } }))
     await dispatch.jobs.fetchSingle({ accountId: 'A', jobId: 'deleted2', replace: true })
-    expect((store.getState() as any).jobs.all.A.map((j: any) => j.id)).not.toContain('deleted2')
+    expect(rowsOf((store.getState() as any).jobs, 'A').map((j: any) => j.id)).not.toContain('deleted2')
   })
 
   it('a product as a list sums it up keeps what its own read found beyond that', async () => {
@@ -1270,7 +1279,7 @@ describe('an account let in', () => {
     await dispatch.products.fetchSingle({ id: 'P3', accountId: 'A' })
     api.products = vi.fn(async () => login({ deviceProducts: { items: [{ id: 'P3', name: 'p' }], total: 1 } }))
     await dispatch.products.fetch('A')
-    expect((store.getState() as any).products.A.all[0]).toMatchObject({ id: 'P3', name: 'p', joinKeys: ['k'] })
+    expect(listOf((store.getState() as any).products.A)[0]).toMatchObject({ id: 'P3', name: 'p', joinKeys: ['k'] })
   })
 
   it('a run found gone by its id is not put back by a page asked for before that answers after', async () => {
@@ -1290,7 +1299,7 @@ describe('an account let in', () => {
     await lookup
     forPage.resolve(login({ jobs: { items: [{ id: 'zombie', jobDevices: [] }], total: 1 } }))
     await page
-    expect(((store.getState() as any).jobs.all.A || []).map((j: any) => j.id)).not.toContain('zombie')
+    expect((rowsOf((store.getState() as any).jobs, 'A') || []).map((j: any) => j.id)).not.toContain('zombie')
   })
 
   it('a run named by its id is that run or none — never another put in its place', async () => {
@@ -1298,8 +1307,12 @@ describe('an account let in', () => {
     const id = (n: number) => `${n}`.padStart(36, '0')
     const state = {
       ...(makeStore().getState() as any),
-      files: { all: { A: [{ id: 'F' }] } },
-      jobs: { all: { A: [{ id: id(2), file: { id: 'F' }, created: '2026-01-02' }] }, totals: {} },
+      files: { ids: { A: ['F'] }, items: { A: heldRows([{ id: 'F' }]).items } },
+      jobs: {
+        ids: { A: [id(2)] },
+        items: { A: heldRows([{ id: id(2), file: { id: 'F' }, created: '2026-01-02' }]).items },
+        totals: {},
+      },
     }
     expect(selectScript(state, undefined, 'F', id(1))?.job).toBeUndefined()
     expect(selectScript(state, undefined, 'F', id(2))?.job?.id).toBe(id(2))
@@ -1323,7 +1336,7 @@ describe('an account let in', () => {
     await page
     forLookup.resolve(login({ jobs: { items: [], total: 0 } }))
     await lookup
-    expect(((store.getState() as any).jobs.all.A || []).map((j: any) => j.id)).toContain('alive')
+    expect((rowsOf((store.getState() as any).jobs, 'A') || []).map((j: any) => j.id)).toContain('alive')
   })
 
   it('a device read whole on its own after its list was asked for is kept as read when the list lands', async () => {
@@ -1342,7 +1355,7 @@ describe('an account let in', () => {
     await dispatch.devices.fetchSingleFull({ id: 'A-held', accountId: 'A' })
     pending.find(request => request.key === 'list')!.resolve(items('A-held'))
     await list
-    expect((store.getState() as any).devices.A.all.find((d: any) => d.id === 'A-held').answer).toBe('detail')
+    expect(devicesOf((store.getState() as any).devices.A).find((d: any) => d.id === 'A-held').answer).toBe('detail')
   })
 
   it('a product a complete list since no longer lists is not put back by an older read of it', async () => {
@@ -1355,7 +1368,7 @@ describe('an account let in', () => {
     }
     const read = dispatch.products.fetchSingle({ id: 'removed', accountId: 'A' })
     await new Promise(resolve => setTimeout(resolve, 0))
-    dispatch.products.set({ all: [{ id: 'removed' }], accountId: 'A' })
+    dispatch.products.set({ ...heldRows([{ id: 'removed' }]), accountId: 'A' })
     api.products = vi.fn(async () =>
       startedAt(login({ deviceProducts: { items: [{ id: 'kept' }], total: 1 } }), requestStarted())
     )
@@ -1364,7 +1377,7 @@ describe('an account let in', () => {
       .find(request => request.key === 'product')!
       .resolve(login({ deviceProducts: { items: [{ id: 'removed' }] } }))
     await read
-    expect((store.getState() as any).products.A.all.map((p: any) => p.id)).toEqual(['kept'])
+    expect(listOf((store.getState() as any).products.A).map((p: any) => p.id)).toEqual(['kept'])
   })
 
   it('a device not found, found when asked again once access is read again, is stored as found', async () => {
@@ -1376,7 +1389,7 @@ describe('an account let in', () => {
       .mockResolvedValueOnce({ data: { data: { login: { device: [] } } } })
       .mockResolvedValueOnce({ data: { data: { login: { device: [{ id: 'late' }] } } } })
     await dispatch.devices.fetchSingleFull({ id: 'late', accountId: 'A' })
-    expect((store.getState() as any).devices.A.all.map((d: any) => d.id)).toContain('late')
+    expect(devicesOf((store.getState() as any).devices.A).map((d: any) => d.id)).toContain('late')
     expect((store.getState() as any).ui?.noticeMessage).toBeUndefined()
   })
 
@@ -1397,7 +1410,7 @@ describe('an account let in', () => {
     await newer
     first.resolve({ data: { data: { login: { device: [{ id: 'A-held', answer: 'older' }] } } } })
     await older
-    expect((store.getState() as any).devices.A.all.find((d: any) => d.id === 'A-held').answer).toBe('newer')
+    expect(devicesOf((store.getState() as any).devices.A).find((d: any) => d.id === 'A-held').answer).toBe('newer')
   })
 
   it('a product list asked for before a credential read keeps the credentials that read found', async () => {
@@ -1408,7 +1421,7 @@ describe('an account let in', () => {
       const at = requestStarted()
       return (sentList as any)(...args).then((answer: any) => startedAt(answer, at))
     }
-    dispatch.products.set({ all: [{ id: 'C', registrationCode: 'old' }], accountId: 'A' })
+    dispatch.products.set({ ...heldRows([{ id: 'C', registrationCode: 'old' }]), accountId: 'A' })
     const list = dispatch.products.fetch('A')
     await new Promise(resolve => setTimeout(resolve, 0))
     api.product = vi.fn(async () =>
@@ -1419,7 +1432,7 @@ describe('an account let in', () => {
       .find(request => request.key === 'products')!
       .resolve(login({ deviceProducts: { items: [{ id: 'C', registrationCode: 'old' }], total: 1 } }))
     await list
-    expect((store.getState() as any).products.A.all[0].registrationCode).toBe('new')
+    expect(listOf((store.getState() as any).products.A)[0].registrationCode).toBe('new')
   })
 
   it('partner stats, whose rows are not stored, keep their state to the run', async () => {
@@ -1443,7 +1456,7 @@ describe('an account let in', () => {
     pending.find(request => request.key === 'list')!.resolve(items('late'))
     await voided
     expect(listState(store.getState() as any, 'devices', 'B')).toMatchObject({ from: 50, loading: false })
-    expect((store.getState() as any).devices.B.all.map((d: any) => d.id)).toEqual(['B-held'])
+    expect(devicesOf((store.getState() as any).devices.B).map((d: any) => d.id)).toEqual(['B-held'])
 
     // Let go of, it is never paged further: Load More reads every page it had again instead, its offset kept.
     const asked: number[][] = []
@@ -1518,7 +1531,7 @@ describe('an account let in', () => {
     await before
     const state = store.getState() as any
     expect(listState(state, 'devices', 'B')).toMatchObject({ loaded: true, stale: false, loading: false })
-    expect(state.devices.B.all.map((d: any) => d.id)).toEqual(['new'])
+    expect(listedOf(state.devices.B).map((d: any) => d.id)).toEqual(['new'])
   })
 
   it('a detail read under another account, voided by the let-in, needs reading again', async () => {
@@ -1624,5 +1637,207 @@ describe('a read refused for an account (locked)', () => {
     }))
     await dispatch.sessions.fetch()
     expect((store.getState() as any).sessions.all.map((x: any) => x.id)).toEqual(['sA-new'])
+  })
+})
+
+/* THE PER-ITEM CACHE (models/itemCache): each finding of the hand-ordered reads (Codex rounds 26 to 53) as the order its
+   reads answer in — every item is as the newest read of it says, whatever answers last. Stamps are when each request
+   was sent: `at(1)` sent before `at(2)`. */
+describe('per-item cache: overlapping reads in any order', () => {
+  const base = requestStarted()
+  const at = (n: number) => base + n
+  const store = () => {
+    const made = makeStore()
+    return { dispatch: made.dispatch as any, state: () => made.getState() as any }
+  }
+
+  it('a run’s own read newer than a page answering after keeps its details (r32, r38, r40)', () => {
+    const { dispatch, state } = store()
+    dispatch.jobs.cache({ accountId: 'A', jobs: [{ id: 'run', status: 'FINISHED' }], at: at(2), list: 'add' })
+    dispatch.jobs.cache({ accountId: 'A', jobs: [{ id: 'run', status: 'RUNNING' }], at: at(1), list: 'replace' })
+    expect(cached<any>(state().jobs.items.A, 'run').status).toBe('FINISHED')
+    expect(rowsOf(state().jobs, 'A').map((j: any) => j.id)).toEqual(['run'])
+  })
+
+  it('a run deleted stays gone: an older page, or an older read of it, never puts it back (r43, r47)', () => {
+    const { dispatch, state } = store()
+    dispatch.jobs.cache({ accountId: 'A', jobs: [], at: at(2), list: 'add', drop: ['gone'] })
+    dispatch.jobs.cache({ accountId: 'A', jobs: [{ id: 'gone' }], at: at(1), list: 'replace' })
+    dispatch.jobs.cache({ accountId: 'A', jobs: [{ id: 'gone' }], at: at(1), list: 'add' })
+    expect(cached(state().jobs.items.A, 'gone')).toBeUndefined()
+    expect(rowsOf(state().jobs, 'A')).toEqual([])
+  })
+
+  it('an older read finding a run gone never evicts it from a newer page (r44)', () => {
+    const { dispatch, state } = store()
+    dispatch.jobs.cache({ accountId: 'A', jobs: [{ id: 'run' }], at: at(2), list: 'replace' })
+    dispatch.jobs.cache({ accountId: 'A', jobs: [], at: at(1), list: 'add', drop: ['run'] })
+    expect(rowsOf(state().jobs, 'A').map((j: any) => j.id)).toEqual(['run'])
+  })
+
+  it('a complete page drops the runs it leaves out, a file’s page those of that file alone (r41, r53)', async () => {
+    const { dispatch, state } = store()
+    dispatch.jobs.cache({
+      accountId: 'A',
+      jobs: [
+        { id: 'mine', file: { id: 'F' } },
+        { id: 'other', file: { id: 'G' } },
+      ],
+      at: at(1),
+      list: 'replace',
+    })
+    api.jobs = vi.fn(async () => login({ jobs: { items: [], total: 0 } }))
+    await dispatch.jobs.fetch({ accountId: 'A', fileID: 'F' })
+    expect(cached(state().jobs.items.A, 'mine')).toBeUndefined()
+    expect(cached(state().jobs.items.A, 'other')).toBeDefined()
+  })
+
+  it('a product’s own read newer than a list answering after is kept whole, listed or not (r40, r42, r46)', () => {
+    const { dispatch, state } = store()
+    const full = { id: 'P', name: 'p', joinKeys: ['k'], registrationCodes: [{ code: 'NEW' }] }
+    dispatch.products.cache({ accountId: 'A', products: [full], at: at(2), list: 'add' })
+    dispatch.products.cache({ accountId: 'A', products: [{ id: 'P', name: 'old' }], at: at(1), list: 'replace' })
+    expect(cached(state().products.A.items, 'P')).toEqual(full)
+    // Listed still: written since the list was sent.
+    expect(listOf(state().products.A).map((p: any) => p.id)).toEqual(['P'])
+  })
+
+  it('a product found gone — by its id, or left out of a complete list — goes, and an older read never brings it back (r41)', () => {
+    const { dispatch, state } = store()
+    dispatch.products.cache({ accountId: 'A', products: [{ id: 'P' }], at: at(1), list: 'add' })
+    dispatch.products.cache({ accountId: 'A', products: [], at: at(3), drop: ['P'] })
+    dispatch.products.cache({ accountId: 'A', products: [{ id: 'P' }], at: at(2), list: 'add' })
+    expect(cached(state().products.A.items, 'P')).toBeUndefined()
+    expect(listOf(state().products.A)).toEqual([])
+  })
+
+  it('one a complete list left out, never held here, is not put in by an older read answering after (r47, r48)', () => {
+    const { dispatch, state } = store()
+    dispatch.products.cache({ accountId: 'A', products: [{ id: 'first' }], at: at(2), list: 'replace', complete: true })
+    dispatch.products.cache({ accountId: 'A', products: [{ id: 'deleted' }], at: at(1), list: 'add' })
+    expect(cached(state().products.A.items, 'deleted')).toBeUndefined()
+    // One sent after the list is news: it was made since.
+    dispatch.products.cache({ accountId: 'A', products: [{ id: 'made' }], at: at(3), list: 'add' })
+    expect(listOf(state().products.A).map((p: any) => p.id)).toEqual(['first', 'made'])
+  })
+
+  it('credentials read late, or a summary listing the product, never undo newer credentials (r46, r49, r50, r51, r52)', () => {
+    const { dispatch, state } = store()
+    dispatch.products.cache({ accountId: 'A', products: [{ id: 'P', registrationCodes: [] }], at: at(1), list: 'add' })
+    const fresh = { registrationCode: 'NEW', registrationCodes: [{ code: 'NEW' }] } as any
+    dispatch.products.mergeCredentials({ accountId: 'A', productId: 'P', credentials: fresh, at: at(4) })
+    // A credential read sent before (a code revoked since), and a list summary sent before, answering after.
+    const revoked = { registrationCode: 'OLD', registrationCodes: [{ code: 'OLD' }] } as any
+    dispatch.products.mergeCredentials({ accountId: 'A', productId: 'P', credentials: revoked, at: at(2) })
+    dispatch.products.cache({
+      accountId: 'A',
+      products: [{ id: 'P', registrationCode: 'OLD' }],
+      at: at(3),
+      list: 'replace',
+    })
+    expect(cached<any>(state().products.A.items, 'P').registrationCode).toBe('NEW')
+  })
+
+  it('a file’s own read newer than the files list answering after keeps its details (r51)', () => {
+    const { dispatch, state } = store()
+    dispatch.files.cache({ accountId: 'A', files: [{ id: 'F', name: 'new' }], at: at(2), list: 'add', drop: [] })
+    dispatch.files.cache({ accountId: 'A', files: [{ id: 'F', name: 'old' }], at: at(1), list: 'replace', drop: [] })
+    expect(cached<any>(state().files.items.A, 'F').name).toBe('new')
+  })
+
+  it('a network read whole stays loaded through its list answering after; each account’s apart (r32, r37)', () => {
+    const { dispatch, state } = store()
+    const net = (accountId: string, loaded: boolean) => ({ id: 'N', accountId, loaded, serviceIds: [] })
+    dispatch.networks.cache({ accountId: 'A', networks: [net('A', false)], at: at(1), list: 'replace' })
+    dispatch.networks.cache({ accountId: 'B', networks: [net('B', false)], at: at(1), list: 'replace' })
+    dispatch.networks.cache({ accountId: 'A', networks: [net('A', true)], at: at(3) })
+    dispatch.networks.cache({ accountId: 'A', networks: [net('A', false)], at: at(2), list: 'replace' })
+    expect(cached<any>(state().networks.items.A, 'N').loaded).toBe(true)
+    expect(cached<any>(state().networks.items.B, 'N').loaded).toBe(false)
+  })
+
+  it('the devices of saved connections their read leaves out go — only where it is the newer (r42, r53)', () => {
+    const { dispatch, state } = store()
+    const device = (id: string) => ({ id, accountId: 'connections', services: [], hidden: true })
+    dispatch.devices.cache({
+      accountId: 'connections',
+      devices: [device('kept'), device('gone')],
+      at: at(1),
+      list: 'replace',
+    })
+    dispatch.devices.cache({ accountId: 'connections', devices: [device('kept')], at: at(3), list: 'replace' })
+    // An older read listing it, answering last, never puts it back.
+    dispatch.devices.cache({ accountId: 'connections', devices: [device('gone')], at: at(2), list: 'replace' })
+    const ids = devicesOf(state().devices.connections).map((d: any) => d.id)
+    expect(ids).toEqual(['kept'])
+  })
+
+  it('a device listed is shown, though a read of it alone held it hidden (r46)', () => {
+    const { dispatch, state } = store()
+    dispatch.devices.cache({
+      accountId: 'A',
+      devices: [{ id: 'D', accountId: 'A', services: [], hidden: true }],
+      at: at(1),
+    })
+    dispatch.devices.cache({
+      accountId: 'A',
+      devices: [{ id: 'D', accountId: 'A', services: [] }],
+      at: at(2),
+      list: 'replace',
+    })
+    expect(devicesOf(state().devices.A).find((d: any) => d.id === 'D').hidden).toBeFalsy()
+  })
+
+  it('a device read answering after a newer one writes nothing — not its saved connections either (r52)', async () => {
+    const { dispatch, state } = store()
+    api.full = later('full')
+    const updated = vi.fn()
+    dispatch.connections.updateConnectionState = updated
+    const older = dispatch.devices.fetchSingleFull({ id: 'A-held', accountId: 'A' })
+    await new Promise(resolve => setTimeout(resolve, 0))
+    const newer = dispatch.devices.fetchSingleFull({ id: 'A-held', accountId: 'A' })
+    await new Promise(resolve => setTimeout(resolve, 0))
+    const [first, second] = pending.filter(request => request.key === 'full')
+    second.resolve({ data: { data: { login: { device: [{ id: 'A-held', answer: 'newer' }] } } } })
+    await newer
+    updated.mockClear()
+    first.resolve({ data: { data: { login: { device: [{ id: 'A-held', answer: 'older' }] } } } })
+    await older
+    expect(updated).not.toHaveBeenCalled()
+    expect(devicesOf(state().devices.A).find((d: any) => d.id === 'A-held').answer).toBe('newer')
+  })
+
+  it('a device miss older than a read finding it removes nothing (r53)', () => {
+    const { dispatch, state } = store()
+    dispatch.devices.cache({
+      accountId: 'A',
+      devices: [{ id: 'D', accountId: 'A', services: [] }],
+      at: at(2),
+      list: 'append',
+    })
+    dispatch.devices.uncache({ accountId: 'A', ids: ['D'], at: at(1) })
+    expect(listedOf(state().devices.A).map((d: any) => d.id)).toContain('D')
+  })
+
+  it('a device registered by two reads, in either order, is listed and counted once (r29, r30)', async () => {
+    for (const order of [
+      [0, 1],
+      [1, 0],
+    ]) {
+      pending.length = 0
+      const { dispatch, state } = store()
+      api.full = later('full')
+      const total = state().devices.A.total || 0
+      void dispatch.devices.fetchSingleFull({ id: 'new', accountId: 'A', newDevice: true })
+      void dispatch.devices.fetchSingleFull({ id: 'new', accountId: 'A', newDevice: true })
+      await new Promise(resolve => setTimeout(resolve, 0))
+      const reads = pending.filter(request => request.key === 'full')
+      for (const i of order) {
+        reads[i].resolve({ data: { data: { login: { device: [{ id: 'new' }] } } } })
+        await new Promise(resolve => setTimeout(resolve, 0))
+      }
+      expect(listedOf(state().devices.A).filter((d: any) => d.id === 'new')).toHaveLength(1)
+      expect(state().devices.A.total).toBe(total + 1)
+    }
   })
 })

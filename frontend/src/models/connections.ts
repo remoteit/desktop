@@ -1,4 +1,4 @@
-import { readSince } from './accountScope'
+import { CONNECTIONS_ACCOUNT, readSince, startOf } from './accountScope'
 import sleep from '../helpers/sleep'
 import browser from '../services/browser'
 import structuredClone from '@ungap/structured-clone'
@@ -18,6 +18,7 @@ import { DEFAULT_CONNECTION, IP_PRIVATE } from '@common/constants'
 import { REGEX_HIDDEN_PASSWORD, CERTIFICATE_DOMAIN } from '../constants'
 import {
   cleanOrphanConnections,
+  orphanConnections,
   getFetchConnectionIds,
   newConnection,
   setConnection,
@@ -66,9 +67,6 @@ const defaultState: IConnectionsState = {
   updating: false,
 }
 
-// The reads of saved connections' devices made: only the latest one's answer is taken.
-let connectionReads = 0
-
 export default createModel<RootModel>()({
   state: { ...defaultState },
   effects: dispatch => ({
@@ -96,10 +94,7 @@ export default createModel<RootModel>()({
       const prune = options?.prune ?? true
       const accountId = state.auth.user?.id || state.user.id
       const serviceIds = getFetchConnectionIds(state)
-      // Only the latest read writes and prunes: one an earlier refresh made, answering after, says what is no longer so.
-      const read = ++connectionReads
-      const since = readSince()
-      const current = () => since() && read === connectionReads
+      const current = readSince()
       const gqlResponse = await graphQLFetchConnections({ ids: serviceIds })
       // Read before an account was forgotten: the read made since (accounts.forget) says what is reached now.
       if (!current()) return
@@ -108,39 +103,47 @@ export default createModel<RootModel>()({
         return
       }
 
-      const gqlDevices = gqlResponse?.data?.data?.login?.device || []
-      const devices = graphQLDeviceAdaptor({ gqlDevices, accountId, hidden: true })
-      await dispatch.accounts.truncateMergeDevices({ devices, accountId: 'connections' })
+      // Through the cache of saved connections' devices (models/itemCache): each as of when this read was sent — one it
+      // leaves out gone where this read is newer than what is held of it; an older read answering after changes
+      // nothing a newer one wrote.
+      const write = async (answer: any) =>
+        dispatch.accounts.truncateMergeDevices({
+          devices: graphQLDeviceAdaptor({
+            gqlDevices: answer?.data?.data?.login?.device || [],
+            accountId,
+            hidden: true,
+          }),
+          accountId: CONNECTIONS_ACCOUNT,
+          at: startOf(answer),
+        })
+      await write(gqlResponse)
 
-      // Asked again just before: a forgetting or a let-in while the devices were written makes what was left out no sign.
-      // Pruned only on access confirmed since: an organization newly requiring more of this sign-in leaves its devices
-      // out of the answer before any lock says so (accounts.fetchAccess) — then nothing is pruned.
-      // And only on an answer given after access was read: one read before, under a lock since lifted, is read again.
-      // Only where the first answer leaves a connection no device answered for: else there is nothing to prune.
-      const answered = new Set(devices.flatMap(device => device.services.map(service => service.id)))
-      // Of saved connections only: the ids asked for include this device's own (backend.thisId), no connection.
-      const saved = new Set(state.connections.all.map(connection => connection.id))
-      const candidates = serviceIds.filter(id => saved.has(id) && !answered.has(id))
+      // Saved connections no device now held answers for: pruned only on access read since (no account locked) — an
+      // organization newly requiring more of this sign-in leaves its devices out before any lock says so — and on an
+      // answer given after that, written through the cache: what a newer read found stays.
+      const candidates = await dispatch.connections.orphans(serviceIds)
       const confirmed = prune && candidates.length > 0 && current() && (await dispatch.accounts.fetchAccess())
       const again = confirmed && current() ? await graphQLFetchConnections({ ids: serviceIds }) : 'ERROR'
       if (again !== 'ERROR' && current()) {
-        const found = graphQLDeviceAdaptor({
-          gqlDevices: again?.data?.data?.login?.device || [],
-          accountId,
-          hidden: true,
-        })
-        // The devices shown and the pruning by one answer: the later one.
-        await dispatch.accounts.truncateMergeDevices({ devices: found, accountId: 'connections' })
-        // Asked again after the write: an account let in meanwhile voids what this answer says is gone.
-        if (current())
-          // Only those the first answer left out too: one the first found is no candidate.
-          cleanOrphanConnections(
-            candidates,
-            found.flatMap(device => device.services.map(service => service.id))
-          )
+        await write(again)
+        if (current()) cleanOrphanConnections(candidates)
       }
       // Not for a read voided meanwhile (signed out, an account forgotten): the next read is the one to say so.
       if (current()) await dispatch.connections.set({ initialized: true })
+    },
+
+    // The saved connections no device held now answers for (helpers/connectionHelper), as the store is now.
+    async orphans(serviceIds: string[], state): Promise<string[]> {
+      return orphanConnections(state, serviceIds)
+    },
+
+    /** A service read by its id and found gone (a read stamped `at`): its saved connection forgotten — unless a read of
+     *  its device newer than that one holds it (models/itemCache). */
+    async forgetIfGone({ id, at }: { id: string; at: number }, state) {
+      const held = state.devices[CONNECTIONS_ACCOUNT]?.items || {}
+      const holder = Object.entries(held).find(([, entry]) => entry.item?.services?.some(s => s.id === id))
+      if (holder && holder[1].at > at) return
+      dispatch.connections.forget(id)
     },
 
     async updateFromServices({ devices, accountId }: { devices: IDevice[]; accountId: string }) {

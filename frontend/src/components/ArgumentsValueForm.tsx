@@ -8,6 +8,9 @@ import { Quote } from './Quote'
 import { FileUpload } from './FileUpload'
 import { FileUploadProgress } from './FileUploadProgress'
 import { radius } from '../styling'
+import { getFiles } from '../selectors/state'
+
+const EMPTY_FILES: IFile[] = []
 
 type Props = {
   arguments: IFileArgument[]
@@ -30,7 +33,7 @@ export const ArgumentsValueForm: React.FC<Props> = ({ arguments: argDefs, values
   const { t } = useTranslation()
   // Get ALL files (both scripts and non-scripts) for FileSelect type
   const accountId = useSelector(selectActiveAccountId)
-  const files = useSelector((state: State) => state.files.all[accountId] || [])
+  const files = useSelector((state: State) => getFiles(state)[accountId] || EMPTY_FILES)
 
   // Sort arguments by order
   const sortedArgs = [...argDefs].sort((a, b) => a.order - b.order)

@@ -15,7 +15,7 @@ import { ProductLifecycle } from '../../components/ProductLifecycle'
 import { ProductMaxDevices } from '../../components/ProductMaxDevices'
 import { ProductOneTimeCodes } from '../../components/ProductOneTimeCodes'
 import { ProductRegistrationCodes, ProductRevokedCodes } from '../../components/ProductRegistrationCodes'
-import { getProductModel } from '../../selectors/products'
+import { selectProductById } from '../../selectors/products'
 import { listState } from '../../models/lists'
 import { productKey } from '../../models/products'
 import { State } from '../../store'
@@ -25,8 +25,7 @@ import { dispatch } from '../../store'
 export const ProductSettingsPage: React.FC = () => {
   const { t } = useTranslation()
   const { productId } = useParams<{ productId: string }>()
-  const { all: products } = useSelector(getProductModel)
-  const product = products.find(p => p.id === productId)
+  const product = useSelector((state: State) => selectProductById(state, productId))
 
   const registrationCommand = product?.registrationCommand
 

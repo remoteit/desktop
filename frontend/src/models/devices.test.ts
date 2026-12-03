@@ -1,4 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { devicesOf, heldRows } from '../test/cacheState'
 
 const {
   graphQLFetchDeviceList,
@@ -41,7 +42,7 @@ vi.mock('../selectors/accounts', () => ({ selectActiveAccountId: () => 'acct' })
 vi.mock('../selectors/devices', () => ({
   selectDeviceModelAttributes: (state: any) => state.devices.acct,
   selectActiveColumns: () => [],
-  selectDevice: (state: any, _: any, id: string) => state.devices.acct.all.find((d: any) => d.id === id),
+  selectDevice: (state: any, _: any, id: string) => devicesOf(state.devices.acct).find((d: any) => d.id === id),
 }))
 vi.mock('../selectors/ui', () => ({ selectTimeSeries: () => ({}) }))
 vi.mock('../selectors/organizations', () => ({}))
@@ -49,8 +50,16 @@ vi.mock('../store', () => ({ store: {} }))
 
 import devices, { defaultState } from './devices'
 
-const stateWith = (over: Partial<typeof defaultState> & { from?: number } = {}) => ({
-  devices: { acct: { ...defaultState, from: 0, ...over } },
+// `all`: the account's devices, listed — those hidden held beside the list, as a read of each on its own leaves them.
+const stateWith = ({ all, ...over }: Partial<typeof defaultState> & { from?: number; all?: IDevice[] } = {}) => ({
+  devices: {
+    acct: {
+      ...defaultState,
+      from: 0,
+      ...(all ? heldRows(all) : {}),
+      ...over,
+    },
+  },
 })
 
 let dispatch: any

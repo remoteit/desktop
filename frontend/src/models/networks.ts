@@ -19,7 +19,19 @@ import {
 } from '../services/graphQLMutation'
 import { AxiosResponse } from 'axios'
 import { RootModel } from '.'
-import { accountReached, forgetsAccounts, requestStarted } from './accountScope'
+import { accountReached, forgetsAccounts, startOf } from './accountScope'
+import {
+  Cache,
+  cacheDrop,
+  cacheComplete,
+  cacheNewer,
+  cacheOf,
+  cacheRows,
+  cacheWrite,
+  cached,
+  listAsRead,
+  writtenNow,
+} from './itemCache'
 import { detailKey, needsRead, readList } from './lists'
 import i18n from '../i18n'
 
@@ -91,18 +103,18 @@ export type addConnectionProps = {
 }
 
 type INetworksAccountState = {
-  all: ILookup<INetwork[]>
+  /** Each account's list: its networks' ids, in its order — each network as the account's cache holds it (`items`). */
+  ids: ILookup<string[]>
+  /** Each account's networks as read, by id, each with the stamp of the read that wrote it (models/itemCache). */
+  items: ILookup<Cache<INetwork>>
   default: INetwork
 }
 
 const defaultAccountState: INetworksAccountState = {
   default: defaultCloudNetwork,
-  all: {},
+  ids: {},
+  items: {},
 }
-
-// When each network read whole on its own last started (fetchSingle), by account and network: a list read of that
-// account asked for before never undoes it.
-const readWhole = new Map<string, number>()
 
 export default createModel<RootModel>()({
   state: { ...defaultAccountState },
@@ -112,24 +124,29 @@ export default createModel<RootModel>()({
     },
 
     async fetch({ accountId, fetchAll }: { accountId: string; fetchAll?: boolean }) {
-      await readList(dispatch, { list: 'networks', key: accountId }, async current => {
-        const started = requestStarted()
-        const response = await graphQLPreloadNetworks(accountId)
-        if (response === 'ERROR' || !current()) return undefined
+      await readList(
+        dispatch,
+        { list: 'networks', key: accountId },
+        async current => {
+          const response = await graphQLPreloadNetworks(accountId)
+          if (response === 'ERROR' || !current()) return undefined
 
-        const networks = await dispatch.networks.parse({ response, accountId })
-        await dispatch.networks.preloadNetworkDevices({
-          gqlNetworks: response?.data?.data?.login?.account?.networks,
-          fetchAll: !!fetchAll,
-          accountId,
-          current,
-        })
-        // Asked again where it is written: the account may have been forgotten while its devices were read.
-        if (!current()) return undefined
-        await dispatch.networks.setNetworks({ networks, accountId, since: started })
-        console.log('LOADED NETWORKS', networks)
-        return true
-      }, { replaces: true })
+          const networks = await dispatch.networks.parse({ response, accountId })
+          await dispatch.networks.preloadNetworkDevices({
+            gqlNetworks: response?.data?.data?.login?.account?.networks,
+            fetchAll: !!fetchAll,
+            accountId,
+            current,
+          })
+          // Asked again where it is written: the account may have been forgotten while its devices were read.
+          if (!current()) return undefined
+          // The account's whole list: as of when it was sent, each network newer read since kept (models/itemCache).
+          await dispatch.networks.write({ networks, accountId, at: startOf(response), list: 'replace' })
+          console.log('LOADED NETWORKS', networks)
+          return true
+        },
+        { replaces: true }
+      )
     },
 
     async fetchAll(accountId: string) {
@@ -142,7 +159,6 @@ export default createModel<RootModel>()({
 
       const { accountId } = network
       await readList(dispatch, { list: 'detail', key: detailKey(accountId, network.id) }, async current => {
-        const started = requestStarted()
         const gqlResponse = await graphQLFetchNetworkSingle(network.id)
         if (!current()) return undefined
 
@@ -154,11 +170,11 @@ export default createModel<RootModel>()({
         const gqlNetworks = [gqlResponse?.data?.data?.login?.network]
         await dispatch.networks.preloadNetworkDevices({ gqlNetworks, accountId, fetchAll: true, current })
         if (!current()) return undefined
-        // Loaded, on the network as it is now: what a read of the list wrote meanwhile stays.
-        readWhole.set(`${accountId}/${network.id}`, started)
-        await dispatch.networks.markLoaded(network)
+        // Loaded, with its connections as read: into the network as the cache holds it, where this read is newer.
+        const serviceIds = gqlNetworks[0]?.connections?.map(c => c.service?.id).filter(Boolean)
+        await dispatch.networks.markLoaded({ id: network.id, accountId, serviceIds, at: startOf(gqlResponse) })
         return true
-      }, { replaces: true })
+      })
     },
 
     async fetchIfEmpty(accountId: string, state) {
@@ -266,7 +282,8 @@ export default createModel<RootModel>()({
             errorMessage: i18n.t('notices:network.removeConnectionFailed', {
               serviceId,
               network: network.name,
-              defaultValue: 'Failed to remove network connection ({{serviceId}}) from {{network}}. Please contact support.',
+              defaultValue:
+                'Failed to remove network connection ({{serviceId}}) from {{network}}. Please contact support.',
             }),
           })
           dispatch.networks.setNetwork(network)
@@ -281,7 +298,12 @@ export default createModel<RootModel>()({
     },
 
     async clearById(id: string, state) {
-      let all = { ...state.networks.all }
+      let all: ILookup<INetwork[]> = Object.fromEntries(
+        Object.entries(state.networks.ids).map(([accountId, ids]) => [
+          accountId,
+          cacheRows(state.networks.items[accountId], ids),
+        ])
+      )
       all[DEFAULT_ID] = [state.networks.default]
       const [_, device] = selectById(state, undefined, id)
       const serviceIds = id === device?.id ? device?.services.map(s => s.id) : [id]
@@ -336,50 +358,95 @@ export default createModel<RootModel>()({
       await dispatch.networks.setNetwork(network)
     },
 
-    // A network changed in the account it is of: only where that account's list has it.
-    async markLoaded({ id, accountId }: INetwork, state) {
-      const now = state.networks.all[accountId]?.find(network => network.id === id)
-      if (now) dispatch.networks.setNetwork({ ...now, loaded: true })
+    // A network read whole on its own: loaded, where held and this read is newer than what is held of it.
+    async markLoaded(
+      { id, accountId, serviceIds, at }: { id: string; accountId: string; serviceIds?: string[]; at: number },
+      state
+    ) {
+      if (!accountReached(state, accountId)) return
+      const now = cached(state.networks.items?.[accountId], id)
+      if (now && cacheNewer(state.networks.items[accountId], id, at))
+        dispatch.networks.cache({
+          accountId,
+          networks: [{ ...now, ...(serviceIds ? { serviceIds } : {}), loaded: true }],
+          at,
+        })
     },
 
+    // A change made here: into the network held, as of now.
     async setNetwork(params: INetwork) {
       if (params.id === DEFAULT_ID) return
       dispatch.networks.updateNetworkIn(params)
     },
 
-    // An account's networks as read: to that account, while it is reached (accountScope).
-    async setNetworks(
-      { networks, accountId, since }: { networks: INetwork[]; accountId: string; since?: number },
+    /** THE write of an account's networks (models/itemCache): each as a read stamped `at` found it, where no older than
+     *  what is held; the list replaced by what the read lists — those it leaves out gone where it is newer than what
+     *  is held of them. To the account named, while it is reached (accountScope). */
+    async write(
+      { networks, accountId, at, list }: { networks: INetwork[]; accountId: string; at: number; list?: 'replace' },
       state
     ) {
       if (!accountReached(state, accountId)) return
-      // A network read whole on its own (fetchSingle) since this list read was asked for stays so: the list, landing
-      // after, does not undo it. One read before is the list's to replace.
-      const merged = networks.map(network =>
-        since !== undefined && (readWhole.get(`${accountId}/${network.id}`) || 0) > since ? { ...network, loaded: true } : network
-      )
-      dispatch.networks.putAccount({ accountId, networks: merged })
+      dispatch.networks.cache({ accountId, networks, at, list })
+    },
+
+    // An older build's stored lists, as caches and ids (models/itemCache): read as of before this run.
+    async migrate(_: void, state) {
+      const legacy = (state.networks as any)?.all as ILookup<INetwork[]> | undefined
+      if (!legacy || state.networks.items) return
+      dispatch.networks.set({
+        ids: Object.fromEntries(Object.entries(legacy).map(([id, networks]) => [id, networks.map(n => n.id)])),
+        items: Object.fromEntries(Object.entries(legacy).map(([id, networks]) => [id, cacheOf(networks)])),
+        all: undefined,
+      } as any)
     },
   }),
   reducers: {
     ...forgetsAccounts('networks'),
-    putAccount(state: INetworksAccountState, { accountId, networks }: { accountId: string; networks: INetwork[] }) {
-      state.all = { ...state.all, [accountId]: [...networks] }
+    cache(
+      state: INetworksAccountState,
+      {
+        accountId,
+        networks,
+        at,
+        drop = [],
+        list,
+      }: { accountId: string; networks: INetwork[]; at: number; drop?: string[]; list?: 'replace' }
+    ) {
+      let items = cacheDrop(cacheWrite(state.items?.[accountId], networks, at), drop, at)
+      // The account's whole list: those it leaves out are gone (models/itemCache).
+      if (list === 'replace')
+        items = cacheComplete(
+          items,
+          networks.map(n => n.id),
+          at
+        )
+      const ids =
+        list === 'replace'
+          ? listAsRead(
+              items,
+              state.ids?.[accountId],
+              networks.map(n => n.id),
+              at
+            )
+          : state.ids?.[accountId] || []
+      state.items = { ...state.items, [accountId]: items }
+      state.ids = { ...state.ids, [accountId]: ids.filter(id => items[id]?.item) }
       return state
     },
     updateNetworkIn(state: INetworksAccountState, network: INetwork) {
-      const networks = state.all[network.accountId]
-      if (!networks?.some(each => each.id === network.id)) return state
-      state.all = {
-        ...state.all,
-        [network.accountId]: networks.map(each => (each.id === network.id ? { ...each, ...network } : each)),
+      const held = cached(state.items?.[network.accountId], network.id)
+      if (!held) return state
+      state.items = {
+        ...state.items,
+        [network.accountId]: cacheWrite(state.items[network.accountId], [{ ...held, ...network }], writtenNow()),
       }
       return state
     },
     removeNetwork(state: INetworksAccountState, { accountId, id }: { accountId: string; id: string }) {
-      const networks = state.all[accountId]
-      if (!networks) return state
-      state.all = { ...state.all, [accountId]: networks.filter(network => network.id !== id) }
+      if (!state.items?.[accountId]) return state
+      state.items = { ...state.items, [accountId]: cacheDrop(state.items[accountId], [id], writtenNow()) }
+      state.ids = { ...state.ids, [accountId]: (state.ids?.[accountId] || []).filter(each => each !== id) }
       return state
     },
     reset(state: INetworksAccountState) {

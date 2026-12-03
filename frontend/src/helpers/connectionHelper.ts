@@ -6,6 +6,8 @@ import { State, store } from '../store'
 import { selectEnabledConnections } from '../selectors/connections'
 import { selectActiveUser } from '../selectors/accounts'
 import { getAllDevices } from '../selectors/devices'
+import { cacheItems } from '../models/itemCache'
+import { CONNECTIONS_ACCOUNT } from '../models/accountScope'
 import { selectById } from '../selectors/devices'
 import browser from '../services/browser'
 
@@ -225,26 +227,27 @@ export function sanitizeUrl(name: string) {
   return name?.toLowerCase().replace(REGEX_CONNECTION_NAME, '-').replace(REGEX_CONNECTION_TRIM, '')
 }
 
-/** Saved connections no device answered for, dropped: `answered`, the services the connections read found — beside those
- *  of devices a list shows (not ones held hidden from a read of their own, which say nothing of now). */
-export function cleanOrphanConnections(expectedIds?: IService['id'][], answered: IService['id'][] = []) {
+/** The saved connections among these ids no device held answers for: none the account lists show, nor the devices of
+ *  saved connections (each as the newest read of it said: models/itemCache). Devices held hidden — read on their own —
+ *  vouch for nothing now. */
+export function orphanConnections(state: State, expectedIds: IService['id'][] = []): IService['id'][] {
+  const saved = new Set(state.connections.all.map(connection => connection.id))
+  const held = new Set(
+    [
+      ...getAllDevices(state).filter(d => !d.hidden),
+      ...cacheItems(state.devices?.[CONNECTIONS_ACCOUNT]?.items),
+    ].flatMap(d => d.services.map(s => s.id))
+  )
+  return expectedIds.filter(id => saved.has(id) && !held.has(id))
+}
+
+/** Saved connections no device answers for, dropped. Never while an account is locked: what only it reaches is left out
+ *  of every answer (services/accessNeeds), so not knowing a connection's device is not that it is gone. */
+export function cleanOrphanConnections(expectedIds?: IService['id'][]) {
   const state = store.getState()
-  // While an account is locked, what only it reaches is left out of every answer (services/accessNeeds): not knowing a
-  // connection's device is not that it is gone, so nothing is pruned until no account is locked.
   if (!expectedIds?.length || state.ui.offline || Object.keys(state.accounts?.locks || {}).length) return
-
-  const loadedIds = [
-    ...answered,
-    ...getAllDevices(state)
-      .filter(d => !d.hidden)
-      .map(d => d.services.map(s => s.id))
-      .flat(),
-  ]
-
-  expectedIds.forEach(id => {
-    if (!loadedIds.includes(id)) {
-      store.dispatch.connections.forget(id)
-      console.log('FORGET ORPHANED CONNECTION', id)
-    }
+  orphanConnections(state, expectedIds).forEach(id => {
+    store.dispatch.connections.forget(id)
+    console.log('FORGET ORPHANED CONNECTION', id)
   })
 }

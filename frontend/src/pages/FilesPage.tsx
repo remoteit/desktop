@@ -36,7 +36,7 @@ export const FilesPage: React.FC<Props> = ({ scripts }) => {
   const accountId = useSelector(selectActiveAccountId)
   const fetching = useSelector((state: State) => listState(state, 'files', accountId).loading)
   // Loading until the account's files are read, or its read has ended without them.
-  const initialized = useSelector((state: State) => !!state.files.all[accountId]) || !fetching
+  const initialized = useSelector((state: State) => !!state.files.ids?.[accountId]) || !fetching
   const { t } = useTranslation()
 
   const handleDemo = async () => {

@@ -57,42 +57,4 @@ describe('CloudSync.all', () => {
     expect(dispatch.devices.set).not.toHaveBeenCalled()
     expect(dispatch.connections.fetch).toHaveBeenCalledWith({ prune: true })
   })
-
-  it('core goes no further for a sync no longer wanted', async () => {
-    vi.spyOn(console, 'log').mockImplementation(() => {})
-    dispatch.user.fetch.mockClear()
-    await cloudSync.core(false, false, () => false)
-    expect(dispatch.accounts.fetch).toHaveBeenCalled()
-    expect(dispatch.user.fetch).not.toHaveBeenCalled()
-  })
-
-  it('a refresh begun replaces every one begun before, whichever button began it', () => {
-    const first = cloudSync.begin()
-    const second = cloudSync.begin()
-    expect(first()).toBe(false)
-    expect(second()).toBe(true)
-  })
-
-  it('says a refresh is running until the latest begun ends', () => {
-    const first = cloudSync.begin()
-    const second = cloudSync.begin()
-    cloudSync.end(first)
-    expect(cloudSync.refreshing()).toBe(true)
-    cloudSync.end(second)
-    expect(cloudSync.refreshing()).toBe(false)
-  })
-
-  it('a refresh stopped runs no more, and none is running', () => {
-    const own = cloudSync.begin()
-    cloudSync.stop()
-    expect(own()).toBe(false)
-    expect(cloudSync.refreshing()).toBe(false)
-  })
-
-  it('signing out (reset) stops a refresh still out', () => {
-    const own = cloudSync.begin()
-    cloudSync.reset()
-    expect(own()).toBe(false)
-    expect(cloudSync.refreshing()).toBe(false)
-  })
 })

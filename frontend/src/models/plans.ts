@@ -1,3 +1,4 @@
+import { writtenNow } from './itemCache'
 import i18n from '../i18n'
 import { State } from '../store'
 import { Duration } from 'luxon'
@@ -293,7 +294,7 @@ export default createModel<RootModel>()({
           license: states[index % 6],
         })),
       }))
-      dispatch.accounts.setDevices({ devices: updated, accountId })
+      dispatch.devices.write({ accountId, devices: updated, at: writtenNow() })
     },
   }),
   reducers: {

@@ -1,6 +1,7 @@
 import { useEffect, useState, useSyncExternalStore } from 'react'
 import { useSelector } from 'react-redux'
 import { State } from '../store'
+import { getFiles } from '../selectors/state'
 import { fetchFileStorage, FileStorage } from '../services/fileStorage'
 import { accountGeneration, subscribeForgettings } from '../models/accountScope'
 
@@ -23,7 +24,7 @@ function read(accountId: string): Read {
    without it, one the person may not script, or direct uploads off (its numbers are not kept then). Read again
    whenever the account's files are, so an upload or a delete shows in it. */
 export function useFileStorage(accountId?: string): FileStorage | null | undefined {
-  const files = useSelector((state: State) => (accountId ? state.files.all[accountId] : undefined))
+  const files = useSelector((state: State) => (accountId ? getFiles(state)[accountId] : undefined))
   const [storage, setStorage] = useState<FileStorage | null>()
   // The account forgotten while shown (another role, say): what was read goes, and it is read anew.
   const generation = useSyncExternalStore(subscribeForgettings, () => (accountId ? accountGeneration(accountId) : ''))

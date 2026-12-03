@@ -91,7 +91,9 @@ export function subscribeForgettings(listener: () => void): () => void {
 /* The order requests are made in: each answer — a response, or the error a request failed with — is stamped with when
    its request started (post, get: each attempt sent), so what it says of an account's lock is placed against what is known already
    (accounts.settleLocks): an answer to an older request never undoes what a newer one said. */
-let requests = 0
+// Begun at the clock (microseconds), so stamps stored by a run before (the per-item caches, models/itemCache) stay older
+// than this run's.
+let requests = Date.now() * 1000
 const started = new WeakMap<object, number>()
 
 /** A request starting now: its place in the order. */
@@ -137,10 +139,10 @@ export const ACCOUNT_STATE: Record<string, AccountKeyed> = {
     lookups: [''],
     forget: slice => Object.fromEntries(Object.entries(slice).filter(([id]) => id !== CONNECTIONS_ACCOUNT)),
   },
-  files: { lookups: ['all'] },
+  files: { lookups: ['ids', 'items'] },
   // Each jobs list's total is kept by its key: the account's, or a file's within it (`<account>/<file>`).
   jobs: {
-    lookups: ['all'],
+    lookups: ['ids', 'items'],
     forget: (slice, forgotten) => ({
       ...slice,
       totals: Object.fromEntries(
@@ -151,7 +153,7 @@ export const ACCOUNT_STATE: Record<string, AccountKeyed> = {
   // Every list's state (models/lists): it forgets by its own reducer; its reads, and the state of lists whose rows are
   // not stored, are this run's.
   lists: { lookups: [], perRun: ['reading', 'run', 'voids', 'accounts'] },
-  networks: { lookups: ['all'] },
+  networks: { lookups: ['ids', 'items'] },
   organization: { lookups: ['accounts'] },
   partnerStats: { lookups: [''] },
   products: { lookups: [''] },

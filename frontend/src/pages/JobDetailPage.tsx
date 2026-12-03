@@ -30,6 +30,9 @@ import { JobRunPanel, JobRunStatus, useJobRuns, useJobWatch } from '../component
 import { radius, spacing } from '../styling'
 import { listState } from '../models/lists'
 import { jobDetailKey } from '../models/jobs'
+import { getFiles } from '../selectors/state'
+
+const EMPTY_FILES: IFile[] = []
 
 type Props = {
   showBack?: boolean
@@ -50,7 +53,7 @@ export const JobDetailPage: React.FC<Props> = () => {
   const isFileMissing = !jobName(job)
   const file = isPrivateScript ? undefined : script
   const scriptFileRef = file || (!isPrivateScript ? job?.file : undefined)
-  const files = useSelector((state: State) => state.files.all[accountId] || [])
+  const files = useSelector((state: State) => getFiles(state)[accountId] || EMPTY_FILES)
   const fetching = useSelector((state: State) => listState(state, 'files', accountId).loading)
   // The account's runs, and this page's own reads of them (models/jobs jobDetailKey): out, or voided while out.
   const own = [jobDetailKey(accountId, jobID || ''), ...(file ? [jobDetailKey(accountId, file.id)] : [])]

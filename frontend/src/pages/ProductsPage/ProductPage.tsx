@@ -15,7 +15,7 @@ import { ColorChip } from '../../components/ColorChip'
 import { ProductTagEditor } from '../../components/ProductTagEditor'
 import { ProductPolicyLink } from '../../components/ProductPolicyLink'
 import { dispatch } from '../../store'
-import { getProductModel } from '../../selectors/products'
+import { getProductModel, selectProductById } from '../../selectors/products'
 import { listState } from '../../models/lists'
 import { productKey } from '../../models/products'
 import { State } from '../../store'
@@ -28,8 +28,8 @@ export const ProductPage: React.FC = () => {
   const accountId = useSelector(selectActiveAccountId)
   const { productId } = useParams<{ productId: string }>()
   const history = useHistory()
-  const { all: products, fetching: listFetching, initialized } = useSelector(getProductModel)
-  const product = products.find(p => p.id === productId)
+  const { fetching: listFetching, initialized } = useSelector(getProductModel)
+  const product = useSelector((state: State) => selectProductById(state, productId))
   // Its own read (models/lists, a detail read): out, or voided while out — then read again.
   const own = useSelector(
     (state: State) => listState(state, 'products', productKey(accountId, productId)),

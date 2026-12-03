@@ -1,15 +1,12 @@
 import axios, { AxiosResponse } from 'axios'
-import structuredClone from '@ungap/structured-clone'
 import { DEMO_SCRIPT_URL, BINARY_DATA_TOKEN } from '../constants'
 import { createModel } from '@rematch/core'
 import { graphQLFiles } from '../services/graphQLRequest'
 import { graphQLDeleteFile, graphQLModifyFile } from '../services/graphQLMutation'
 import { RootModel } from '.'
 import { accountReached, forgetsAccounts, readFor, startOf } from './accountScope'
-import { ReadAlone, detailKey, needsRead, readList } from './lists'
-
-// The files read on their own, by account and id, and when: a list read asked for before keeps them as read.
-const readAlone = new ReadAlone()
+import { detailKey, needsRead, readList } from './lists'
+import { Cache, cacheComplete, cacheDrop, cacheItems, cacheOf, cacheWrite, listAsRead, writtenNow } from './itemCache'
 import { postFile } from '../services/post'
 import { get } from '../services/get'
 import { fetchFileSizes } from '../services/fileStorage'
@@ -17,9 +14,10 @@ import { directUpload, NOT_ENABLED, CANCELLED, UploadError, UploadProgress } fro
 import i18n from '../i18n'
 
 type FilesState = {
-  all: {
-    [accountId: string]: IFile[]
-  }
+  /** Each account's list: its files' ids, in its order — each file as the account's cache holds it (`items`). */
+  ids: ILookup<string[]>
+  /** Each account's files as read, by id, each with the stamp of the read that wrote it (models/itemCache). */
+  items: ILookup<Cache<IFile>>
 }
 
 export const initialForm: IFileForm = {
@@ -39,7 +37,8 @@ export const initialForm: IFileForm = {
 const uploads = new Set<AbortController>()
 
 const defaultState: FilesState = {
-  all: {},
+  ids: {},
+  items: {},
 }
 
 export default createModel<RootModel>()({
@@ -47,15 +46,21 @@ export default createModel<RootModel>()({
   effects: dispatch => ({
     // The answer lands before the read is over, so its account never shows as read with nothing in it.
     async fetch(accountId: string) {
-      const read = await readList(dispatch, { list: 'files', key: accountId }, async current => {
-        const result = await graphQLFiles(accountId)
-        if (result === 'ERROR' || !current()) return undefined
-        const files = await dispatch.files.parse(result)
-        if (!current()) return undefined
-        console.log('LOADED FILES', accountId, files)
-        await dispatch.files.replaceAccount({ accountId, files, since: startOf(result) })
-        return true
-      }, { replaces: true })
+      const read = await readList(
+        dispatch,
+        { list: 'files', key: accountId },
+        async current => {
+          const result = await graphQLFiles(accountId)
+          if (result === 'ERROR' || !current()) return undefined
+          const files = await dispatch.files.parse(result)
+          if (!current()) return undefined
+          console.log('LOADED FILES', accountId, files)
+          // The account's whole list: those it leaves out are gone, as of when it was sent (models/itemCache).
+          await dispatch.files.write({ accountId, files, at: startOf(result), list: 'replace' })
+          return true
+        },
+        { replaces: true }
+      )
       if (read) dispatch.files.fetchSizes(accountId)
     },
     async fetchSingle({ accountId, fileId }: { accountId: string; fileId: string }) {
@@ -69,12 +74,19 @@ export default createModel<RootModel>()({
           if (result === 'ERROR' || !current()) return undefined
           const files = await dispatch.files.parse(result)
           if (!current()) return undefined
-          // Written only where newer than what a list read since says of it.
-          if (files?.[0] && readAlone.found(`${accountId}/${files[0].id}`, startOf(result)))
-            await dispatch.files.setFile({ accountId, file: files[0] })
+          // Into the cache — or, asked for by its id and not found, gone — where newer than what it holds of the file
+          // (models/itemCache).
+          const file = files?.find(f => f.id === fileId)
+          await dispatch.files.write({
+            accountId,
+            files: file ? [file] : [],
+            at: startOf(result),
+            list: 'add',
+            drop: file ? [] : [fileId],
+          })
           return true
         },
-        { part: true, replaces: true }
+        { part: true }
       )
       if (read) dispatch.files.fetchSizes(accountId)
     },
@@ -209,42 +221,63 @@ export default createModel<RootModel>()({
       await dispatch.files.fetchSingle({ fileId: params.fileId, accountId })
       return true
     },
-    async setFile({ accountId, file }: { accountId: string; file: IFile }, state) {
-      const files = structuredClone(state.files.all[accountId] || [])
-      const index = files.findIndex(f => f.id === file.id)
-      if (index === -1) files.unshift(file)
-      else files[index] = file
-      dispatch.files.setAccount({ accountId, files })
+    /** THE write of an account's files (models/itemCache): each as a read stamped `at` found it, where no older than
+     *  what is held; the list replaced by what the read lists — those it leaves out gone where it is newer than what
+     *  is held of them — or added to. To the account named, while it is reached (accountScope). */
+    async write(
+      params: { accountId: string; files: IFile[]; at: number; list: 'replace' | 'add'; drop?: string[] },
+      state
+    ) {
+      if (!accountReached(state, params.accountId)) return
+      dispatch.files.cache({ ...params, drop: params.drop || [] })
     },
-    // An account's files: to that account, while it is reached (accountScope).
-    /** The account's files as a list read them — a file read on its own since that list was asked for kept as read. */
-    async replaceAccount({ accountId, files, since }: { accountId: string; files: IFile[]; since: number }, state) {
-      const held = state.files.all[accountId] || []
-      const key = (id: string) => `${accountId}/${id}`
-      readAlone.seen(
-        files.map(file => key(file.id)),
-        since
-      )
-      const kept = files.map(file =>
-        readAlone.since(key(file.id), since) ? held.find(own => own.id === file.id) || file : file
-      )
-      dispatch.files.setAccount({ accountId, files: kept })
-    },
-    async setAccount({ files, accountId }: { files: IFile[]; accountId: string }, state) {
-      if (!accountReached(state, accountId)) return
-      dispatch.files.putAccount({ files, accountId })
+    // An older build's stored lists, as caches and ids (models/itemCache): read as of before this run.
+    async migrate(_: void, state) {
+      const legacy = (state.files as any)?.all as ILookup<IFile[]> | undefined
+      if (!legacy || state.files.items) return
+      dispatch.files.set({
+        ids: Object.fromEntries(Object.entries(legacy).map(([id, files]) => [id, files.map(f => f.id)])),
+        items: Object.fromEntries(Object.entries(legacy).map(([id, files]) => [id, cacheOf(files)])),
+        all: undefined,
+      } as any)
     },
   }),
   reducers: {
     ...forgetsAccounts('files'),
-    putAccount(state, { files, accountId }: { files: IFile[]; accountId: string }) {
-      state.all = { ...state.all, [accountId]: files }
+    cache(
+      state,
+      {
+        accountId,
+        files,
+        at,
+        list,
+        drop,
+      }: { accountId: string; files: IFile[]; at: number; list: 'replace' | 'add'; drop: string[] }
+    ) {
+      const read = files.map(f => f.id)
+      let items = cacheDrop(cacheWrite(state.items?.[accountId], files, at), drop, at)
+      // The account's whole list: those it leaves out are gone (models/itemCache).
+      if (list === 'replace') items = cacheComplete(items, read, at)
+      const held = state.ids?.[accountId] || []
+      // A file read on its own and new to the list goes first, as one just made does.
+      const ids =
+        list === 'replace' ? listAsRead(items, held, read, at) : [...read.filter(id => !held.includes(id)), ...held]
+      state.items = { ...state.items, [accountId]: items }
+      state.ids = { ...state.ids, [accountId]: ids.filter(id => items[id]?.item) }
       return state
     },
+    // What each file stores: a change to the files held, as of now.
     setSizes(state, { accountId, sizes }: { accountId: string; sizes: ILookup<number> }) {
-      const files = state.all[accountId]
-      if (!files) return state
-      state.all = { ...state.all, [accountId]: files.map(file => (file.id in sizes ? { ...file, storedSize: sizes[file.id] } : file)) }
+      const files = cacheItems(state.items?.[accountId]).filter(file => file.id in sizes)
+      if (!files.length) return state
+      state.items = {
+        ...state.items,
+        [accountId]: cacheWrite(
+          state.items[accountId],
+          files.map(file => ({ ...file, storedSize: sizes[file.id] })),
+          writtenNow()
+        ),
+      }
       return state
     },
     reset(state) {

@@ -28,6 +28,9 @@ import { graphQLGetErrors } from './graphQL'
 import { agent } from './browser'
 import { emit } from './Controller'
 import { CONNECTIONS_ACCOUNT } from '../models/accountScope'
+import type { IDeviceState } from '../models/devices'
+import { deviceRows } from '../models/deviceCache'
+import { cached, writtenNow } from '../models/itemCache'
 import { listState } from '../models/lists'
 
 const stateTimes = new CloudTimes()
@@ -51,9 +54,9 @@ export async function wsAuthorization(): Promise<string> {
 export function copiesOf(state: any, deviceId?: string): [accountId: string, device: IDevice][] {
   if (!deviceId) return []
   const accounts = getAccountIds(state)
-  return Object.entries<{ all?: IDevice[] }>(state.devices || {}).flatMap(([accountId, list]) => {
+  return Object.entries<IDeviceState>(state.devices || {}).flatMap(([accountId, list]) => {
     if (!accounts.includes(accountId)) return []
-    const device = list?.all?.find(d => d.id === deviceId)
+    const device = cached(list?.items, deviceId)
     return device ? [[accountId, device] as [string, IDevice]] : []
   })
 }
@@ -599,7 +602,10 @@ ${await productFullEventFields()}
         const jobDevice = event.job.jobDevice
         const jobDevices = event.job.target.jobDevices
 
-        dispatch.jobs.setJobs({
+        // As the event says, now: newer than every read of it sent before (models/itemCache).
+        dispatch.jobs.write({
+          at: writtenNow(),
+          list: 'add',
           accountId: event.job.owner.id,
           jobs: [
             {
@@ -665,7 +671,9 @@ ${await productFullEventFields()}
           const owner = event.authUserId
           const ids = receiving.map(target => target.deviceId).filter((id): id is string => !!id)
           const shown = new Set(
-            (store.getState().devices[owner]?.all || []).filter(d => ids.includes(d.id) && !d.hidden).map(d => d.id)
+            deviceRows(store.getState().devices[owner], owner)
+              .filter(d => ids.includes(d.id) && !d.hidden)
+              .map(d => d.id)
           )
           if (ids.length) await dispatch.accounts.removeDevices({ ids, keep: [CONNECTIONS_ACCOUNT, owner] })
           receiving.forEach(target => {

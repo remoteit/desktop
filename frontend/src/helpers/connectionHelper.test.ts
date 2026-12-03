@@ -87,6 +87,7 @@ describe('orphaned connections', () => {
 
   it('a connection whose device no account lists is forgotten', () => {
     state.accounts = { locks: {} }
+    state.connections.all = [{ id: 'kept' }, { id: 'gone' }] as IConnection[]
     cleanOrphanConnections(['kept', 'gone'])
     expect(forget).toHaveBeenCalledTimes(1)
     expect(forget).toHaveBeenCalledWith('gone')

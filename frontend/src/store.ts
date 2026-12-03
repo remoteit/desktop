@@ -101,6 +101,9 @@ const stopMigrating = persistor.subscribe(() => {
   if (!persistor.getState().bootstrapped) return
   stopMigrating()
   void store.dispatch.lists?.migrate()
+  // And the lists themselves, kept as plain rows by an older build: into the per-item caches (models/itemCache).
+  for (const model of ['devices', 'jobs', 'products', 'files', 'networks'] as const)
+    void (store.dispatch as any)[model]?.migrate?.()
 })
 
 export type Store = typeof store

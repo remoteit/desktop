@@ -1,5 +1,4 @@
 // import sleep from '../helpers/sleep'
-import structuredClone from '@ungap/structured-clone'
 import { selectJobs } from '../selectors/scripting'
 import { getDevices } from '../selectors/devices'
 import { graphQLSetJob, graphQLStartJob, graphQLCancelJob, graphQLDeleteJob } from '../services/graphQLMutation'
@@ -12,28 +11,28 @@ import { fetchJobTargets, parseJobDevice } from '../services/jobDevices'
 import { jobRunsComplete } from '../helpers/jobHelper'
 import { RootModel } from '.'
 import { accountReached, forgetsAccounts, startOf } from './accountScope'
-import { ReadAlone, detailKey, listGeneration, listState, needsRead, readList } from './lists'
+import { detailKey, listGeneration, listState, needsRead, readList } from './lists'
+import { Cache, cacheComplete, cacheDrop, cacheWrite, listAsRead, writtenNow } from './itemCache'
 import i18n from '../i18n'
 
 type ScriptsState = {
   size: number
   /** Each list's total (models/lists key: an account's, a file's within it), as its latest read said. */
   totals: ILookup<number>
-  all: {
-    [accountId: string]: IJob[]
-  }
+  /** Each account's runs list: their ids (shown sorted newest first) — each run as the account's cache holds it. */
+  ids: ILookup<string[]>
+  /** Each account's runs as read, by id, with the stamp of the read that wrote each (models/itemCache). */
+  items: ILookup<Cache<IJob>>
 }
 
 const defaultState: ScriptsState = {
   size: 50,
   totals: {},
-  all: {},
+  ids: {},
+  items: {},
 }
 
 const REFRESH_MS = 2000
-// When each job read on its own last started (readSingle), by account and job: a list page of that account read before
-// it never undoes it.
-const readAlone = new ReadAlone()
 // The jobs read on their own now (fetchSingle), each asked for again meanwhile or not.
 const singles = new Map<string, { gen: string; again?: Promise<void>; done: Promise<void> }>()
 const refreshing: ILookup<ReturnType<typeof setTimeout>> = {}
@@ -63,20 +62,18 @@ export default createModel<RootModel>()({
         async current => {
           const result = await graphQLJobs({ accountId, fileIds, from, size })
           if (result === 'ERROR' || !current()) return undefined
-          // When the request that answered started (one retried without runCounts is placed by its retry).
-          const started = startOf(result)
+          // Stamped with when its request was sent (a retry without runCounts, with its retry's): each run as of then.
+          const at = startOf(result)
           const total = result?.data?.data?.login?.account?.jobs?.total ?? 0
           const jobs = await dispatch.jobs.parse(result)
           // Asked again where it is written: superseded or let go of while it was parsed, it writes nothing.
           if (!current()) return undefined
           console.log('LOADED JOBS', accountId, jobs)
-          const merge = from > 0 || !!fileID
-          // A file's complete first page: its runs it no longer lists are gone (deleted elsewhere).
-          if (fileID && from === 0 && jobs.length >= total)
-            await dispatch.jobs.dropFileRuns({ accountId, fileID, keep: jobs.map(job => job.id), since: started })
-          if (merge) await dispatch.jobs.appendJobs({ accountId, jobs, since: started })
+          // A complete first page says which runs are gone (deleted elsewhere): the file's, or the account's.
+          const complete = from === 0 && jobs.length >= total ? { file: fileID } : undefined
+          if (from > 0 || fileID) await dispatch.jobs.write({ accountId, jobs, at, list: 'add', complete })
           else {
-            await dispatch.jobs.replaceAccount({ accountId, jobs, since: started, complete: jobs.length >= total })
+            await dispatch.jobs.write({ accountId, jobs, at, list: 'replace', complete })
             // The account's rows replaced: each file's list within them (its rows, its offset), as they are now, starts
             // afresh — any read of one still out voided — and is read again where it is shown (JobsPage).
             dispatch.lists.dropWithin({ list: 'jobs', accountId })
@@ -105,19 +102,14 @@ export default createModel<RootModel>()({
       await dispatch.jobs.fetch({ fileID, more: true, accountId })
     },
     /** One job read on its own. Asked for again while it is read (a run's burst of events), it is read once more
-     *  after, not once each time: one read out at a time a job — of its generation: one voided (models/lists) never
-     *  holds back the read replacing it. Answers once the read asked for is done. */
-    fetchSingle({ accountId, jobId, replace }: { accountId: string; jobId: string; replace?: boolean }): Promise<void> {
+     *  after, not once each time: one read out at a time a job. Answers once the read asked for is done. Reads of it
+     *  overlapping need no ordering here: each writes through the cache, the newest winning (models/itemCache). */
+    fetchSingle({ accountId, jobId }: { accountId: string; jobId: string }): Promise<void> {
       const key = jobDetailKey(accountId, jobId)
-      // Asked for outright (a refresh, a save): the read out now is replaced, not waited on (models/lists) — superseded
-      // here, so the read replacing it is the one the next events wait behind.
-      if (replace) {
-        singles.delete(key)
-        dispatch.lists.supersede({ list: 'jobs', key })
-      }
+      // Shared only within its generation: one voided (its account forgotten or let in) is never waited on.
       const gen = listGeneration({ list: 'jobs', key })
       const out = singles.get(key)
-      if (!replace && out?.gen === gen) {
+      if (out?.gen === gen) {
         out.again ||= (async () => {
           await out.done
           // Voided meanwhile: the read of the generation since is its caller's.
@@ -143,18 +135,14 @@ export default createModel<RootModel>()({
         async current => {
           const result = await graphQLJobs({ accountId, ids: [jobId] })
           if (result === 'ERROR' || !current()) return undefined
-          // When the request that answered started (one retried without runCounts is placed by its retry).
-          const started = startOf(result)
+          const at = startOf(result)
           const jobs = await dispatch.jobs.parse(result)
           if (!current()) return undefined
           console.log('LOADED JOB', accountId, jobs)
-          // Found: fresh as answered. Asked for by its id and not found: it is gone (deleted) — out of the list as held.
-          if (jobs.some(job => job.id === jobId)) {
-            // Written only where newer than what a list read since says of it.
-            if (readAlone.found(`${accountId}/${jobId}`, started)) await dispatch.jobs.setJobs({ accountId, jobs })
-          } else {
-            if (readAlone.missing(`${accountId}/${jobId}`, started)) await dispatch.jobs.dropJob({ accountId, jobId })
-          }
+          // Found: into the cache and the list. Asked for by its id and not found: gone. Either only where this read is
+          // newer than what the cache holds of it.
+          const found = jobs.some(job => job.id === jobId)
+          await dispatch.jobs.write({ accountId, jobs, at, list: 'add', drop: found ? [] : [jobId] })
           return true
         },
         { part: true }
@@ -167,15 +155,14 @@ export default createModel<RootModel>()({
         async current => {
           const result = await graphQLJobs({ accountId, fileIds })
           if (result === 'ERROR' || !current()) return undefined
-          // When the request that answered started (one retried without runCounts is placed by its retry).
-          const started = startOf(result)
+          const at = startOf(result)
           const jobs = await dispatch.jobs.parse(result)
           if (!current()) return undefined
           console.log('LOADED FILE JOBS', accountId, jobs)
-          await dispatch.jobs.appendJobs({ accountId, jobs, since: started })
+          await dispatch.jobs.write({ accountId, jobs, at, list: 'add' })
           return true
         },
-        { part: true, replaces: true }
+        { part: true }
       )
     },
     async fetchIfEmpty(accountId: string, state) {
@@ -197,7 +184,13 @@ export default createModel<RootModel>()({
     },
     // Every device a job ran on, for a new run made from it: those it holds where they are all of them, else read.
     // None where they cannot be read: a new run of only the first few would be a different run.
-    async fetchTargets({ job, accountId }: { job: IJob; accountId: string }): Promise<IJobDevice['device'][] | undefined> {
+    async fetchTargets({
+      job,
+      accountId,
+    }: {
+      job: IJob
+      accountId: string
+    }): Promise<IJobDevice['device'][] | undefined> {
       if (jobRunsComplete(job)) return job.jobDevices.map(jd => jd.device)
       const targets = await fetchJobTargets(accountId, job.id)
       if (targets !== 'ERROR') return targets
@@ -221,7 +214,7 @@ export default createModel<RootModel>()({
       if (result === 'ERROR') return '-'
       console.log('SAVED JOB', form, result?.data)
       const jobId: string = result?.data.data.setJob
-      await dispatch.jobs.fetchSingle({ jobId, accountId, replace: true })
+      await dispatch.jobs.fetchSingle({ jobId, accountId })
       dispatch.ui.set({ redirect: `/script/${form.fileId}/latest` })
       return jobId
     },
@@ -275,7 +268,8 @@ export default createModel<RootModel>()({
       if (result.kind === 'ok' && result.data.zipTooBig) {
         dispatch.ui.set({
           errorMessage: i18n.t('notices:job.zipTooBig', {
-            defaultValue: 'This run has too many devices for one download. Download each device’s log from its own page.',
+            defaultValue:
+              'This run has too many devices for one download. Download each device’s log from its own page.',
           }),
         })
         return false
@@ -313,86 +307,33 @@ export default createModel<RootModel>()({
         d => deviceIds.includes(d.id) && (!d.permissions.includes('SCRIPTING') || !d.scriptable)
       )
     },
-    /** The account's first page, read as it was when `since` started: a job read on its own since (jobs.readSingle)
-     *  is newer — kept, where the page has it and where it does not. */
-    async replaceAccount(
-      { accountId, jobs, since, complete }: { accountId: string; jobs: IJob[]; since: number; complete?: boolean },
+    /** THE write of an account's runs (models/itemCache): each as a read stamped `at` found it, where no older than what
+     *  is held; those it says are gone (`drop`) removed likewise; its list replaced by what the read lists, or added to.
+     *  To the account named, while it is reached (accountScope). */
+    async write(
+      params: {
+        accountId: string
+        jobs: IJob[]
+        at: number
+        list?: 'replace' | 'add'
+        drop?: string[]
+        complete?: { file?: string }
+      },
       state
     ) {
-      const held = state.jobs.all[accountId] || []
-      const key = (id: string) => `${accountId}/${id}`
-      readAlone.seen(
-        jobs.map(job => key(job.id)),
-        since
-      )
-      if (complete)
-        readAlone.completed(
-          accountId,
-          jobs.map(item => key(item.id)),
-          since
-        )
-      if (complete)
-        readAlone.omitted(
-          held.filter(job => !jobs.some(listed => listed.id === job.id)).map(job => key(job.id)),
-          since
-        )
-      // Each job as the page has it — unless read on its own since: found, as that read found it; gone, left out.
-      const kept = jobs
-        .filter(job => !readAlone.since(key(job.id), since)?.gone)
-        .map(job => (readAlone.since(key(job.id), since) ? held.find(read => read.id === job.id) || job : job))
-      // A job read on its own the page does not list (beyond its first page) stays: the page says nothing of it — unless
-      // the page is every job there is, and it was not read since the page was asked for.
-      const extra = held.filter(
-        read =>
-          readAlone.held(key(read.id)) &&
-          !kept.some(job => job.id === read.id) &&
-          (!complete || !!readAlone.since(key(read.id), since))
-      )
-      dispatch.jobs.setAccount({ accountId, jobs: [...extra, ...kept] })
+      if (!accountReached(state, params.accountId)) return
+      dispatch.jobs.cache(params)
     },
-    // A file's runs a complete read of them did not list, out — but those read on their own since.
-    async dropFileRuns(
-      { accountId, fileID, keep, since }: { accountId: string; fileID: string; keep: string[]; since: number },
-      state
-    ) {
-      const all = state.jobs.all[accountId] || []
-      const gone = (job: IJob) =>
-        job.file?.id === fileID && !keep.includes(job.id) && !readAlone.since(`${accountId}/${job.id}`, since)
-      if (all.some(gone)) dispatch.jobs.setAccount({ accountId, jobs: all.filter(job => !gone(job)) })
-    },
-    // A job gone: out of its account's list as it is now.
-    async dropJob({ accountId, jobId }: { accountId: string; jobId: string }, state) {
-      const all = state.jobs.all[accountId]
-      if (all?.some(job => job.id === jobId))
-        dispatch.jobs.setAccount({ accountId, jobs: all.filter(job => job.id !== jobId) })
-    },
-    async setJobs({ accountId, jobs }: { accountId: string; jobs: IJob[] }, state) {
-      // Prepends new entries — fetchSingle uses this so freshly-saved jobs appear at the top.
-      dispatch.jobs.setAccount({ accountId, jobs: upsertJobs(state.jobs.all[accountId], jobs, 'start') })
-    },
-    async appendJobs({ accountId, jobs, since }: { accountId: string; jobs: IJob[]; since?: number }, state) {
-      // Appends new entries — preserves server order for paginated and filtered fetches. A job read on its own since
-      // the page was asked for (readSingle) is newer: kept as it is.
-      if (since !== undefined)
-        readAlone.seen(
-          jobs.map(job => `${accountId}/${job.id}`),
-          since
-        )
-      const fresh = since === undefined ? jobs : jobs.filter(job => !readAlone.since(`${accountId}/${job.id}`, since))
-      dispatch.jobs.setAccount({ accountId, jobs: upsertJobs(state.jobs.all[accountId], fresh, 'end') })
-    },
-    // An account's jobs: to that account, while it is reached (accountScope).
-    async setAccount({ jobs, accountId }: { jobs: IJob[]; accountId: string }, state) {
-      if (!accountReached(state, accountId)) return
-      dispatch.jobs.putAccount({ jobs, accountId })
+    // An older build's stored lists, as the cache and its ids (models/itemCache): read as of before this run.
+    async migrate(_: void, state) {
+      const all = (state.jobs as any).all as ILookup<IJob[]> | undefined
+      if (!all) return
+      for (const [accountId, jobs] of Object.entries(all)) dispatch.jobs.cache({ accountId, jobs, at: 0, list: 'add' })
+      dispatch.jobs.set({ all: undefined } as any)
     },
   }),
   reducers: {
     ...forgetsAccounts('jobs'),
-    putAccount(state, { jobs, accountId }: { jobs: IJob[]; accountId: string }) {
-      state.all = { ...state.all, [accountId]: jobs }
-      return state
-    },
     reset() {
       return { ...defaultState }
     },
@@ -401,22 +342,48 @@ export default createModel<RootModel>()({
       return state
     },
     removeJob(state, { accountId, jobId }: { accountId: string; jobId: string }) {
-      if (state.all[accountId]) state.all[accountId] = state.all[accountId].filter(job => job.id !== jobId)
+      // Deleted here: gone as of now.
+      state.items = { ...state.items, [accountId]: cacheDrop(state.items?.[accountId], [jobId], writtenNow()) }
+      state.ids = { ...state.ids, [accountId]: (state.ids?.[accountId] || []).filter(id => id !== jobId) }
+      return state
+    },
+    cache(
+      state,
+      {
+        accountId,
+        jobs,
+        at,
+        list,
+        drop = [],
+        complete,
+      }: {
+        accountId: string
+        jobs: IJob[]
+        at: number
+        list?: 'replace' | 'add'
+        drop?: string[]
+        complete?: { file?: string }
+      }
+    ) {
+      const read = jobs.map(job => job.id)
+      let items = cacheDrop(cacheWrite(state.items?.[accountId], jobs, at), drop, at)
+      // A complete first page: the runs it leaves out are gone — the file's, or any of the account's (models/itemCache).
+      if (complete)
+        items = cacheComplete(items, read, at, complete.file ? job => job.file?.id === complete.file : undefined)
+      const held = state.ids?.[accountId] || []
+      const ids =
+        list === 'replace'
+          ? listAsRead(items, held, read, at)
+          : list === 'add'
+          ? [...held, ...read.filter(id => !held.includes(id))]
+          : held
+      state.items = { ...state.items, [accountId]: items }
+      // Shown only while held: one gone (by this read or a newer) is out.
+      state.ids = { ...state.ids, [accountId]: ids.filter(id => items[id]?.item) }
       return state
     },
   },
 })
-
-function upsertJobs(cache: IJob[] | undefined, incoming: IJob[], position: 'start' | 'end'): IJob[] {
-  const updated = structuredClone(cache || [])
-  incoming.forEach(job => {
-    const index = updated.findIndex(j => j.id === job.id)
-    if (index !== -1) updated[index] = job
-    else if (position === 'end') updated.push(job)
-    else updated.unshift(job)
-  })
-  return updated
-}
 
 function formAdaptor(form: IFileForm) {
   return {

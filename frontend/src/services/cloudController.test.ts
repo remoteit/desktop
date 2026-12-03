@@ -39,6 +39,7 @@ vi.mock('./browser', () => ({}))
 vi.mock('./Controller', () => ({ emit: vi.fn() }))
 
 import cloudController from './cloudController'
+import { heldRows, listOf } from '../test/cacheState'
 
 const event = (type: string, state: string, connection: IConnection) =>
   ({
@@ -131,9 +132,9 @@ describe('cloudController — every account copy of a device', () => {
     state.current = {
       accountIds: ['me', 'org'],
       devices: {
-        me: { all: [device('me')] },
-        org: { all: [device('org')] },
-        gone: { all: [device('gone')] },
+        me: heldRows([device('me')]),
+        org: heldRows([device('org')]),
+        gone: heldRows([device('gone')]),
       },
     }
   })
@@ -170,7 +171,7 @@ describe('cloudController — every account copy of a device', () => {
 
   it('reads a refreshed device again in each account, every one of several', () => {
     const target = (id: string) => ({ id, deviceId: id, typeID: 35, accountId: 'me', device: { id } })
-    state.current.devices.org.all.push({ id: 'PI', services: [] })
+    state.current.devices.org = heldRows([...listOf(state.current.devices.org), { id: 'PI', services: [] }])
     cloudController.update({
       type: 'DEVICE_REFRESH',
       timestamp: 12,

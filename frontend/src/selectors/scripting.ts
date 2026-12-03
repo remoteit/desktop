@@ -1,5 +1,6 @@
 import { VALID_JOB_ID_LENGTH } from '../constants'
-import { getFiles, getJobs, optionalSecondParam, optionalThirdParam } from './state'
+import { getFiles, getJobItems, getJobs, optionalSecondParam, optionalThirdParam } from './state'
+import { cached } from '../models/itemCache'
 import { createSelector } from 'reselect'
 import { selectActiveAccountId } from './accounts'
 import { byNewest } from '../helpers/utilHelper'
@@ -41,22 +42,23 @@ export const selectFile = createSelector(
   }
 )
 
+// A run by its id, as the account's cache holds it: listed or not (a page shows the run it names).
 export const selectJob = createSelector(
-  [getJobs, selectActiveAccountId, optionalSecondParam],
-  (jobs, accountId, jobId) => {
-    return jobs[accountId]?.find(j => j.id === jobId)
-  }
+  [getJobItems, selectActiveAccountId, optionalSecondParam],
+  (items, accountId, jobId) => (jobId ? cached(items?.[accountId], jobId) : undefined)
 )
 
 export const selectScript = createSelector(
-  [getFiles, getJobs, selectActiveAccountId, optionalSecondParam, optionalThirdParam],
-  (files, allJobs, accountId, fileId, jobId) => {
+  [getFiles, getJobs, getJobItems, selectActiveAccountId, optionalSecondParam, optionalThirdParam],
+  (files, allJobs, items, accountId, fileId, jobId) => {
     const file = files[accountId]?.find(f => f.id === fileId)
     const jobs = sortJobs(allJobs[accountId]).filter(j => j.file?.id === fileId)
-    // A run named by its id is that run or none — never another put in its place (a deleted one's Cancel or Delete would
-    // act on it); a script's latest (no id, or a word such as `latest`) is its newest.
+    // A run named by its id is that run (as the cache holds it, listed or not) or none — never another put in its place
+    // (a deleted one's Cancel or Delete would act on it); a script's latest (no id, or a word such as `latest`) is its
+    // newest.
     const named = typeof jobId === 'string' && jobId.length >= VALID_JOB_ID_LENGTH
-    const job = named ? jobs.find(j => j.id === jobId) : jobs[0]
+    const held = named ? cached(items?.[accountId], jobId) : undefined
+    const job = named ? (held?.file?.id === fileId ? held : undefined) : jobs[0]
     return file ? { ...file, job, jobs } : undefined
   }
 )

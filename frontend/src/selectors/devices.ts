@@ -1,5 +1,6 @@
 import { State } from '../store'
 import { defaultState, IDeviceModel, IDeviceState } from '../models/devices'
+import { deviceRows } from '../models/deviceCache'
 import { listState } from '../models/lists'
 import { createSelector } from 'reselect'
 import { selectActiveAccountId } from './accounts'
@@ -47,7 +48,7 @@ export const getDeviceModel = createSelector([getDevicesState, selectActiveAccou
 
 export const getDevices = createSelector(
   [getDevicesState, selectActiveAccountId],
-  (devices, activeAccountId): IDevice[] => getDeviceModelFn(devices, activeAccountId).all || []
+  (devices, activeAccountId): IDevice[] => deviceRows(getDeviceModelFn(devices, activeAccountId), activeAccountId)
 )
 
 // A disabled device is left out as graphql leaves it out of the list: one read by id (its page, an event's refresh)
@@ -56,14 +57,17 @@ export const selectVisibleDevices = createSelector([getDevices], devices =>
   devices.filter((d: IDevice) => !d.hidden && !d.disabled)
 )
 
-export const selectOwnDevices = createSelector(
-  [getDevicesState, getUserId],
-  (devices, userId) => getDeviceModelFn(devices, userId).all || []
+export const selectOwnDevices = createSelector([getDevicesState, getUserId], (devices, userId) =>
+  deviceRows(getDeviceModelFn(devices, userId), userId)
 )
 
 export const getAllDevices = createSelector(
   [getDevicesState],
-  devices => Object.keys(devices).reduce((all: IDevice[], accountId) => all.concat(devices[accountId].all), []) || []
+  devices =>
+    Object.keys(devices).reduce(
+      (all: IDevice[], accountId) => all.concat(deviceRows(devices[accountId], accountId)),
+      []
+    ) || []
 )
 
 // The account's device list's state (models/lists), each value apart: a read of another list changes none of them.
@@ -79,8 +83,8 @@ const getListStale = (state: State, accountId?: string) => listOf(state, account
  *  whether it is being read, was read, and how far it is paged. */
 export const selectDeviceModelAttributes = createSelector(
   [getDeviceModel, getListLoading, getListLoadingMore, getListLoaded, getListFrom, getListStale],
-  (deviceModel, fetching, fetchingMore, initialized, from, stale): Omit<IDeviceModel, 'all'> => ({
-    ...removeObjectAttribute(deviceModel, 'all'),
+  (deviceModel, fetching, fetchingMore, initialized, from, stale): Omit<IDeviceModel, 'items'> => ({
+    ...removeObjectAttribute(deviceModel, 'items'),
     fetching,
     fetchingMore,
     initialized,
@@ -96,7 +100,8 @@ export const selectById = createSelector([getDevices, getAllDevices, optionalId]
 
 // The account's license features, and the test flags as more: what decides which attributes show.
 export const selectAttributeFeatures = createSelector(
-  [selectLimitsLookup, selectDeviceSessions, selectVirtualDevices],
+  // Each asked for as it is called: the organizations selectors may still be loading as this module is (an import cycle).
+  [(state: State) => selectLimitsLookup(state), selectDeviceSessions, selectVirtualDevices],
   (limits, deviceSessions, virtualDevices) => ({
     ...limits,
     deviceSessions,

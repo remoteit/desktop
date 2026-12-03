@@ -5,7 +5,6 @@ import {
   accountReached,
   CONNECTIONS_ACCOUNT,
   EVERY_ACCOUNT,
-  accountCache,
   FORGET_ACCOUNTS,
   Forgotten,
   LET_IN_ACCOUNTS,
@@ -355,63 +354,3 @@ export default createModel<RootModel>()({
     },
   },
 })
-
-/** What reads of single items (a job, a product) found, by key and when they started: a list read started before one
- *  never undoes it — a copy of an item found since is not taken over it, and one found gone since is not put back. */
-export class ReadAlone {
-  private reads = new Map<string, { at: number; gone: boolean }>()
-  constructor() {
-    // An account forgotten: what was read of its items goes (keys `<account>/<id>`).
-    accountCache(forgotten => {
-      for (const map of [this.reads, this.listed] as Map<string, unknown>[])
-        for (const key of [...map.keys()]) if (isForgotten(forgotten, accountOf(key))) map.delete(key)
-    })
-  }
-  /** Whether what a read started at `at` found of the item would be news (found would take it), asked before acting on it. */
-  newer(key: string, at: number): boolean {
-    if (at < (this.reads.get(key)?.at ?? -Infinity) || at < (this.listed.get(key) ?? -Infinity)) return false
-    const snapshot = this.complete.get(accountOf(key))
-    return !(snapshot && at < snapshot.at && !snapshot.keys.has(key))
-  }
-  /** A read of the item on its own found it. Answers whether that is news: not where a newer read — of it, or a list
-   *  listing it — answered already. */
-  found(key: string, at: number): boolean {
-    if (at < (this.reads.get(key)?.at ?? -Infinity) || at < (this.listed.get(key) ?? -Infinity)) return false
-    const snapshot = this.complete.get(accountOf(key))
-    if (snapshot && at < snapshot.at && !snapshot.keys.has(key)) return false
-    this.reads.set(key, { at, gone: false })
-    return true
-  }
-  // When a list read last listed each item: a read of it on its own started before, finding it gone, is outdated.
-  private listed = new Map<string, number>()
-  /** A list read started at `at` listed these items. */
-  seen(keys: string[], at: number) {
-    for (const key of keys) if (at > (this.listed.get(key) ?? -Infinity)) this.listed.set(key, at)
-  }
-  /** A complete list read started at `at` did not list these: gone then — an older read finding one never puts it back. */
-  omitted(keys: string[], at: number) {
-    for (const key of keys) this.missing(key, at)
-  }
-  // Each account's latest complete list: what it listed, and when it started — any item it left out was gone then,
-  // held here or not.
-  private complete = new Map<string, { at: number; keys: Set<string> }>()
-  /** A complete list read of an account started at `at` listed exactly these. */
-  completed(account: string, keys: string[], at: number) {
-    if (at > (this.complete.get(account)?.at ?? -Infinity)) this.complete.set(account, { at, keys: new Set(keys) })
-  }
-  /** A read of the item on its own found it gone. Answers whether that is news: not where a newer read found it. */
-  missing(key: string, at: number): boolean {
-    if (at < (this.reads.get(key)?.at ?? -Infinity) || at < (this.listed.get(key) ?? -Infinity)) return false
-    this.reads.set(key, { at, gone: true })
-    return true
-  }
-  /** What a read of the item started after `since` found, if one did. */
-  since(key: string, since: number) {
-    const read = this.reads.get(key)
-    return read && read.at > since ? read : undefined
-  }
-  /** Whether the item was last read on its own and found. */
-  held(key: string) {
-    return this.reads.get(key)?.gone === false
-  }
-}

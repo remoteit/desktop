@@ -25,6 +25,7 @@ vi.mock('../i18n', () => ({
 }))
 
 import files from './files'
+import { heldRows, rowsOf } from '../test/cacheState'
 
 const form: IFileForm = {
   name: 'run.sh',
@@ -127,11 +128,14 @@ describe('files.upload', () => {
 
 describe('what each file stores', () => {
   it('sizes merge into the account’s files; a file the API gave none for is left as it was', () => {
-    const state: any = { all: { acct: [{ id: 'F1' }, { id: 'F2', storedSize: 7 }], other: [{ id: 'F1' }] } }
+    const acct = heldRows([{ id: 'F1' }, { id: 'F2', storedSize: 7 }])
+    const other = heldRows([{ id: 'F1' }])
+    const state: any = { ids: { acct: acct.ids, other: other.ids }, items: { acct: acct.items, other: other.items } }
     const next = (files as any).reducers.setSizes(state, { accountId: 'acct', sizes: { F1: 5 } })
-    expect(next.all.acct).toEqual([{ id: 'F1', storedSize: 5 }, { id: 'F2', storedSize: 7 }])
-    expect(next.all.other).toEqual([{ id: 'F1' }])
-    expect((files as any).reducers.setSizes({ all: {} }, { accountId: 'acct', sizes: { F1: 5 } }).all).toEqual({})
+    expect(rowsOf(next, 'acct')).toEqual([{ id: 'F1', storedSize: 5 }, { id: 'F2', storedSize: 7 }])
+    expect(rowsOf(next, 'other')).toEqual([{ id: 'F1' }])
+    const none = { ids: {}, items: {} }
+    expect((files as any).reducers.setSizes(none, { accountId: 'acct', sizes: { F1: 5 } })).toEqual(none)
   })
 })
 

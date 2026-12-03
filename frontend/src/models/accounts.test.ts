@@ -11,6 +11,7 @@ vi.mock('../selectors/accounts', () => ({
 
 import accounts from './accounts'
 import { FORGET_ACCOUNTS, accountCache } from './accountScope'
+import { heldRows } from '../test/cacheState'
 
 const CLEARED = { selected: [], selectionAnchor: undefined }
 const state = { accounts: { activeId: 'ORG-A', membership: [] }, auth: { user: { id: 'USER' } }, user: { id: 'USER' } }
@@ -54,8 +55,8 @@ describe('the device selection belongs to the account it was made in', () => {
 
 describe('a share ended with some accounts here', () => {
   const devices = {
-    ORG_A: { all: [{ id: 'd1' }, { id: 'd2' }], total: 2 },
-    ORG_B: { all: [{ id: 'd1' }], total: 1 },
+    ORG_A: { ...heldRows([{ id: 'd1' }, { id: 'd2' }]), total: 2 },
+    ORG_B: { ...heldRows([{ id: 'd1' }]), total: 1 },
   }
   const shared = {
     ...state,
@@ -63,15 +64,15 @@ describe('a share ended with some accounts here', () => {
     devices,
   }
   const effects = () => {
-    const dispatch: any = { accounts: { setDevices: vi.fn() }, devices: { set: vi.fn() } }
+    const dispatch: any = { devices: { set: vi.fn(), remove: vi.fn() } }
     return { dispatch, fx: (accounts as any).effects(dispatch) }
   }
 
   it('takes the device out of those accounts alone, and says another here still has it', async () => {
     const { dispatch, fx } = effects()
     expect(await fx.removeDeviceFrom({ id: 'd1', accountIds: ['ORG_A'] }, shared)).toBe(true)
-    expect(dispatch.accounts.setDevices).toHaveBeenCalledWith({ devices: [{ id: 'd2' }], accountId: 'ORG_A' })
-    expect(dispatch.accounts.setDevices).toHaveBeenCalledTimes(1)
+    expect(dispatch.devices.remove).toHaveBeenCalledWith(expect.objectContaining({ ids: ['d1'], accountId: 'ORG_A' }))
+    expect(dispatch.devices.remove).toHaveBeenCalledTimes(1)
     expect(dispatch.devices.set).toHaveBeenCalledWith({ total: 1, accountId: 'ORG_A' })
   })
 

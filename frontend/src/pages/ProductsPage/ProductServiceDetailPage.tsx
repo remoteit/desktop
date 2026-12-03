@@ -13,7 +13,8 @@ import { ProductServiceHeaderMenu } from '../../components/ProductServiceHeaderM
 import { productServiceDetailAttributes } from '../../components/ProductAttributes'
 import { DeleteButton } from '../../buttons/DeleteButton'
 import { dispatch } from '../../store'
-import { getProductModel } from '../../selectors/products'
+import { State } from '../../store'
+import { selectProductById } from '../../selectors/products'
 import { selectActiveAccountId } from '../../selectors/accounts'
 
 export const ProductServiceDetailPage: React.FC = () => {
@@ -21,8 +22,7 @@ export const ProductServiceDetailPage: React.FC = () => {
   const accountId = useSelector(selectActiveAccountId)
   const { productId, serviceId } = useParams<{ productId: string; serviceId: string }>()
   const history = useHistory()
-  const { all: products } = useSelector(getProductModel)
-  const product = products.find(p => p.id === productId)
+  const product = useSelector((state: State) => selectProductById(state, productId))
   const service = product?.services.find(s => s.id === serviceId)
 
   const handleDelete = async () => {
