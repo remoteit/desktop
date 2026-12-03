@@ -162,7 +162,7 @@ export default createModel<RootModel>()({
         dispatch,
         { list: 'detail', key: detailKey(accountId, network.id) },
         async current => {
-          const gqlResponse = await graphQLFetchNetworkSingle(network.id)
+          let gqlResponse = await graphQLFetchNetworkSingle(network.id)
           if (!current()) return undefined
 
           if (gqlResponse === 'ERROR') {
@@ -170,8 +170,20 @@ export default createModel<RootModel>()({
             return undefined
           }
 
-          // None found (deleted, or no longer shared): gone as of this read — the page leaves, never reading it again.
+          // None found: asked again once access is read again (no account locked) before it is taken as gone — what
+          // only a locked account reaches is left out of every answer, as for a device (devices.readFull).
           if (!gqlResponse?.data?.data?.login?.network) {
+            const confirmed = await dispatch.accounts.fetchAccess()
+            if (!current()) return undefined
+            if (!confirmed || !(await dispatch.networks.unlocked())) return undefined
+            const again = await graphQLFetchNetworkSingle(network.id)
+            if (!current() || again === 'ERROR') return undefined
+            gqlResponse = again
+          }
+          // Still none, with no account locked as it answers: gone as of this read — the page leaves, never reading it
+          // again.
+          if (!gqlResponse?.data?.data?.login?.network) {
+            if (!(await dispatch.networks.unlocked())) return undefined
             dispatch.networks.cache({ accountId, networks: [], at: startOf(gqlResponse), drop: [network.id] })
             // Away only where the cache took it as gone: a newer read that found it stands, the page with it.
             const stands = await dispatch.networks.held({ accountId, id: network.id })
@@ -385,6 +397,11 @@ export default createModel<RootModel>()({
           networks: [{ id, ...(serviceIds ? { serviceIds } : {}), loaded: true } as INetwork],
           at,
         })
+    },
+
+    // Whether no account is locked now.
+    async unlocked(_: void, state): Promise<boolean> {
+      return !Object.keys(state.accounts?.locks || {}).length
     },
 
     // Whether the cache holds this network.

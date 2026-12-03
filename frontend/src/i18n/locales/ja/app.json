@@ -4347,6 +4347,9 @@
     "saveHint": "「保存」を実行すると、選択したデバイス、タグ、引数の値を使用した準備済みの実行が作成されます。",
     "targetDevices": "対象デバイス"
   },
+  "scriptRunPage": {
+    "runGone": "この準備済みの実行は存在しないため、実行も保存もできません。"
+  },
   "scriptRunSummary": {
     "all": "すべて",
     "arguments": "引数",

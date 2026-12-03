@@ -246,9 +246,8 @@ export default createModel<RootModel>()({
       // by — before either count.
       if (!more) await dispatch.devices.keepMatching({ accountId, read: readIds, appliedName: query })
       if (searched) set({ results: read, accountId })
-      // The total as read, and those registered since it was sent that the list keeps (models/itemCache listAsRead).
-      else if (more) set({ total: read, accountId })
-      else await dispatch.devices.totalAsListed({ accountId, total: read, read: readIds })
+      // The total as the server read it: the one source of it.
+      else set({ total: read, accountId })
       dispatch.search.updateSearch()
       // Record the name the current list was actually filtered by (the live `query` can
       // be ahead of the results until re-submitted) so new devices match the same view.
@@ -1402,13 +1401,6 @@ export default createModel<RootModel>()({
         )
       })
       if (ids.length !== model.ids.length) dispatch.devices.order({ accountId, ids })
-    },
-
-    /** A first page's total — never fewer than the list holds, registrations since it was sent kept in it. */
-    async totalAsListed({ accountId, total }: { accountId: string; total: number; read: string[] }, state) {
-      // At least as many as it lists: a registration the server counted already is never counted twice.
-      const listed = (state.devices[accountId]?.ids || []).length
-      await dispatch.devices.set({ total: Math.max(total, listed), accountId })
     },
 
     /** Those of these devices — as this read returned them, only the services it carried — that the cache took from the

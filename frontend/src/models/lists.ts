@@ -159,6 +159,37 @@ function supersede(dispatch: Dispatch, target: ListKey) {
   dispatch.lists.replaced([target])
 }
 
+/** A read the loader started, as one who started it (a Refresh) holds it: to cancel exactly it. */
+export type StartedRead = {
+  target: ListKey
+  gen: string
+  more: boolean
+  part: boolean
+  cancelled: boolean
+  ended: boolean
+}
+// The reads started while one is collecting them (a Refresh running).
+let collecting: StartedRead[] | undefined
+
+/** Every read the loader starts from now until `stop` is called, collected — cancellation bookkeeping alone: which
+ *  answer wins is still the cache's stamps' to say (models/itemCache). */
+export function collectReads(): { reads: StartedRead[]; stop: () => void } {
+  const reads: StartedRead[] = []
+  collecting = reads
+  return { reads, stop: () => collecting === reads && (collecting = undefined) }
+}
+
+/** These reads cancelled, those still out: no longer counted — what waits on them stops waiting — and their answers
+ *  land nowhere. A list's replacement so stopped is to be read again before it is paged. */
+export function cancelReads(dispatch: Dispatch, reads: StartedRead[]) {
+  for (const read of reads) {
+    if (read.ended) continue
+    read.cancelled = true
+    read.ended = true
+    dispatch.lists.ended({ ...read.target, gen: read.gen, more: read.more, ok: false, failedStale: !read.part })
+  }
+}
+
 /** THE loader: a read of a list, counted while it is out, its answer (undefined: none) kept by `read` only while
  *  `current()` says the read is still of the list as it is, and the list then marked read — at the offset it reached —
  *  or, failed, left as it was (its offset that of the last page that answered). A read voided changes nothing here. */
@@ -172,7 +203,9 @@ export async function readList<T>(
   // its offset.
   if (replaces) supersede(dispatch, target)
   const gen = listGeneration(target)
-  const current = () => listGeneration(target) === gen
+  const started: StartedRead = { target, gen, more, part, cancelled: false, ended: false }
+  collecting?.push(started)
+  const current = () => !started.cancelled && listGeneration(target) === gen
   dispatch.lists.started({ ...target, gen, more })
   let result: T | undefined
   try {
@@ -183,7 +216,11 @@ export async function readList<T>(
     const ok = !part && result !== undefined && current() && reached(target)
     const offset = ok ? (typeof from === 'function' ? from(result as T) : from) : undefined
     const failed = !ok && result === undefined && current()
-    dispatch.lists.ended({ ...target, gen, more, ok, from: offset, failedStale: replaces && failed })
+    // Ended once: a read cancelled (cancelReads) was ended then.
+    if (!started.ended) {
+      started.ended = true
+      dispatch.lists.ended({ ...target, gen, more, ok, from: offset, failedStale: replaces && failed })
+    }
   }
   return current() ? result : undefined
 }

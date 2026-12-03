@@ -2069,24 +2069,6 @@ describe('per-item cache: overlapping reads in any order', () => {
     expect(devices[0].services).toEqual([{ id: 'S', state: 'active' }])
   })
 
-  it('a first page’s total counts the devices registered since it was sent, kept in the list (r6)', async () => {
-    const { dispatch, state } = store()
-    dispatch.devices.cache({
-      accountId: 'A',
-      devices: [{ id: 'new', accountId: 'A', services: [] }],
-      at: at(5),
-      list: 'prepend',
-    })
-    dispatch.devices.cache({
-      accountId: 'A',
-      devices: [{ id: 'one', accountId: 'A', services: [] }],
-      at: at(4),
-      list: 'replace',
-    })
-    await dispatch.devices.totalAsListed({ accountId: 'A', total: 1, read: ['one'] })
-    expect(state().devices.A.total).toBe(2)
-  })
-
   it('a device a list left out is out of every list of devices until read again (r5, r7)', () => {
     const { dispatch, state } = store()
     const dev = { id: 'D', accountId: 'A', services: [] }
@@ -2262,5 +2244,39 @@ describe('per-item cache: overlapping reads in any order', () => {
       list: 'replace',
     })
     expect(cached(state().devices.A.items, 'X')).toBeUndefined()
+  })
+
+  it('Stop cancels exactly the reads a Refresh started: none counted, their late answers landing nowhere (final)', async () => {
+    pending.length = 0
+    const { collectReads, cancelReads } = await import('./lists')
+    const { dispatch, state } = store()
+    api.product = later('product')
+    const collected = collectReads()
+    const refresh = dispatch.products.fetchSingle({ id: 'P', accountId: 'A', fresh: true })
+    await new Promise(resolve => setTimeout(resolve, 0))
+    collected.stop()
+    cancelReads(dispatch, collected.reads)
+    expect(listState(state(), 'products', 'A/product:P').loading).toBe(false)
+    pending.find(request => request.key === 'product')!.resolve(login({ deviceProducts: { items: [{ id: 'P' }] } }))
+    await refresh
+    expect(cached(state().products.A.items, 'P')).toBeUndefined()
+  })
+
+  it('a network not found is kept while an account is locked: not finding it is no sign it is gone (final)', async () => {
+    const { dispatch, state } = store()
+    dispatch.networks.cache({
+      accountId: 'A',
+      networks: [{ id: 'N', accountId: 'A', cloud: true }],
+      at: at(1),
+      list: 'replace',
+    })
+    const url = 'https://login.test/upgrade'
+    dispatch.accounts.set({ locks: { B: { code: 'SSO_REQUIRED', accountId: 'B', url } } })
+    api.basic = vi.fn(async () => ({
+      data: { data: { login: { access: [{ organizationId: 'B', status: 'sso_required', url }] } } },
+    }))
+    api.single = vi.fn(async () => ({ data: { data: { login: { network: null } } } }))
+    await dispatch.networks.fetchSingle({ network: { id: 'N', accountId: 'A', cloud: true } as any })
+    expect(cached(state().networks.items.A, 'N')).toBeDefined()
   })
 })

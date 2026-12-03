@@ -4444,6 +4444,9 @@
     "saveHint": "Save creates a prepared run with the selected devices, tag, and argument values.",
     "targetDevices": "Target Devices"
   },
+  "scriptRunPage": {
+    "runGone": "This prepared run no longer exists, so it can’t be run or saved."
+  },
   "scriptRunSummary": {
     "all": "ALL",
     "arguments": "Arguments",

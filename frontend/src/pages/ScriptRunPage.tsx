@@ -12,14 +12,17 @@ import { VALID_JOB_ID_LENGTH } from '../constants'
 import { ScriptRunForm } from '../components/ScriptRunForm'
 import { Container } from '../components/Container'
 import { selectActiveAccountId } from '../selectors/accounts'
-import { detailKey, listState } from '../models/lists'
-import { jobDetailKey } from '../models/jobs'
+import { detailKey, listState, loadsNow } from '../models/lists'
+import { jobDetailKey, jobsKey } from '../models/jobs'
+import { useTranslation } from 'react-i18next'
+import { Notice } from '../components/Notice'
 
 type Props = {
   isNew?: boolean
 }
 
 export const ScriptRunPage: React.FC<Props> = ({ isNew }) => {
+  const { t } = useTranslation()
   const dispatch = useDispatch<Dispatch>()
   const accountId = useSelector(selectActiveAccountId)
   const history = useHistory()
@@ -40,8 +43,44 @@ export const ScriptRunPage: React.FC<Props> = ({ isNew }) => {
   )
 
   const [running, setRunning] = useState(false)
-  // The named run the form was filled for: nothing is run or prepared from it until it is this route's.
+  // The run the form was filled from, by its id and the stamp of the read that wrote it (models/itemCache): nothing is
+  // run or prepared from it until it is the run this route resolves to, as held now.
   const [formFor, setFormFor] = useState<string>()
+  const named = !!jobID && jobID.length >= VALID_JOB_ID_LENGTH
+  const resolvedId = script?.job?.id
+  const resolvedAt = useSelector((state: State) =>
+    resolvedId ? state.jobs.items?.[accountId]?.[resolvedId]?.at : undefined
+  )
+  const formKey = resolvedId ? `${resolvedId}@${resolvedAt}` : undefined
+  // A script's latest (no run named): only once its own runs list answered — the latest is the newest there.
+  const ownListReady = useSelector((state: State) => {
+    if (!fileID || named) return true
+    const own = listState(state, 'jobs', jobsKey(accountId, fileID))
+    return own.reads > 0 && !own.loading
+  })
+  // The script's own runs list read where a latest is asked for and it needs reading — once each time it is let go of.
+  const ownLoads = useSelector(
+    (state: State) => !!fileID && !!jobID && !named && loadsNow(state, 'jobs', jobsKey(accountId, fileID))
+  )
+  const ownVoids = useSelector((state: State) =>
+    fileID ? listState(state, 'jobs', jobsKey(accountId, fileID)).voids : 0
+  )
+  const ownTried = useRef(new Set<string>())
+  useEffect(() => {
+    const attempt = `${accountId}/${fileID}/${ownVoids}`
+    if (!ownLoads || !fileID || ownTried.current.has(attempt)) return
+    ownTried.current.add(attempt)
+    dispatch.jobs.fetch({ fileID, accountId })
+  }, [ownLoads, ownVoids, fileID, accountId])
+  // A read of the run out (a Refresh, its page): the form waits for it.
+  const runReading = useSelector(
+    (state: State) => !!jobID && listState(state, 'jobs', jobDetailKey(accountId, resolvedId || jobID)).loading
+  )
+  // A named run found gone: the form says why it cannot be used.
+  const runGone = useSelector(
+    (state: State) =>
+      named && !script?.job && !!state.jobs.items?.[accountId]?.[jobID!] && !state.jobs.items[accountId][jobID!].item
+  )
   // The fills of the form from a named run begun: only the latest lands.
   const fills = useRef(0)
   // The named run's own read let go of (an account let in, forgotten): asked for again.
@@ -65,24 +104,19 @@ export const ScriptRunPage: React.FC<Props> = ({ isNew }) => {
   useEffect(() => {
     if (verifyAfter === undefined || heldAt === undefined || heldAt <= verifyAfter) return
     setVerifyAfter(undefined)
-    setFormFor(undefined)
   }, [heldAt, verifyAfter])
-  // Read again since the form was filled (a Refresh): filled again from the run as read now, held meanwhile.
-  const filledAt = useRef<number>()
-  useEffect(() => {
-    if (formFor === jobID) filledAt.current ??= heldAt
-    else filledAt.current = undefined
-    if (formFor === jobID && heldAt !== undefined && filledAt.current !== undefined && heldAt > filledAt.current) {
-      filledAt.current = undefined
-      setFormFor(undefined)
-    }
-  }, [heldAt, formFor, jobID])
-  // And only while it is still there: one gone since (deleted elsewhere) is not run again as a new one.
+  // Held while the form is not filled from the run as held now (read again since: filled again), while a read of it is
+  // out, while a let-go read is unanswered — and only while the run is still there: one gone since (deleted elsewhere)
+  // is not run again as a new one.
   const awaitingRun =
     !isNew &&
     !!jobID &&
-    jobID.length >= VALID_JOB_ID_LENGTH &&
-    (verifying || formFor !== jobID || script?.job?.id !== jobID)
+    (verifying ||
+      runReading ||
+      !ownListReady ||
+      !formKey ||
+      formFor !== formKey ||
+      (named && script?.job?.id !== jobID))
   const [unauthorized, setUnauthorized] = useState<IDevice[]>()
   const [jobTargets, setJobTargets] = useState<IJobDevice['device'][]>()
   const [runForm, setRunForm] = useState<IFileForm>({
@@ -146,11 +180,12 @@ export const ScriptRunPage: React.FC<Props> = ({ isNew }) => {
       hasConsumedScriptForm.current = true
       setRunForm(prev => ({ ...prev, ...scriptFormFromState }))
       dispatch.ui.set({ scriptForm: undefined })
-    } else if (jobID && (!hasConsumedScriptForm.current || (formFor !== jobID && script.job))) {
+    } else if (jobID && ownListReady && (!hasConsumedScriptForm.current || (formFor !== formKey && script.job))) {
       // A named run not filled yet is filled from the run as held now — a refresh of it starts the fill again, and only
       // the latest fill lands.
       const fill = ++fills.current
       const job = script.job
+      const filling = formKey
       // A run named by its id not held yet: read by its id, the form filled once it is (never as a new run).
       if (!job && jobID.length >= VALID_JOB_ID_LENGTH) {
         dispatch.jobs.fetchSingle({ jobId: jobID, accountId })
@@ -179,8 +214,8 @@ export const ScriptRunPage: React.FC<Props> = ({ isNew }) => {
           access,
           argumentValues,
         })
-        // Ready for this run only now: its targets and arguments in the form.
-        setFormFor(jobID)
+        // Ready for this run, as held when the fill began, only now: its targets and arguments in the form.
+        setFormFor(filling)
       }
       // The job holds only its first runs where it has more: every one is read for the form.
       if (!job || jobRunsComplete(job)) prefill(job?.jobDevices.map(jd => jd.device) || [])
@@ -198,7 +233,7 @@ export const ScriptRunPage: React.FC<Props> = ({ isNew }) => {
       hasConsumedScriptForm.current = true
       setRunForm({ ...role, ...initialForm, fileId: script.id, access: selectedIds.length ? 'SELECTED' : 'NONE' })
     }
-  }, [fileID, script?.id, jobID, script?.job, namedVoids, formFor])
+  }, [fileID, script?.id, jobID, script?.job, namedVoids, formFor, formKey, ownListReady])
 
   // Initialize run form from scriptFormFromState (new script only)
   useEffect(() => {
@@ -346,6 +381,11 @@ export const ScriptRunPage: React.FC<Props> = ({ isNew }) => {
       bodyProps={{ inset: true, verticalOverflow: true, gutterBottom: true }}
       header={<Typography variant="h1">{isNew ? 'Run Script' : script?.name || 'Run'}</Typography>}
     >
+      {runGone && (
+        <Notice severity="warning" gutterBottom>
+          {t('scriptRunPage.runGone', 'This prepared run no longer exists, so it can’t be run or saved.')}
+        </Notice>
+      )}
       <ScriptRunForm
         runForm={runForm}
         scriptArguments={scriptArguments}

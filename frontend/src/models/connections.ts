@@ -130,8 +130,12 @@ export default createModel<RootModel>()({
       const same = await dispatch.connections.sameTargets(serviceIds)
       if (again !== 'ERROR' && current() && same) {
         await write(again)
-        // Only those both reads found gone: one the confirmation alone misses (a lock new since) stays.
-        if (current()) cleanOrphanConnections(gone)
+        // Only those the first read found gone and the confirmation reply itself left out — the cache vetoing any a newer
+        // read found (helpers/connectionHelper): one the confirmation alone misses (a lock new since) stays.
+        const answered = new Set<string>(
+          (again?.data?.data?.login?.device || []).flatMap((d: any) => (d?.services || []).map((s: any) => s?.id))
+        )
+        if (current()) cleanOrphanConnections(gone.filter(id => !answered.has(id)))
       }
     },
 

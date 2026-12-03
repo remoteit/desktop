@@ -4541,6 +4541,9 @@
     "saveHint": "Guardar crea una ejecución preparada con los dispositivos, la etiqueta y los valores de argumento seleccionados.",
     "targetDevices": "Dispositivos de destino"
   },
+  "scriptRunPage": {
+    "runGone": "Esta ejecución preparada ya no existe, por lo que no se puede ejecutar ni guardar."
+  },
   "scriptRunSummary": {
     "all": "TODOS",
     "arguments": "Argumentos",

@@ -4444,6 +4444,9 @@
     "saveHint": "„Speichern“ erstellt einen vorbereiteten Lauf mit den ausgewählten Geräten, dem Tag und den Argumentwerten.",
     "targetDevices": "Zielgeräte"
   },
+  "scriptRunPage": {
+    "runGone": "Dieser vorbereitete Lauf existiert nicht mehr und kann daher weder ausgeführt noch gespeichert werden."
+  },
   "scriptRunSummary": {
     "all": "ALLE",
     "arguments": "Argumente",
