@@ -189,8 +189,14 @@ export default createModel<RootModel>()({
      *  place: each account reopened (everything, where it is the one looked at; until then its details may never have
      *  been read, and the switcher cannot open it), every account's sessions, and the devices of saved connections — of
      *  which those it left out while locked come back; none is pruned for it, a lock elsewhere may still hide one. */
-    async letIn(accountIds: string[]) {
+    async letIn(accountIds: string[], state) {
       forgetAccounts(accountIds)
+      // A device list not looked at is read again when it is next (devices.fetchIfEmpty): its read out now lands
+      // nowhere, and what it holds was read before. The one looked at is read again now (reopen).
+      const active = selectActiveAccountId(state)
+      for (const id of accountIds)
+        if (id !== active && state.devices[id])
+          dispatch.devices.set({ initialized: false, fetching: false, append: false, accountId: id })
       dispatch.accounts.countLetIn()
       await Promise.all(accountIds.map(id => dispatch.accounts.reopen(id)))
       void dispatch.sessions.fetch()
@@ -206,7 +212,7 @@ export default createModel<RootModel>()({
       if (state.accounts.prompt === accountId) dispatch.accounts.set({ prompt: undefined })
       if (selectActiveAccountId(state) !== accountId) return void dispatch.organization.fetch()
       const { default: cloudSync } = await import('../services/CloudSync')
-      await cloudSync.all()
+      await cloudSync.all({ prune: false })
     },
     async fetchOrganizationClosures() {
       const result = await graphQLBasicRequest('{ pendingOrganizationClosures { organizationId name } }', {}, true)

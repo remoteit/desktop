@@ -75,7 +75,9 @@ class CloudSync {
     return accountId
   }
 
-  all = async () => {
+  // `prune`: whether a saved connection no device answered for is dropped (connections.fetch) — not where the sync is
+  // to read again what an account's lock left out (accounts.reopen): a lock elsewhere may still hide one.
+  all = async ({ prune = true }: { prune?: boolean } = {}) => {
     console.log('CLOUD SYNC ALL')
     const accountId = await this.core(false, true)
     // Preserve pagination: re-fetch all loaded devices instead of resetting to first page.
@@ -91,7 +93,7 @@ class CloudSync {
       () => dispatch.jobs.fetch({ accountId }),
       () => dispatch.devices.fetchList({ accountId }),
       () => dispatch.networks.fetch({ accountId }),
-      dispatch.connections.fetch,
+      () => dispatch.connections.fetch({ prune }),
       () => dispatch.products.fetch(accountId),
       () => dispatch.partnerStats.fetch(accountId),
     ])

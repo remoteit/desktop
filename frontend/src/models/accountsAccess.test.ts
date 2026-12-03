@@ -27,7 +27,12 @@ let dispatch: any
 const effects = () => (accounts as any).effects(dispatch)
 
 beforeEach(() => {
-  state = { accounts: { activeId: 'USER', membership: [] }, auth: { user: { id: 'USER' } }, user: { id: 'USER' } }
+  state = {
+    accounts: { activeId: 'USER', membership: [] },
+    auth: { user: { id: 'USER' } },
+    user: { id: 'USER' },
+    devices: {},
+  }
   // The locks as the store keeps them: settled by the effect itself, against the state as it is when each answer lands.
   dispatch = {
     accounts: {
@@ -41,6 +46,7 @@ beforeEach(() => {
     },
     organization: { fetch: vi.fn() },
     sessions: { fetch: vi.fn() },
+    devices: { set: vi.fn() },
   }
   request.mockReset()
   cloudSync.all.mockReset()
@@ -185,7 +191,7 @@ describe('letIn', () => {
     dispatch.connections = {
       fetch: vi.fn(async (options: object) => order.push(`connections ${JSON.stringify(options)}`)),
     }
-    await effects().letIn(['ACME', 'BETA'])
+    await effects().letIn(['ACME', 'BETA'], state)
     off()
     expect(order).toEqual([
       'caches ACME,BETA',
@@ -197,6 +203,20 @@ describe('letIn', () => {
     ])
     // The store keeps its slices — settings, drafts shown — to be read again in place.
     expect(dispatch.accounts.forget).not.toHaveBeenCalled()
+  })
+
+  it('a device list not looked at is read again when it next is; the one looked at is read again now', async () => {
+    state.accounts.activeId = 'ACME'
+    state.devices = { ACME: { initialized: true }, BETA: { initialized: true, fetching: true } }
+    dispatch.connections = { fetch: vi.fn() }
+    await effects().letIn(['ACME', 'BETA'], state)
+    expect(dispatch.devices.set).toHaveBeenCalledTimes(1)
+    expect(dispatch.devices.set).toHaveBeenCalledWith({
+      initialized: false,
+      fetching: false,
+      append: false,
+      accountId: 'BETA',
+    })
   })
 })
 
@@ -220,7 +240,8 @@ describe('reopen', () => {
     state.accounts = { ...state.accounts, activeId: 'ACME', prompt: 'ACME' }
     await effects().reopen('ACME', state)
     expect(dispatch.accounts.set).toHaveBeenCalledWith({ prompt: undefined })
-    expect(cloudSync.all).toHaveBeenCalled()
+    // Reading again what a lock left out prunes no saved connection: a lock elsewhere may still hide one.
+    expect(cloudSync.all).toHaveBeenCalledWith({ prune: false })
   })
 
   it('reads the organizations again where it is not', async () => {
