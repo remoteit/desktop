@@ -7,7 +7,8 @@ import { emit } from '../../services/Controller'
 import { Dispatch, State } from '../../store'
 import { VALID_JOB_ID_LENGTH, GUIDE_START_DATE, ADMIN_ADDONS_ROUTE } from '../../constants'
 import { useParams, useRouteMatch } from 'react-router-dom'
-import { selectDeviceModelAttributes, selectDevice } from '../../selectors/devices'
+import { selectDeviceModelAttributes, selectDevice, selectDeviceService } from '../../selectors/devices'
+import { selectNetwork, selectSharedNetwork } from '../../models/networks'
 import { useDispatch, useSelector } from 'react-redux'
 import { IconButton, ButtonProps } from '../IconButton'
 import { GuideBubble } from '../../components/GuideBubble'
@@ -18,9 +19,10 @@ export const RefreshButton: React.FC<ButtonProps> = props => {
   const { t } = useTranslation()
   const dispatch = useDispatch<Dispatch>()
   const accountId = useSelector(selectActiveAccountId)
-  const { deviceID, serviceID, fileID, jobID, userId, partnerId } = useParams<{
+  const { deviceID, serviceID, networkID, fileID, jobID, userId, partnerId } = useParams<{
     deviceID?: string
     serviceID?: string
+    networkID?: string
     fileID?: string
     jobID?: string
     userId?: string
@@ -28,6 +30,22 @@ export const RefreshButton: React.FC<ButtonProps> = props => {
   }>()
   const device = useSelector((state: State) => selectDevice(state, undefined, deviceID))
   const listRead = useSelector((state: State) => selectDeviceModelAttributes(state).initialized)
+  // A service route's own read, as the page makes it (DeviceContextWrapper): its cloud network's, or its device's under
+  // the account that lists it.
+  const routeDevice = useSelector((state: State) => selectDeviceService(state, undefined, deviceID, serviceID)[1])
+  const routeNetwork = useSelector((state: State) =>
+    networkID ? selectNetwork(state, networkID) : selectSharedNetwork(state, serviceID)
+  )
+  const routeRead = async () => {
+    if (!serviceID) return
+    if (routeNetwork?.cloud && !deviceID) return dispatch.networks.fetchSingle({ network: routeNetwork })
+    await dispatch.devices.fetchSingleFull({
+      id: serviceID,
+      accountId: routeDevice?.accountId || accountId,
+      isService: true,
+      hidden: true,
+    })
+  }
   const fetching = useSelector(
     (state: State) =>
       selectDeviceModelAttributes(state).fetching || (deviceID && state.logs.fetching) || state.ui.fetching
@@ -64,13 +82,14 @@ export const RefreshButton: React.FC<ButtonProps> = props => {
     title = t('refreshButton.connections', 'Refresh connections')
     methods.push(dispatch.connections.fetch)
     // The route's service too: the page waits on its own read, replaced here.
-    if (serviceID)
-      methods.push(() => dispatch.devices.fetchSingleFull({ id: serviceID, accountId, isService: true, hidden: true }))
+    if (serviceID) methods.push(routeRead)
 
     // network pages
   } else if (networkPage) {
     title = t('refreshButton.networks', 'Refresh networks')
     methods.push(() => dispatch.networks.fetchAll(accountId))
+    // The route's network or service too: the page waits on its own read, replaced here.
+    if (serviceID) methods.push(routeRead)
 
     // a job's page
   } else if (pageJobID && pageJobID.length >= VALID_JOB_ID_LENGTH) {

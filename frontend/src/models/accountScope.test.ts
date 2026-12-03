@@ -1060,6 +1060,21 @@ describe('an account let in', () => {
     expect(state.devices.A.total).toBe(total + 1)
   })
 
+  it('a device registered by two overlapping reads is counted once', async () => {
+    const store = makeStore()
+    const dispatch = store.dispatch as any
+    api.full = later('full')
+    const total = (store.getState() as any).devices.A.total
+    const silent = dispatch.devices.fetchSingleFull({ id: 'twice', accountId: 'A', newDevice: true, silent: true })
+    await new Promise(resolve => setTimeout(resolve, 0))
+    const opened = dispatch.devices.fetchSingleFull({ id: 'twice', accountId: 'A' })
+    await new Promise(resolve => setTimeout(resolve, 0))
+    for (const request of pending.filter(request => request.key === 'full'))
+      request.resolve({ data: { data: { login: { device: [{ id: 'twice' }] } } } })
+    await Promise.all([silent, opened])
+    expect((store.getState() as any).devices.A.total).toBe(total + 1)
+  })
+
   it('partner stats, whose rows are not stored, keep their state to the run', async () => {
     const store = makeStore()
     const dispatch = store.dispatch as any

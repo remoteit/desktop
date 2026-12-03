@@ -151,7 +151,7 @@ export default createModel<RootModel>()({
         // Loaded, on the network as it is now: what a read of the list wrote meanwhile stays.
         await dispatch.networks.markLoaded(network)
         return true
-      })
+      }, { replaces: true })
     },
 
     async fetchIfEmpty(accountId: string, state) {
