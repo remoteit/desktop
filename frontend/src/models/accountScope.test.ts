@@ -1380,6 +1380,26 @@ describe('an account let in', () => {
     expect((store.getState() as any).ui?.noticeMessage).toBeUndefined()
   })
 
+  it('an older full read of a device answering after a newer one writes nothing', async () => {
+    const store = makeStore()
+    const dispatch = store.dispatch as any
+    const sent = later('full')
+    api.full = (...args: any[]) => {
+      const at = requestStarted()
+      return (sent as any)(...args).then((answer: any) => startedAt(answer, at))
+    }
+    const older = dispatch.devices.fetchSingleFull({ id: 'A-held', accountId: 'A', silent: true })
+    await new Promise(resolve => setTimeout(resolve, 0))
+    const newer = dispatch.devices.fetchSingleFull({ id: 'A-held', accountId: 'A', silent: true })
+    await new Promise(resolve => setTimeout(resolve, 0))
+    const [first, second] = pending.filter(request => request.key === 'full')
+    second.resolve({ data: { data: { login: { device: [{ id: 'A-held', answer: 'newer' }] } } } })
+    await newer
+    first.resolve({ data: { data: { login: { device: [{ id: 'A-held', answer: 'older' }] } } } })
+    await older
+    expect((store.getState() as any).devices.A.all.find((d: any) => d.id === 'A-held').answer).toBe('newer')
+  })
+
   it('partner stats, whose rows are not stored, keep their state to the run', async () => {
     const store = makeStore()
     const dispatch = store.dispatch as any

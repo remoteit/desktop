@@ -354,7 +354,9 @@ export default createModel<RootModel>()({
       // says so; one found then is found.
       let gone = false
       if (!result && gqlResponse !== 'ERROR') {
-        const confirmed = (await dispatch.accounts.fetchAccess()) && current()
+        const confirmed = await dispatch.accounts.fetchAccess()
+        // Voided meanwhile (an account let in, a read replacing it): it says nothing — no notice, no redirect.
+        if (!current()) return undefined
         if (confirmed && !Object.keys(store.getState().accounts?.locks || {}).length) {
           const again = await read()
           if (!current()) return undefined
@@ -379,7 +381,8 @@ export default createModel<RootModel>()({
           if (matchesFilter) result.newDevice = true
         }
 
-        devicesReadAlone.found(`${accountId}/${result.id}`, startOf(gqlResponse))
+        // An answer older than one of it held already (overlapping reads of it) is no news: nothing written.
+        if (!devicesReadAlone.found(`${accountId}/${result.id}`, startOf(gqlResponse))) return true
         console.log('FETCHED FULL DEVICE', { id, device: result, accountId, matchesFilter })
         await dispatch.connections.updateConnectionState({ devices: [result], accountId })
         // Asked again where it is written: an account may have been forgotten while connections were updated.

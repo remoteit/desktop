@@ -199,7 +199,7 @@ export default createModel<RootModel>()({
       }
     },
 
-    async readSingle({ id, accountId }: { id: string; accountId: string }) {
+    async readSingle({ id, accountId }: { id: string; accountId: string }, state) {
       // A read of its own, apart from the list — reading the list again never voids it — and of its account: only that
       // account forgotten or let in voids it (models/lists).
       const product = await readList(
@@ -213,8 +213,12 @@ export default createModel<RootModel>()({
           // Written only where newer than what a list read since says of it.
           if (product && current() && readAlone.found(`${accountId}/${product.id}`, started)) {
             const credentialsKey = `${accountId}/${product.id}`
-            if (started > (credentialsAt.get(credentialsKey) ?? -Infinity)) credentialsAt.set(credentialsKey, started)
-            dispatch.products.storeProduct({ accountId, product })
+            const newer = started > (credentialsAt.get(credentialsKey) ?? -Infinity)
+            if (newer) credentialsAt.set(credentialsKey, started)
+            // Credentials read since (a rotation, a revocation) stay: the rest is this read's.
+            const held = state.products[accountId]?.all?.find(p => p.id === product.id)
+            const kept = newer || !held ? {} : Object.fromEntries(CREDENTIAL_FIELDS.map(field => [field, held[field]]))
+            dispatch.products.storeProduct({ accountId, product: { ...product, ...kept } })
           }
           // Asked for by its id and not found: it is gone (deleted, moved) — out of the list as held.
           if (response !== 'ERROR' && !product && current()) {

@@ -41,7 +41,9 @@ export const ScriptRunPage: React.FC<Props> = ({ isNew }) => {
   const [running, setRunning] = useState(false)
   // The named run the form was filled for: nothing is run or prepared from it until it is this route's.
   const [formFor, setFormFor] = useState<string>()
-  const awaitingRun = !isNew && !!jobID && jobID.length >= VALID_JOB_ID_LENGTH && formFor !== jobID
+  // And only while it is still there: one gone since (deleted elsewhere) is not run again as a new one.
+  const awaitingRun =
+    !isNew && !!jobID && jobID.length >= VALID_JOB_ID_LENGTH && (formFor !== jobID || script?.job?.id !== jobID)
   const [unauthorized, setUnauthorized] = useState<IDevice[]>()
   const [jobTargets, setJobTargets] = useState<IJobDevice['device'][]>()
   const [runForm, setRunForm] = useState<IFileForm>({
