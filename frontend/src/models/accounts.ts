@@ -9,7 +9,7 @@ import { AxiosResponse } from 'axios'
 import { mergeDevice } from './devices'
 import type { AccessCode, AccessNeed } from '../services/accessNeeds'
 import { RootModel } from '.'
-import { FORGET_ACCOUNTS, forgetAccounts, forgetsAccounts, requestStarted } from './accountScope'
+import { FORGET_ACCOUNTS, forgetAccounts, forgetsAccounts, startOf } from './accountScope'
 
 export type IAccountsState = {
   membership: IMembership[]
@@ -126,7 +126,6 @@ export default createModel<RootModel>()({
     /** Every org's state for this sign-in (graphql `login { access }`): the locks, said again. Nothing from an API
      *  without it. */
     async fetchAccess() {
-      const at = requestStarted()
       const result = await graphQLBasicRequest(
         '{ login { access { organizationId status via as proofUntil url } } }',
         {},
@@ -144,7 +143,8 @@ export default createModel<RootModel>()({
         if (code && url && typeof each.organizationId === 'string')
           locks[each.organizationId] = { code, accountId: each.organizationId, account: each.as || undefined, url }
       }
-      await dispatch.accounts.settleLocks({ locks, at, whole: true })
+      // Placed by the attempt that answered (a dropped read is sent again: post).
+      await dispatch.accounts.settleLocks({ locks, at: startOf(result), whole: true })
     },
     /** Refusals that said an account needs more of this sign-in: locked, beside those known. `at`: when the refused
      *  request started (accountScope startOf). */
@@ -171,9 +171,11 @@ export default createModel<RootModel>()({
         }
       } else {
         next = { ...known }
+        // Each account's newest refusal says what it needs: an older one answering after it changes nothing.
         for (const id of Object.keys(locks)) {
+          if (at < (refusedAt.get(id) || 0)) continue
           next[id] = { ...known[id], ...locks[id] }
-          refusedAt.set(id, Math.max(refusedAt.get(id) || 0, at))
+          refusedAt.set(id, at)
         }
       }
       const letIn = Object.keys(known).filter(id => !next[id])

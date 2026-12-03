@@ -17,7 +17,7 @@ vi.mock('../selectors/accounts', () => ({
 }))
 
 import accounts from './accounts'
-import { requestStarted } from './accountScope'
+import { requestStarted, startedAt } from './accountScope'
 
 const URL = 'https://login.test/upgrade?sid=s1&need=sso%3Aorg_1'
 const NEED = { code: 'SSO_REQUIRED', accountId: 'ACME', url: URL }
@@ -53,7 +53,11 @@ const answer = (...locked: string[]) => ({
 // An access read whose answer comes when told.
 function accessRead() {
   let answerWith: (value: unknown) => void = () => {}
-  request.mockImplementationOnce(() => new Promise(resolve => (answerWith = resolve)))
+  // Stamped with when it was sent, as post stamps each answer.
+  request.mockImplementationOnce(() => {
+    const at = requestStarted()
+    return new Promise(resolve => (answerWith = value => resolve(startedAt(value, at))))
+  })
   const done = effects().fetchAccess(undefined, state)
   return { done, answer: (value: unknown) => (answerWith(value), done) }
 }
@@ -151,6 +155,15 @@ describe('the order of the locks', () => {
     await effects().fetchAccess(undefined, state)
     expect(state.accounts.locks).toEqual({})
     expect(dispatch.accounts.letIn).toHaveBeenCalledWith(['ACME'])
+  })
+
+  it('an older refusal answering after a newer one for the same account changes nothing of what it needs', async () => {
+    const older = requestStarted()
+    const newer = requestStarted()
+    const stepUp = { ...NEED, code: 'STEP_UP_REQUIRED', url: `${URL}&need=acr%3Amfa` }
+    await effects().lock({ needs: [stepUp], at: newer }, state)
+    await effects().lock({ needs: [NEED], at: older }, state)
+    expect(state.accounts.locks.ACME).toEqual(stepUp)
   })
 })
 

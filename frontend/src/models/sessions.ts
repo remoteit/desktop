@@ -28,12 +28,15 @@ export default createModel<RootModel>()({
       if (result === 'ERROR') return
 
       // The accounts this read answers for: an account forgotten meanwhile is of a reach that ended (accountScope), and
-      // what a read made since says of it stays. So does what was read of one it does not answer — refused (locked) or
-      // failed: a refusal is no answer, and its sessions are read again once it is let in (accounts.letIn).
+      // what a read made since says of it stays. So does what was read of one whose part of it failed — refused (locked)
+      // or an error: a refusal is no answer, and its sessions are read again once it is let in (accounts.letIn). One
+      // answered with nothing and no error (no longer visible) has none.
       const parsed = await dispatch.sessions.parse({ result, ids })
-      const answered = result.data?.data?.login || {}
+      const failed = new Set<string>(
+        (result.data?.errors || []).map((error: { path?: unknown[] }) => error?.path?.[1]).filter(Boolean)
+      )
       // Asked once parsed, just before it is written.
-      const stale = ids.filter((id, index) => !current.get(id)?.() || !answered[`_${index}`])
+      const stale = ids.filter((id, index) => !current.get(id)?.() || failed.has(`_${index}`))
       const read = parsed.filter(s => !stale.includes(s.target.accountId))
       console.log('SESSIONS', read)
       await dispatch.sessions.setAll({ read, stale })

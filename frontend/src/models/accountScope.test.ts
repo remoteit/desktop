@@ -543,12 +543,28 @@ describe('a read refused for an account (locked)', () => {
     const dispatch = store.dispatch as any
     const held = (id: string, accountId: string) => ({ id, target: { id: 's', accountId, deviceId: 'd' } })
     dispatch.sessions.set({ all: [held('sA', 'A'), held('sB', 'B')] })
-    // getAccountIds: the person's own first, then A and B. A is refused: its alias is null.
+    // getAccountIds: the person's own first, then A and B. A is refused: its alias is null, with its error.
+    api.sessions = vi.fn(async () => ({
+      data: {
+        data: { login: { _0: { sessions: [] }, _1: null, _2: { sessions: [session('sB-new')] } } },
+        errors: [{ message: 'refused', path: ['login', '_1'], extensions: { code: 'SSO_REQUIRED' } }],
+      },
+    }))
+    await dispatch.sessions.fetch()
+    const ids = (store.getState() as any).sessions.all.map((x: any) => x.id).sort()
+    expect(ids).toEqual(['sA', 'sB-new'])
+  })
+
+  it('one answered with nothing and no error (no longer visible) has no sessions', async () => {
+    const store = makeStore()
+    const dispatch = store.dispatch as any
+    const held = (id: string, accountId: string) => ({ id, target: { id: 's', accountId, deviceId: 'd' } })
+    dispatch.sessions.set({ all: [held('sA', 'A'), held('sB', 'B')] })
     api.sessions = vi.fn(async () => ({
       data: { data: { login: { _0: { sessions: [] }, _1: null, _2: { sessions: [session('sB-new')] } } } },
     }))
     await dispatch.sessions.fetch()
     const ids = (store.getState() as any).sessions.all.map((x: any) => x.id).sort()
-    expect(ids).toEqual(['sA', 'sB-new'])
+    expect(ids).toEqual(['sB-new'])
   })
 })

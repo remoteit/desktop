@@ -1,9 +1,9 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 
-const { request } = vi.hoisted(() => ({ request: vi.fn() }))
+const { request, storeState } = vi.hoisted(() => ({ request: vi.fn(), storeState: { ui: {} } as any }))
 vi.mock('../store', () => ({
   store: {
-    getState: () => ({ ui: {} }),
+    getState: () => storeState,
     dispatch: { ui: { set: vi.fn(), deprecated: vi.fn() }, accounts: { lock: vi.fn() } },
   },
 }))
@@ -459,6 +459,28 @@ describe('a read refused for an org’s sign-in rule', () => {
     expect(deviceSessionInfo('OPEN')?.subnetName).toBe('open')
     expect(deviceSessionInfo('LOCKED')).toBeUndefined()
     expect(deviceSessionName('LOCKED', 'S')).toBeUndefined()
+  })
+
+  it('keeps nothing of a device left out of the answer as its org is locked, and reads it once let in', async () => {
+    storeState.devices = { ORG: { all: [{ id: 'LOCKED' }] }, ME: { all: [{ id: 'OPEN' }] } }
+    storeState.accounts = { locks: { ORG: { code: 'SSO_REQUIRED', accountId: 'ORG' } } }
+    try {
+      request.mockResolvedValueOnce({
+        data: { data: { login: { device: [{ id: 'OPEN', subnetName: 'open', services: [] }] } } },
+      })
+      requestDeviceSessionInfo('OPEN')
+      requestDeviceSessionInfo('LOCKED')
+      await settled()
+      expect(deviceSessionInfo('LOCKED')).toBeUndefined()
+      storeState.accounts = { locks: {} }
+      request.mockResolvedValueOnce(answer)
+      forgetAccounts(['ORG'])
+      await settled()
+      expect(deviceSessionInfo('LOCKED')?.subnetName).toBe('locked')
+    } finally {
+      delete storeState.devices
+      delete storeState.accounts
+    }
   })
 
   it('reads the device again once the org is let in', async () => {

@@ -1,4 +1,5 @@
 import { post } from './post'
+import { store } from '../store'
 import { graphQLBasicRequest, graphQLGetErrors } from './graphQL'
 import { Upkeep, withoutDeviceSessions } from './graphQLDaemon'
 import { accessNeedsOf, onlyAccessNeeds } from './accessNeeds'
@@ -204,11 +205,14 @@ async function flush() {
         })
       }
   }
-  // Asked and not answered (unsupported, an error, not visible): none, so the row stops asking.
+  // Asked and not answered (unsupported, an error, not visible): none, so the row stops asking. But one refused, or left
+  // out as its account is locked (graphql leaves out what this sign-in may not see, an org it does not meet the sign-in
+  // rule of among it), is not known: nothing is kept, and it is read again once the account is let in.
   for (const id of ids) {
-    if (!info.has(id) && !refused) info.set(id, NONE)
+    const held = !unsupported && !got.has(id) && (refused || lockedDevice(id))
+    if (!info.has(id) && !held) info.set(id, NONE)
     asking.delete(id)
-    if (answered || got.has(id)) failed.delete(id)
+    if ((answered || got.has(id)) && !held) failed.delete(id)
     else {
       failed.add(id)
       // Its services asked about for want of a name are asked about again.
@@ -221,6 +225,15 @@ async function flush() {
     waiting.delete(id)
     waited.forEach(resolve => resolve())
   })
+}
+
+// Whether a device is listed only under accounts locked now (models/accounts `locks`).
+function lockedDevice(deviceId: string): boolean {
+  const { devices, accounts } = store.getState() as any
+  const lists = Object.entries(devices || {}).filter(([, slice]: [string, any]) =>
+    slice?.all?.some((device: IDevice) => device.id === deviceId)
+  )
+  return lists.length > 0 && lists.every(([accountId]) => !!accounts?.locks?.[accountId])
 }
 
 /* An account forgotten (models/accountScope): what was read of a device is not kept by the account it was read for, so
