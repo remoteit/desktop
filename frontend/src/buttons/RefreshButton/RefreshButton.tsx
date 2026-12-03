@@ -26,6 +26,7 @@ export const RefreshButton: React.FC<ButtonProps> = props => {
     partnerId?: string
   }>()
   const device = useSelector((state: State) => selectDevice(state, undefined, deviceID))
+  const listRead = useSelector((state: State) => selectDeviceModelAttributes(state).initialized)
   const fetching = useSelector(
     (state: State) =>
       selectDeviceModelAttributes(state).fetching || (deviceID && state.logs.fetching) || state.ui.fetching
@@ -76,7 +77,7 @@ export const RefreshButton: React.FC<ButtonProps> = props => {
     title = t('refreshButton.script', 'Refresh script')
     if (fileID) methods.push(async () => await dispatch.files.fetchSingle({ fileId: fileID, accountId }))
     if (jobID && jobID.length >= VALID_JOB_ID_LENGTH)
-      methods.push(async () => await dispatch.jobs.fetchSingle({ jobId: jobID, accountId }))
+      methods.push(async () => await dispatch.jobs.fetchSingle({ jobId: jobID, accountId, replace: true }))
     else if (fileID) methods.push(async () => await dispatch.jobs.fetchByFileIds({ fileIds: [fileID], accountId }))
 
     // log pages
@@ -105,6 +106,8 @@ export const RefreshButton: React.FC<ButtonProps> = props => {
     methods.push(async () => {
       // The device of the route, read before its row is: the same detail read the page waits on, replaced.
       if (device || deviceID) {
+        // The list too where it was never read: the page waits on it, and a device not found resolves only by it.
+        if (!listRead) await dispatch.devices.fetchList({ accountId })
         await dispatch.devices.fetchSingleFull({
           id: device?.id || deviceID!,
           accountId: device?.accountId || accountId,

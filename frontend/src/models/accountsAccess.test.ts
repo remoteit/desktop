@@ -150,7 +150,18 @@ describe('the order of the locks', () => {
     dispatch.accounts.letIn.mockClear()
     await effects().lock({ needs: [NEED], at: refusedAt }, state)
     expect(state.accounts.locks).toEqual({})
-    // What it refused was read before the account was open: read again, once.
+    // What it refused was read before the account was open — read again already, by the access read's let-in.
+    expect(dispatch.accounts.letIn).not.toHaveBeenCalled()
+  })
+
+  it('refusals outdated by an access read that found an account open read it again once, however many', async () => {
+    const refusedAt = requestStarted()
+    request.mockResolvedValueOnce(answer())
+    await effects().fetchAccess(undefined, state)
+    dispatch.accounts.letIn.mockClear()
+    await effects().lock({ needs: [NEED], at: refusedAt }, state)
+    await effects().lock({ needs: [NEED], at: refusedAt }, state)
+    expect(dispatch.accounts.letIn).toHaveBeenCalledTimes(1)
     expect(dispatch.accounts.letIn).toHaveBeenCalledWith(['ACME'])
   })
 

@@ -99,11 +99,13 @@ export default createModel<RootModel>()({
     /** One job read on its own. Asked for again while it is read (a run's burst of events), it is read once more
      *  after, not once each time: one read out at a time a job — of its generation: one voided (models/lists) never
      *  holds back the read replacing it. Answers once the read asked for is done. */
-    fetchSingle({ accountId, jobId }: { accountId: string; jobId: string }): Promise<void> {
+    fetchSingle({ accountId, jobId, replace }: { accountId: string; jobId: string; replace?: boolean }): Promise<void> {
       const key = jobDetailKey(accountId, jobId)
+      // Asked for outright (a refresh, a save): the read out now is replaced, not waited on (models/lists).
+      if (replace) singles.delete(key)
       const gen = listGeneration({ list: 'jobs', key })
       const out = singles.get(key)
-      if (out?.gen === gen) {
+      if (!replace && out?.gen === gen) {
         out.again ||= (async () => {
           await out.done
           // Voided meanwhile: the read of the generation since is its caller's.
@@ -114,7 +116,7 @@ export default createModel<RootModel>()({
       const read = { gen, again: undefined as Promise<void> | undefined, done: Promise.resolve() }
       read.done = (async () => {
         try {
-          await dispatch.jobs.readSingle({ accountId, jobId })
+          await dispatch.jobs.readSingle({ accountId, jobId, replace })
         } finally {
           if (singles.get(key) === read) singles.delete(key)
         }
@@ -122,7 +124,7 @@ export default createModel<RootModel>()({
       singles.set(key, read)
       return read.done
     },
-    async readSingle({ accountId, jobId }: { accountId: string; jobId: string }) {
+    async readSingle({ accountId, jobId, replace }: { accountId: string; jobId: string; replace?: boolean }) {
       await readList(
         dispatch,
         { list: 'jobs', key: jobDetailKey(accountId, jobId) },
@@ -135,7 +137,7 @@ export default createModel<RootModel>()({
           await dispatch.jobs.setJobs({ accountId, jobs })
           return true
         },
-        { part: true }
+        { part: true, replaces: !!replace }
       )
     },
     async fetchByFileIds({ accountId, fileIds }: { accountId: string; fileIds: string[] }) {
@@ -198,7 +200,7 @@ export default createModel<RootModel>()({
       if (result === 'ERROR') return '-'
       console.log('SAVED JOB', form, result?.data)
       const jobId: string = result?.data.data.setJob
-      await dispatch.jobs.fetchSingle({ jobId, accountId })
+      await dispatch.jobs.fetchSingle({ jobId, accountId, replace: true })
       dispatch.ui.set({ redirect: `/script/${form.fileId}/latest` })
       return jobId
     },

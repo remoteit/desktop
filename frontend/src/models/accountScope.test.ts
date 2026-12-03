@@ -476,7 +476,7 @@ describe('accounts.forget', () => {
     expect(told).toEqual([['A']])
   })
 
-  it('a read of every account’s sessions made before keeps what a read made since says of the account forgotten', async () => {
+  it('a read of every account’s sessions made before one since writes nothing over it', async () => {
     const store = makeStore()
     const dispatch = store.dispatch as any
     // getAccountIds: the person's own first, then A and B.
@@ -494,8 +494,9 @@ describe('accounts.forget', () => {
     await newer
     first.resolve(asked({ _1: { sessions: [session('sA-old')] }, _2: { sessions: [session('sB-old')] } }))
     await older
+    // Only the latest read writes: the earlier one, answering after, says what is no longer so.
     const ids = (store.getState() as any).sessions.all.map((x: any) => x.id).sort()
-    expect(ids).toEqual(['sA-new', 'sB-old'])
+    expect(ids).toEqual(['sA-new', 'sB-new'])
   })
 })
 
@@ -1012,6 +1013,21 @@ describe('an account let in', () => {
     await dispatch.jobs.fetch({ accountId: 'A' })
     dispatch.jobs.parse = parse
     expect((store.getState() as any).jobs.all.A || []).toEqual([])
+  })
+
+  it('a job asked for outright (a refresh, a save) replaces a read of it stalled, not waits on it', async () => {
+    const store = makeStore()
+    const dispatch = store.dispatch as any
+    api.jobs = later('jobs')
+    void dispatch.jobs.fetchSingle({ accountId: 'A', jobId: 'R' })
+    await new Promise(resolve => setTimeout(resolve, 0))
+    const outright = dispatch.jobs.fetchSingle({ accountId: 'A', jobId: 'R', replace: true })
+    await new Promise(resolve => setTimeout(resolve, 0))
+    const reads = pending.filter(request => request.key === 'jobs')
+    expect(reads).toHaveLength(2)
+    reads[1].resolve(login({ jobs: { items: [{ id: 'R', jobDevices: [] }], total: 1 } }))
+    await outright
+    expect(((store.getState() as any).jobs.all.A || []).map((j: any) => j.id)).toEqual(['R'])
   })
 
   it('partner stats, whose rows are not stored, keep their state to the run', async () => {

@@ -51,6 +51,8 @@ let membershipReads = 0
 // since.
 let accessAt = 0
 const refusedAt = new Map<string, number>()
+// The access read each account was last read again for (let in, or recovered from a refusal it outdates).
+const recovered = new Map<string, number>()
 
 const accountsState: IAccountsState = {
   membership: [],
@@ -162,7 +164,11 @@ export default createModel<RootModel>()({
       if (at < accessAt) {
         // A refusal older than the newest access read, for an account that read found open: no lock — but what was
         // refused was read before the account was open, and is read again once (letIn), as for any account let in.
-        const open = whole ? [] : Object.keys(locks).filter(id => !known[id] && accountReached(state, id))
+        // Once an access read: one recovery for every refusal it outdates, none where that read let the account in.
+        const open = whole
+          ? []
+          : Object.keys(locks).filter(id => !known[id] && accountReached(state, id) && recovered.get(id) !== accessAt)
+        open.forEach(id => recovered.set(id, accessAt))
         if (open.length) await dispatch.accounts.letIn(open)
         return
       }
@@ -187,6 +193,7 @@ export default createModel<RootModel>()({
       // An account no longer reached keeps no lock: an answer to a request made before it was left never puts one back.
       for (const id of Object.keys(next)) if (!accountReached(state, id)) delete next[id]
       const letIn = Object.keys(known).filter(id => !next[id])
+      if (whole) letIn.forEach(id => recovered.set(id, at))
       dispatch.accounts.set({ locks: next })
       if (letIn.length) await dispatch.accounts.letIn(letIn)
     },

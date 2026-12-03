@@ -5,7 +5,7 @@ import network from '../services/Network'
 import pushNotifications from '../services/pushNotifications'
 import browser from '../services/browser'
 import analytics from '../services/analytics'
-import { selectDeviceModelAttributes } from '../selectors/devices'
+import { selectActiveAccountId } from '../selectors/accounts'
 import {
   AGENT_RELEASE_TIMEOUT,
   SIGN_OUT_BACKEND_TIMEOUT,
@@ -60,6 +60,7 @@ const forgetBrowserClientAtSignOut = async () => {
 }
 import { parseAgentOwned } from '@common/agentOwner'
 import { EVERY_ACCOUNT, forgetAccounts } from './accountScope'
+import { needsRead } from './lists'
 
 export type SignInErrorCode = OidcErrorCode | 'agentOwned'
 
@@ -475,7 +476,8 @@ export default createModel<RootModel>()({
         return
       }
 
-      if (selectDeviceModelAttributes(store.getState()).initialized) {
+      // Read and not let go of since (models/lists): what is stored is current enough — no startup read.
+      if (!needsRead(store.getState(), 'devices', selectActiveAccountId(store.getState()))) {
         console.warn('STATE ALREADY INITIALIZED')
         return
       } else {
