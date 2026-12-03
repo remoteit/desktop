@@ -13,7 +13,7 @@ import { accountCache, isForgotten } from '../models/accountScope'
 export const MAX_PORT_ENTRIES = 100 // graphql's cap on a service's entries
 
 let schema: Promise<boolean> | undefined
-const accounts = new Map<string, Promise<boolean>>()
+const accounts = new Map<string, Promise<boolean | undefined>>()
 // An account no longer reached is asked again if it is reached again (models/accountScope).
 accountCache(forgotten => {
   for (const id of [...accounts.keys()]) if (isForgotten(forgotten, id)) accounts.delete(id)
@@ -39,8 +39,9 @@ export function multiPortServicesServed(): Promise<boolean> {
   return schema
 }
 
-// Whether the account's services take a list of ports: never where the API cannot say. Read once per account.
-export function multiPortServicesOn(accountId?: string): Promise<boolean> {
+// Whether the account's services take a list of ports: never where the API cannot say. Read once per account; undefined
+// where the read failed or was refused — not known, which is not off.
+export function multiPortServicesOn(accountId?: string): Promise<boolean | undefined> {
   if (!accountId) return Promise.resolve(false)
   let on = accounts.get(accountId)
   if (!on) {
@@ -53,7 +54,7 @@ export function multiPortServicesOn(accountId?: string): Promise<boolean> {
       // A failed or refused read (the account locked: services/accessNeeds) is no answer: not kept, asked again.
       const failed = response === 'ERROR' || !!response.data?.errors?.length
       if (failed && accounts.get(accountId) === on) accounts.delete(accountId)
-      return !failed && !!response.data?.data?.login?.account?.multiPortServices
+      return failed ? undefined : !!response.data?.data?.login?.account?.multiPortServices
     })
     accounts.set(accountId, on)
   }

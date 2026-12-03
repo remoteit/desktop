@@ -10,7 +10,14 @@ export function useMultiPortServices(accountId?: string): boolean {
   const generation = useSyncExternalStore(subscribeForgettings, () => (accountId ? accountGeneration(accountId) : ''))
   useEffect(() => {
     let current = true
-    multiPortServicesOn(accountId).then(on => current && setKnown({ accountId, on }))
+    // Not known (a failed read): what was known of this account stays, so an open form keeps its ports.
+    multiPortServicesOn(accountId).then(
+      on =>
+        current &&
+        setKnown(known =>
+          on === undefined ? (known.accountId === accountId ? known : { accountId, on: false }) : { accountId, on }
+        )
+    )
     return () => {
       current = false
     }

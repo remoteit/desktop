@@ -516,6 +516,28 @@ describe('an account let in', () => {
     expect(api.sessions).toHaveBeenCalled()
   })
 
+  it('a device list read out as it is let in is read again from its first page when next looked at, not left loading', async () => {
+    const store = makeStore()
+    const dispatch = store.dispatch as any
+    dispatch.accounts.set({ locks: { B: { ...NEED, accountId: 'B' } } })
+    dispatch.devices.set({ from: 100, accountId: 'B' })
+    api.list = later('list')
+    const out = dispatch.devices.fetchList({ accountId: 'B' })
+    await new Promise(resolve => setTimeout(resolve, 0))
+    api.basic = vi.fn(async () => access())
+    api.sessions = vi.fn(async () => 'ERROR')
+    await dispatch.accounts.fetchAccess()
+    pending.find(request => request.key === 'list')!.resolve(login({ devices: { items: [{ id: 'old' }], total: 1 } }))
+    await out
+    const b = (store.getState() as any).devices.B
+    expect({ fetching: b.fetching, initialized: b.initialized, from: b.from }).toEqual({
+      fetching: false,
+      initialized: false,
+      from: 0,
+    })
+    expect(b.all.map((d: any) => d.id)).toEqual(['B-held'])
+  })
+
   it('is read again where it is shown: what was read of it while locked is not kept', async () => {
     ;(globalThis as any).IS_REACT_ACT_ENVIRONMENT = true
     const store = makeStore()

@@ -119,7 +119,7 @@ describe('multi-port services: the list', () => {
 })
 
 describe('multi-port services: an account whose read is refused for its sign-in rule', () => {
-  it('is off for now, and asked again: a refusal is no answer', async () => {
+  it('is not known for now, and asked again: a refusal is no answer', async () => {
     const sso = {
       message: 'refused',
       extensions: { code: 'SSO_REQUIRED', accountId: 'A', url: `${OAUTH_ISSUER}/upgrade` },
@@ -128,7 +128,7 @@ describe('multi-port services: an account whose read is refused for its sign-in 
       .mockResolvedValueOnce(schema(['ports'], ['multiPortServices']))
       .mockResolvedValueOnce({ data: { data: { login: { id: 'U', account: null } }, errors: [sso] } })
       .mockResolvedValueOnce({ data: { data: { login: { id: 'U', account: { id: 'A', multiPortServices: true } } } } })
-    expect(await multiPortServicesOn('A')).toBe(false)
+    expect(await multiPortServicesOn('A')).toBeUndefined()
     expect(await multiPortServicesOn('A')).toBe(true)
     expect(request).toHaveBeenCalledTimes(3)
   })

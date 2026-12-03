@@ -191,7 +191,7 @@ describe('letIn', () => {
     dispatch.connections = {
       fetch: vi.fn(async (options: object) => order.push(`connections ${JSON.stringify(options)}`)),
     }
-    await effects().letIn(['ACME', 'BETA'], state)
+    await effects().letIn(['ACME', 'BETA'])
     off()
     expect(order).toEqual([
       'caches ACME,BETA',
@@ -203,20 +203,6 @@ describe('letIn', () => {
     ])
     // The store keeps its slices — settings, drafts shown — to be read again in place.
     expect(dispatch.accounts.forget).not.toHaveBeenCalled()
-  })
-
-  it('a device list not looked at is read again when it next is; the one looked at is read again now', async () => {
-    state.accounts.activeId = 'ACME'
-    state.devices = { ACME: { initialized: true }, BETA: { initialized: true, fetching: true } }
-    dispatch.connections = { fetch: vi.fn() }
-    await effects().letIn(['ACME', 'BETA'], state)
-    expect(dispatch.devices.set).toHaveBeenCalledTimes(1)
-    expect(dispatch.devices.set).toHaveBeenCalledWith({
-      initialized: false,
-      fetching: false,
-      append: false,
-      accountId: 'BETA',
-    })
   })
 })
 

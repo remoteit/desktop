@@ -26,5 +26,10 @@ describe('whether an account’s services take a list of ports, in an open form'
     expect(container.textContent).toBe('true')
     await act(async () => before(false))
     expect(container.textContent).toBe('true')
+
+    // Asked again, and the read fails: not known, which is not off — an open form keeps its ports.
+    on.mockResolvedValueOnce(undefined)
+    await act(async () => forgetAccounts(['A']))
+    expect(container.textContent).toBe('true')
   })
 })
