@@ -281,15 +281,23 @@ export const RefreshButton: React.FC<ButtonProps> = props => {
     // Clicked while reading: read again now. Each read replacing a list lets go of the one before it, through the one
     // loader (models/lists) — no answer of it lands — so a stalled refresh is retried. The refresh it replaces starts
     // nothing more: none of its later steps, nor the end that would clear the newer one's spinner.
-    // Kept by the sync itself, so a refresh begun from a button mounted since replaces this one too.
-    const own = cloudSync.begin()
-    owner.current = own
-    // Clicked while reading, on a page whose reads let go of those they replace: read again; elsewhere, only stopped
-    // waiting — an older answer there could land over the newer.
-    if (fetching) {
+    // Clicked while a refresh runs, on a page whose reads let go of those they replace: read again; elsewhere, only
+    // stopped waiting — an older answer there could land over the newer.
+    if (cloudSync.refreshing()) {
       await cloudSync.cancel()
       if (!replacesReads) return
     }
+    // Kept by the sync itself, so a refresh begun from a button mounted since replaces this one too.
+    const own = cloudSync.begin()
+    owner.current = own
+    try {
+      await run(own)
+    } finally {
+      cloudSync.end(own)
+    }
+  }
+
+  const run = async (own: () => boolean) => {
     await dispatch.ui.set({ fetching: true })
     await cloudSync.call(
       methods.map(method => async () => own() ? method() : undefined),

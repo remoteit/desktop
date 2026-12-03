@@ -49,9 +49,20 @@ class CloudSync {
 
   // The refreshes begun (RefreshButton, whichever is mounted): only the latest one goes on.
   private refreshes = 0
+  // The refresh running now, until it ends: the latest begun.
+  private running?: number
   begin(): () => boolean {
     const run = ++this.refreshes
+    this.running = run
     return () => run === this.refreshes
+  }
+  /** A refresh ended: running no longer, where it was the one running. */
+  end(own: () => boolean) {
+    if (own()) this.running = undefined
+  }
+  /** Whether a refresh is running now. */
+  refreshing() {
+    return this.running !== undefined
   }
 
   async cancel() {

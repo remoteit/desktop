@@ -72,4 +72,13 @@ describe('CloudSync.all', () => {
     expect(first()).toBe(false)
     expect(second()).toBe(true)
   })
+
+  it('says a refresh is running until the latest begun ends', () => {
+    const first = cloudSync.begin()
+    const second = cloudSync.begin()
+    cloudSync.end(first)
+    expect(cloudSync.refreshing()).toBe(true)
+    cloudSync.end(second)
+    expect(cloudSync.refreshing()).toBe(false)
+  })
 })

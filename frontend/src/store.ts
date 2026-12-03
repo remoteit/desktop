@@ -95,6 +95,14 @@ listsReadFrom(() => store.getState())
 
 export const persistor = getPersistor()
 
+// A device list an older build stored kept its own state: taken into the lists' state as the store is restored, before
+// any page can read it as never read (models/lists migrate).
+const stopMigrating = persistor.subscribe(() => {
+  if (!persistor.getState().bootstrapped) return
+  stopMigrating()
+  void store.dispatch.lists?.migrate()
+})
+
 export type Store = typeof store
 export type Dispatch = RematchDispatch<RootModel>
 export type State = RematchRootState<RootModel>

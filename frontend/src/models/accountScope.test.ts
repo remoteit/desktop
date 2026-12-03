@@ -1165,6 +1165,26 @@ describe('an account let in', () => {
     expect((store.getState() as any).devices.A.total).toBe(5)
   })
 
+  it('a product read on its own is never evicted by a list read that does not list it', async () => {
+    const store = makeStore()
+    const dispatch = store.dispatch as any
+    api.product = vi.fn(async () => login({ deviceProducts: { items: [{ id: 'deep' }] } }))
+    await dispatch.products.fetchSingle({ id: 'deep', accountId: 'A' })
+    api.products = vi.fn(async () => login({ deviceProducts: { items: [{ id: 'first' }] } }))
+    await dispatch.products.fetch('A')
+    expect((store.getState() as any).products.A.all.map((p: any) => p.id)).toEqual(['first', 'deep'])
+  })
+
+  it('a run read on its own is never evicted by a first page that does not list it', async () => {
+    const store = makeStore()
+    const dispatch = store.dispatch as any
+    api.jobs = vi.fn(async () => login({ jobs: { items: [{ id: 'deep', jobDevices: [] }], total: 1 } }))
+    await dispatch.jobs.fetchSingle({ accountId: 'A', jobId: 'deep', replace: true })
+    api.jobs = vi.fn(async () => login({ jobs: { items: [{ id: 'first', jobDevices: [] }], total: 60 } }))
+    await dispatch.jobs.fetch({ accountId: 'A' })
+    expect((store.getState() as any).jobs.all.A.map((j: any) => j.id).sort()).toEqual(['deep', 'first'])
+  })
+
   it('partner stats, whose rows are not stored, keep their state to the run', async () => {
     const store = makeStore()
     const dispatch = store.dispatch as any

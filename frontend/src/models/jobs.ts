@@ -309,9 +309,11 @@ export default createModel<RootModel>()({
     /** The account's first page, read as it was when `since` started: a job read on its own since (jobs.readSingle)
      *  is newer — kept, where the page has it and where it does not. */
     async replaceAccount({ accountId, jobs, since }: { accountId: string; jobs: IJob[]; since: number }, state) {
-      const newer = (state.jobs.all[accountId] || []).filter(job => (readAlone.get(`${accountId}/${job.id}`) || 0) > since)
+      const held = state.jobs.all[accountId] || []
+      const newer = held.filter(job => (readAlone.get(`${accountId}/${job.id}`) || 0) > since)
       const kept = jobs.map(job => newer.find(read => read.id === job.id) || job)
-      const extra = newer.filter(read => !kept.some(job => job.id === read.id))
+      // A job read on its own the page does not list (beyond its first page) stays: the page says nothing of it.
+      const extra = held.filter(read => readAlone.has(`${accountId}/${read.id}`) && !kept.some(job => job.id === read.id))
       dispatch.jobs.setAccount({ accountId, jobs: [...extra, ...kept] })
     },
     async setJobs({ accountId, jobs }: { accountId: string; jobs: IJob[] }, state) {

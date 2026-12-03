@@ -124,6 +124,8 @@ type ProductsAccountState = {
 // The latest credential refresh asked for, per account and product: a response to an earlier one is superseded and
 // dropped, so a read that started before a change cannot land after it and put the old credentials back.
 const credentialRefreshes = new Map<string, number>()
+// The products read on their own (fetchSingle), by account: kept through a list read that does not list them.
+const readAlone = new Set<string>()
 let credentialRefreshCount = 0
 
 const defaultAccountState: ProductsAccountState = {
@@ -157,7 +159,7 @@ export default createModel<RootModel>()({
           if (response === 'ERROR' || !current()) return undefined
           const products = response?.data?.data?.login?.account?.deviceProducts?.items || []
           console.log('LOADED PRODUCTS', products)
-          dispatch.products.set({ all: products, accountId })
+          dispatch.products.replaceAll({ accountId, products })
           return true
         },
         { replaces: true }
@@ -178,7 +180,10 @@ export default createModel<RootModel>()({
           const response = await graphQLDeviceProduct(id, accountId)
           const product =
             response !== 'ERROR' ? response?.data?.data?.login?.account?.deviceProducts?.items?.[0] : undefined
-          if (product && current()) dispatch.products.storeProduct({ accountId, product })
+          if (product && current()) {
+            readAlone.add(`${accountId}/${product.id}`)
+            dispatch.products.storeProduct({ accountId, product })
+          }
           return product ?? null
         },
         { part: true, replaces: true }
@@ -405,6 +410,15 @@ export default createModel<RootModel>()({
     async storeProduct({ accountId, product }: { accountId: string; product: IDeviceProduct }, state) {
       if (!accountReached(state, accountId)) return
       dispatch.products.putProduct({ accountId, product })
+    },
+
+    /** The account's products as the list read them — and those read on their own (fetchSingle) it does not list,
+     *  kept: a product page's own read is never evicted by a list that does not reach it. */
+    async replaceAll({ accountId, products }: { accountId: string; products: IDeviceProduct[] }, state) {
+      const own = (state.products[accountId]?.all || []).filter(
+        product => readAlone.has(`${accountId}/${product.id}`) && !products.some(p => p.id === product.id)
+      )
+      dispatch.products.set({ all: [...products, ...own], accountId })
     },
 
     // An account's products and their view: to that account, while it is reached (accountScope).
