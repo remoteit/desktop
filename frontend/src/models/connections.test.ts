@@ -341,4 +341,19 @@ describe('the devices of saved connections read again', () => {
     await effects.fetch(undefined, state)
     expect(clean).not.toHaveBeenCalled()
   })
+
+  it('a read an earlier refresh made, answering after a newer one, neither writes nor prunes', async () => {
+    const dispatch = { accounts: { truncateMergeDevices: vi.fn() }, connections: { set: vi.fn() } }
+    const effects = (connectionsModel as any).effects(dispatch)
+    clean.mockReset()
+    let older: (value: unknown) => void = () => {}
+    fetchConnections.mockReturnValueOnce(new Promise(resolve => (older = resolve))).mockResolvedValueOnce(answered)
+    const first = effects.fetch(undefined, state)
+    await effects.fetch(undefined, state)
+    expect(clean).toHaveBeenCalledTimes(1)
+    older(answered)
+    await first
+    expect(clean).toHaveBeenCalledTimes(1)
+    expect(dispatch.accounts.truncateMergeDevices).toHaveBeenCalledTimes(1)
+  })
 })

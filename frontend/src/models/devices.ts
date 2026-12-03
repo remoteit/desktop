@@ -353,9 +353,9 @@ export default createModel<RootModel>()({
           })
         if (redirect) dispatch.ui.set({ redirect })
         // Not in this account: out of its list alone — another account here that has it keeps it, and its connections.
-        // Not while any account is locked: what only it reaches is left out of every answer (services/accessNeeds), so
-        // not finding it is no sign it is gone.
-        if (gqlResponse !== 'ERROR' && !Object.keys(state.accounts?.locks || {}).length) {
+        // Not while any account is locked — as the locks are now, when it answers: what only a locked account reaches is
+        // left out of every answer (services/accessNeeds), so not finding it is no sign it is gone.
+        if (gqlResponse !== 'ERROR' && !Object.keys(store.getState().accounts?.locks || {}).length) {
           if (isService) dispatch.connections.forget(id)
           else dispatch.devices.cleanupFor({ ids: [id], accountIds: [accountId] })
         }

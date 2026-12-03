@@ -66,6 +66,9 @@ const defaultState: IConnectionsState = {
   updating: false,
 }
 
+// The reads of saved connections' devices made: only the latest one's answer is taken.
+let connectionReads = 0
+
 export default createModel<RootModel>()({
   state: { ...defaultState },
   effects: dispatch => ({
@@ -93,7 +96,10 @@ export default createModel<RootModel>()({
       const prune = options?.prune ?? true
       const accountId = state.auth.user?.id || state.user.id
       const serviceIds = getFetchConnectionIds(state)
-      const current = readSince()
+      // Only the latest read writes and prunes: one an earlier refresh made, answering after, says what is no longer so.
+      const read = ++connectionReads
+      const since = readSince()
+      const current = () => since() && read === connectionReads
       const gqlResponse = await graphQLFetchConnections({ ids: serviceIds })
       // Read before an account was forgotten: the read made since (accounts.forget) says what is reached now.
       if (!current()) return

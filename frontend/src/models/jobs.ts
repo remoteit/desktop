@@ -49,9 +49,11 @@ export default createModel<RootModel>()({
     /** An account's jobs — or one file's (`fileID`), a list of its own — through the one loader (models/lists): the
      *  first page, or the next (`more`) after the last that answered. */
     async fetch(args: { accountId: string; fileID?: string; more?: boolean }, state) {
-      const { accountId, fileID, more = false } = args
+      const { accountId, fileID } = args
       const size = state.jobs.size || defaultState.size
       const key = jobsKey(accountId, fileID)
+      // A list to be read again (its first page failed, or let go of) is never paged further: its first page is read.
+      const more = !!args.more && !listState(state, 'jobs', key).stale
       const from = more ? listState(state, 'jobs', key).from + size : 0
       const read = ++listReads
       const fileIds = fileID ? [fileID] : undefined

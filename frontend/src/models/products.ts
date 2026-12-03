@@ -24,7 +24,7 @@ import { registrationCodesToRetire } from '../helpers/productCredentials'
 import { selectActiveAccountId } from '../selectors/accounts'
 import { State } from '../store'
 import { accountReached, forgetsAccounts } from './accountScope'
-import { listState, needsRead, readList } from './lists'
+import { detailKey, listState, needsRead, readList } from './lists'
 
 export interface IProductService {
   id: string
@@ -146,14 +146,19 @@ export default createModel<RootModel>()({
   state: { ...defaultAccountState },
   effects: dispatch => ({
     async fetch(accountId: string) {
-      await readList(dispatch, { list: 'products', key: accountId }, async current => {
-        const response = await graphQLDeviceProducts({ accountId })
-        if (response === 'ERROR' || !current()) return undefined
-        const products = response?.data?.data?.login?.account?.deviceProducts?.items || []
-        console.log('LOADED PRODUCTS', products)
-        dispatch.products.set({ all: products, accountId })
-        return true
-      }, { replaces: true })
+      await readList(
+        dispatch,
+        { list: 'products', key: accountId },
+        async current => {
+          const response = await graphQLDeviceProducts({ accountId })
+          if (response === 'ERROR' || !current()) return undefined
+          const products = response?.data?.data?.login?.account?.deviceProducts?.items || []
+          console.log('LOADED PRODUCTS', products)
+          dispatch.products.set({ all: products, accountId })
+          return true
+        },
+        { replaces: true }
+      )
     },
 
     async fetchIfEmpty(accountId: string, state) {
@@ -161,9 +166,10 @@ export default createModel<RootModel>()({
     },
 
     async fetchSingle({ id, accountId }: { id: string; accountId: string }) {
+      // A detail read (models/lists), apart from the list: reading the list again never voids it.
       const product = await readList(
         dispatch,
-        { list: 'products', key: accountId },
+        { list: 'detail', key: detailKey(accountId, `product:${id}`) },
         async current => {
           const response = await graphQLDeviceProduct(id, accountId)
           const product =

@@ -1,6 +1,6 @@
 import React, { useEffect } from 'react'
 import { useParams, useHistory } from 'react-router-dom'
-import { useSelector } from 'react-redux'
+import { shallowEqual, useSelector } from 'react-redux'
 import { useTranslation } from 'react-i18next'
 import { Typography, List, Stack, ListItemText } from '@mui/material'
 import { Container } from '../../components/Container'
@@ -16,6 +16,8 @@ import { ProductTagEditor } from '../../components/ProductTagEditor'
 import { ProductPolicyLink } from '../../components/ProductPolicyLink'
 import { dispatch } from '../../store'
 import { getProductModel } from '../../selectors/products'
+import { detailKey, listState } from '../../models/lists'
+import { State } from '../../store'
 import { spacing } from '../../styling'
 import { Gutters } from '../../components/Gutters'
 import { selectActiveAccountId } from '../../selectors/accounts'
@@ -25,20 +27,25 @@ export const ProductPage: React.FC = () => {
   const accountId = useSelector(selectActiveAccountId)
   const { productId } = useParams<{ productId: string }>()
   const history = useHistory()
-  const { all: products, fetching, initialized } = useSelector(getProductModel)
+  const { all: products, fetching: listFetching, initialized } = useSelector(getProductModel)
   const product = products.find(p => p.id === productId)
+  // Its own read (models/lists, a detail read): out, or voided while out — then read again.
+  const own = useSelector(
+    (state: State) => listState(state, 'detail', detailKey(accountId, `product:${productId}`)),
+    shallowEqual
+  )
 
   useEffect(() => {
     if (productId) {
       dispatch.products.fetchSingle({ id: productId, accountId })
     }
-  }, [productId])
+  }, [productId, own.voids])
 
   useEffect(() => {
     dispatch.tags.fetchIfEmpty(accountId)
   }, [])
 
-  if (fetching && !initialized) {
+  if ((listFetching && !initialized) || (own.loading && !product)) {
     return (
       <Container gutterBottom>
         <LoadingMessage message={t('productPage.loadingProduct', 'Loading product...')} />
@@ -55,10 +62,7 @@ export const ProductPage: React.FC = () => {
             {t('productPage.productNotFound', 'Product not found')}
           </Typography>
           <Typography variant="body2" color="textSecondary" gutterBottom>
-            {t(
-              'productPage.productNotFoundHint',
-              "The product may have been deleted or you don't have access to it."
-            )}
+            {t('productPage.productNotFoundHint', "The product may have been deleted or you don't have access to it.")}
           </Typography>
         </Body>
       </Container>

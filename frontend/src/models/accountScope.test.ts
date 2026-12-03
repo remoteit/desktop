@@ -45,14 +45,16 @@ vi.mock('../services/graphQL', () => ({
 }))
 vi.mock('../services/graphQLDeviceProducts', () => ({
   graphQLDeviceProducts: (...a: any[]) => api.products(...a),
-  graphQLDeviceProduct: vi.fn(),
+  graphQLDeviceProduct: (...a: any[]) => api.product(...a),
 }))
 vi.mock('../services/fileStorage', () => ({ fetchFileSizes: async () => undefined }))
 vi.mock('../services/jobDevices', () => ({ fetchJobTargets: vi.fn(), parseJobDevice: (d: any) => d }))
 vi.mock('../services/graphQLMutation', () => ({}))
 vi.mock('../services/Controller', () => ({ emit: vi.fn() }))
 vi.mock('../i18n', () => ({ default: { t: (k: string) => k } }))
-vi.mock('../store', () => ({ store: { getState: () => ({ auth: {} }) } }))
+// The store as models read it live: the test's own, once made.
+const live = vi.hoisted(() => ({ store: undefined as any }))
+vi.mock('../store', () => ({ store: { getState: () => live.store?.getState() ?? { auth: {} } } }))
 vi.mock('../services/oidc', () => ({ oidcUpgradeURL: (url?: string) => url }))
 vi.mock('../services/CloudSync', () => ({ default: { all: async () => undefined } }))
 
@@ -127,6 +129,7 @@ function makeStore() {
     dispatch.applicationTypes.putAccount({ accountId: id, applicationTypes: [] })
     dispatch.organization.putAccount({ id, organization: { id, name: `${id} held` } })
   }
+  live.store = store
   return store
 }
 
@@ -814,6 +817,44 @@ describe('an account let in', () => {
     pending.find(request => request.key === 'preload')!.resolve(login({ device: [{ id: 'late' }] }))
     await read
     expect((store.getState() as any).devices.A.all.map((d: any) => d.id)).toEqual(['A-held'])
+  })
+
+  it('a saved service not found is kept where an account was locked while it was read', async () => {
+    const store = makeStore()
+    const dispatch = store.dispatch as any
+    const forget = vi.fn()
+    dispatch.connections.forget = forget
+    api.full = later('full')
+    const read = dispatch.devices.fetchSingleFull({ id: 'S', accountId: 'A', isService: true })
+    await new Promise(resolve => setTimeout(resolve, 0))
+    dispatch.accounts.set({ locks: { B: { ...NEED, accountId: 'B' } } })
+    pending.find(request => request.key === 'full')!.resolve({ data: { data: { login: { device: [] } } } })
+    await read
+    expect(forget).not.toHaveBeenCalled()
+  })
+
+  it('a product read on its own is no part of the list: reading the list again leaves it to land', async () => {
+    const store = makeStore()
+    const dispatch = store.dispatch as any
+    api.product = later('product')
+    api.products = vi.fn(async () => 'ERROR')
+    const single = dispatch.products.fetchSingle({ id: 'P', accountId: 'A' })
+    await new Promise(resolve => setTimeout(resolve, 0))
+    await dispatch.products.fetch('A')
+    pending.find(request => request.key === 'product')!.resolve(login({ deviceProducts: { items: [{ id: 'P' }] } }))
+    expect(await single).toMatchObject({ id: 'P' })
+  })
+
+  it('runs whose first page failed are never paged further: their first page is read', async () => {
+    const store = makeStore()
+    const dispatch = store.dispatch as any
+    loaded(dispatch, 'jobs', 'A', 100)
+    api.jobs = vi.fn(async () => 'ERROR')
+    await dispatch.jobs.fetch({ accountId: 'A' })
+    const asked: number[] = []
+    api.jobs = vi.fn(async (args: any) => (asked.push(args.from), login({ jobs: { items: [], total: 0 } })))
+    await dispatch.jobs.loadMore({ accountId: 'A' })
+    expect(asked).toEqual([0])
   })
 
   it('partner stats, whose rows are not stored, keep their state to the run', async () => {
