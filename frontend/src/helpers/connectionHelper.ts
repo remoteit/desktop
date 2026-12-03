@@ -248,11 +248,12 @@ export function connectionGoneAt(state: State, connection: IConnection): number 
   return foundSince(state, connection.id, goneAt) ? undefined : goneAt
 }
 
-// Whether any cache holds this service from a read newer than `at`.
+// Whether any cache holds this service from a read no older than `at` — the very read that left its device out
+// included: a service moved to another device (a jump service made a virtual device) is found under its new one.
 const foundSince = (state: State, serviceId: string, at: number) =>
   Object.values(state.devices || {}).some(model =>
     Object.values(model?.items || {}).some(
-      held => held.item && held.at > at && held.item.services?.some(service => service.id === serviceId)
+      held => held.item && held.at >= at && held.item.services?.some(service => service.id === serviceId)
     )
   )
 

@@ -77,3 +77,5 @@ export const getJobs = createSelector([(state: State) => state.jobs], jobs =>
 )
 /** Each account's cache of runs: a run shown on its own page by its id, listed or not. */
 export const getJobItems = (state: State) => state.jobs.items
+/** Each file's own runs list (models/jobs fileIds). */
+export const getFileJobIds = (state: State) => state.jobs.fileIds

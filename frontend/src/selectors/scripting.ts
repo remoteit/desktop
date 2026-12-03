@@ -1,6 +1,6 @@
 import { VALID_JOB_ID_LENGTH } from '../constants'
-import { getFiles, getJobItems, getJobs, optionalSecondParam, optionalThirdParam } from './state'
-import { cached } from '../models/itemCache'
+import { getFileJobIds, getFiles, getJobItems, getJobs, optionalSecondParam, optionalThirdParam } from './state'
+import { cacheRows, cached } from '../models/itemCache'
 import { createSelector } from 'reselect'
 import { selectActiveAccountId } from './accounts'
 import { byNewest } from '../helpers/utilHelper'
@@ -49,10 +49,14 @@ export const selectJob = createSelector(
 )
 
 export const selectScript = createSelector(
-  [getFiles, getJobs, getJobItems, selectActiveAccountId, optionalSecondParam, optionalThirdParam],
-  (files, allJobs, items, accountId, fileId, jobId) => {
+  [getFiles, getJobs, getJobItems, getFileJobIds, selectActiveAccountId, optionalSecondParam, optionalThirdParam],
+  (files, allJobs, items, fileIds, accountId, fileId, jobId) => {
     const file = files[accountId]?.find(f => f.id === fileId)
-    const jobs = sortJobs(allJobs[accountId]).filter(j => j.file?.id === fileId)
+    // Its runs as its own list read them, where it was read; else those of the account's list.
+    const own = fileIds?.[`${accountId}/${fileId}`]
+    const jobs = own
+      ? sortJobs(cacheRows(items?.[accountId], own))
+      : sortJobs(allJobs[accountId]).filter(j => j.file?.id === fileId)
     // A run named by its id is that run (as the cache holds it, listed or not) or none — never another put in its place
     // (a deleted one's Cancel or Delete would act on it); a script's latest (no id, or a word such as `latest`) is its
     // newest.

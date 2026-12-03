@@ -22,6 +22,8 @@ type ScriptsState = {
   ids: ILookup<string[]>
   /** Each account's runs as read, by id, with the stamp of the read that wrote each (models/itemCache). */
   items: ILookup<Cache<IJob>>
+  /** Each file's runs list, by its key (jobsKey): the runs its own reads listed — its latest among them. */
+  fileIds?: ILookup<string[]>
 }
 
 const defaultState: ScriptsState = {
@@ -29,6 +31,7 @@ const defaultState: ScriptsState = {
   totals: {},
   ids: {},
   items: {},
+  fileIds: {},
 }
 
 const REFRESH_MS = 2000
@@ -70,7 +73,16 @@ export default createModel<RootModel>()({
           console.log('LOADED JOBS', accountId, jobs)
           // A complete first page says which runs are gone (deleted elsewhere): the file's, or the account's.
           const complete = from === 0 && jobs.length >= total ? { file: fileID } : undefined
-          if (from > 0 || fileID) await dispatch.jobs.write({ accountId, jobs, at, list: 'add', complete })
+          if (from > 0 || fileID)
+            await dispatch.jobs.write({
+              accountId,
+              jobs,
+              at,
+              list: 'add',
+              complete,
+              // A file's own list: its first page as read, then each next page after it.
+              ...(fileID ? { fileList: { key, more: from > 0 } } : {}),
+            })
           else {
             await dispatch.jobs.write({ accountId, jobs, at, list: 'replace', complete })
             // The account's rows replaced: each file's list within them (its rows, its offset), as they are now, starts
@@ -323,6 +335,7 @@ export default createModel<RootModel>()({
         drop?: string[]
         complete?: { file?: string }
         listed?: boolean
+        fileList?: { key: string; more: boolean }
       },
       state
     ) {
@@ -363,6 +376,7 @@ export default createModel<RootModel>()({
         drop = [],
         complete,
         listed,
+        fileList,
       }: {
         accountId: string
         jobs: IJob[]
@@ -372,6 +386,8 @@ export default createModel<RootModel>()({
         complete?: { file?: string }
         /** Read on its own (a run started, its page): a member of the list till a list read since leaves it out. */
         listed?: boolean
+        /** A page of a file's own list (jobsKey): its ids replaced by a first page's, or a next page's after them. */
+        fileList?: { key: string; more: boolean }
       }
     ) {
       const read = jobs.map(job => job.id)
@@ -401,6 +417,11 @@ export default createModel<RootModel>()({
       state.items = { ...state.items, [accountId]: items }
       // Shown only while held: one gone (by this read or a newer) is out.
       state.ids = { ...state.ids, [accountId]: ids.filter(id => items[id]?.item) }
+      if (fileList) {
+        const was = state.fileIds?.[fileList.key] || []
+        const own = fileList.more ? [...was, ...read.filter(id => !was.includes(id))] : listAsRead(items, was, read, at)
+        state.fileIds = { ...state.fileIds, [fileList.key]: own.filter(id => items[id]?.item) }
+      }
       return state
     },
   },

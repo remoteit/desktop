@@ -117,6 +117,12 @@ describe('orphaned connections: pruned only where the cache says their target is
     expect(forget.mock.calls).toEqual([['leftOut']])
   })
 
+  it('a service the same read found under another device is kept: it moved (r10)', () => {
+    state.devices.connections.items.dv = { at: 4, item: { id: 'dv', services: [{ id: 'tombstoned' }] } }
+    cleanOrphanConnections(['tombstoned'])
+    expect(forget).not.toHaveBeenCalled()
+  })
+
   it('none is pruned while an account is locked: what only it reaches is left out of every answer', () => {
     state.accounts = { locks: { ORG: { code: 'SSO_REQUIRED', accountId: 'ORG' } } }
     cleanOrphanConnections()

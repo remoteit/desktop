@@ -2128,4 +2128,49 @@ describe('per-item cache: overlapping reads in any order', () => {
     await dispatch.files.fetch('A')
     expect(cached(state().files.items.A, 'F')).toBeDefined()
   })
+
+  it('a script’s latest is its own runs list’s newest: a run a refreshed first page left out is no longer it (r10)', async () => {
+    const { selectScript } = await import('../selectors/scripting')
+    const { dispatch, state } = store()
+    dispatch.files.cache({
+      accountId: 'A',
+      files: [{ id: 'F', executable: true }],
+      at: at(1),
+      list: 'replace',
+      drop: [],
+    })
+    const run = (id: string, created: string) => ({ id, file: { id: 'F' }, created })
+    dispatch.jobs.cache({
+      accountId: 'A',
+      jobs: [run('deleted', '2026-02-01'), run('older', '2026-01-01')],
+      at: at(1),
+      list: 'replace',
+    })
+    // The file's first page, sent after: not every run there is (more than a page), and no longer the deleted one.
+    dispatch.jobs.cache({
+      accountId: 'A',
+      jobs: [run('older', '2026-01-01')],
+      at: at(2),
+      list: 'add',
+      fileList: { key: 'A/F', more: false },
+    })
+    expect(
+      selectScript({ ...state(), accounts: { ...state().accounts, activeId: 'A' } }, undefined, 'F', 'latest')?.job?.id
+    ).toBe('older')
+  })
+
+  it('a whole read’s later pages are as of when each was sent: a read of a device between them is older (r10)', () => {
+    const { dispatch, state } = store()
+    const dev = (name: string) => ({ id: 'D', accountId: 'A', services: [], name })
+    // A detail read sent after the first page, before the second, answering first.
+    dispatch.devices.cache({ accountId: 'A', devices: [dev('detail')], at: at(2) })
+    dispatch.devices.cache({
+      accountId: 'A',
+      devices: [dev('page2')],
+      at: at(1),
+      list: 'replace',
+      stamps: { D: at(3) },
+    })
+    expect(cached<any>(state().devices.A.items, 'D').name).toBe('page2')
+  })
 })

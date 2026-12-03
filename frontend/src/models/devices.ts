@@ -210,6 +210,8 @@ export default createModel<RootModel>()({
           let total = 0
           let since: number | undefined
           const raw: any[] = []
+          // Each device's own page's stamp: a page sent after a read of it is newer than that read.
+          const sentAt = new Map<string, number>()
           for (const [from, rows] of pages) {
             const gqlResponse = await graphQLFetchDeviceList(options(from, rows))
             if (!gqlResponse || gqlResponse === 'ERROR' || !current()) return undefined
@@ -217,6 +219,7 @@ export default createModel<RootModel>()({
             const [gqlDevices, count] = graphQLMetadata(gqlResponse)
             total = count
             raw.push(...(gqlDevices || []))
+            for (const device of gqlDevices || []) if (device?.id) sentAt.set(device.id, startOf(gqlResponse))
             if ((gqlDevices || []).length < rows) break
           }
           // Adapted once every page answered and the read is still current: the adaptor writes saved connections. A
@@ -227,8 +230,10 @@ export default createModel<RootModel>()({
           // Stamped with when its first page was sent: each device as of then, newer reads of one standing.
           const at = since ?? writtenNow()
           readIds = read.devices.map(device => device.id)
+          // Each device as of when its own page was sent (pages beyond the cap are sent after the first answers).
+          const stamps = new Set(sentAt.values()).size > 1 ? Object.fromEntries(sentAt) : undefined
           if (more) await appendUniqueDevices({ devices: read.devices, accountId, at })
-          else await truncateMergeDevices({ devices: read.devices, accountId, at })
+          else await truncateMergeDevices({ devices: read.devices, accountId, at, stamps })
           return current() ? total : undefined
         },
         { more, from: reached, replaces: !more }
@@ -1354,6 +1359,8 @@ export default createModel<RootModel>()({
         merge?: boolean
         /** What a read of the server said (not a change made here): the saved connections follow it. */
         read?: boolean
+        /** Each device's own stamp, where a read's pages were sent apart: `at` otherwise. */
+        stamps?: ILookup<number>
       },
       state
     ) {
@@ -1367,6 +1374,7 @@ export default createModel<RootModel>()({
         accountId: params.accountId,
         devices: params.devices,
         at: params.at,
+        stamps: params.stamps,
       })
       if (taken.length) await dispatch.connections.updateFromServices({ devices: taken, accountId: params.accountId })
     },
@@ -1382,13 +1390,19 @@ export default createModel<RootModel>()({
     /** Those of these devices — as this read returned them, only the services it carried — that the cache took from the
      *  read stamped `at` (models/itemCache): what the saved connections follow. */
     async taken(
-      { accountId, devices, at }: { accountId: string; devices: IDevice[]; at: number },
+      {
+        accountId,
+        devices,
+        at,
+        stamps,
+      }: { accountId: string; devices: IDevice[]; at: number; stamps?: ILookup<number> },
       state
     ): Promise<IDevice[]> {
       const items = state.devices[accountId]?.items || {}
+      const stampOf = (id: string) => stamps?.[id] ?? at
       // As the cache holds each (presence patched since kept), with only the services this read carried.
       return devices
-        .filter(device => items[device.id]?.item && items[device.id].at === at)
+        .filter(device => items[device.id]?.item && items[device.id].at === stampOf(device.id))
         .map(device => {
           const held = items[device.id].item!
           const carried = new Set(device.services.map(service => service.id))
@@ -1453,18 +1467,28 @@ export default createModel<RootModel>()({
         at,
         list,
         merge,
+        stamps,
       }: {
         accountId: string
         devices: IDevice[]
         at: number
         list?: 'replace' | 'append' | 'prepend'
         merge?: boolean
+        stamps?: ILookup<number>
       }
     ) {
       const model = state[accountId] || { ...defaultState, accountId }
-      let items = cacheWrite(model.items, devices, at, merge ? mergeDevice : undefined)
+      let items = cacheWrite(
+        model.items,
+        devices,
+        at,
+        merge ? mergeDevice : undefined,
+        undefined,
+        device => stamps?.[device.id]
+      )
       let ids = model.ids || []
       const read = devices.map(d => d.id)
+      const readSet = new Set(read)
       if (list === 'replace') {
         // The devices of saved connections: their read is every one there is — one it leaves out is gone. An account's
         // list is filtered and paged: one it leaves out is only not shown — kept, read again before shown in detail.
@@ -1474,12 +1498,14 @@ export default createModel<RootModel>()({
           items = { ...items }
           // Only one older than this list: a device read since is as that read found it.
           for (const d of cacheItems(items))
-            if (!read.includes(d.id) && items[d.id].at <= at && (d.loaded !== false || !d.unverified))
+            if (!readSet.has(d.id) && items[d.id].at <= at && (d.loaded !== false || !d.unverified))
               items[d.id] = { ...items[d.id], item: { ...d, loaded: false, unverified: true } }
         }
         ids = listAsRead(items, ids, read, at)
-      } else if (list === 'append') ids = [...ids, ...read.filter(id => !ids.includes(id))]
-      else if (list === 'prepend') {
+      } else if (list === 'append') {
+        const held = new Set(ids)
+        ids = [...ids, ...read.filter(id => !held.has(id))]
+      } else if (list === 'prepend') {
         ids = [...read.filter(id => !ids.includes(id)), ...ids]
         // Registered: a member of the list on its own, till a list read since leaves it out.
         items = cacheListed(items, read, at)

@@ -310,9 +310,19 @@ export default createModel<RootModel>()({
     },
     /** A list read's devices (stamped `at`, when its request was sent): written through the account's cache, and its
      *  list replaced by what the read lists (devices.write). */
-    async truncateMergeDevices({ devices, accountId, at }: { devices?: IDevice[]; accountId: string; at: number }) {
+    async truncateMergeDevices({
+      devices,
+      accountId,
+      at,
+      stamps,
+    }: {
+      devices?: IDevice[]
+      accountId: string
+      at: number
+      stamps?: ILookup<number>
+    }) {
       if (!devices) return
-      await dispatch.devices.write({ accountId, devices, at, list: 'replace', merge: true, read: true })
+      await dispatch.devices.write({ accountId, devices, at, list: 'replace', merge: true, read: true, stamps })
     },
     /** Devices read beside the list (a network's, by id): into the account's cache alone. */
     async mergeDevices({ devices, accountId, at }: { devices?: IDevice[]; accountId: string; at: number }) {
@@ -396,7 +406,8 @@ export default createModel<RootModel>()({
         const model = state.devices[accountId]
         const device = model?.items?.[id]?.item
         if (!accountIds.includes(accountId)) {
-          kept ||= accounts.includes(accountId) && !!device
+          // A copy a list left out since (unverified) vouches for nothing.
+          kept ||= accounts.includes(accountId) && !!device && !device.unverified
           continue
         }
         if (!device) continue

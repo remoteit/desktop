@@ -153,6 +153,9 @@ export const ACCOUNT_STATE: Record<string, AccountKeyed> = {
       totals: Object.fromEntries(
         Object.entries(slice.totals || {}).filter(([key]) => !isForgotten(forgotten, key.split('/')[0]))
       ),
+      fileIds: Object.fromEntries(
+        Object.entries(slice.fileIds || {}).filter(([key]) => !isForgotten(forgotten, key.split('/')[0]))
+      ),
     }),
   },
   // Every list's state (models/lists): it forgets by its own reducer; its reads, and the state of lists whose rows are

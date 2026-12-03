@@ -17,6 +17,15 @@ import { requestStarted } from './accountScope'
 /** `patched`: fields changed on their own since the item was read (a device's presence), each with its value and stamp —
  *  kept over an older read of the whole item answering after. Paths are `field`, or `field.<id>.field` within an array
  *  of items by id. */
+// Each mark's ids as a set, made once per mark: lists run to tens of thousands of items.
+const markSets = new WeakMap<string[], Set<string>>()
+const listedBy = (ids: string[] | undefined, id: string) => {
+  if (!ids) return false
+  let set = markSets.get(ids)
+  if (!set) markSets.set(ids, (set = new Set(ids)))
+  return set.has(id)
+}
+
 export type Entry<T> = {
   item?: T
   at: number
@@ -61,16 +70,20 @@ export function cacheWrite<T extends { id: string }>(
   items: T[],
   at: number,
   merge?: (held: T, item: T) => T,
-  scopeOf?: (item: T) => string | undefined
+  scopeOf?: (item: T) => string | undefined,
+  /** Each item's own stamp, where a read's items were sent apart (its pages): `at` otherwise. */
+  atOf?: (item: T) => number | undefined
 ): Cache<T> {
   const next = { ...cache }
+  const readAt = at
   for (const item of items) {
+    const at = atOf?.(item) ?? readAt
     const held = next[item.id]
     if (held && at < held.at) continue
     // Left out by a complete list sent after this read — the whole list, or its scope's — it was gone by then.
     const scope = scopeOf?.(item)
     const marks = [next[COMPLETE], scope !== undefined ? next[scopeKey(scope)] : undefined]
-    if (marks.some(mark => mark && at < mark.at && !mark.ids?.includes(item.id))) continue
+    if (marks.some(mark => mark && at < mark.at && !listedBy(mark.ids, item.id))) continue
     const written = withPatches(merge && held?.item ? merge(held.item, item) : item, held?.patched, at)
     // Its list membership is its own (cacheListed): a write of its fields leaves it as it was.
     next[item.id] = { ...written, at, ...(held?.listedAt !== undefined ? { listedAt: held.listedAt } : {}) }
@@ -91,7 +104,7 @@ export function cacheWriteFields<T extends { id: string }>(
     const held = next[item.id]
     const mark = next[COMPLETE]
     if (!held?.item) {
-      if ((held && at < held.at) || (mark && at < mark.at && !mark.ids?.includes(item.id))) continue
+      if ((held && at < held.at) || (mark && at < mark.at && !listedBy(mark.ids, item.id))) continue
       next[item.id] = {
         item: item as T,
         at,
@@ -149,8 +162,9 @@ export function cacheComplete<T extends { id: string }>(
   within?: (item: T) => boolean,
   scope?: string
 ): Cache<T> {
+  const read = new Set(ids)
   const omitted = Object.entries(cache || {})
-    .filter(([id, entry]) => entry.item && !ids.includes(id) && (!within || within(entry.item)))
+    .filter(([id, entry]) => entry.item && !read.has(id) && (!within || within(entry.item)))
     .map(([id]) => id)
   const next = cacheDrop(cache, omitted, at)
   // Its mark: the whole list's, or its scope's (a file's runs, by its id).
@@ -165,7 +179,7 @@ export function cacheGoneAt<T>(cache: Cache<T> | undefined, id: string): number 
   const entry = cache?.[id]
   if (entry) return entry.item ? undefined : entry.at
   const mark = cache?.[COMPLETE]
-  return mark && !mark.ids?.includes(id) ? mark.at : undefined
+  return mark && !listedBy(mark.ids, id) ? mark.at : undefined
 }
 
 /** Whether a read stamped `at` is no older than what is held of this item (so may write or remove it). */
@@ -184,7 +198,8 @@ export function cacheListed<T>(cache: Cache<T>, ids: string[], at: number): Cach
  *  (cacheListed) — they stay listed until a read newer than them leaves them out. An item merely written since (a
  *  change, an event) is no member of a list that does not list it. */
 export function listAsRead<T>(cache: Cache<T> | undefined, held: string[] = [], read: string[], at: number): string[] {
-  const since = held.filter(id => !read.includes(id) && cache?.[id]?.item && (cache[id].listedAt ?? -Infinity) > at)
+  const listed = new Set(read)
+  const since = held.filter(id => !listed.has(id) && cache?.[id]?.item && (cache[id].listedAt ?? -Infinity) > at)
   return [...since, ...read]
 }
 
