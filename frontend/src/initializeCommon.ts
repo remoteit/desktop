@@ -1,7 +1,7 @@
 import escapeRegex from 'escape-string-regexp'
 import i18n from './i18n'
 import { initialize } from '@common/adaptor'
-import { findType } from './models/applicationTypes'
+import { findExactType } from './models/applicationTypes'
 import { store } from './store'
 
 function getState() {
@@ -9,7 +9,7 @@ function getState() {
 }
 
 function getCloudData(typeId?: number) {
-  return findType(store.getState().applicationTypes.all, typeId)
+  return findExactType(store.getState().applicationTypes.all, typeId)
 }
 
 initialize({
