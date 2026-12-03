@@ -515,7 +515,7 @@ describe('an account let in', () => {
     expect(state.accounts.letIn).toBe(1)
   })
 
-  it('a device list read out as it is let in is read again from its first page when next looked at, not left loading', async () => {
+  it('a device list read out as it is let in is read again, every page it had, when next looked at, not left loading', async () => {
     const store = makeStore()
     const dispatch = store.dispatch as any
     dispatch.accounts.set({ locks: { B: { ...NEED, accountId: 'B' } } })
@@ -532,9 +532,13 @@ describe('an account let in', () => {
     expect({ fetching: b.fetching, initialized: b.initialized, from: b.from }).toEqual({
       fetching: false,
       initialized: false,
-      from: 0,
+      from: 100,
     })
     expect(b.all.map((d: any) => d.id)).toEqual(['B-held'])
+    // Looked at again: every page it had, at once.
+    api.list = vi.fn(async () => login({ devices: { items: [{ id: 'again' }], total: 1 } }))
+    await dispatch.devices.fetchIfEmpty('B')
+    expect(api.list.mock.calls[0][0]).toMatchObject({ from: 0, size: 100 + b.size })
   })
 
   it('no list of it is left loading by a read voided — devices, products, partner stats — and each is read again', async () => {
@@ -555,7 +559,7 @@ describe('an account let in', () => {
       fetching: false,
       initialized: false,
       more: false,
-      from: 0,
+      from: 100,
     })
     // Kept as they were: what they hold, and the other account's.
     expect(state.devices.B.all.map((d: any) => d.id)).toEqual(['B-held'])

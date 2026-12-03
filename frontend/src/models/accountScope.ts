@@ -133,8 +133,8 @@ type AccountKeyed = {
   unread?: (entry: any) => any
 }
 
-// What a read voided left of an account's list: not loading, and not read — so it is read again (fetchIfEmpty), from its
-// first page.
+// What a read voided left of an account's list: not loading, and not read — so it is read again (fetchIfEmpty), every
+// page it had loaded.
 const unreadList = (entry: any) => ({ ...entry, fetching: false, initialized: false })
 
 export const ACCOUNT_STATE: Record<string, AccountKeyed> = {
@@ -145,7 +145,7 @@ export const ACCOUNT_STATE: Record<string, AccountKeyed> = {
   devices: {
     lookups: [''],
     forget: slice => Object.fromEntries(Object.entries(slice).filter(([id]) => id !== CONNECTIONS_ACCOUNT)),
-    unread: entry => ({ ...unreadList(entry), fetchingMore: false, append: false, from: 0 }),
+    unread: entry => ({ ...unreadList(entry), fetchingMore: false, append: false }),
   },
   files: { lookups: ['all'], perRun: ['reading'] },
   jobs: { lookups: ['all'], perRun: ['reading'] },

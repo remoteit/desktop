@@ -199,7 +199,8 @@ export default createModel<RootModel>()({
     async fetchIfEmpty(accountId: string, state) {
       const deviceModel = selectDeviceModelAttributes(state, accountId)
       if (!deviceModel.initialized) {
-        await dispatch.devices.fetchList({ accountId })
+        // Every page it has loaded (none, the first): one let go of keeps its paging (accountScope unread).
+        await dispatch.devices.fetchList({ accountId, page: { from: 0, size: deviceModel.from + deviceModel.size } })
         await dispatch.applicationTypes.fetch(accountId)
       }
     },
