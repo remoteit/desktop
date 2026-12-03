@@ -18,7 +18,7 @@ import { DEFAULT_CONNECTION, IP_PRIVATE } from '@common/constants'
 import { REGEX_HIDDEN_PASSWORD, CERTIFICATE_DOMAIN } from '../constants'
 import {
   cleanOrphanConnections,
-  orphanConnections,
+  goneConnections,
   getFetchConnectionIds,
   newConnection,
   setConnection,
@@ -103,54 +103,38 @@ export default createModel<RootModel>()({
         return
       }
 
-      // Through the cache of saved connections' devices (models/itemCache): each as of when this read was sent — one it
-      // leaves out gone where this read is newer than what is held of it; an older read answering after changes
-      // nothing a newer one wrote.
-      // A device a newer read holds (in any cache) is not adapted — adapting updates connections' state: it stays as that
-      // read found it, still counted as listed by this read.
-      const write = async (answer: any) => {
-        const at = startOf(answer)
-        const gqlDevices: any[] = answer?.data?.data?.login?.device || []
-        const newer: ILookup<IDevice> = await dispatch.connections.newerCopies({ ids: gqlDevices.map(d => d.id), at })
-        await dispatch.accounts.truncateMergeDevices({
-          devices: [
-            ...graphQLDeviceAdaptor({ gqlDevices: gqlDevices.filter(d => !newer[d.id]), accountId, hidden: true }),
-            ...Object.values(newer),
-          ],
+      // Through the cache of saved connections' devices (models/itemCache), stamped as sent: an older answer is refused
+      // there before anything adapts it — the connections follow only what the cache took (devices.write). One it leaves
+      // out is gone where this read is newer than what is held of it.
+      const write = async (answer: any) =>
+        dispatch.accounts.truncateMergeDevices({
+          devices: graphQLDeviceAdaptor({
+            gqlDevices: answer?.data?.data?.login?.device || [],
+            accountId,
+            hidden: true,
+          }),
           accountId: CONNECTIONS_ACCOUNT,
-          at,
+          at: startOf(answer),
         })
-      }
       await write(gqlResponse)
       // Shown as read: what pruning confirms below comes after.
       if (current()) await dispatch.connections.set({ initialized: true })
 
-      // Saved connections no device now held answers for: pruned only on access read since (no account locked) — an
-      // organization newly requiring more of this sign-in leaves its devices out before any lock says so — and on an
-      // answer given after that, written through the cache: what a newer read found stays.
-      const candidates = await dispatch.connections.orphans(serviceIds)
-      const confirmed = prune && candidates.length > 0 && current() && (await dispatch.accounts.fetchAccess())
+      // Pruned only where the cache says a connection's target is gone (helpers/connectionHelper connectionGoneAt), and
+      // that on access read since (no account locked) — an organization newly requiring more of this sign-in leaves its
+      // devices out before any lock says so — and on an answer given after that.
+      const gone = await dispatch.connections.gone(serviceIds)
+      const confirmed = prune && gone.length > 0 && current() && (await dispatch.accounts.fetchAccess())
       const again = confirmed && current() ? await graphQLFetchConnections({ ids: serviceIds }) : 'ERROR'
       if (again !== 'ERROR' && current()) {
         await write(again)
-        if (current()) cleanOrphanConnections(candidates, startOf(again))
+        if (current()) cleanOrphanConnections(serviceIds)
       }
     },
 
-    /** The devices among these that a read newer than `at` holds, in any cache, as held. */
-    async newerCopies({ ids, at }: { ids: string[]; at: number }, state): Promise<ILookup<IDevice>> {
-      const newer: ILookup<IDevice> = {}
-      for (const model of Object.values(state.devices || {}))
-        for (const id of ids) {
-          const entry = model?.items?.[id]
-          if (entry?.item && entry.at > at) newer[id] = entry.item
-        }
-      return newer
-    },
-
-    // The saved connections no device held now answers for (helpers/connectionHelper), as the store is now.
-    async orphans(serviceIds: string[], state): Promise<string[]> {
-      return orphanConnections(state, serviceIds)
+    // The saved connections among these whose target the cache says is gone, as the store is now.
+    async gone(serviceIds: string[], state): Promise<string[]> {
+      return goneConnections(state, serviceIds)
     },
 
     /** A service read by its id and found gone (a read stamped `at`): its saved connection forgotten — unless a read of

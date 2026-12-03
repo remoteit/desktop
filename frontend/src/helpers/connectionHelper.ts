@@ -5,8 +5,7 @@ import { Application, getApplicationType } from '@common/applications'
 import { State, store } from '../store'
 import { selectEnabledConnections } from '../selectors/connections'
 import { selectActiveUser } from '../selectors/accounts'
-import { getAllDevices } from '../selectors/devices'
-import { cacheItems } from '../models/itemCache'
+import { cacheGoneAt } from '../models/itemCache'
 import { CONNECTIONS_ACCOUNT } from '../models/accountScope'
 import { selectById } from '../selectors/devices'
 import browser from '../services/browser'
@@ -227,37 +226,42 @@ export function sanitizeUrl(name: string) {
   return name?.toLowerCase().replace(REGEX_CONNECTION_NAME, '-').replace(REGEX_CONNECTION_TRIM, '')
 }
 
-/** The saved connections among these ids no device held answers for: none the account lists show, nor the devices of
- *  saved connections (each as the newest read of it said: models/itemCache). Devices held hidden — read on their own —
- *  vouch for nothing now. */
-export function orphanConnections(state: State, expectedIds: IService['id'][] = []): IService['id'][] {
-  const saved = new Set(state.connections.all.map(connection => connection.id))
-  const held = new Set(
-    [
-      ...getAllDevices(state).filter(d => !d.hidden),
-      ...cacheItems(state.devices?.[CONNECTIONS_ACCOUNT]?.items),
-    ].flatMap(d => d.services.map(s => s.id))
-  )
-  return expectedIds.filter(id => saved.has(id) && !held.has(id))
-}
-
-/** Saved connections no device answers for, dropped. Never while an account is locked: what only it reaches is left out
- *  of every answer (services/accessNeeds), so not knowing a connection's device is not that it is gone. Nor one a read
- *  newer than the one confirming it (`at`) found, in any cache, hidden or not (models/itemCache). */
-export function cleanOrphanConnections(expectedIds?: IService['id'][], at = -Infinity) {
-  const state = store.getState()
-  if (!expectedIds?.length || state.ui.offline || Object.keys(state.accounts?.locks || {}).length) return
-  const foundSince = new Set(
-    Object.values(state.devices || {}).flatMap((model: any) =>
-      Object.values(model?.items || {})
-        .filter((entry: any) => entry.item && entry.at > at)
-        .flatMap((entry: any) => entry.item.services?.map((s: IService) => s.id) || [])
+/** When the server said a saved connection's target is gone, as the cache holds it (models/itemCache): its device found
+ *  gone, or left out of a complete read of the saved connections' devices, or read without its service. None while that
+ *  is not known — the connection is shown — nor where any cache holds the service from a read newer than that. */
+export function connectionGoneAt(state: State, connection: IConnection): number | undefined {
+  const cache = state.devices?.[CONNECTIONS_ACCOUNT]?.items
+  const deviceId = connection.deviceID
+  if (!deviceId) return
+  const entry = cache?.[deviceId]
+  const goneAt = entry?.item
+    ? entry.item.services?.some(service => service.id === connection.id)
+      ? undefined
+      : entry.at
+    : cacheGoneAt(cache, deviceId)
+  if (goneAt === undefined) return
+  const foundSince = Object.values(state.devices || {}).some(model =>
+    Object.values(model?.items || {}).some(
+      held => held.item && held.at > goneAt && held.item.services?.some(service => service.id === connection.id)
     )
   )
-  orphanConnections(state, expectedIds)
-    .filter(id => !foundSince.has(id))
-    .forEach(id => {
-      store.dispatch.connections.forget(id)
-      console.log('FORGET ORPHANED CONNECTION', id)
-    })
+  return foundSince ? undefined : goneAt
+}
+
+/** The saved connections (of these ids, or all) whose target the cache says is gone (connectionGoneAt). */
+export function goneConnections(state: State, ids?: IService['id'][]): IService['id'][] {
+  return state.connections.all
+    .filter(connection => (!ids || ids.includes(connection.id)) && connectionGoneAt(state, connection) !== undefined)
+    .map(connection => connection.id)
+}
+
+/** Saved connections whose target the cache says is gone, dropped. Never while an account is locked: what only it reaches
+ *  is left out of every answer (services/accessNeeds), so not finding a connection's device is not that it is gone. */
+export function cleanOrphanConnections(ids?: IService['id'][]) {
+  const state = store.getState()
+  if (state.ui.offline || Object.keys(state.accounts?.locks || {}).length) return
+  goneConnections(state, ids).forEach(id => {
+    store.dispatch.connections.forget(id)
+    console.log('FORGET ORPHANED CONNECTION', id)
+  })
 }

@@ -57,7 +57,7 @@ function makeStore() {
       auth: stub({ user: { id: 'ME', email: 'me@x' } }),
       user: stub({ id: 'ME' }),
       ui: stub({ columns: [], deviceTimeSeries: undefined, serviceTimeSeries: undefined, silent: undefined }),
-      connections: stub({ all: [] }, ['updateConnectionState']),
+      connections: stub({ all: [] }, ['updateConnectionState', 'updateFromServices']),
       organization: stub({ accounts: {} }),
       plans: stub({ tests: {}, plans: [] }),
     } as any,

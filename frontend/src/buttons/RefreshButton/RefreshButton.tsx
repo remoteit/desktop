@@ -90,6 +90,9 @@ export const RefreshButton: React.FC<ButtonProps> = props => {
           fresh: true,
         })
       : undefined
+  // A service route's cloud network, read afresh: the page waits on that read (DeviceContextWrapper).
+  const networkRead = () =>
+    serviceID && routeNetwork?.cloud ? dispatch.networks.fetchSingle({ network: routeNetwork, fresh: true }) : undefined
   // The route's own read, as its page makes it (DeviceContextWrapper): the device's — not in Remote UI on this device —
   // else the service's; read afresh, the one out let go of.
   const readsDevice = !!deviceID && !(remoteUI && thisId)
@@ -111,21 +114,14 @@ export const RefreshButton: React.FC<ButtonProps> = props => {
   // connection pages
   if (connectionPage) {
     title = t('refreshButton.connections', 'Refresh connections')
-    methods.push(() => Promise.all([dispatch.connections.fetch(), serviceRead()]))
+    // The route's shared cloud network too, read afresh — a service's page under it waits on that read — and the service.
+    methods.push(() => Promise.all([dispatch.connections.fetch(), networkRead(), serviceRead()]))
 
     // network pages
   } else if (networkPage) {
     title = t('refreshButton.networks', 'Refresh networks')
     // The route's cloud network too, read afresh — a service's page under it waits on that read — and the service.
-    methods.push(() =>
-      Promise.all([
-        dispatch.networks.fetchAll(accountId),
-        serviceID && routeNetwork?.cloud
-          ? dispatch.networks.fetchSingle({ network: routeNetwork, fresh: true })
-          : undefined,
-        serviceRead(),
-      ])
-    )
+    methods.push(() => Promise.all([dispatch.networks.fetchAll(accountId), networkRead(), serviceRead()]))
 
     // a job's page
   } else if (pageJobID && pageJobID.length >= VALID_JOB_ID_LENGTH) {

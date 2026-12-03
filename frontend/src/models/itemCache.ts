@@ -23,6 +23,8 @@ export type Entry<T> = {
   ids?: string[]
   listedAt?: number
   patched?: ILookup<{ value: unknown; at: number }>
+  /** Each field's own stamp, where the item is written field by field (cacheWriteFields). */
+  fieldsAt?: ILookup<number>
 }
 export type Cache<T> = ILookup<Entry<T>>
 
@@ -76,6 +78,40 @@ export function cacheWrite<T extends { id: string }>(
   return next
 }
 
+/** These items, field by field: each field as the newest read carrying it said, a read that carries none of a field
+ *  (a summary, a change) never making it older. Where reads of one item carry different fields (a product's summary
+ *  and its whole read): a read answering late still lands the fields no newer read carried. */
+export function cacheWriteFields<T extends { id: string }>(
+  cache: Cache<T> | undefined,
+  items: Partial<T>[],
+  at: number
+): Cache<T> {
+  const next: Cache<T> = { ...cache }
+  for (const item of items as (Partial<T> & { id: string })[]) {
+    const held = next[item.id]
+    const mark = next[COMPLETE]
+    if (!held?.item) {
+      if ((held && at < held.at) || (mark && at < mark.at && !mark.ids?.includes(item.id))) continue
+      next[item.id] = {
+        item: item as T,
+        at,
+        fieldsAt: Object.fromEntries(Object.keys(item).map(key => [key, at])),
+        ...(held?.listedAt !== undefined ? { listedAt: held.listedAt } : {}),
+      }
+      continue
+    }
+    const fieldsAt = { ...held.fieldsAt }
+    let written: any = held.item
+    for (const [key, value] of Object.entries(item)) {
+      if (at < (fieldsAt[key] ?? (held.fieldsAt ? -Infinity : held.at))) continue
+      if (written[key] !== value) written = { ...written, [key]: value }
+      fieldsAt[key] = at
+    }
+    next[item.id] = { ...held, item: written, at: Math.max(held.at, at), fieldsAt }
+  }
+  return next
+}
+
 /** Fields of an item changed on their own (an event), stamped `at`: set where no older than the read of the item, or a
  *  patch of the same field, held — the item keeping its stamp, so a read of the whole of it sent before still lands,
  *  these fields kept over it. `paths`: `field`, or `field.<id>.field` within an array of items by id. */
@@ -121,6 +157,15 @@ export function cacheComplete<T extends { id: string }>(
   const key = within ? (scope !== undefined ? scopeKey(scope) : undefined) : COMPLETE
   if (key === undefined || at < (next[key]?.at ?? -Infinity)) return next
   return { ...next, [key]: { at, ids } }
+}
+
+/** When the cache learned an item is gone: a read found it gone (its tombstone), or a complete list left it out (its
+ *  mark) — none while it is held, or nothing is known of it. */
+export function cacheGoneAt<T>(cache: Cache<T> | undefined, id: string): number | undefined {
+  const entry = cache?.[id]
+  if (entry) return entry.item ? undefined : entry.at
+  const mark = cache?.[COMPLETE]
+  return mark && !mark.ids?.includes(id) ? mark.at : undefined
 }
 
 /** Whether a read stamped `at` is no older than what is held of this item (so may write or remove it). */

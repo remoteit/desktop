@@ -445,7 +445,7 @@ export function graphQLDeviceAdaptor({
     }
   })
   store.dispatch.devices.customAttributes({ attributes: customAttributes, accountId })
-  store.dispatch.connections.updateFromServices({ devices: data, accountId })
+  // Saved connections follow a device only once the cache took it (devices.write): an older answer never reaches them.
   return data
 }
 

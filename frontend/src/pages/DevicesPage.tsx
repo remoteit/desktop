@@ -64,7 +64,7 @@ export const DevicesPage: React.FC<Props> = ({ restore, select }) => {
       if (defaultAccountId) accounts.select(defaultAccountId)
       else history.push('/add')
     }
-  }, [initialized, shouldRedirect, standalone, devices.length, defaultAccountId, activeAccountId, history, accounts])
+  }, [initialized, stale, shouldRedirect, standalone, devices.length, defaultAccountId, activeAccountId, history, accounts])
 
   return (
     <DevicesDrawers>

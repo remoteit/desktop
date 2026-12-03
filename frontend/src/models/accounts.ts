@@ -312,17 +312,17 @@ export default createModel<RootModel>()({
      *  list replaced by what the read lists (devices.write). */
     async truncateMergeDevices({ devices, accountId, at }: { devices?: IDevice[]; accountId: string; at: number }) {
       if (!devices) return
-      await dispatch.devices.write({ accountId, devices, at, list: 'replace', merge: true })
+      await dispatch.devices.write({ accountId, devices, at, list: 'replace', merge: true, read: true })
     },
     /** Devices read beside the list (a network's, by id): into the account's cache alone. */
     async mergeDevices({ devices, accountId, at }: { devices?: IDevice[]; accountId: string; at: number }) {
       if (!devices?.length) return
-      await dispatch.devices.write({ accountId, devices, at, merge: true })
+      await dispatch.devices.write({ accountId, devices, at, merge: true, read: true })
     },
     /** A next page's devices: into the cache, and the list after what it holds. */
     async appendUniqueDevices({ devices, accountId, at }: { devices?: IDevice[]; accountId: string; at: number }) {
       if (!devices?.length) return
-      await dispatch.devices.write({ accountId, devices, at, list: 'append' })
+      await dispatch.devices.write({ accountId, devices, at, list: 'append', read: true })
     },
     /** One device, as a read or a change says (`at`: when its request was sent; now by default) — or gone (no
      *  `device`). One put at the top as new (`prepend`) joins the list and is counted, once: a second read of it finds it
@@ -336,7 +336,17 @@ export default createModel<RootModel>()({
         prepend,
         suppressAdd,
         at = writtenNow(),
-      }: { id: string; accountId: string; device?: IDevice; prepend?: boolean; suppressAdd?: boolean; at?: number },
+        read,
+      }: {
+        id: string
+        accountId: string
+        device?: IDevice
+        prepend?: boolean
+        suppressAdd?: boolean
+        at?: number
+        /** What a read of the server said: the saved connections follow it (devices.write). */
+        read?: boolean
+      },
       state
     ) {
       if (!device) return void (await dispatch.devices.remove({ accountId, ids: [id], at }))
@@ -349,7 +359,7 @@ export default createModel<RootModel>()({
       // What it says of the device is written only where newer than what is held (models/itemCache).
       const gone = model?.items?.[id] && !model.items[id].item && model.items[id].at > at
       if (list === 'prepend' && gone) return
-      await dispatch.devices.write({ accountId, devices: [device], at, list })
+      await dispatch.devices.write({ accountId, devices: [device], at, list, read })
       if (list === 'prepend') dispatch.devices.incrementTotal(accountId)
     },
     /* 

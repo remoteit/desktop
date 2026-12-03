@@ -1,5 +1,4 @@
 // import sleep from '../helpers/sleep'
-import { selectJobs } from '../selectors/scripting'
 import { getDevices } from '../selectors/devices'
 import { graphQLSetJob, graphQLStartJob, graphQLCancelJob, graphQLDeleteJob } from '../services/graphQLMutation'
 import { jobRunOptionFields, JobRunOptions, parseJobRunOptions } from '../services/jobRunOptions'
@@ -12,7 +11,7 @@ import { jobRunsComplete } from '../helpers/jobHelper'
 import { RootModel } from '.'
 import { accountReached, forgetsAccounts, startOf } from './accountScope'
 import { detailKey, listGeneration, listState, needsRead, readList } from './lists'
-import { Cache, cacheComplete, cacheDrop, cacheListed, cacheWrite, listAsRead, writtenNow } from './itemCache'
+import { Cache, cacheComplete, cacheDrop, cacheListed, cacheWrite, cached, listAsRead, writtenNow } from './itemCache'
 import i18n from '../i18n'
 
 type ScriptsState = {
@@ -211,7 +210,8 @@ export default createModel<RootModel>()({
       return jobId
     },
     async save({ form, accountId }: { form: IFileForm; accountId: string }, state): Promise<string> {
-      const job = selectJobs(state, accountId).find(j => j.id === form.jobId)
+      // By its id, as the page that opened it found it: listed or not (models/itemCache).
+      const job = form.jobId ? cached(state.jobs.items?.[accountId], form.jobId) : undefined
       if (job?.status !== 'READY') delete form.jobId
       const data = formAdaptor(form)
       const result = await graphQLSetJob(data)

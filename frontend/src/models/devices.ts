@@ -278,7 +278,6 @@ export default createModel<RootModel>()({
       const devices = graphQLDeviceAdaptor({ gqlDevices: result, accountId, hidden, ...timeSeries })
       if (devices.length && current()) {
         await dispatch.accounts.mergeDevices({ devices, accountId, at: startOf(gqlResponse) })
-        await dispatch.connections.updateConnectionState({ devices, accountId })
       }
     },
 
@@ -398,9 +397,6 @@ export default createModel<RootModel>()({
         }
 
         console.log('FETCHED FULL DEVICE', { id, device: result, accountId, matchesFilter })
-        await dispatch.connections.updateConnectionState({ devices: [result], accountId })
-        // Asked again where it is written: an account may have been forgotten while connections were updated.
-        if (!current()) return undefined
         await dispatch.accounts.setDevice({
           id: result.id,
           device: result,
@@ -408,6 +404,7 @@ export default createModel<RootModel>()({
           prepend: newDevice && matchesFilter,
           suppressAdd: newDevice && !matchesFilter,
           at: startOf(gqlResponse),
+          read: true,
         })
       } else {
         if (gqlResponse !== 'ERROR' && !isService && state.ui.silent !== id)
@@ -1351,11 +1348,34 @@ export default createModel<RootModel>()({
         /** A partial read (a list's page, a network's devices): the services it carries merged into those held. A
          *  device read whole, or changed here, is as it says. */
         merge?: boolean
+        /** What a read of the server said (not a change made here): the saved connections follow it. */
+        read?: boolean
       },
       state
     ) {
       if (!accountReached(state, params.accountId)) return
-      dispatch.devices.cache(params)
+      const { read, ...write } = params
+      dispatch.devices.cache(write)
+      // The saved connections follow what the cache took of this read — never an older answer it refused: the stamp is
+      // checked first (the cache), what it says adapted second.
+      if (!read) return
+      const taken: IDevice[] = await dispatch.devices.taken({
+        accountId: params.accountId,
+        devices: params.devices,
+        at: params.at,
+      })
+      if (taken.length) await dispatch.connections.updateFromServices({ devices: taken, accountId: params.accountId })
+    },
+
+    /** Those of these devices the cache holds as written by the read stamped `at`. */
+    /** Those of these devices — as this read returned them, only the services it carried — that the cache took from the
+     *  read stamped `at` (models/itemCache): what the saved connections follow. */
+    async taken(
+      { accountId, devices, at }: { accountId: string; devices: IDevice[]; at: number },
+      state
+    ): Promise<IDevice[]> {
+      const items = state.devices[accountId]?.items || {}
+      return devices.filter(device => items[device.id]?.item && items[device.id].at === at)
     },
 
     /** Fields of a device changed on their own (its presence, an event), stamped `at`: kept over a read of the whole
@@ -1435,7 +1455,8 @@ export default createModel<RootModel>()({
           // Unloaded without a newer stamp: the list says nothing of its details, so a read of it whole still lands.
           items = { ...items }
           for (const d of cacheItems(items))
-            if (!read.includes(d.id) && d.loaded !== false) items[d.id] = { ...items[d.id], item: { ...d, loaded: false } }
+            if (!read.includes(d.id) && d.loaded !== false)
+              items[d.id] = { ...items[d.id], item: { ...d, loaded: false } }
         }
         ids = listAsRead(items, ids, read, at)
       } else if (list === 'append') ids = [...ids, ...read.filter(id => !ids.includes(id))]

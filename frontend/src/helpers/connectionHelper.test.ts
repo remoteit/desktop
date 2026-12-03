@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { DEFAULT_SERVICE } from '@common/constants'
 
 const { browser, state, forget } = vi.hoisted(() => ({
@@ -21,7 +21,6 @@ vi.mock('../selectors/accounts', () => ({ selectActiveUser: () => ({ id: 'user-1
 vi.mock('../selectors/devices', () => ({ getAllDevices: vi.fn(), selectById: () => [] }))
 
 import { newConnection, getRoute, findLocalConnection, cleanOrphanConnections } from './connectionHelper'
-import { getAllDevices } from '../selectors/devices'
 
 const service = (route?: IRouteType): IService => ({
   ...DEFAULT_SERVICE,
@@ -79,32 +78,47 @@ describe('findLocalConnection', () => {
   })
 })
 
-describe('orphaned connections', () => {
+describe('orphaned connections: pruned only where the cache says their target is gone', () => {
+  const entry = (at: number, services?: string[]) =>
+    services ? { at, item: { id: 'x', services: services.map(id => ({ id })) } } : { at }
+  const saved = (id: string, deviceID?: string) => ({ id, deviceID } as IConnection)
   beforeEach(() => {
     forget.mockReset()
-    vi.mocked(getAllDevices).mockReturnValue([{ id: 'd', services: [{ id: 'kept' }] }] as any)
+    state.accounts = { locks: {} }
+    state.connections.all = [
+      saved('kept', 'dk'),
+      saved('tombstoned', 'dt'),
+      saved('serviceGone', 'ds'),
+      saved('leftOut', 'dl'),
+      saved('unknown'),
+    ]
+    state.devices = {
+      connections: {
+        items: {
+          '': { at: 3, ids: ['dk', 'ds'] },
+          dk: entry(3, ['kept']),
+          dt: entry(4),
+          ds: entry(3, ['other']),
+        },
+      },
+    }
+  })
+  afterEach(() => (state.devices = undefined))
+
+  it('a target found gone, left out of a complete read, or read without the service goes; one not known stays', () => {
+    cleanOrphanConnections()
+    expect(forget.mock.calls.map(([id]) => id).sort()).toEqual(['leftOut', 'serviceGone', 'tombstoned'])
   })
 
-  it('a connection whose device no account lists is forgotten', () => {
-    state.accounts = { locks: {} }
-    state.connections.all = [{ id: 'kept' }, { id: 'gone' }] as IConnection[]
-    cleanOrphanConnections(['kept', 'gone'])
-    expect(forget).toHaveBeenCalledTimes(1)
-    expect(forget).toHaveBeenCalledWith('gone')
-  })
-
-  it('none a read newer than the confirming one found, hidden or not, is pruned (r3)', () => {
-    state.accounts = { locks: {} }
-    state.connections.all = [{ id: 'kept' }, { id: 'gone' }, { id: 'found' }] as IConnection[]
-    state.devices = { A: { items: { D: { at: 5, item: { id: 'D', hidden: true, services: [{ id: 'found' }] } } } } }
-    cleanOrphanConnections(['kept', 'gone', 'found'], 4)
-    expect(forget.mock.calls).toEqual([['gone']])
-    state.devices = undefined
+  it('none a read newer than that found, in any cache, hidden or not, is pruned', () => {
+    state.devices.A = { items: { d: { at: 5, item: { id: 'd', hidden: true, services: [{ id: 'tombstoned' }] } } } }
+    cleanOrphanConnections(['tombstoned', 'leftOut'])
+    expect(forget.mock.calls).toEqual([['leftOut']])
   })
 
   it('none is pruned while an account is locked: what only it reaches is left out of every answer', () => {
     state.accounts = { locks: { ORG: { code: 'SSO_REQUIRED', accountId: 'ORG' } } }
-    cleanOrphanConnections(['kept', 'gone'])
+    cleanOrphanConnections()
     expect(forget).not.toHaveBeenCalled()
   })
 })

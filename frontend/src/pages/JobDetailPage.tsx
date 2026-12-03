@@ -47,7 +47,9 @@ export const JobDetailPage: React.FC<Props> = () => {
   const fallbackJob = useSelector((state: State) => selectJob(state, undefined, jobID))
   const accountId = useSelector(selectActiveAccountId)
   const scriptFileId = fileID || (fallbackJob?.file?.owner?.id === accountId ? fallbackJob.file.id : undefined)
-  const script = useSelector((state: State) => scriptFileId ? selectScript(state, undefined, scriptFileId, jobID) : undefined)
+  const script = useSelector((state: State) =>
+    scriptFileId ? selectScript(state, undefined, scriptFileId, jobID) : undefined
+  )
   const job = script?.job || fallbackJob
   const isPrivateScript = !!job?.file?.owner?.id && job.file.owner.id !== accountId
   const isFileMissing = !jobName(job)
@@ -81,9 +83,16 @@ export const JobDetailPage: React.FC<Props> = () => {
     attempted.current = new Set()
   }, [accountId, voids])
 
-  // Load jobs if not already loaded
+  // Load jobs if not already loaded — and the run shown read again by its id once let go of (its account let in, or
+  // forgotten): the copy held is shown meanwhile.
+  const seenVoids = useRef(voids)
   useEffect(() => {
-    if (job) return
+    if (job) {
+      if (voids === seenVoids.current || !jobID || jobsFetching) return
+      seenVoids.current = voids
+      dispatch.jobs.fetchSingle({ jobId: jobID, accountId })
+      return
+    }
 
     // Prefer file-scoped fetch when the script is in our local cache.
     if (fileID && file && !attempted.current.has(`file:${file.id}`)) {
@@ -155,7 +164,8 @@ export const JobDetailPage: React.FC<Props> = () => {
     const deviceIds = targets.map(d => d.id)
     const tagValues = job.tag?.values || []
     const access: IRoleAccess = tagValues.length ? 'TAG' : deviceIds.length ? 'CUSTOM' : 'NONE'
-    const argumentValues: IArgumentValue[] = job.arguments?.map(arg => ({ name: arg.name, value: arg.value || '' })) || []
+    const argumentValues: IArgumentValue[] =
+      job.arguments?.map(arg => ({ name: arg.name, value: arg.value || '' })) || []
 
     dispatch.ui.set({
       scriptForm: {
@@ -254,12 +264,7 @@ export const JobDetailPage: React.FC<Props> = () => {
           </Typography>
           {scriptFileRef && (
             <List disablePadding sx={{ mb: 1 }}>
-              <ListItemLocation
-                dense
-                to={`/script/${scriptFileRef.id}`}
-                icon="scroll"
-                title={scriptName}
-              />
+              <ListItemLocation dense to={`/script/${scriptFileRef.id}`} icon="scroll" title={scriptName} />
             </List>
           )}
           <Box sx={{ px: 4.5, pb: 2, maxHeight: 300, overflowY: 'auto' }}>
@@ -283,7 +288,12 @@ export const JobDetailPage: React.FC<Props> = () => {
               files={files}
               runConfigAction={
                 scriptFileRef ? (
-                  <IconButton icon="plus" title={t('jobDetailPage.newRun', 'New Run')} size="md" onClick={handleNewRun} />
+                  <IconButton
+                    icon="plus"
+                    title={t('jobDetailPage.newRun', 'New Run')}
+                    size="md"
+                    onClick={handleNewRun}
+                  />
                 ) : undefined
               }
             />
@@ -326,7 +336,13 @@ export const JobDetailPage: React.FC<Props> = () => {
             </Typography>
           )}
           {runDetails?.run && (
-            <JobRunPanel accountId={accountId} jobId={job.id} jobDeviceId={jobDevice.id} details={runDetails} live={live} />
+            <JobRunPanel
+              accountId={accountId}
+              jobId={job.id}
+              jobDeviceId={jobDevice.id}
+              details={runDetails}
+              live={live}
+            />
           )}
           {jobDeviceAttributes.length ? (
             <Box bgcolor="grayLightest.main" borderRadius={radius.lg + 'px'} paddingY={2} paddingX={4}>

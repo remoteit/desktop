@@ -2008,4 +2008,33 @@ describe('per-item cache: overlapping reads in any order', () => {
     dispatch.devices.cache({ accountId: 'A', devices: [dev({ loaded: true, name: 'full' })], at: at(2) })
     expect(cached<any>(state().devices.A.items, 'D')).toMatchObject({ loaded: true, name: 'full' })
   })
+
+  it('saved connections follow only what the cache took: an older answer never reaches them (connections)', async () => {
+    const { dispatch } = store()
+    const followed = vi.fn()
+    dispatch.connections.updateFromServices = followed
+    const dev = (state: string) => ({ id: 'D', accountId: 'connections', services: [{ id: 'S', state }], hidden: true })
+    await dispatch.accounts.truncateMergeDevices({ devices: [dev('active')], accountId: 'connections', at: at(2) })
+    await dispatch.accounts.truncateMergeDevices({ devices: [dev('inactive')], accountId: 'connections', at: at(1) })
+    expect(followed).toHaveBeenCalledTimes(1)
+    expect(followed.mock.calls[0][0].devices[0].services[0].state).toBe('active')
+  })
+
+  it('a product’s whole read answering after a newer summary still lands what only it carries (r4)', () => {
+    const { dispatch, state } = store()
+    dispatch.products.cache({
+      accountId: 'A',
+      products: [{ id: 'P', name: 'p', joinKeys: [] }],
+      at: at(1),
+      list: 'add',
+    })
+    dispatch.products.cache({ accountId: 'A', products: [{ id: 'P', name: 'renamed' }], at: at(3), list: 'replace' })
+    dispatch.products.cache({
+      accountId: 'A',
+      products: [{ id: 'P', name: 'p', joinKeys: ['k'] }],
+      at: at(2),
+      list: 'add',
+    })
+    expect(cached<any>(state().products.A.items, 'P')).toMatchObject({ name: 'renamed', joinKeys: ['k'] })
+  })
 })
