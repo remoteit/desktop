@@ -78,7 +78,7 @@ import applicationTypes from './applicationTypes'
 import organization from './organization'
 import search from './search'
 import sessions from './sessions'
-import { ACCOUNT_STATE, accountCache, readFor } from './accountScope'
+import { ACCOUNT_STATE, accountCache, readFor, requestStarted, startedAt } from './accountScope'
 import lists, { listGeneration, listState, listsReadFrom, needsRead } from './lists'
 import { createElement, act } from 'react'
 import { createRoot } from 'react-dom/client'
@@ -1078,7 +1078,12 @@ describe('an account let in', () => {
   it('a run read on its own after a first page was asked for is kept over that page’s older answer', async () => {
     const store = makeStore()
     const dispatch = store.dispatch as any
-    api.jobs = later('jobs')
+    // Each answer stamped with when its request was sent, as post stamps it.
+    const sent = later('jobs')
+    api.jobs = (...args: any[]) => {
+      const at = requestStarted()
+      return (sent as any)(...args).then((answer: any) => startedAt(answer, at))
+    }
     const page = dispatch.jobs.fetch({ accountId: 'A' })
     await new Promise(resolve => setTimeout(resolve, 0))
     const single = dispatch.jobs.fetchSingle({ accountId: 'A', jobId: 'run', replace: true })

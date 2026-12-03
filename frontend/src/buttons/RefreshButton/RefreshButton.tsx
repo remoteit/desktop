@@ -16,6 +16,7 @@ import { GuideBubble } from '../../components/GuideBubble'
 import { Typography } from '@mui/material'
 import { selectActiveAccountId } from '../../selectors/accounts'
 import { selectJob } from '../../selectors/scripting'
+import { jobDetailKey } from '../../models/jobs'
 import { isRemoteUI } from '../../helpers/uiHelper'
 
 export const RefreshButton: React.FC<ButtonProps> = props => {
@@ -70,7 +71,7 @@ export const RefreshButton: React.FC<ButtonProps> = props => {
     // read is out, or let go of — then the service.
     const network =
       routeNetwork?.cloud &&
-      !deviceID &&
+      !(deviceID && !(remoteUI && thisId)) &&
       !serviceRead?.loading &&
       (!routeNetwork.loaded || networkRead?.loading || networkRead?.stale)
     if (network && routeNetwork) return dispatch.networks.fetchSingle({ network: routeNetwork })
@@ -131,6 +132,9 @@ export const RefreshButton: React.FC<ButtonProps> = props => {
     // At once: the job the page waits on is never held behind the script's read — its file named by the route, or by
     // the job held; the account's files where neither names it.
     const scriptFileID = fileID || pageJob?.file?.id
+    // The page's own read of its script's runs, out, let go of too: the job read outright answers for it.
+    if (scriptFileID)
+      methods.push(async () => dispatch.lists.supersede({ list: 'jobs', key: jobDetailKey(accountId, scriptFileID) }))
     methods.push(() =>
       Promise.all([
         scriptFileID

@@ -11,7 +11,7 @@ import { getJobLogs, triggerBrowserDownload } from '../services/jobLogs'
 import { fetchJobTargets, parseJobDevice } from '../services/jobDevices'
 import { jobRunsComplete } from '../helpers/jobHelper'
 import { RootModel } from '.'
-import { accountReached, forgetsAccounts, requestStarted } from './accountScope'
+import { accountReached, forgetsAccounts, startOf } from './accountScope'
 import { detailKey, listGeneration, listState, needsRead, readList } from './lists'
 import i18n from '../i18n'
 
@@ -61,9 +61,10 @@ export default createModel<RootModel>()({
         dispatch,
         { list: 'jobs', key },
         async current => {
-          const started = requestStarted()
           const result = await graphQLJobs({ accountId, fileIds, from, size })
           if (result === 'ERROR' || !current()) return undefined
+          // When the request that answered started (one retried without runCounts is placed by its retry).
+          const started = startOf(result)
           const total = result?.data?.data?.login?.account?.jobs?.total ?? 0
           const jobs = await dispatch.jobs.parse(result)
           // Asked again where it is written: superseded or let go of while it was parsed, it writes nothing.
@@ -137,9 +138,10 @@ export default createModel<RootModel>()({
         dispatch,
         { list: 'jobs', key: jobDetailKey(accountId, jobId) },
         async current => {
-          const started = requestStarted()
           const result = await graphQLJobs({ accountId, ids: [jobId] })
           if (result === 'ERROR' || !current()) return undefined
+          // When the request that answered started (one retried without runCounts is placed by its retry).
+          const started = startOf(result)
           const jobs = await dispatch.jobs.parse(result)
           if (!current()) return undefined
           console.log('LOADED JOB', accountId, jobs)
@@ -156,9 +158,10 @@ export default createModel<RootModel>()({
         dispatch,
         { list: 'jobs', key: jobDetailKey(accountId, fileIds.join(',')) },
         async current => {
-          const started = requestStarted()
           const result = await graphQLJobs({ accountId, fileIds })
           if (result === 'ERROR' || !current()) return undefined
+          // When the request that answered started (one retried without runCounts is placed by its retry).
+          const started = startOf(result)
           const jobs = await dispatch.jobs.parse(result)
           if (!current()) return undefined
           console.log('LOADED FILE JOBS', accountId, jobs)
