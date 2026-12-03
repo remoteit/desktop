@@ -4,6 +4,7 @@ import type { State } from '../store'
 import {
   accountReached,
   CONNECTIONS_ACCOUNT,
+  EVERY_ACCOUNT,
   FORGET_ACCOUNTS,
   Forgotten,
   LET_IN_ACCOUNTS,
@@ -48,6 +49,9 @@ export type ListsState = {
   reading: ILookup<ListReads>
   /** Each list's count of reads voided while out, this run alone: a view that started one reads again as it moves. */
   voids: ILookup<number>
+  /** Each account's count of lettings go (forgotten, let in), and every one's (`*`), this run alone: a view whose read
+   *  already ended — refused while its account was locked — reads again as its account's moves. */
+  accounts: ILookup<number>
 }
 
 // The lists whose rows are kept this run alone, and their state with them.
@@ -55,7 +59,7 @@ const RUN_ONLY: ListName[] = ['detail', 'partnerStats', 'search']
 
 export type ListKey = { list: ListName; key: string }
 
-const defaultState: ListsState = { entries: {}, run: {}, reading: {}, voids: {} }
+const defaultState: ListsState = { entries: {}, run: {}, reading: {}, voids: {}, accounts: {} }
 
 // Where a list's entries are kept.
 const where = (list: ListName): 'run' | 'entries' => (RUN_ONLY.includes(list) ? 'run' : 'entries')
@@ -99,7 +103,11 @@ export function listState(state: Pick<State, 'lists'>, list: ListName, key?: str
     from: entry?.from ?? 0,
     loading: (reads?.reads || 0) > 0,
     loadingMore: (reads?.more || 0) > 0,
-    voids: key ? state.lists?.voids?.[readingKey({ list, key })] || 0 : 0,
+    voids: key
+      ? (state.lists?.voids?.[readingKey({ list, key })] || 0) +
+        (state.lists?.accounts?.[accountOf(key)] || 0) +
+        (ANY_FORGETTING.includes(list) ? state.lists?.accounts?.['*'] || 0 : 0)
+      : 0,
   }
 }
 
@@ -170,6 +178,13 @@ export async function readList<T>(
     dispatch.lists.ended({ ...target, gen, more, ok, from: offset, failedStale: replaces && failed })
   }
   return current() ? result : undefined
+}
+
+// Accounts let go of — forgotten or let in — counted: each, and every one.
+function letGoAccounts(state: ListsState, accountIds: string[]) {
+  const counts = { ...state.accounts }
+  for (const id of [...accountIds, '*']) counts[id] = (counts[id] || 0) + 1
+  state.accounts = counts
 }
 
 // A list let go of (its account let in, its rows replaced under it): counted, so a view showing it reads it again.
@@ -315,10 +330,12 @@ export default createModel<RootModel>()({
           delete state.reading[id]
           letGoOf(state, id)
         }
+      letGoAccounts(state, forgotten === EVERY_ACCOUNT ? [] : forgotten)
       return letGo(state, list => ANY_FORGETTING.includes(list))
     },
     // Accounts let in: their lists need reading again, and every detail read was voided.
     [LET_IN_ACCOUNTS](state: ListsState, accountIds: string[]) {
+      letGoAccounts(state, accountIds)
       return letGo(state, (list, key) => ANY_FORGETTING.includes(list) || accountIds.includes(accountOf(key)))
     },
   },

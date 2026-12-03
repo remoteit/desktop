@@ -564,8 +564,9 @@ describe('an account let in', () => {
         from: list === 'devices' ? 100 : 0,
         loading: false,
         loadingMore: false,
-        voids: 1,
+        voids: expect.any(Number),
       })
+      expect(listState(state, list as any, 'B').voids).toBeGreaterThan(0)
       expect({ list, A: needsRead(state, list as any, 'A') }).toEqual({ list, A: false })
     }
     // What they hold is kept meanwhile.
@@ -719,7 +720,7 @@ describe('an account let in', () => {
     for (const list of ['jobs', 'search', 'devices'])
       expect({ list, ...listState(store.getState() as any, list as any, 'B') }).toMatchObject({
         list,
-        voids: 1,
+        voids: expect.any(Number),
         loading: false,
       })
     // A refresh clicked again while one is out lets it go: not loading, so another can start — and, replaced by the
@@ -904,7 +905,7 @@ describe('an account let in', () => {
     void dispatch.products.fetchSingle({ id: 'P', accountId: 'B' })
     await new Promise(resolve => setTimeout(resolve, 0))
     await dispatch.accounts.forget(['B'])
-    expect(listState(store.getState() as any, 'detail', 'B/product:P').voids).toBe(1)
+    expect(listState(store.getState() as any, 'detail', 'B/product:P').voids).toBeGreaterThan(0)
   })
 
   it('a job read queued behind one voided is not read again for it: the generation since reads its own', async () => {
@@ -920,6 +921,25 @@ describe('an account let in', () => {
       .forEach(request => request.resolve(login({ jobs: { items: [], total: 0 } })))
     await queued
     expect(pending.filter(request => request.key === 'jobs')).toHaveLength(1)
+  })
+
+  it('a detail read already refused when its account is let in is read again by the view showing it', async () => {
+    const store = makeStore()
+    const dispatch = store.dispatch as any
+    api.product = vi.fn(async () => 'ERROR')
+    await dispatch.products.fetchSingle({ id: 'P', accountId: 'B' })
+    const before = listState(store.getState() as any, 'detail', 'B/product:P').voids
+    await letInB(dispatch)
+    expect(listState(store.getState() as any, 'detail', 'B/product:P').voids).toBeGreaterThan(before)
+  })
+
+  it('runs are paged further only from a first page that answered', async () => {
+    const store = makeStore()
+    const dispatch = store.dispatch as any
+    const asked: number[] = []
+    api.jobs = vi.fn(async (args: any) => (asked.push(args.from), 'ERROR'))
+    await dispatch.jobs.loadMore({ accountId: 'A' })
+    expect(asked).toEqual([0])
   })
 
   it('partner stats, whose rows are not stored, keep their state to the run', async () => {

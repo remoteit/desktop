@@ -14,7 +14,7 @@ describe('a run’s own state across a reload', () => {
   it('the lists keep their reads, and the state of lists whose rows are not stored, to the run, and are stored otherwise', () => {
     expect(PER_RUN_MODELS).toEqual(['lists'])
     expect(PERSISTED_MODELS).toContain('lists')
-    expect(ACCOUNT_STATE.lists.perRun).toEqual(['reading', 'run', 'voids'])
+    expect(ACCOUNT_STATE.lists.perRun).toEqual(['reading', 'run', 'voids', 'accounts'])
   })
 
   it('reads in flight and the state of lists not stored are neither stored nor restored, and the rest is kept', () => {
@@ -26,15 +26,16 @@ describe('a run’s own state across a reload', () => {
       },
       reading: { 'devices A': { gen: '0.0', reads: 1, more: 0 } },
       voids: { 'devices A': 2 },
+      accounts: { A: 1 },
     }
     for (const direction of ['in', 'out'] as const) {
       const kept = (readsTransform as any)[direction](slice, 'lists', {})
-      expect(kept).toEqual({ entries: slice.entries, run: {}, reading: {}, voids: {} })
+      expect(kept).toEqual({ entries: slice.entries, run: {}, reading: {}, voids: {}, accounts: {} })
     }
   })
 
   it('a slice an older build stored without them loads with empty ones', () => {
     const restored = (readsTransform as any).out({ entries: {} }, 'lists', {})
-    expect(restored).toEqual({ entries: {}, run: {}, reading: {}, voids: {} })
+    expect(restored).toEqual({ entries: {}, run: {}, reading: {}, voids: {}, accounts: {} })
   })
 })

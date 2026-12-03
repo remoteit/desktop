@@ -18,7 +18,7 @@ export function useGuests(): { guests: IGuest[]; guestsLoaded: boolean } {
 
   useEffect(() => {
     if (!guestsLoaded) dispatch.organization.fetchGuests(accountId)
-  }, [guests, accountId, generation])
+  }, [guests, guestsLoaded, accountId, generation])
 
   return { guests, guestsLoaded }
 }

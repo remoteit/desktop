@@ -6,7 +6,7 @@ import { graphQLFiles } from '../services/graphQLRequest'
 import { graphQLDeleteFile, graphQLModifyFile } from '../services/graphQLMutation'
 import { RootModel } from '.'
 import { accountReached, forgetsAccounts, readFor } from './accountScope'
-import { needsRead, readList } from './lists'
+import { detailKey, needsRead, readList } from './lists'
 import { postFile } from '../services/post'
 import { get } from '../services/get'
 import { fetchFileSizes } from '../services/fileStorage'
@@ -55,9 +55,10 @@ export default createModel<RootModel>()({
       if (read) dispatch.files.fetchSizes(accountId)
     },
     async fetchSingle({ accountId, fileId }: { accountId: string; fileId: string }) {
+      // A detail read (models/lists), apart from the list: reading the list again never voids it.
       const read = await readList(
         dispatch,
-        { list: 'files', key: accountId },
+        { list: 'detail', key: detailKey(accountId, `file:${fileId}`) },
         async current => {
           const result = await graphQLFiles(accountId, [fileId])
           if (result === 'ERROR' || !current()) return undefined
@@ -65,7 +66,7 @@ export default createModel<RootModel>()({
           if (files?.[0]) await dispatch.files.setFile({ accountId, file: files[0] })
           return true
         },
-        { part: true }
+        { part: true, replaces: true }
       )
       if (read) dispatch.files.fetchSizes(accountId)
     },

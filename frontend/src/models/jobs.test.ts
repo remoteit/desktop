@@ -24,11 +24,11 @@ describe('jobs', () => {
     })
   })
 
-  it('keeps the total of the latest read: an earlier one, of the account left, answering later changes it not', async () => {
+  it('keeps each list’s total by its own key: one account’s read answering after another’s changes only its own', async () => {
     const answers: ((value: unknown) => void)[] = []
     graphQLJobs.mockImplementation(() => new Promise(resolve => answers.push(resolve)))
     const dispatch: any = {
-      jobs: { set: vi.fn(), setAccount: vi.fn(), appendJobs: vi.fn(), parse: async () => [] },
+      jobs: { set: vi.fn(), setAccount: vi.fn(), appendJobs: vi.fn(), setTotal: vi.fn(), parse: async () => [] },
       lists: { started: vi.fn(), ended: vi.fn(), dropWithin: vi.fn(), replaced: vi.fn() },
     }
     const fx = (jobs as any).effects(dispatch)
@@ -41,8 +41,10 @@ describe('jobs', () => {
     await second
     answers[0](answer(1))
     await first
-    const paging = dispatch.jobs.set.mock.calls.map(([p]: any) => p.total).filter((t: any) => t !== undefined)
-    expect(paging).toEqual([2])
+    expect(dispatch.jobs.setTotal.mock.calls.map(([p]: any) => p)).toEqual([
+      { key: 'B', total: 2 },
+      { key: 'A', total: 1 },
+    ])
     expect(dispatch.jobs.setAccount.mock.calls.map(([p]: any) => p.accountId)).toEqual(['B', 'A'])
   })
 })

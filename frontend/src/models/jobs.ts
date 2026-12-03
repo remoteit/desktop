@@ -17,7 +17,8 @@ import i18n from '../i18n'
 
 type ScriptsState = {
   size: number
-  total: number
+  /** Each list's total (models/lists key: an account's, a file's within it), as its latest read said. */
+  totals: ILookup<number>
   all: {
     [accountId: string]: IJob[]
   }
@@ -25,7 +26,7 @@ type ScriptsState = {
 
 const defaultState: ScriptsState = {
   size: 50,
-  total: 0,
+  totals: {},
   all: {},
 }
 
@@ -33,10 +34,6 @@ const REFRESH_MS = 2000
 // The jobs read on their own now (fetchSingle), each asked for again meanwhile or not.
 const singles = new Map<string, { gen: string; again?: Promise<void>; done: Promise<void> }>()
 const refreshing: ILookup<ReturnType<typeof setTimeout>> = {}
-// The list's total is the latest read's: an earlier read — of another account, chosen before — answering
-// later puts its jobs in its own account and leaves the paging shown alone.
-let listReads = 0
-
 /** The list a jobs read is of: the account's, or one file's within it. */
 export const jobsKey = (accountId: string, fileID?: string) => (fileID ? `${accountId}/${fileID}` : accountId)
 /** A read of one job, or of a few files' jobs, apart from the list: a detail read (models/lists) — replacing the list
@@ -52,10 +49,10 @@ export default createModel<RootModel>()({
       const { accountId, fileID } = args
       const size = state.jobs.size || defaultState.size
       const key = jobsKey(accountId, fileID)
-      // A list to be read again (its first page failed, or let go of) is never paged further: its first page is read.
-      const more = !!args.more && !listState(state, 'jobs', key).stale
+      // Paged further only from a first page that answered, and not let go of since: else its first page is read.
+      const list = listState(state, 'jobs', key)
+      const more = !!args.more && list.loaded && !list.stale
       const from = more ? listState(state, 'jobs', key).from + size : 0
-      const read = ++listReads
       const fileIds = fileID ? [fileID] : undefined
       await readList(
         dispatch,
@@ -74,11 +71,16 @@ export default createModel<RootModel>()({
             // afresh — any read of one still out voided — and is read again where it is shown (JobsPage).
             dispatch.lists.dropWithin({ list: 'jobs', accountId })
           }
-          if (read === listReads) dispatch.jobs.set({ total })
+          dispatch.jobs.setTotal({ key, total })
           return true
         },
         { more, from, replaces: !more }
       )
+    },
+    // A list's total, as its read said: kept by its key, while its account is reached.
+    async setTotal({ key, total }: { key: string; total: number }, state) {
+      if (!accountReached(state, key.split('/')[0])) return
+      dispatch.jobs.set({ totals: { ...state.jobs.totals, [key]: total } })
     },
     async loadMore({ fileID, accountId }: { fileID?: string; accountId: string }, state) {
       if (listState(state, 'jobs', jobsKey(accountId, fileID)).loading) return

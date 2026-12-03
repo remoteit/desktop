@@ -15,7 +15,8 @@ export const JobLoadMore: React.FC = () => {
   const fetching = useSelector((state: State) => listState(state, 'jobs', jobsKey(accountId, fileID)).loading)
   // Fallbacks guard against persisted state from older builds that pre-date these fields.
   const size = useSelector((state: State) => state.jobs.size || 50)
-  const total = useSelector((state: State) => state.jobs.total ?? 0)
+  // The same list's total as its offset: what its own latest read said.
+  const total = useSelector((state: State) => state.jobs.totals?.[jobsKey(accountId, fileID)] ?? 0)
   const dispatch = useDispatch<Dispatch>()
 
   return (
