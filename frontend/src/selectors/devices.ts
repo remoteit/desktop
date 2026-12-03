@@ -66,22 +66,25 @@ export const getAllDevices = createSelector(
   devices => Object.keys(devices).reduce((all: IDevice[], accountId) => all.concat(devices[accountId].all), []) || []
 )
 
-const getLists = (state: State) => state.lists
+// The account's device list's state (models/lists), each value apart: a read of another list changes none of them.
+const listOf = (state: State, accountId?: string) =>
+  listState(state, 'devices', selectActiveAccountId(state, accountId))
+const getListLoading = (state: State, accountId?: string) => listOf(state, accountId).loading
+const getListLoadingMore = (state: State, accountId?: string) => listOf(state, accountId).loadingMore
+const getListLoaded = (state: State, accountId?: string) => listOf(state, accountId).loaded
+const getListFrom = (state: State, accountId?: string) => listOf(state, accountId).from
 
 /** The account's device list as views see it: its settings, and its state as a list (models/lists) — the one source of
  *  whether it is being read, was read, and how far it is paged. */
 export const selectDeviceModelAttributes = createSelector(
-  [getDeviceModel, getLists, selectActiveAccountId],
-  (deviceModel, lists, accountId): Omit<IDeviceModel, 'all'> => {
-    const list = listState({ lists }, 'devices', accountId)
-    return {
-      ...removeObjectAttribute(deviceModel, 'all'),
-      fetching: list.loading,
-      fetchingMore: list.loadingMore,
-      initialized: list.loaded,
-      from: list.from,
-    }
-  }
+  [getDeviceModel, getListLoading, getListLoadingMore, getListLoaded, getListFrom],
+  (deviceModel, fetching, fetchingMore, initialized, from): Omit<IDeviceModel, 'all'> => ({
+    ...removeObjectAttribute(deviceModel, 'all'),
+    fetching,
+    fetchingMore,
+    initialized,
+    from,
+  })
 )
 
 export const selectById = createSelector([getDevices, getAllDevices, optionalId], (devices, allDevices, id) => {

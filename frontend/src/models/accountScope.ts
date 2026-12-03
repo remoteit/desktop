@@ -138,7 +138,16 @@ export const ACCOUNT_STATE: Record<string, AccountKeyed> = {
     forget: slice => Object.fromEntries(Object.entries(slice).filter(([id]) => id !== CONNECTIONS_ACCOUNT)),
   },
   files: { lookups: ['all'] },
-  jobs: { lookups: ['all'] },
+  // Each jobs list's total is kept by its key: the account's, or a file's within it (`<account>/<file>`).
+  jobs: {
+    lookups: ['all'],
+    forget: (slice, forgotten) => ({
+      ...slice,
+      totals: Object.fromEntries(
+        Object.entries(slice.totals || {}).filter(([key]) => !isForgotten(forgotten, key.split('/')[0]))
+      ),
+    }),
+  },
   // Every list's state (models/lists): it forgets by its own reducer; its reads, and the state of lists whose rows are
   // not stored, are this run's.
   lists: { lookups: [], perRun: ['reading', 'run', 'voids', 'accounts'] },

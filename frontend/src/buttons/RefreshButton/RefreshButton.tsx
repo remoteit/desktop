@@ -154,11 +154,24 @@ export const RefreshButton: React.FC<ButtonProps> = props => {
     methods.push(async () => await dispatch.adminNotices.fetch())
   }
 
+  // The refreshes started here: only the latest one goes on.
+  const runs = React.useRef(0)
+
   const refresh = async () => {
     // Clicked while reading: read again now. Each read replacing a list lets go of the one before it, through the one
-    // loader (models/lists) — no answer of it lands — so a stalled refresh is retried, and nothing else let go of.
+    // loader (models/lists) — no answer of it lands — so a stalled refresh is retried. The refresh it replaces starts
+    // nothing more: none of its later steps, nor the end that would clear the newer one's spinner.
+    const run = ++runs.current
+    const own = () => run === runs.current
     if (fetching) await cloudSync.cancel()
-    await cloudSync.call(methods)
+    await dispatch.ui.set({ fetching: true })
+    await cloudSync.call(
+      methods.map(method => async () => own() ? method() : undefined),
+      false,
+      false
+    )
+    if (!own()) return
+    await dispatch.ui.set({ fetching: false })
     await cloudSync.core(!methods.length)
     dispatch.devices.expire()
     cloudController.ping()

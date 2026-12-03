@@ -70,6 +70,7 @@ export default createModel<RootModel>()({
             // The account's rows replaced: each file's list within them (its rows, its offset), as they are now, starts
             // afresh — any read of one still out voided — and is read again where it is shown (JobsPage).
             dispatch.lists.dropWithin({ list: 'jobs', accountId })
+            dispatch.jobs.dropTotalsWithin(accountId)
           }
           dispatch.jobs.setTotal({ key, total })
           return true
@@ -81,6 +82,13 @@ export default createModel<RootModel>()({
     async setTotal({ key, total }: { key: string; total: number }, state) {
       if (!accountReached(state, key.split('/')[0])) return
       dispatch.jobs.set({ totals: { ...state.jobs.totals, [key]: total } })
+    },
+    // The totals of the lists within an account's (its files'), dropped with them.
+    async dropTotalsWithin(accountId: string, state) {
+      const totals = Object.fromEntries(
+        Object.entries(state.jobs.totals || {}).filter(([key]) => !key.startsWith(`${accountId}/`))
+      )
+      dispatch.jobs.set({ totals })
     },
     async loadMore({ fileID, accountId }: { fileID?: string; accountId: string }, state) {
       if (listState(state, 'jobs', jobsKey(accountId, fileID)).loading) return

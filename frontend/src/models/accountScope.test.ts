@@ -84,6 +84,7 @@ import { createElement, act } from 'react'
 import { createRoot } from 'react-dom/client'
 import { Provider } from 'react-redux'
 import { accountStore } from '../hooks/useAccountStore'
+import { selectDeviceModelAttributes } from '../selectors/devices'
 
 const stub = (state: object = {}, effects: string[] = []) => ({
   state,
@@ -940,6 +941,34 @@ describe('an account let in', () => {
     api.jobs = vi.fn(async (args: any) => (asked.push(args.from), 'ERROR'))
     await dispatch.jobs.loadMore({ accountId: 'A' })
     expect(asked).toEqual([0])
+  })
+
+  it('a file read on its own is of its account: another let in leaves it to land', async () => {
+    const store = makeStore()
+    const dispatch = store.dispatch as any
+    api.files = later('files')
+    const read = dispatch.files.fetchSingle({ accountId: 'A', fileId: 'F' })
+    await new Promise(resolve => setTimeout(resolve, 0))
+    await letInB(dispatch)
+    pending.find(request => request.key === 'files')!.resolve(login({ files: [{ id: 'F', versions: { items: [] } }] }))
+    await read
+    expect(((store.getState() as any).files.all.A || []).map((f: any) => f.id)).toContain('F')
+  })
+
+  it('the device list as views see it stays the same object while another list is read', async () => {
+    const store = makeStore()
+    const dispatch = store.dispatch as any
+    const before = selectDeviceModelAttributes(store.getState() as any)
+    dispatch.lists.started({ list: 'jobs', key: 'A', gen: listGeneration({ list: 'jobs', key: 'A' }), more: false })
+    expect(selectDeviceModelAttributes(store.getState() as any)).toBe(before)
+  })
+
+  it('a jobs list’s total goes with its account', async () => {
+    const store = makeStore()
+    const dispatch = store.dispatch as any
+    dispatch.jobs.set({ totals: { A: 3, 'A/file': 2, B: 5 } })
+    await dispatch.accounts.forget(['A'])
+    expect((store.getState() as any).jobs.totals).toEqual({ B: 5 })
   })
 
   it('partner stats, whose rows are not stored, keep their state to the run', async () => {

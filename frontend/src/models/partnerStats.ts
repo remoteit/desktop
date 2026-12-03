@@ -57,7 +57,7 @@ const defaultAccountState: PartnerStatsAccountState = {
 
 /** An account's partner stats as views see them: and their state as a list (models/lists) — the one source of whether
  *  they are being read and were read. The same object while none of those changed, so views do not draw again. */
-const seen = new Map<string, { slice: PartnerStatsState; fetching: boolean; initialized: boolean; view: any }>()
+const seen = new WeakMap<PartnerStatsState, { fetching: boolean; initialized: boolean; view: any }>()
 export function getPartnerStats(
   state: State,
   accountId?: string
@@ -65,10 +65,11 @@ export function getPartnerStats(
   const id = accountId || selectActiveAccountId(state)
   const list = listState(state, 'partnerStats', id)
   const slice = state.partnerStats[id] || state.partnerStats.default || defaultState
-  const last = seen.get(id)
-  if (last && last.slice === slice && last.fetching === list.loading && last.initialized === list.loaded) return last.view
+  // Kept by the slice itself: one forgotten goes with it.
+  const last = seen.get(slice)
+  if (last && last.fetching === list.loading && last.initialized === list.loaded) return last.view
   const view = { ...slice, fetching: list.loading, initialized: list.loaded }
-  seen.set(id, { slice, fetching: list.loading, initialized: list.loaded, view })
+  seen.set(slice, { fetching: list.loading, initialized: list.loaded, view })
   return view
 }
 

@@ -55,10 +55,11 @@ export default createModel<RootModel>()({
       if (read) dispatch.files.fetchSizes(accountId)
     },
     async fetchSingle({ accountId, fileId }: { accountId: string; fileId: string }) {
-      // A detail read (models/lists), apart from the list: reading the list again never voids it.
+      // A read of its own, apart from the list — reading the list again never voids it — and of its account: only that
+      // account forgotten or let in voids it (models/lists).
       const read = await readList(
         dispatch,
-        { list: 'detail', key: detailKey(accountId, `file:${fileId}`) },
+        { list: 'files', key: detailKey(accountId, `file:${fileId}`) },
         async current => {
           const result = await graphQLFiles(accountId, [fileId])
           if (result === 'ERROR' || !current()) return undefined
