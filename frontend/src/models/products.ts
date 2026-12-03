@@ -24,7 +24,7 @@ import { registrationCodesToRetire } from '../helpers/productCredentials'
 import { selectActiveAccountId } from '../selectors/accounts'
 import { State } from '../store'
 import { accountReached, forgetsAccounts } from './accountScope'
-import { detailKey, listState, needsRead, readList } from './lists'
+import { detailKey, listGeneration, listState, needsRead, readList } from './lists'
 
 export interface IProductService {
   id: string
@@ -126,6 +126,8 @@ type ProductsAccountState = {
 const credentialRefreshes = new Map<string, number>()
 // The products read on their own (fetchSingle), by account: kept through a list read that does not list them.
 const readAlone = new Set<string>()
+// The products being read on their own now, by key: a page mounting shares the read out.
+const singleReads = new Map<string, { gen: string; read: Promise<IDeviceProduct | null> }>()
 let credentialRefreshCount = 0
 
 const defaultAccountState: ProductsAccountState = {
@@ -158,8 +160,10 @@ export default createModel<RootModel>()({
           const response = await graphQLDeviceProducts({ accountId })
           if (response === 'ERROR' || !current()) return undefined
           const products = response?.data?.data?.login?.account?.deviceProducts?.items || []
+          const total = response?.data?.data?.login?.account?.deviceProducts?.total
           console.log('LOADED PRODUCTS', products)
-          dispatch.products.replaceAll({ accountId, products })
+          // Complete where it lists as many as there are: then it says which are gone.
+          dispatch.products.replaceAll({ accountId, products, complete: typeof total === 'number' && products.length >= total })
           return true
         },
         { replaces: true }
@@ -170,7 +174,23 @@ export default createModel<RootModel>()({
       if (needsRead(state, 'products', accountId)) await dispatch.products.fetch(accountId)
     },
 
-    async fetchSingle({ id, accountId }: { id: string; accountId: string }) {
+    /** A product read on its own. A page mounting shares a read of it out (`replace` unset); a refresh replaces it. */
+    async fetchSingle({ id, accountId, replace }: { id: string; accountId: string; replace?: boolean }) {
+      const key = productKey(accountId, id)
+      // Shared only within its generation: one voided (its account forgotten or let in) is never waited on.
+      const gen = listGeneration({ list: 'products', key })
+      const out = singleReads.get(key)
+      if (out && out.gen === gen && !replace) return out.read
+      const read = dispatch.products.readSingle({ id, accountId, replace })
+      singleReads.set(key, { gen, read })
+      try {
+        return await read
+      } finally {
+        if (singleReads.get(key)?.read === read) singleReads.delete(key)
+      }
+    },
+
+    async readSingle({ id, accountId, replace }: { id: string; accountId: string; replace?: boolean }) {
       // A read of its own, apart from the list — reading the list again never voids it — and of its account: only that
       // account forgotten or let in voids it (models/lists).
       const product = await readList(
@@ -184,9 +204,14 @@ export default createModel<RootModel>()({
             readAlone.add(`${accountId}/${product.id}`)
             dispatch.products.storeProduct({ accountId, product })
           }
+          // Asked for by its id and not found: it is gone (deleted, moved) — out of the list as held.
+          if (response !== 'ERROR' && !product && current()) {
+            readAlone.delete(`${accountId}/${id}`)
+            dispatch.products.dropProduct({ accountId, id })
+          }
           return product ?? null
         },
-        { part: true, replaces: true }
+        { part: true, replaces: !!replace }
       )
       return product || null
     },
@@ -414,11 +439,23 @@ export default createModel<RootModel>()({
 
     /** The account's products as the list read them — and those read on their own (fetchSingle) it does not list,
      *  kept: a product page's own read is never evicted by a list that does not reach it. */
-    async replaceAll({ accountId, products }: { accountId: string; products: IDeviceProduct[] }, state) {
-      const own = (state.products[accountId]?.all || []).filter(
-        product => readAlone.has(`${accountId}/${product.id}`) && !products.some(p => p.id === product.id)
-      )
+    async replaceAll(
+      { accountId, products, complete }: { accountId: string; products: IDeviceProduct[]; complete: boolean },
+      state
+    ) {
+      const own = complete
+        ? []
+        : (state.products[accountId]?.all || []).filter(
+            product => readAlone.has(`${accountId}/${product.id}`) && !products.some(p => p.id === product.id)
+          )
       dispatch.products.set({ all: [...products, ...own], accountId })
+    },
+
+    // A product gone: out of its account's list as it is now.
+    async dropProduct({ accountId, id }: { accountId: string; id: string }, state) {
+      const all = state.products[accountId]?.all
+      if (all?.some(product => product.id === id))
+        dispatch.products.set({ all: all.filter(product => product.id !== id), accountId })
     },
 
     // An account's products and their view: to that account, while it is reached (accountScope).

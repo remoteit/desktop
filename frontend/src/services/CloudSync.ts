@@ -60,6 +60,11 @@ class CloudSync {
   end(own: () => boolean) {
     if (own()) this.running = undefined
   }
+  /** The refresh running stopped: it goes no further, and none is running. */
+  stop() {
+    this.refreshes++
+    this.running = undefined
+  }
   /** Whether a refresh is running now. */
   refreshing() {
     return this.running !== undefined

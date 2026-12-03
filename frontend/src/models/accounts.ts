@@ -323,8 +323,11 @@ export default createModel<RootModel>()({
         if (!overwrite) return device
         return mergeDevice(overwrite, device)
       })
+      // Devices held hidden (read on their own: a device's page, a network's) the list does not list stay: out of the
+      // list either way, and a page showing one keeps what its own read found.
+      const held = all.filter(device => device.hidden && !devices.some(read => read.id === device.id))
 
-      await dispatch.accounts.setDevices({ devices: mergedDevices, accountId })
+      await dispatch.accounts.setDevices({ devices: [...mergedDevices, ...held], accountId })
     },
     /*     
       Keeps the existing devices and device list order and merges in newly loaded device data

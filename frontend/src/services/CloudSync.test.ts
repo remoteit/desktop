@@ -81,4 +81,11 @@ describe('CloudSync.all', () => {
     cloudSync.end(second)
     expect(cloudSync.refreshing()).toBe(false)
   })
+
+  it('a refresh stopped runs no more, and none is running', () => {
+    const own = cloudSync.begin()
+    cloudSync.stop()
+    expect(own()).toBe(false)
+    expect(cloudSync.refreshing()).toBe(false)
+  })
 })

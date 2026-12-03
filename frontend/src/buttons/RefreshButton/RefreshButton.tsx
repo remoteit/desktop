@@ -205,16 +205,16 @@ export const RefreshButton: React.FC<ButtonProps> = props => {
       } else if (device || deviceID) {
         // The list too where it was never read, or is being read (stalled, perhaps): the page waits on it, and a device
         // not found resolves only by it — its read out replaced by one of every page it had.
-        const own = owner.current
-        if (!listRead || listFetching) await dispatch.devices.fetchList({ accountId, whole: true })
-        // Replaced meanwhile: the newer refresh reads the device.
-        if (!own()) return
-        await dispatch.devices.fetchSingleFull({
-          id: device?.id || deviceID!,
-          accountId: device?.accountId || accountId,
-          // As the page reads it: out of the list until the list's own read has it.
-          hidden: true,
-        })
+        // Both at once: the device's own read is never held behind a stalled list.
+        await Promise.all([
+          !listRead || listFetching ? dispatch.devices.fetchList({ accountId, whole: true }) : undefined,
+          dispatch.devices.fetchSingleFull({
+            id: device?.id || deviceID!,
+            accountId: device?.accountId || accountId,
+            // As the page reads it: out of the list until the list's own read has it.
+            hidden: true,
+          }),
+        ])
       } else {
         await dispatch.devices.fetchList({ accountId })
       }
@@ -227,7 +227,7 @@ export const RefreshButton: React.FC<ButtonProps> = props => {
     methods.push(() =>
       Promise.all([
         dispatch.products.fetch(accountId),
-        productPageId ? dispatch.products.fetchSingle({ id: productPageId, accountId }) : undefined,
+        productPageId ? dispatch.products.fetchSingle({ id: productPageId, accountId, replace: true }) : undefined,
       ])
     )
 
@@ -285,7 +285,8 @@ export const RefreshButton: React.FC<ButtonProps> = props => {
     // stopped waiting — an older answer there could land over the newer.
     if (cloudSync.refreshing()) {
       await cloudSync.cancel()
-      if (!replacesReads) return
+      // Stopped: the refresh running goes no further, and the next click starts anew.
+      if (!replacesReads) return cloudSync.stop()
     }
     // Kept by the sync itself, so a refresh begun from a button mounted since replaces this one too.
     const own = cloudSync.begin()

@@ -73,7 +73,7 @@ export default createModel<RootModel>()({
           const merge = from > 0 || !!fileID
           if (merge) await dispatch.jobs.appendJobs({ accountId, jobs, since: started })
           else {
-            await dispatch.jobs.replaceAccount({ accountId, jobs, since: started })
+            await dispatch.jobs.replaceAccount({ accountId, jobs, since: started, complete: jobs.length >= total })
             // The account's rows replaced: each file's list within them (its rows, its offset), as they are now, starts
             // afresh — any read of one still out voided — and is read again where it is shown (JobsPage).
             dispatch.lists.dropWithin({ list: 'jobs', accountId })
@@ -308,12 +308,21 @@ export default createModel<RootModel>()({
     },
     /** The account's first page, read as it was when `since` started: a job read on its own since (jobs.readSingle)
      *  is newer — kept, where the page has it and where it does not. */
-    async replaceAccount({ accountId, jobs, since }: { accountId: string; jobs: IJob[]; since: number }, state) {
+    async replaceAccount(
+      { accountId, jobs, since, complete }: { accountId: string; jobs: IJob[]; since: number; complete?: boolean },
+      state
+    ) {
       const held = state.jobs.all[accountId] || []
       const newer = held.filter(job => (readAlone.get(`${accountId}/${job.id}`) || 0) > since)
       const kept = jobs.map(job => newer.find(read => read.id === job.id) || job)
-      // A job read on its own the page does not list (beyond its first page) stays: the page says nothing of it.
-      const extra = held.filter(read => readAlone.has(`${accountId}/${read.id}`) && !kept.some(job => job.id === read.id))
+      // A job read on its own the page does not list (beyond its first page) stays: the page says nothing of it — unless
+      // the page is every job there is, or the job was read since it was asked for.
+      const extra = held.filter(
+        read =>
+          readAlone.has(`${accountId}/${read.id}`) &&
+          !kept.some(job => job.id === read.id) &&
+          (!complete || (readAlone.get(`${accountId}/${read.id}`) || 0) > since)
+      )
       dispatch.jobs.setAccount({ accountId, jobs: [...extra, ...kept] })
     },
     async setJobs({ accountId, jobs }: { accountId: string; jobs: IJob[] }, state) {
