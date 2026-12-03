@@ -1400,6 +1400,28 @@ describe('an account let in', () => {
     expect((store.getState() as any).devices.A.all.find((d: any) => d.id === 'A-held').answer).toBe('newer')
   })
 
+  it('a product list asked for before a credential read keeps the credentials that read found', async () => {
+    const store = makeStore()
+    const dispatch = store.dispatch as any
+    const sentList = later('products')
+    api.products = (...args: any[]) => {
+      const at = requestStarted()
+      return (sentList as any)(...args).then((answer: any) => startedAt(answer, at))
+    }
+    dispatch.products.set({ all: [{ id: 'C', registrationCode: 'old' }], accountId: 'A' })
+    const list = dispatch.products.fetch('A')
+    await new Promise(resolve => setTimeout(resolve, 0))
+    api.product = vi.fn(async () =>
+      startedAt(login({ deviceProducts: { items: [{ id: 'C', registrationCode: 'new' }] } }), requestStarted())
+    )
+    await dispatch.products.refreshCredentials({ productId: 'C', accountId: 'A' })
+    pending
+      .find(request => request.key === 'products')!
+      .resolve(login({ deviceProducts: { items: [{ id: 'C', registrationCode: 'old' }], total: 1 } }))
+    await list
+    expect((store.getState() as any).products.A.all[0].registrationCode).toBe('new')
+  })
+
   it('partner stats, whose rows are not stored, keep their state to the run', async () => {
     const store = makeStore()
     const dispatch = store.dispatch as any

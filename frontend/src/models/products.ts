@@ -126,6 +126,10 @@ type ProductsAccountState = {
 const credentialRefreshes = new Map<string, number>()
 // The products read on their own (fetchSingle), by account: kept through a list read that does not list them.
 const readAlone = new ReadAlone()
+// A product's credential fields as held.
+const credentialsOf = (product: IDeviceProduct) =>
+  Object.fromEntries(CREDENTIAL_FIELDS.map(field => [field, product[field]]))
+
 // When each product's credentials were last read (a full read, or a credentials read): an older read never puts them back.
 const credentialsAt = new Map<string, number>()
 // The products being read on their own now, by key: a page mounting shares the read out.
@@ -199,7 +203,7 @@ export default createModel<RootModel>()({
       }
     },
 
-    async readSingle({ id, accountId }: { id: string; accountId: string }, state) {
+    async readSingle({ id, accountId }: { id: string; accountId: string }) {
       // A read of its own, apart from the list — reading the list again never voids it — and of its account: only that
       // account forgotten or let in voids it (models/lists).
       const product = await readList(
@@ -215,10 +219,8 @@ export default createModel<RootModel>()({
             const credentialsKey = `${accountId}/${product.id}`
             const newer = started > (credentialsAt.get(credentialsKey) ?? -Infinity)
             if (newer) credentialsAt.set(credentialsKey, started)
-            // Credentials read since (a rotation, a revocation) stay: the rest is this read's.
-            const held = state.products[accountId]?.all?.find(p => p.id === product.id)
-            const kept = newer || !held ? {} : Object.fromEntries(CREDENTIAL_FIELDS.map(field => [field, held[field]]))
-            dispatch.products.storeProduct({ accountId, product: { ...product, ...kept } })
+            // Credentials read since (a rotation, a revocation) stay — as the store holds them when this is written.
+            dispatch.products.storeRead({ accountId, product, keepCredentials: !newer })
           }
           // Asked for by its id and not found: it is gone (deleted, moved) — out of the list as held.
           if (response !== 'ERROR' && !product && current()) {
@@ -493,7 +495,10 @@ export default createModel<RootModel>()({
         .filter(product => !readAlone.since(key(product.id), since)?.gone)
         .map(product => {
           const own = held.find(p => p.id === product.id)
-          return readAlone.since(key(product.id), since) && own ? own : { ...own, ...product }
+          if (readAlone.since(key(product.id), since) && own) return own
+          // Credentials it carries (registration code, command) only where none were read since it was asked for.
+          const credentialsNewer = (credentialsAt.get(key(product.id)) ?? -Infinity) > since
+          return { ...own, ...product, ...(credentialsNewer && own ? credentialsOf(own) : {}) }
         })
       // One read on its own the list does not list stays — unless the list is every one, and it was not read since.
       const extra = held.filter(
@@ -503,6 +508,16 @@ export default createModel<RootModel>()({
           (!complete || !!readAlone.since(key(product.id), since))
       )
       dispatch.products.set({ all: [...listed, ...extra], accountId })
+    },
+
+    // A product read on its own, written — its credentials kept as held now where they were read since (`keepCredentials`).
+    async storeRead(
+      { accountId, product, keepCredentials }: { accountId: string; product: IDeviceProduct; keepCredentials: boolean },
+      state
+    ) {
+      const held = state.products[accountId]?.all?.find(p => p.id === product.id)
+      const kept = keepCredentials && held ? credentialsOf(held) : {}
+      dispatch.products.storeProduct({ accountId, product: { ...product, ...kept } })
     },
 
     // A product gone: out of its account's list as it is now.

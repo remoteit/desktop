@@ -13,6 +13,7 @@ import { ScriptRunForm } from '../components/ScriptRunForm'
 import { Container } from '../components/Container'
 import { selectActiveAccountId } from '../selectors/accounts'
 import { detailKey, listState } from '../models/lists'
+import { jobDetailKey } from '../models/jobs'
 
 type Props = {
   isNew?: boolean
@@ -41,6 +42,10 @@ export const ScriptRunPage: React.FC<Props> = ({ isNew }) => {
   const [running, setRunning] = useState(false)
   // The named run the form was filled for: nothing is run or prepared from it until it is this route's.
   const [formFor, setFormFor] = useState<string>()
+  // The named run's own read let go of (an account let in, forgotten): asked for again.
+  const namedVoids = useSelector((state: State) =>
+    jobID ? listState(state, 'jobs', jobDetailKey(accountId, jobID)).voids : 0
+  )
   // And only while it is still there: one gone since (deleted elsewhere) is not run again as a new one.
   const awaitingRun =
     !isNew && !!jobID && jobID.length >= VALID_JOB_ID_LENGTH && (formFor !== jobID || script?.job?.id !== jobID)
@@ -135,7 +140,12 @@ export const ScriptRunPage: React.FC<Props> = ({ isNew }) => {
       }
       // The job holds only its first runs where it has more: every one is read for the form.
       if (!job || jobRunsComplete(job)) prefill(job?.jobDevices.map(jd => jd.device) || [])
-      else dispatch.jobs.fetchTargets({ job, accountId }).then(targets => targets && jobIDRef.current === jobID && prefill(targets))
+      else
+        dispatch.jobs.fetchTargets({ job, accountId }).then(targets => {
+          // Failed: filled by no one — read again as the run is read again (a refresh), the form kept from use meanwhile.
+          if (!targets) hasConsumedScriptForm.current = false
+          else if (jobIDRef.current === jobID) prefill(targets)
+        })
     } else if (!jobID && !hasConsumedScriptForm.current && scriptRunForms[script.id]) {
       hasConsumedScriptForm.current = true
       setRunForm({ ...role, ...initialForm, ...scriptRunForms[script.id] })
@@ -143,7 +153,7 @@ export const ScriptRunPage: React.FC<Props> = ({ isNew }) => {
       hasConsumedScriptForm.current = true
       setRunForm({ ...role, ...initialForm, fileId: script.id, access: selectedIds.length ? 'SELECTED' : 'NONE' })
     }
-  }, [fileID, script?.id, jobID, script?.job?.id])
+  }, [fileID, script?.id, jobID, script?.job, namedVoids])
 
   // Initialize run form from scriptFormFromState (new script only)
   useEffect(() => {

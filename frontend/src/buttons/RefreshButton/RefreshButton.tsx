@@ -92,7 +92,9 @@ export const RefreshButton: React.FC<ButtonProps> = props => {
   const devicesPage = useRouteMatch('/devices')
   const addDevicePage = useRouteMatch(['/add', '/onboard'])
   const productsPage = useRouteMatch('/products')
-  const productPageId = useRouteMatch<{ productId: string }>('/products/:productId')?.params.productId
+  // A product's page — not the add and select pages, whose segment is no product id (as ProductsRouter routes them).
+  const productRoute = useRouteMatch<{ productId: string }>('/products/:productId')?.params.productId
+  const productPageId = productRoute && !['add', 'select'].includes(productRoute) ? productRoute : undefined
   const accountPage = useRouteMatch('/account')
   const partnerStatsPage = useRouteMatch('/partner-stats')
   const adminUsersPage = useRouteMatch('/admin/users')
