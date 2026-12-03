@@ -203,7 +203,15 @@ export const cacheItems = <T>(cache: Cache<T> | undefined): T[] =>
 
 /** The newest stamp a cache holds. */
 export const newestStamp = (cache: Cache<unknown> | undefined): number =>
-  Math.max(-Infinity, ...Object.values(cache || {}).map(entry => entry?.at ?? -Infinity))
+  Math.max(
+    -Infinity,
+    ...Object.values(cache || {}).flatMap(entry => [
+      entry?.at ?? -Infinity,
+      // Fields patched since the item was read, and fields written on their own: newer than it, perhaps.
+      ...Object.values(entry?.patched || {}).map(patch => patch.at),
+      ...Object.values(entry?.fieldsAt || {}),
+    ])
+  )
 
 /** A cache built from rows an older build stored as a plain list: stamped 0, older than any read of this run. */
 export const cacheOf = <T extends { id: string }>(rows: T[] = []): Cache<T> => cacheWrite({}, rows, 0)

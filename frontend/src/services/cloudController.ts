@@ -56,8 +56,9 @@ export function copiesOf(state: any, deviceId?: string): [accountId: string, dev
   const accounts = getAccountIds(state)
   return Object.entries<IDeviceState>(state.devices || {}).flatMap(([accountId, list]) => {
     if (!accounts.includes(accountId)) return []
+    // Verified copies only: one a list left out since (unverified) no longer says the account reaches it.
     const device = cached(list?.items, deviceId)
-    return device ? [[accountId, device] as [string, IDevice]] : []
+    return device && !device.unverified ? [[accountId, device] as [string, IDevice]] : []
   })
 }
 

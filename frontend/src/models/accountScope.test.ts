@@ -2,7 +2,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { init } from '@rematch/core'
 import immerPlugin from '@rematch/immer'
 import { heldRows, devicesOf, listedOf, rowsOf, listOf } from '../test/cacheState'
-import { cached } from './itemCache'
+import { cached, newestStamp } from './itemCache'
 
 /* Every effect that reads an account's data names the account at its start, and its answer lands only in that
    account's slice — while the account is still reached (accountScope). One table across the effects, on a real store:
@@ -2095,5 +2095,19 @@ describe('per-item cache: overlapping reads in any order', () => {
     expect(devicesOf(state().devices.A).map((d: any) => d.id)).not.toContain('D')
     dispatch.devices.cache({ accountId: 'A', devices: [dev], at: at(3), merge: true })
     expect(devicesOf(state().devices.A).map((d: any) => d.id)).toContain('D')
+  })
+
+  it('a list older than a device’s own read leaves it verified (r8)', () => {
+    const { dispatch, state } = store()
+    const dev = { id: 'D', accountId: 'A', services: [], loaded: true }
+    dispatch.devices.cache({ accountId: 'A', devices: [dev], at: at(3) })
+    dispatch.devices.cache({ accountId: 'A', devices: [], at: at(2), list: 'replace' })
+    expect(cached<any>(state().devices.A.items, 'D')).toMatchObject({ loaded: true })
+    expect(cached<any>(state().devices.A.items, 'D').unverified).toBeFalsy()
+  })
+
+  it('the newest stamp stored counts patches and fields written on their own (r8)', () => {
+    expect(newestStamp({ D: { at: 1, patched: { state: { value: 'active', at: 9 } } } } as any)).toBe(9)
+    expect(newestStamp({ P: { at: 1, fieldsAt: { name: 7 } } } as any)).toBe(7)
   })
 })

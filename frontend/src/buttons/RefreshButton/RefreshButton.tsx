@@ -146,8 +146,8 @@ export const RefreshButton: React.FC<ButtonProps> = props => {
       ])
     )
 
-    // scripting pages
-  } else if (scriptingPage) {
+    // scripting pages — not a script's own page (below), which a script route matches too
+  } else if (scriptingPage && !(scriptPage && fileID)) {
     title = t('refreshButton.scripts', 'Refresh scripts')
     methods.push(() => dispatch.files.fetch(accountId))
     const runsFileID = runsPage?.params.fileID

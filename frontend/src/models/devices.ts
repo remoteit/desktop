@@ -1472,8 +1472,9 @@ export default createModel<RootModel>()({
         else {
           // Unloaded without a newer stamp: the list says nothing of its details, so a read of it whole still lands.
           items = { ...items }
+          // Only one older than this list: a device read since is as that read found it.
           for (const d of cacheItems(items))
-            if (!read.includes(d.id) && (d.loaded !== false || !d.unverified))
+            if (!read.includes(d.id) && items[d.id].at <= at && (d.loaded !== false || !d.unverified))
               items[d.id] = { ...items[d.id], item: { ...d, loaded: false, unverified: true } }
         }
         ids = listAsRead(items, ids, read, at)

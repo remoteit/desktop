@@ -173,7 +173,9 @@ export default createModel<RootModel>()({
           // None found (deleted, or no longer shared): gone as of this read — the page leaves, never reading it again.
           if (!gqlResponse?.data?.data?.login?.network) {
             dispatch.networks.cache({ accountId, networks: [], at: startOf(gqlResponse), drop: [network.id] })
-            if (redirect) dispatch.ui.set({ redirect })
+            // Away only where the cache took it as gone: a newer read that found it stands, the page with it.
+            const stands = await dispatch.networks.held({ accountId, id: network.id })
+            if (redirect && !stands) dispatch.ui.set({ redirect })
             return true
           }
           const gqlNetworks = [gqlResponse?.data?.data?.login?.network]
@@ -383,6 +385,11 @@ export default createModel<RootModel>()({
           networks: [{ id, ...(serviceIds ? { serviceIds } : {}), loaded: true } as INetwork],
           at,
         })
+    },
+
+    // Whether the cache holds this network.
+    async held({ accountId, id }: { accountId: string; id: string }, state): Promise<boolean> {
+      return !!cached(state.networks.items?.[accountId], id)
     },
 
     // A change made here: into the network held, as of now.
