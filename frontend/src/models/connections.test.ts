@@ -360,7 +360,8 @@ describe('the devices of saved connections read again', () => {
     older(answered)
     await first
     expect(clean).toHaveBeenCalledTimes(1)
-    expect(dispatch.accounts.truncateMergeDevices).toHaveBeenCalledTimes(1)
+    // The newer read alone wrote: its answer, and the one given after access was read.
+    expect(dispatch.accounts.truncateMergeDevices).toHaveBeenCalledTimes(2)
   })
 
   it('prunes only once access is read again: an organization newly locked leaves its devices out first', async () => {

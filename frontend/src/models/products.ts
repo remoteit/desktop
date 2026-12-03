@@ -23,7 +23,7 @@ import {
 import { registrationCodesToRetire } from '../helpers/productCredentials'
 import { selectActiveAccountId } from '../selectors/accounts'
 import { State } from '../store'
-import { accountReached, forgetsAccounts, startOf } from './accountScope'
+import { accountReached, forgetsAccounts, readFor, startOf } from './accountScope'
 import { ReadAlone, detailKey, listGeneration, listState, needsRead, readList } from './lists'
 
 export interface IProductService {
@@ -324,8 +324,10 @@ export default createModel<RootModel>()({
       const key = `${accountId}:${productId}`
       const request = ++credentialRefreshCount
       credentialRefreshes.set(key, request)
+      const current = readFor(accountId)
       const response = await graphQLDeviceProduct(productId, accountId)
-      if (credentialRefreshes.get(key) !== request) return
+      // Voided (its account let in or forgotten meanwhile): no answer — nothing merged, nothing cleared.
+      if (credentialRefreshes.get(key) !== request || !current()) return
       const fresh = response !== 'ERROR' ? response?.data?.data?.login?.account?.deviceProducts?.items?.[0] : undefined
       // Ordered with the product's own reads: an older full read never puts these credentials back (readSingle).
       if (fresh && !readAlone.found(`${accountId}/${productId}`, startOf(response))) return
@@ -462,6 +464,11 @@ export default createModel<RootModel>()({
         products.map(product => key(product.id)),
         since
       )
+      if (complete)
+        readAlone.omitted(
+          held.filter(product => !products.some(listed => listed.id === product.id)).map(product => key(product.id)),
+          since
+        )
       // Each as the list sums it up, keeping what its own read found beyond that (join keys, warnings) — unless read on
       // its own since the list was asked for: found, as that read found it; gone, left out.
       const listed = products

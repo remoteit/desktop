@@ -39,6 +39,9 @@ export const ScriptRunPage: React.FC<Props> = ({ isNew }) => {
   )
 
   const [running, setRunning] = useState(false)
+  // The named run the form was filled for: nothing is run or prepared from it until it is this route's.
+  const [formFor, setFormFor] = useState<string>()
+  const awaitingRun = !isNew && !!jobID && jobID.length >= VALID_JOB_ID_LENGTH && formFor !== jobID
   const [unauthorized, setUnauthorized] = useState<IDevice[]>()
   const [jobTargets, setJobTargets] = useState<IJobDevice['device'][]>()
   const [runForm, setRunForm] = useState<IFileForm>({
@@ -110,6 +113,7 @@ export const ScriptRunPage: React.FC<Props> = ({ isNew }) => {
         return
       }
       hasConsumedScriptForm.current = true
+      setFormFor(jobID)
       const prefill = (targets: IJobDevice['device'][]) => {
         const defaultDeviceIds = targets.map(d => d.id)
         const access = tagValues.length ? 'TAG' : defaultDeviceIds.length ? 'CUSTOM' : selectedIds.length ? 'SELECTED' : 'NONE'
@@ -281,7 +285,7 @@ export const ScriptRunPage: React.FC<Props> = ({ isNew }) => {
         resolvedDevices={resolvedDevices}
         unauthorized={unauthorized}
         running={running}
-        fetching={fetching}
+        fetching={fetching || awaitingRun}
         canRun={canRun}
         requiredArgsFilled={requiredArgsFilled}
         hasValidEditSnapshot={hasValidEditSnapshot}

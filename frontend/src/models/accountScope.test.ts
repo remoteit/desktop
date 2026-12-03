@@ -1345,6 +1345,28 @@ describe('an account let in', () => {
     expect((store.getState() as any).devices.A.all.find((d: any) => d.id === 'A-held').answer).toBe('detail')
   })
 
+  it('a product a complete list since no longer lists is not put back by an older read of it', async () => {
+    const store = makeStore()
+    const dispatch = store.dispatch as any
+    const sent = later('product')
+    api.product = (...args: any[]) => {
+      const at = requestStarted()
+      return (sent as any)(...args).then((answer: any) => startedAt(answer, at))
+    }
+    const read = dispatch.products.fetchSingle({ id: 'removed', accountId: 'A' })
+    await new Promise(resolve => setTimeout(resolve, 0))
+    dispatch.products.set({ all: [{ id: 'removed' }], accountId: 'A' })
+    api.products = vi.fn(async () =>
+      startedAt(login({ deviceProducts: { items: [{ id: 'kept' }], total: 1 } }), requestStarted())
+    )
+    await dispatch.products.fetch('A')
+    pending
+      .find(request => request.key === 'product')!
+      .resolve(login({ deviceProducts: { items: [{ id: 'removed' }] } }))
+    await read
+    expect((store.getState() as any).products.A.all.map((p: any) => p.id)).toEqual(['kept'])
+  })
+
   it('partner stats, whose rows are not stored, keep their state to the run', async () => {
     const store = makeStore()
     const dispatch = store.dispatch as any

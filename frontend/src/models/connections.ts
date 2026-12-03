@@ -124,6 +124,8 @@ export default createModel<RootModel>()({
           accountId,
           hidden: true,
         })
+        // The devices shown and the pruning by one answer: the later one.
+        await dispatch.accounts.truncateMergeDevices({ devices: found, accountId: 'connections' })
         cleanOrphanConnections(
           serviceIds,
           found.flatMap(device => device.services.map(service => service.id))

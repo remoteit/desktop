@@ -380,6 +380,10 @@ export class ReadAlone {
   seen(keys: string[], at: number) {
     for (const key of keys) if (at > (this.listed.get(key) ?? -Infinity)) this.listed.set(key, at)
   }
+  /** A complete list read started at `at` did not list these: gone then — an older read finding one never puts it back. */
+  omitted(keys: string[], at: number) {
+    for (const key of keys) this.missing(key, at)
+  }
   /** A read of the item on its own found it gone. Answers whether that is news: not where a newer read found it. */
   missing(key: string, at: number): boolean {
     if (at < (this.reads.get(key)?.at ?? -Infinity) || at < (this.listed.get(key) ?? -Infinity)) return false

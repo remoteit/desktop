@@ -172,7 +172,7 @@ export default createModel<RootModel>()({
           await dispatch.jobs.appendJobs({ accountId, jobs, since: started })
           return true
         },
-        { part: true }
+        { part: true, replaces: true }
       )
     },
     async fetchIfEmpty(accountId: string, state) {
@@ -322,6 +322,11 @@ export default createModel<RootModel>()({
         jobs.map(job => key(job.id)),
         since
       )
+      if (complete)
+        readAlone.omitted(
+          held.filter(job => !jobs.some(listed => listed.id === job.id)).map(job => key(job.id)),
+          since
+        )
       // Each job as the page has it — unless read on its own since: found, as that read found it; gone, left out.
       const kept = jobs
         .filter(job => !readAlone.since(key(job.id), since)?.gone)
