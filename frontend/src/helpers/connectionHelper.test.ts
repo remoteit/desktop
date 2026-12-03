@@ -1,20 +1,27 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { DEFAULT_SERVICE } from '@common/constants'
 
-const { browser, state } = vi.hoisted(() => ({
+const { browser, state, forget } = vi.hoisted(() => ({
+  forget: vi.fn(),
   browser: { hasBackend: true },
-  state: { user: { attributes: {} as ILookup<any> }, connections: { all: [] as IConnection[] } },
+  state: {
+    user: { attributes: {} as ILookup<any> },
+    connections: { all: [] as IConnection[] },
+    ui: {} as ILookup<any>,
+    accounts: {} as ILookup<any>,
+  } as any,
 }))
 
 vi.mock('../services/browser', () => ({ default: browser }))
 vi.mock('../services/Controller', () => ({ emit: vi.fn() }))
 vi.mock('../constants', () => ({}))
-vi.mock('../store', () => ({ store: { getState: () => state } }))
+vi.mock('../store', () => ({ store: { getState: () => state, dispatch: { connections: { forget } } } }))
 vi.mock('../selectors/connections', () => ({}))
 vi.mock('../selectors/accounts', () => ({ selectActiveUser: () => ({ id: 'user-1', email: 'user@example.com' }) }))
 vi.mock('../selectors/devices', () => ({ getAllDevices: vi.fn(), selectById: () => [] }))
 
-import { newConnection, getRoute, findLocalConnection } from './connectionHelper'
+import { newConnection, getRoute, findLocalConnection, cleanOrphanConnections } from './connectionHelper'
+import { getAllDevices } from '../selectors/devices'
 
 const service = (route?: IRouteType): IService => ({
   ...DEFAULT_SERVICE,
@@ -69,5 +76,25 @@ describe('findLocalConnection', () => {
 
   it('never matches a connection with no session to an event that names none', () => {
     expect(findLocalConnection(at, 'svc-c', undefined)).toBeUndefined()
+  })
+})
+
+describe('orphaned connections', () => {
+  beforeEach(() => {
+    forget.mockReset()
+    vi.mocked(getAllDevices).mockReturnValue([{ id: 'd', services: [{ id: 'kept' }] }] as any)
+  })
+
+  it('a connection whose device no account lists is forgotten', () => {
+    state.accounts = { locks: {} }
+    cleanOrphanConnections(['kept', 'gone'])
+    expect(forget).toHaveBeenCalledTimes(1)
+    expect(forget).toHaveBeenCalledWith('gone')
+  })
+
+  it('none is pruned while an account is locked: what only it reaches is left out of every answer', () => {
+    state.accounts = { locks: { ORG: { code: 'SSO_REQUIRED', accountId: 'ORG' } } }
+    cleanOrphanConnections(['kept', 'gone'])
+    expect(forget).not.toHaveBeenCalled()
   })
 })

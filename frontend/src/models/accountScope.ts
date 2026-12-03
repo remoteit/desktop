@@ -88,7 +88,7 @@ export function subscribeForgettings(listener: () => void): () => void {
 }
 
 /* The order requests are made in: each answer — a response, or the error a request failed with — is stamped with when
-   its request started (post, get), so what it says of an account's lock is placed against what is known already
+   its request started (post, get: each attempt sent), so what it says of an account's lock is placed against what is known already
    (accounts.settleLocks): an answer to an older request never undoes what a newer one said. */
 let requests = 0
 const started = new WeakMap<object, number>()
@@ -100,6 +100,18 @@ export const requestStarted = () => ++requests
 export function startedAt<T>(answer: T, at: number): T {
   if (answer && typeof answer === 'object') started.set(answer as object, at)
   return answer
+}
+
+/** One attempt at a request, sent now: its answer, or the error it fails with, stamped with its start. Each attempt
+ *  apart — one sent again (a stale session, a nonce asked for) is placed by when it was sent again. */
+export function sentInOrder<T>(send: () => Promise<T>): Promise<T> {
+  const at = requestStarted()
+  return send().then(
+    answer => startedAt(answer, at),
+    error => {
+      throw startedAt(error, at)
+    }
+  )
 }
 
 /** When an answer's request started: one not made by post or get is placed as made now. */

@@ -5,7 +5,7 @@ import { store } from '../store'
 import network from './Network'
 import sleep from '../helpers/sleep'
 import { noteAccessNeeds, restAccessNeed } from './accessNeeds'
-import { readFor, requestStarted, startOf, startedAt } from '../models/accountScope'
+import { readFor, sentInOrder, startOf } from '../models/accountScope'
 
 let errorCount = 0
 
@@ -24,11 +24,11 @@ export async function post(
   // graphql at its URL; a REST route (a path) under the API's REST root (getApiRestURL: on the unified front, /api).
   const url = (path ? getApiRestURL() : getApiURL()) + path
   const current = path ? undefined : readOf(data)
-  // When it started: what its answer says of an account's lock is placed by it (models/accountScope).
-  const at = requestStarted()
   try {
     const response = await apiRequest('POST', url, async headers =>
-      headers ? axios.request({ url, method: 'post', headers, data }) : undefined
+      // Each attempt stamped with when it was sent: what its answer says of an account's lock is placed by it
+      // (models/accountScope).
+      headers ? sentInOrder(() => axios.request({ url, method: 'post', headers, data })) : undefined
     )
     if (!response) {
       console.warn('Unable to get token for API request.', data)
@@ -37,9 +37,8 @@ export async function post(
     // A read of an account forgotten while it was out (models/accountScope): no answer, whoever reads it — what it says
     // is of a reach that ended, and its readers (adaptors writing connections included) never see it.
     if (current && !current()) return 'ERROR'
-    return startedAt(response, at)
+    return response
   } catch (error) {
-    startedAt(error, at)
     if (retry && droppedInFlight(error) && (!current || current())) {
       console.warn('POST DROPPED, RETRYING', { data, path })
       await sleep(1000)

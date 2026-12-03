@@ -316,3 +316,16 @@ describe('a refusal for an org’s sign-in rule', () => {
     expect(uiSet).not.toHaveBeenCalled()
   })
 })
+
+describe('each attempt is placed by when it was sent', () => {
+  it('one sent again after a newer request started is placed after it', async () => {
+    const { sentInOrder, startOf, requestStarted } = await import('../models/accountScope')
+    const first = await sentInOrder(async () => ({ attempt: 1 }))
+    const between = requestStarted()
+    const again = await sentInOrder(async () => ({ attempt: 2 }))
+    expect(startOf(first)).toBeLessThan(between)
+    expect(startOf(again)).toBeGreaterThan(between)
+    const failed = await sentInOrder(async () => Promise.reject({ isAxiosError: true })).catch(error => error)
+    expect(startOf(failed)).toBeGreaterThan(startOf(again))
+  })
+})

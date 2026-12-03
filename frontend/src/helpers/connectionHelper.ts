@@ -227,7 +227,9 @@ export function sanitizeUrl(name: string) {
 
 export function cleanOrphanConnections(expectedIds?: IService['id'][]) {
   const state = store.getState()
-  if (!expectedIds?.length || state.ui.offline) return
+  // While an account is locked, what only it reaches is left out of every answer (services/accessNeeds): not knowing a
+  // connection's device is not that it is gone, so nothing is pruned until no account is locked.
+  if (!expectedIds?.length || state.ui.offline || Object.keys(state.accounts?.locks || {}).length) return
 
   const loadedIds = getAllDevices(state)
     .map(d => d.services.map(s => s.id))

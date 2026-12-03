@@ -567,4 +567,19 @@ describe('a read refused for an account (locked)', () => {
     const ids = (store.getState() as any).sessions.all.map((x: any) => x.id).sort()
     expect(ids).toEqual(['sB-new'])
   })
+
+  it('a nested field failing is not its sessions failing: what it lists is read', async () => {
+    const store = makeStore()
+    const dispatch = store.dispatch as any
+    const held = (id: string, accountId: string) => ({ id, target: { id: 's', accountId, deviceId: 'd' } })
+    dispatch.sessions.set({ all: [held('sA', 'A')] })
+    api.sessions = vi.fn(async () => ({
+      data: {
+        data: { login: { _0: { sessions: [] }, _1: { sessions: [session('sA-new')] }, _2: { sessions: [] } } },
+        errors: [{ message: 'odd', path: ['login', '_1', 'sessions', 0, 'endpoint', 'proxy'] }],
+      },
+    }))
+    await dispatch.sessions.fetch()
+    expect((store.getState() as any).sessions.all.map((x: any) => x.id)).toEqual(['sA-new'])
+  })
 })
