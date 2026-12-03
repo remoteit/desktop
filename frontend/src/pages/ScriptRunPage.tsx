@@ -48,9 +48,25 @@ export const ScriptRunPage: React.FC<Props> = ({ isNew }) => {
   const namedVoids = useSelector((state: State) =>
     jobID ? listState(state, 'jobs', jobDetailKey(accountId, jobID)).voids : 0
   )
+  // Its read let go of while the form is filled from it: read again, the form kept from use until it is, then filled
+  // again from the run as read.
+  const seenVoids = useRef(namedVoids)
+  const [verifying, setVerifying] = useState(false)
+  useEffect(() => {
+    if (namedVoids === seenVoids.current || !jobID || jobID.length < VALID_JOB_ID_LENGTH) return
+    seenVoids.current = namedVoids
+    setVerifying(true)
+    dispatch.jobs.fetchSingle({ jobId: jobID, accountId }).finally(() => {
+      setFormFor(undefined)
+      setVerifying(false)
+    })
+  }, [namedVoids])
   // And only while it is still there: one gone since (deleted elsewhere) is not run again as a new one.
   const awaitingRun =
-    !isNew && !!jobID && jobID.length >= VALID_JOB_ID_LENGTH && (formFor !== jobID || script?.job?.id !== jobID)
+    !isNew &&
+    !!jobID &&
+    jobID.length >= VALID_JOB_ID_LENGTH &&
+    (verifying || formFor !== jobID || script?.job?.id !== jobID)
   const [unauthorized, setUnauthorized] = useState<IDevice[]>()
   const [jobTargets, setJobTargets] = useState<IJobDevice['device'][]>()
   const [runForm, setRunForm] = useState<IFileForm>({
@@ -127,8 +143,15 @@ export const ScriptRunPage: React.FC<Props> = ({ isNew }) => {
       hasConsumedScriptForm.current = true
       const prefill = (targets: IJobDevice['device'][]) => {
         const defaultDeviceIds = targets.map(d => d.id)
-        const access = tagValues.length ? 'TAG' : defaultDeviceIds.length ? 'CUSTOM' : selectedIds.length ? 'SELECTED' : 'NONE'
-        const argumentValues: IArgumentValue[] = job?.arguments?.map(arg => ({ name: arg.name, value: arg.value || '' })) || []
+        const access = tagValues.length
+          ? 'TAG'
+          : defaultDeviceIds.length
+          ? 'CUSTOM'
+          : selectedIds.length
+          ? 'SELECTED'
+          : 'NONE'
+        const argumentValues: IArgumentValue[] =
+          job?.arguments?.map(arg => ({ name: arg.name, value: arg.value || '' })) || []
         setJobTargets(targets)
         setRunForm({
           ...role,
@@ -159,7 +182,7 @@ export const ScriptRunPage: React.FC<Props> = ({ isNew }) => {
       hasConsumedScriptForm.current = true
       setRunForm({ ...role, ...initialForm, fileId: script.id, access: selectedIds.length ? 'SELECTED' : 'NONE' })
     }
-  }, [fileID, script?.id, jobID, script?.job, namedVoids])
+  }, [fileID, script?.id, jobID, script?.job, namedVoids, formFor])
 
   // Initialize run form from scriptFormFromState (new script only)
   useEffect(() => {
@@ -180,7 +203,9 @@ export const ScriptRunPage: React.FC<Props> = ({ isNew }) => {
   useEffect(() => {
     if (!selectedIds.length && runForm.access !== 'CUSTOM') return
     const deviceIds = runForm.access === 'SELECTED' ? selectedIds : runForm.deviceIds
-    dispatch.jobs.unauthorized({ deviceIds, accountId }).then(result => setUnauthorized(result.length ? result : undefined))
+    dispatch.jobs
+      .unauthorized({ deviceIds, accountId })
+      .then(result => setUnauthorized(result.length ? result : undefined))
   }, [selectedIds, runForm.deviceIds, runForm.access])
 
   // Get arguments from server (existing) or from the edit form snapshot (new)
@@ -198,7 +223,9 @@ export const ScriptRunPage: React.FC<Props> = ({ isNew }) => {
   // Build a lookup of job device names
   const jobDeviceNames: Record<string, string> = useMemo(() => {
     const lookup: Record<string, string> = {}
-    ;(jobTargets || script?.job?.jobDevices.map(jd => jd.device))?.forEach(d => { lookup[d.id] = d.name })
+    ;(jobTargets || script?.job?.jobDevices.map(jd => jd.device))?.forEach(d => {
+      lookup[d.id] = d.name
+    })
     return lookup
   }, [jobTargets, script?.job?.jobDevices])
 
@@ -230,7 +257,10 @@ export const ScriptRunPage: React.FC<Props> = ({ isNew }) => {
     if (runForm.access === 'SELECTED' || runForm.access === 'CUSTOM') form.deviceIds = resolvedDevices.map(d => d.id)
     if (isNew) {
       const newFileId = await uploadScript()
-      if (newFileId) { form.fileId = newFileId; await dispatch.jobs.saveRun({ form, accountId }) }
+      if (newFileId) {
+        form.fileId = newFileId
+        await dispatch.jobs.saveRun({ form, accountId })
+      }
       dispatch.ui.set({ selected: [], scriptForm: undefined })
     } else {
       await dispatch.jobs.saveRun({ form, accountId })
@@ -245,7 +275,10 @@ export const ScriptRunPage: React.FC<Props> = ({ isNew }) => {
     if (runForm.access === 'SELECTED' || runForm.access === 'CUSTOM') form.deviceIds = resolvedDevices.map(d => d.id)
     if (isNew) {
       const newFileId = await uploadScript()
-      if (newFileId) { form.fileId = newFileId; await dispatch.jobs.save({ form, accountId }) }
+      if (newFileId) {
+        form.fileId = newFileId
+        await dispatch.jobs.save({ form, accountId })
+      }
       dispatch.ui.set({ selected: [], scriptForm: undefined })
     } else {
       await dispatch.jobs.save({ form, accountId })

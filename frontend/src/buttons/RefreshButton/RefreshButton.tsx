@@ -129,7 +129,9 @@ export const RefreshButton: React.FC<ButtonProps> = props => {
   } else if (networkPage) {
     title = t('refreshButton.networks', 'Refresh networks')
     // The route's cloud network too, read afresh — a service's page under it waits on that read — and the service.
-    methods.push(() => Promise.all([dispatch.networks.fetchAll(accountId), networkRead(), serviceRead()]))
+    methods.push(() =>
+      Promise.all([dispatch.networks.fetchAll(accountId), networkRead(), serviceRead(), blockingList()])
+    )
 
     // a job's page
   } else if (pageJobID && pageJobID.length >= VALID_JOB_ID_LENGTH) {

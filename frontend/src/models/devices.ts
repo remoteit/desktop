@@ -245,7 +245,11 @@ export default createModel<RootModel>()({
       if (searched) set({ results: read, accountId })
       // The total as read, and those registered since it was sent that the list keeps (models/itemCache listAsRead).
       else if (more) set({ total: read, accountId })
-      else await dispatch.devices.totalAsListed({ accountId, total: read, read: readIds })
+      else {
+        // Registrations the list kept beside what it read, only where they match the filters it was read by.
+        await dispatch.devices.keepMatching({ accountId, read: readIds, appliedName: query })
+        await dispatch.devices.totalAsListed({ accountId, total: read, read: readIds })
+      }
       dispatch.search.updateSearch()
       // Record the name the current list was actually filtered by (the live `query` can
       // be ahead of the results until re-submitted) so new devices match the same view.
@@ -1380,6 +1384,23 @@ export default createModel<RootModel>()({
     },
 
     /** Those of these devices the cache holds as written by the read stamped `at`. */
+    async keepMatching(
+      { accountId, read, appliedName }: { accountId: string; read: string[]; appliedName?: string },
+      state
+    ) {
+      const model = state.devices[accountId]
+      if (!model?.ids) return
+      const listed = new Set(read)
+      const ids = model.ids.filter(id => {
+        const device = model.items?.[id]?.item
+        return (
+          listed.has(id) ||
+          (device && deviceMatchesFilters(device, { ...model, appliedName: appliedName || '' }, accountId))
+        )
+      })
+      if (ids.length !== model.ids.length) dispatch.devices.order({ accountId, ids })
+    },
+
     /** A first page's total — never fewer than the list holds, registrations since it was sent kept in it. */
     async totalAsListed({ accountId, total }: { accountId: string; total: number; read: string[] }, state) {
       // At least as many as it lists: a registration the server counted already is never counted twice.
@@ -1499,7 +1520,18 @@ export default createModel<RootModel>()({
           // Only one older than this list: a device read since is as that read found it.
           for (const d of cacheItems(items))
             if (!readSet.has(d.id) && items[d.id].at <= at && (d.loaded !== false || !d.unverified))
-              items[d.id] = { ...items[d.id], item: { ...d, loaded: false, unverified: true } }
+              // Only what orders reads of it and names it: not its services or series, never shown till read again.
+              items[d.id] = {
+                ...items[d.id],
+                item: {
+                  id: d.id,
+                  accountId: d.accountId,
+                  name: d.name,
+                  services: [],
+                  loaded: false,
+                  unverified: true,
+                } as unknown as IDevice,
+              }
         }
         ids = listAsRead(items, ids, read, at)
       } else if (list === 'append') {

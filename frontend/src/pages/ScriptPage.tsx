@@ -38,7 +38,8 @@ export const ScriptPage: React.FC = () => {
   // let-in).
   const voids = useSelector((state: State) => listState(state, 'jobs', jobDetailKey(accountId, fileID || '')).voids)
   useEffect(() => {
-    if (!jobs.length && !fetching && file) dispatch.jobs.fetchByFileIds({ fileIds: [file.id], accountId })
+    // The script's own runs list: the one its history shows (selectors/scripting selectJobs).
+    if (!jobs.length && !fetching && file) dispatch.jobs.fetch({ fileID: file.id, accountId })
   }, [file, voids, fetching])
 
   if (!file) return <Redirect to={{ pathname: '/scripts', state: { isRedirect: true } }} />

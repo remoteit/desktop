@@ -75,6 +75,7 @@ beforeEach(() => {
     devices: {
       set: vi.fn(),
       fetchList: vi.fn(),
+      keepMatching: vi.fn(),
       totalAsListed: vi.fn(async ({ accountId, total }: any) => dispatch.devices.set({ total, accountId })),
     },
     accounts: { truncateMergeDevices: vi.fn(), appendUniqueDevices: vi.fn() },

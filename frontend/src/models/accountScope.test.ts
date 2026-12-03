@@ -2233,4 +2233,13 @@ describe('per-item cache: overlapping reads in any order', () => {
     await dispatch.products.fetchSingle({ id: 'P', accountId: 'A', fresh: true })
     expect(cached(state().products.A.items, 'P')).toBeDefined()
   })
+
+  it('a registration kept beside a new search is listed only where it matches that search (r14)', async () => {
+    const { dispatch, state } = store()
+    const dev = (id: string, name: string) => ({ id, accountId: 'A', name, services: [] })
+    dispatch.devices.cache({ accountId: 'A', devices: [dev('reg', 'other')], at: at(3), list: 'prepend' })
+    dispatch.devices.cache({ accountId: 'A', devices: [dev('hit', 'pump')], at: at(2), list: 'replace' })
+    await dispatch.devices.keepMatching({ accountId: 'A', read: ['hit'], appliedName: 'pump' })
+    expect(listedOf(state().devices.A).map((d: any) => d.id)).toEqual(['hit'])
+  })
 })
