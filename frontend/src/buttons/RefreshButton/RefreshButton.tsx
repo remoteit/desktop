@@ -15,6 +15,7 @@ import { IconButton, ButtonProps } from '../IconButton'
 import { GuideBubble } from '../../components/GuideBubble'
 import { Typography } from '@mui/material'
 import { selectActiveAccountId } from '../../selectors/accounts'
+import { selectJob } from '../../selectors/scripting'
 
 export const RefreshButton: React.FC<ButtonProps> = props => {
   const { t } = useTranslation()
@@ -53,12 +54,23 @@ export const RefreshButton: React.FC<ButtonProps> = props => {
       routeNetwork?.cloud ? listState(state, 'detail', detailKey(routeNetwork.accountId, routeNetwork.id)) : undefined,
     shallowEqual
   )
+  const serviceRead = useSelector(
+    (state: State) =>
+      serviceID
+        ? listState(state, 'detail', detailKey(routeDevice?.accountId || selectActiveAccountId(state), serviceID))
+        : undefined,
+    shallowEqual
+  )
   const routeRead = async () => {
     if (!serviceID) return
-    // As the page reads it: the network while it is not loaded — or while its read is out, or let go of — then the
-    // service.
-    if (routeNetwork?.cloud && !deviceID && (!routeNetwork.loaded || networkRead?.loading || networkRead?.stale))
-      return dispatch.networks.fetchSingle({ network: routeNetwork })
+    // As the page reads it: the service where its read is out; else the network while it is not loaded — or while its
+    // read is out, or let go of — then the service.
+    const network =
+      routeNetwork?.cloud &&
+      !deviceID &&
+      !serviceRead?.loading &&
+      (!routeNetwork.loaded || networkRead?.loading || networkRead?.stale)
+    if (network && routeNetwork) return dispatch.networks.fetchSingle({ network: routeNetwork })
     await dispatch.devices.fetchSingleFull({
       id: serviceID,
       accountId: routeDevice?.accountId || accountId,
@@ -89,6 +101,7 @@ export const RefreshButton: React.FC<ButtonProps> = props => {
   // A job's page: its job read outright, before the scripting pages' lists (whose routes match it too).
   const jobPage = useRouteMatch<{ jobID: string }>(['/runs/job/:jobID', '/script/:fileID/:jobID'])
   const pageJobID = jobPage?.params.jobID
+  const pageJob = useSelector((state: State) => (pageJobID ? selectJob(state, undefined, pageJobID) : undefined))
 
   // The /admin section is deliberately English-only, so its titles below stay
   // untranslated - see the admin pages, none of which use useTranslation.
@@ -112,10 +125,14 @@ export const RefreshButton: React.FC<ButtonProps> = props => {
     // a job's page
   } else if (pageJobID && pageJobID.length >= VALID_JOB_ID_LENGTH) {
     title = t('refreshButton.script', 'Refresh script')
-    // At once: the job the page waits on is never held behind the script's read.
+    // At once: the job the page waits on is never held behind the script's read — its file named by the route, or by
+    // the job held; the account's files where neither names it.
+    const scriptFileID = fileID || pageJob?.file?.id
     methods.push(() =>
       Promise.all([
-        fileID ? dispatch.files.fetchSingle({ fileId: fileID, accountId }) : undefined,
+        scriptFileID
+          ? dispatch.files.fetchSingle({ fileId: scriptFileID, accountId })
+          : dispatch.files.fetch(accountId),
         dispatch.jobs.fetchSingle({ jobId: pageJobID, accountId, replace: true }),
       ])
     )
@@ -162,9 +179,9 @@ export const RefreshButton: React.FC<ButtonProps> = props => {
       // The device of the route, read before its row is: the same detail read the page waits on, replaced.
       if (device || deviceID) {
         // The list too where it was never read, or is being read (stalled, perhaps): the page waits on it, and a device
-        // not found resolves only by it — its read out replaced.
+        // not found resolves only by it — its read out replaced by one of every page it had.
         const own = owner.current
-        if (!listRead || listFetching) await dispatch.devices.fetchList({ accountId })
+        if (!listRead || listFetching) await dispatch.devices.fetchList({ accountId, whole: true })
         // Replaced meanwhile: the newer refresh reads the device.
         if (!own()) return
         await dispatch.devices.fetchSingleFull({
