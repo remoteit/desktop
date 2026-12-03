@@ -55,8 +55,9 @@ class CloudSync {
   /** Memberships first — they say which accounts are reached, and organization depends on them — then the account in
    *  use, read once, named to every read of it: another may be chosen while they are out, and each answer lands in the
    *  account it was read for (models/accountScope). Answers that account. */
-  async core(spinner: boolean = false): Promise<string> {
-    await this.call([() => dispatch.accounts.fetch({ syncing: true })], false, spinner)
+  async core(spinner: boolean = false, readsAll = false): Promise<string> {
+    // `readsAll`: the caller reads every list after (all), so an account found with another role is read by it.
+    await this.call([() => dispatch.accounts.fetch({ syncing: readsAll })], false, spinner)
     const accountId = selectActiveAccountId(store.getState())
     await this.call(
       [
@@ -76,7 +77,7 @@ class CloudSync {
 
   all = async () => {
     console.log('CLOUD SYNC ALL')
-    const accountId = await this.core()
+    const accountId = await this.core(false, true)
     // Preserve pagination: re-fetch all loaded devices instead of resetting to first page.
     const deviceModel = selectDeviceModelAttributes(store.getState(), accountId)
     const loadedCount = deviceModel.from + deviceModel.size

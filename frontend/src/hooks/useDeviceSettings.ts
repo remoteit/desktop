@@ -76,8 +76,15 @@ export function useDeviceSettings(deviceId?: string): DeviceSettings {
   const set = useCallback(
     async (name: DeviceSettingName, value: any) => {
       if (!deviceId) return false
+      const at = readSince()
       const result = await graphQLSetDeviceSetting(deviceId, name, value)
       if (result === 'ERROR') return false
+      // An account forgotten meanwhile: the settings shown were cleared and are read anew — read once more, after the
+      // save, rather than voiding the read out.
+      if (!at()) {
+        refreshDeviceSettings(deviceId)
+        return true
+      }
       if (shown.current === deviceId) saves.current++
       setSettings(list => (list ? [...list.filter(s => s.name !== name), result] : list))
       return true
