@@ -1,4 +1,4 @@
-import React, { useEffect } from 'react'
+import React, { useEffect, useRef } from 'react'
 import { useParams, useRouteMatch } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
 import { selectJobs } from '../selectors/scripting'
@@ -13,7 +13,7 @@ import { jobAttributes } from '../components/JobAttributes'
 import { JobList } from '../components/JobList'
 import { Notice } from '../components/Notice'
 import { Body } from '../components/Body'
-import { listState } from '../models/lists'
+import { listState, needsRead } from '../models/lists'
 import { jobsKey } from '../models/jobs'
 
 export const JobsPage: React.FC = () => {
@@ -29,9 +29,16 @@ export const JobsPage: React.FC = () => {
     (state: State) => state.ui.fetching || listState(state, 'jobs', jobsKey(accountId, fileID)).loading
   )
 
+  // Read as it is shown, and again wherever its list is let go of (models/lists): its account let in, or the account's
+  // rows replaced under a file's list.
+  const needs = useSelector((state: State) => needsRead(state, 'jobs', jobsKey(accountId, fileID)))
+  const shown = useRef('')
   useEffect(() => {
+    const key = jobsKey(accountId, fileID)
+    if (shown.current === key && !needs) return
+    shown.current = key
     dispatch.jobs.fetch({ fileID, accountId })
-  }, [accountId, fileID])
+  }, [accountId, fileID, needs])
 
   return (
     <ScriptingHeader>

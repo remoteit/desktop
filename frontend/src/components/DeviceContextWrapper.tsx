@@ -34,25 +34,32 @@ export const DeviceContextWrapper: React.FC<{ children: React.ReactNode }> = ({ 
   const activeAccountId = useSelector(selectActiveAccountId)
   const location = useLocation()
   const instance: IInstance | undefined = network || device
-  // Read in the account it is listed in, else the one in use: its detail read's state (models/lists) — out now, or let
-  // go of (voided by a forgetting or a let-in, under whichever account) and so read again here.
-  const accountId = device?.accountId || network?.accountId || activeAccountId
-  const detail = useSelector((state: State) => {
-    const id = deviceID || (network?.cloud ? network.id : serviceID)
-    return id ? listState(state, 'detail', detailKey(accountId, id)) : undefined
-  }, shallowEqual)
+  // Read in the account it is listed in, else the one in use. Each read this page makes — the device's or service's,
+  // and a cloud network's — has its own detail state (models/lists): out now, or let go of (voided by a forgetting or a
+  // let-in, under whichever account) and so read again here.
+  const accountId = device?.accountId || activeAccountId
+  const ownId = deviceID || serviceID
+  const own = useSelector(
+    (state: State) => (ownId ? listState(state, 'detail', detailKey(accountId, ownId)) : undefined),
+    shallowEqual
+  )
+  const ofNetwork = useSelector(
+    (state: State) =>
+      network?.cloud ? listState(state, 'detail', detailKey(network.accountId, network.id)) : undefined,
+    shallowEqual
+  )
 
-  const waiting = fetching || !initialized || !!detail?.loading
+  const waiting = fetching || !initialized || !!own?.loading || !!ofNetwork?.loading
 
   useEffect(() => {
-    if ((instance?.loaded && device?.loaded && !detail?.stale) || waiting) return
+    if ((instance?.loaded && device?.loaded && !own?.stale && !ofNetwork?.stale) || waiting) return
 
     if (deviceID && !(remoteUI && thisId)) {
       console.log('LOADING DEVICE DATA', deviceID)
       dispatch.devices.fetchSingleFull({ id: deviceID, hidden: true, redirect: '/devices', accountId })
     } else if (serviceID) {
       const redirect = location.pathname.match(REGEX_FIRST_PATH)?.[0]
-      if (network && network.cloud && !network.loaded) {
+      if (network && network.cloud && (!network.loaded || ofNetwork?.stale)) {
         console.log('LOADING NETWORK DATA', network, redirect)
         dispatch.networks.fetchSingle({ network, redirect })
       } else {
@@ -60,7 +67,7 @@ export const DeviceContextWrapper: React.FC<{ children: React.ReactNode }> = ({ 
         dispatch.devices.fetchSingleFull({ id: serviceID, hidden: true, redirect, isService: true, accountId })
       }
     }
-  }, [deviceID, serviceID, waiting, thisId, instance?.loaded, device?.loaded, detail?.stale])
+  }, [deviceID, serviceID, waiting, thisId, instance?.loaded, device?.loaded, own?.stale, ofNetwork?.stale])
 
   return (
     <DeviceContext.Provider value={{ user, service, device, network, instance, connection, connections, waiting }}>

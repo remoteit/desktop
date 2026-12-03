@@ -13,6 +13,8 @@ import { jobRunsComplete } from '../helpers/jobHelper'
 import { RootModel } from '.'
 import { accountReached, forgetsAccounts, readFor } from './accountScope'
 import { listState, needsRead, readList } from './lists'
+
+const listsOf = (state: any) => state.lists || { entries: {} }
 import i18n from '../i18n'
 
 type ScriptsState = {
@@ -61,7 +63,15 @@ export default createModel<RootModel>()({
           console.log('LOADED JOBS', accountId, jobs)
           const merge = from > 0 || !!fileID
           if (merge) await dispatch.jobs.appendJobs({ accountId, jobs })
-          else await dispatch.jobs.setAccount({ accountId, jobs })
+          else {
+            await dispatch.jobs.setAccount({ accountId, jobs })
+            // The account's rows replaced: each file's list within them (its rows, its offset) starts afresh, and is
+            // read again where it is shown (JobsPage).
+            const files = Object.keys(listsOf(state).entries.jobs || {}).filter(other =>
+              other.startsWith(`${accountId}/`)
+            )
+            if (files.length) dispatch.lists.drop({ list: 'jobs', keys: files })
+          }
           if (read === listReads) dispatch.jobs.set({ total })
           return true
         },

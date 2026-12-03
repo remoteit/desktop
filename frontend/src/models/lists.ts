@@ -38,20 +38,26 @@ export type ListEntry = { loaded: boolean; stale: boolean; from: number }
 type ListReads = { gen: string; reads: number; more: number }
 
 export type ListsState = {
-  /** Each list's, kept across runs: what a list was read as is stored with what it holds. */
+  /** The state of each list whose rows are stored (models/persistedModels): stored with them, so a list stored read is
+   *  shown read, and one stored unread is read. */
   entries: { [list: string]: ILookup<ListEntry> }
-  /** Each detail read's, this run alone: one for every device ever opened would only grow. */
-  details: ILookup<ListEntry>
+  /** That of the rest, this run alone, as their rows are: a list's state must never say it was read where its rows were
+   *  not kept — and a detail read's, one for every device ever opened, would only grow. */
+  run: { [list: string]: ILookup<ListEntry> }
   reading: ILookup<ListReads>
 }
 
+// The lists whose rows are kept this run alone, and their state with them.
+const RUN_ONLY: ListName[] = ['detail', 'partnerStats', 'search']
+
 export type ListKey = { list: ListName; key: string }
 
-const defaultState: ListsState = { entries: {}, details: {}, reading: {} }
+const defaultState: ListsState = { entries: {}, run: {}, reading: {} }
 
 // Where a list's entries are kept.
+const where = (list: ListName): 'run' | 'entries' => (RUN_ONLY.includes(list) ? 'run' : 'entries')
 const table = (state: Partial<ListsState> | undefined, list: ListName): ILookup<ListEntry> | undefined =>
-  list === 'detail' ? state?.details : state?.entries?.[list]
+  state?.[where(list)]?.[list]
 
 const accountOf = (key: string) => key.split('/')[0]
 
@@ -125,8 +131,10 @@ function letGo(state: ListsState, which: (list: ListName, key: string) => boolea
     Object.fromEntries(
       Object.entries(entries).map(([key, entry]) => [key, which(list, key) ? { ...entry, stale: true } : entry])
     )
-  for (const list of Object.keys(state.entries) as ListName[]) state.entries[list] = stale(list, state.entries[list])
-  state.details = stale('detail', state.details || {})
+  for (const place of ['entries', 'run'] as const) {
+    state[place] ||= {}
+    for (const list of Object.keys(state[place]) as ListName[]) state[place][list] = stale(list, state[place][list])
+  }
   for (const id of Object.keys(state.reading)) {
     const [list, key] = [id.slice(0, id.indexOf(' ')) as ListName, id.slice(id.indexOf(' ') + 1)]
     if (which(list, key)) delete state.reading[id]
@@ -155,14 +163,22 @@ export default createModel<RootModel>()({
       if (left.reads > 0) state.reading[id] = left
       else delete state.reading[id]
       const read = { loaded: true, stale: false, from: from ?? 0 }
-      if (ok && list === 'detail') state.details = { ...state.details, [key]: read }
-      else if (ok) state.entries[list] = { ...state.entries[list], [key]: read }
+      const place = where(list)
+      if (ok) state[place] = { ...state[place], [list]: { ...state[place]?.[list], [key]: read } }
       return state
     },
     /** These lists need reading again where they are next looked at (a cache expired), kept as they are. */
     expire(state: ListsState, { list, keys }: { list: ListName; keys: string[] }) {
-      for (const key of keys)
-        if (state.entries[list]?.[key]) state.entries[list][key] = { ...state.entries[list][key], stale: true }
+      const entries = table(state, list)
+      for (const key of keys) if (entries?.[key]) entries[key] = { ...entries[key], stale: true }
+      return state
+    },
+    /** These lists start afresh — their rows were replaced by a read of another (a list within one): none read, from
+     *  their first page. */
+    drop(state: ListsState, { list, keys }: { list: ListName; keys: string[] }) {
+      const entries = table(state, list)
+      for (const key of keys) if (entries) delete entries[key]
+      for (const key of keys) delete state.reading[readingKey({ list, key })]
       return state
     },
     reset() {
@@ -173,8 +189,8 @@ export default createModel<RootModel>()({
       const gone = (key: string) => accountOf(key) !== CONNECTIONS_ACCOUNT && isForgotten(forgotten, accountOf(key))
       const kept = (entries: ILookup<ListEntry> = {}) =>
         Object.fromEntries(Object.entries(entries).filter(([key]) => !gone(key)))
-      for (const list of Object.keys(state.entries)) state.entries[list] = kept(state.entries[list])
-      state.details = kept(state.details)
+      for (const place of ['entries', 'run'] as const)
+        for (const list of Object.keys(state[place] || {})) state[place][list] = kept(state[place][list])
       for (const id of Object.keys(state.reading)) if (gone(id.slice(id.indexOf(' ') + 1))) delete state.reading[id]
       return letGo(state, list => ANY_FORGETTING.includes(list))
     },

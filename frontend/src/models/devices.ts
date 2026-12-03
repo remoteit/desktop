@@ -172,17 +172,19 @@ export default createModel<RootModel>()({
         dispatch,
         { list: 'devices', key: accountId },
         async current => {
+          // Every page read before any is written: a read failing part way leaves the list as it was, rows and offset.
           let total = 0
-          for (const [index, [from, rows]] of pages.entries()) {
+          const read: IDevice[] = []
+          for (const [from, rows] of pages) {
             const result = await graphQLListProcessor(options(from, rows))
             if (!result || !current()) return undefined
             total = result.total
-            if (index === 0 && !more) await truncateMergeDevices({ devices: result.devices, accountId })
-            else await appendUniqueDevices({ devices: result.devices, accountId })
-            if (!current()) return undefined
+            read.push(...result.devices)
             if (result.devices.length < rows) break
           }
-          return total
+          if (more) await appendUniqueDevices({ devices: read, accountId })
+          else await truncateMergeDevices({ devices: read, accountId })
+          return current() ? total : undefined
         },
         { more, from: reached }
       )

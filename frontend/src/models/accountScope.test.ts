@@ -593,6 +593,41 @@ describe('an account let in', () => {
     expect(listState(state, 'devices', 'B')).toMatchObject({ loaded: true, stale: false, from: 2950, loading: false })
   })
 
+  it('a device list read again whole is written only once every page answered: one failing leaves it as it was', async () => {
+    const store = makeStore()
+    const dispatch = store.dispatch as any
+    loaded(dispatch, 'devices', 'B', 1950)
+    await letInB(dispatch)
+    api.list = vi.fn(async (options: any) =>
+      options.from === 0 ? items(...Array.from({ length: 1000 }, (_, i) => `d${i}`)) : 'ERROR'
+    )
+    await dispatch.devices.fetchIfEmpty('B')
+    const state = store.getState() as any
+    expect(state.devices.B.all.map((d: any) => d.id)).toEqual(['B-held'])
+    expect(listState(state, 'devices', 'B')).toMatchObject({ from: 1950, stale: true, loading: false })
+  })
+
+  it('a file’s runs start afresh once the account’s rows are read again, and are read again where shown', async () => {
+    const store = makeStore()
+    const dispatch = store.dispatch as any
+    loaded(dispatch, 'jobs', 'A/file', 50)
+    api.jobs = vi.fn(async () => login({ jobs: { items: [], total: 0 } }))
+    await dispatch.jobs.fetch({ accountId: 'A' })
+    const state = store.getState() as any
+    expect(listState(state, 'jobs', 'A/file')).toMatchObject({ loaded: false, from: 0 })
+    expect(needsRead(state, 'jobs', 'A/file')).toBe(true)
+    expect(needsRead(state, 'jobs', 'A')).toBe(false)
+  })
+
+  it('partner stats, whose rows are not stored, keep their state to the run', async () => {
+    const store = makeStore()
+    const dispatch = store.dispatch as any
+    loaded(dispatch, 'partnerStats', 'B')
+    const lists = (store.getState() as any).lists
+    expect(lists.run.partnerStats.B.loaded).toBe(true)
+    expect(lists.entries.partnerStats).toBeUndefined()
+  })
+
   it('Load More moves on only once its page answers: one voided by a let-in, or failed, leaves the offset', async () => {
     const store = makeStore()
     const dispatch = store.dispatch as any

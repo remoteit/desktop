@@ -5,30 +5,33 @@ import { describe, it, expect, vi } from 'vitest'
 /* A device page of a device another account lists: its detail read is its own (models/lists), not the list of the
    account in use — voided by a forgetting or a let-in, it is read again here. */
 
-const { state, fetchSingleFull } = vi.hoisted(() => ({
+const { state, fetchSingleFull, fetchNetwork, route, shown } = vi.hoisted(() => ({
+  route: { deviceID: 'D' } as any,
+  shown: { network: undefined as any },
   state: {
     user: {},
     backend: {},
     connections: { all: [] },
-    lists: { entries: { devices: { ME: { loaded: true, stale: false, from: 0 } } }, details: {}, reading: {} },
+    lists: { entries: { devices: { ME: { loaded: true, stale: false, from: 0 } } }, run: {}, reading: {} },
   } as any,
   fetchSingleFull: vi.fn(),
+  fetchNetwork: vi.fn(),
 }))
 const device = { id: 'D', accountId: 'ORG', loaded: true, services: [] }
 vi.mock('react-redux', () => ({
   useSelector: (select: any) => select(state),
-  useDispatch: () => ({ devices: { fetchSingleFull }, networks: {} }),
+  useDispatch: () => ({ devices: { fetchSingleFull }, networks: { fetchSingle: fetchNetwork } }),
   shallowEqual: (a: any, b: any) => JSON.stringify(a) === JSON.stringify(b),
 }))
 vi.mock('react-router-dom', () => ({
-  useParams: () => ({ deviceID: 'D' }),
+  useParams: () => route,
   useLocation: () => ({ pathname: '/devices/D' }),
 }))
 vi.mock('../selectors/devices', () => ({
   selectDeviceService: () => [undefined, device],
   selectDeviceModelAttributes: () => ({ fetching: false, initialized: true }),
 }))
-vi.mock('../models/networks', () => ({ selectNetwork: () => undefined, selectSharedNetwork: () => undefined }))
+vi.mock('../models/networks', () => ({ selectNetwork: () => shown.network, selectSharedNetwork: () => shown.network }))
 vi.mock('../selectors/connections', () => ({ selectConnection: () => undefined }))
 vi.mock('../helpers/uiHelper', () => ({ isRemoteUI: () => false }))
 vi.mock('../selectors/accounts', () => ({ selectActiveAccountId: () => 'ME' }))
@@ -46,8 +49,25 @@ describe('a device page of another account’s device', () => {
     expect(fetchSingleFull).not.toHaveBeenCalled()
 
     // Voided by a let-in (models/lists): needs reading again.
-    state.lists = { ...state.lists, details: { 'ORG/D': { loaded: true, stale: true, from: 0 } } }
+    state.lists = { ...state.lists, run: { detail: { 'ORG/D': { loaded: true, stale: true, from: 0 } } } }
     await act(async () => render())
     expect(fetchSingleFull).toHaveBeenCalledWith(expect.objectContaining({ id: 'D', accountId: 'ORG' }))
+  })
+
+  it('on a service under a cloud network, watches the service’s read and the network’s apart', async () => {
+    route.deviceID = undefined
+    route.serviceID = 'S'
+    shown.network = { id: 'N', accountId: 'ORG', cloud: true, loaded: true }
+    fetchSingleFull.mockClear()
+    state.lists = { ...state.lists, run: { detail: { 'ORG/S': { loaded: true, stale: true, from: 0 } } } }
+    const root = createRoot(document.createElement('div'))
+    await act(async () => root.render(<DeviceContextWrapper>{null}</DeviceContextWrapper>))
+    expect(fetchNetwork).not.toHaveBeenCalled()
+    expect(fetchSingleFull).toHaveBeenCalledWith(expect.objectContaining({ id: 'S', isService: true }))
+
+    fetchSingleFull.mockClear()
+    state.lists = { ...state.lists, run: { detail: { 'ORG/N': { loaded: true, stale: true, from: 0 } } } }
+    await act(async () => root.render(<DeviceContextWrapper>{null}</DeviceContextWrapper>))
+    expect(fetchNetwork).toHaveBeenCalled()
   })
 })

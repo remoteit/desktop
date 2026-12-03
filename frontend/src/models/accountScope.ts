@@ -139,8 +139,9 @@ export const ACCOUNT_STATE: Record<string, AccountKeyed> = {
   },
   files: { lookups: ['all'] },
   jobs: { lookups: ['all'] },
-  // Every list's state (models/lists): it forgets by its own reducer; its reads, and its detail reads, are this run's.
-  lists: { lookups: [], perRun: ['reading', 'details'] },
+  // Every list's state (models/lists): it forgets by its own reducer; its reads, and the state of lists whose rows are
+  // not stored, are this run's.
+  lists: { lookups: [], perRun: ['reading', 'run'] },
   networks: { lookups: ['all'] },
   organization: { lookups: ['accounts'] },
   partnerStats: { lookups: [''] },
