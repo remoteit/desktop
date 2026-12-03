@@ -71,6 +71,9 @@ export default createModel<RootModel>()({
           if (!current()) return undefined
           console.log('LOADED JOBS', accountId, jobs)
           const merge = from > 0 || !!fileID
+          // A file's complete first page: its runs it no longer lists are gone (deleted elsewhere).
+          if (fileID && from === 0 && jobs.length >= total)
+            await dispatch.jobs.dropFileRuns({ accountId, fileID, keep: jobs.map(job => job.id), since: started })
           if (merge) await dispatch.jobs.appendJobs({ accountId, jobs, since: started })
           else {
             await dispatch.jobs.replaceAccount({ accountId, jobs, since: started, complete: jobs.length >= total })
@@ -346,6 +349,16 @@ export default createModel<RootModel>()({
           (!complete || !!readAlone.since(key(read.id), since))
       )
       dispatch.jobs.setAccount({ accountId, jobs: [...extra, ...kept] })
+    },
+    // A file's runs a complete read of them did not list, out — but those read on their own since.
+    async dropFileRuns(
+      { accountId, fileID, keep, since }: { accountId: string; fileID: string; keep: string[]; since: number },
+      state
+    ) {
+      const all = state.jobs.all[accountId] || []
+      const gone = (job: IJob) =>
+        job.file?.id === fileID && !keep.includes(job.id) && !readAlone.since(`${accountId}/${job.id}`, since)
+      if (all.some(gone)) dispatch.jobs.setAccount({ accountId, jobs: all.filter(job => !gone(job)) })
     },
     // A job gone: out of its account's list as it is now.
     async dropJob({ accountId, jobId }: { accountId: string; jobId: string }, state) {

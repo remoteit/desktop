@@ -57,7 +57,8 @@ export const DevicesPage: React.FC<Props> = ({ restore, select }) => {
   )
   const actedFor = useRef<string | undefined>(undefined)
   useEffect(() => {
-    if (!initialized) setInitLoad(true)
+    // Armed by a list not read, or let go of (expired): its next read says whether the account is empty.
+    if (!initialized || stale) setInitLoad(true)
     if (shouldRedirect && !standalone && !devices.length && actedFor.current !== activeAccountId) {
       actedFor.current = activeAccountId
       if (defaultAccountId) accounts.select(defaultAccountId)

@@ -164,7 +164,13 @@ export const selectDeviceService = createSelector(
       if (serviceId) service = device.services.find(s => s.id === serviceId)
     } else if (serviceId) {
       const result = findById(devices, serviceId)
-      return result[0] || result[1] ? result : findById(allDevices, serviceId)
+      if (result[0] || result[1]) return result
+      // Beyond the account's list: a copy read whole (loaded) before any other — a saved connection's copy is never so.
+      const loaded = findById(
+        allDevices.filter(d => d.loaded),
+        serviceId
+      )
+      return loaded[0] || loaded[1] ? loaded : findById(allDevices, serviceId)
     }
     return [service, device]
   }

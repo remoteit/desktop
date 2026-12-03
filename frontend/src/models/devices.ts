@@ -366,8 +366,12 @@ export default createModel<RootModel>()({
           if (again !== 'ERROR') {
             gqlResponse = again
             result = adapt(again)
-            // Gone only while no account is locked as it answers: one locked meanwhile leaves its devices out.
-            gone = !result && !Object.keys(store.getState().accounts?.locks || {}).length
+            // Gone only while no account is locked as it answers — one locked meanwhile leaves its devices out — and only
+            // where no newer read of it found it (a miss older than a find is no news).
+            gone =
+              !result &&
+              !Object.keys(store.getState().accounts?.locks || {}).length &&
+              devicesReadAlone.missing(`${accountId}/${id}`, startOf(again))
           }
         }
       }

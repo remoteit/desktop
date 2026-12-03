@@ -133,12 +133,14 @@ export default createModel<RootModel>()({
         await dispatch.accounts.truncateMergeDevices({ devices: found, accountId: 'connections' })
         // Asked again after the write: an account let in meanwhile voids what this answer says is gone.
         if (current())
+          // Only those the first answer left out too: one the first found is no candidate.
           cleanOrphanConnections(
-            serviceIds,
+            candidates,
             found.flatMap(device => device.services.map(service => service.id))
           )
       }
-      await dispatch.connections.set({ initialized: true })
+      // Not for a read voided meanwhile (signed out, an account forgotten): the next read is the one to say so.
+      if (current()) await dispatch.connections.set({ initialized: true })
     },
 
     async updateFromServices({ devices, accountId }: { devices: IDevice[]; accountId: string }) {
