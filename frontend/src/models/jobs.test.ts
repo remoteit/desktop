@@ -28,7 +28,7 @@ describe('jobs', () => {
     const answers: ((value: unknown) => void)[] = []
     graphQLJobs.mockImplementation(() => new Promise(resolve => answers.push(resolve)))
     const dispatch: any = {
-      jobs: { set: vi.fn(), setAccount: vi.fn(), appendJobs: vi.fn(), setTotal: vi.fn(), dropTotalsWithin: vi.fn(), parse: async () => [] },
+      jobs: { set: vi.fn(), setAccount: vi.fn(), replaceAccount: vi.fn(), appendJobs: vi.fn(), setTotal: vi.fn(), dropTotalsWithin: vi.fn(), parse: async () => [] },
       lists: { started: vi.fn(), ended: vi.fn(), dropWithin: vi.fn(), replaced: vi.fn() },
     }
     const fx = (jobs as any).effects(dispatch)
@@ -45,6 +45,6 @@ describe('jobs', () => {
       { key: 'B', total: 2 },
       { key: 'A', total: 1 },
     ])
-    expect(dispatch.jobs.setAccount.mock.calls.map(([p]: any) => p.accountId)).toEqual(['B', 'A'])
+    expect(dispatch.jobs.replaceAccount.mock.calls.map(([p]: any) => p.accountId)).toEqual(['B', 'A'])
   })
 })

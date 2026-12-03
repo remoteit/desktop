@@ -38,7 +38,9 @@ export const RefreshButton: React.FC<ButtonProps> = props => {
   )
   const routeRead = async () => {
     if (!serviceID) return
-    if (routeNetwork?.cloud && !deviceID) return dispatch.networks.fetchSingle({ network: routeNetwork })
+    // As the page reads it: the network while it is not loaded, then the service.
+    if (routeNetwork?.cloud && !routeNetwork.loaded && !deviceID)
+      return dispatch.networks.fetchSingle({ network: routeNetwork })
     await dispatch.devices.fetchSingleFull({
       id: serviceID,
       accountId: routeDevice?.accountId || accountId,
@@ -80,16 +82,14 @@ export const RefreshButton: React.FC<ButtonProps> = props => {
   // connection pages
   if (connectionPage) {
     title = t('refreshButton.connections', 'Refresh connections')
-    methods.push(dispatch.connections.fetch)
-    // The route's service too: the page waits on its own read, replaced here.
-    if (serviceID) methods.push(routeRead)
+    // The route's service too, at once beside the list: the page waits on its own read, replaced here.
+    methods.push(() => Promise.all([dispatch.connections.fetch(), routeRead()]))
 
     // network pages
   } else if (networkPage) {
     title = t('refreshButton.networks', 'Refresh networks')
-    methods.push(() => dispatch.networks.fetchAll(accountId))
-    // The route's network or service too: the page waits on its own read, replaced here.
-    if (serviceID) methods.push(routeRead)
+    // The route's network or service too, at once beside the list: the page waits on its own read, replaced here.
+    methods.push(() => Promise.all([dispatch.networks.fetchAll(accountId), routeRead()]))
 
     // a job's page
   } else if (pageJobID && pageJobID.length >= VALID_JOB_ID_LENGTH) {

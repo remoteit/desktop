@@ -1075,6 +1075,26 @@ describe('an account let in', () => {
     expect((store.getState() as any).devices.A.total).toBe(total + 1)
   })
 
+  it('a run read on its own after a first page was asked for is kept over that page’s older answer', async () => {
+    const store = makeStore()
+    const dispatch = store.dispatch as any
+    api.jobs = later('jobs')
+    const page = dispatch.jobs.fetch({ accountId: 'A' })
+    await new Promise(resolve => setTimeout(resolve, 0))
+    const single = dispatch.jobs.fetchSingle({ accountId: 'A', jobId: 'run', replace: true })
+    await new Promise(resolve => setTimeout(resolve, 0))
+    const [forPage, forSingle] = pending.filter(request => request.key === 'jobs')
+    forSingle.resolve(login({ jobs: { items: [{ id: 'run', status: 'FINISHED', jobDevices: [] }], total: 1 } }))
+    await single
+    forPage.resolve(login({ jobs: { items: [{ id: 'other', jobDevices: [] }], total: 1 } }))
+    await page
+    const jobs = (store.getState() as any).jobs.all.A
+    expect(jobs.map((j: any) => [j.id, j.status])).toEqual([
+      ['run', 'FINISHED'],
+      ['other', undefined],
+    ])
+  })
+
   it('partner stats, whose rows are not stored, keep their state to the run', async () => {
     const store = makeStore()
     const dispatch = store.dispatch as any

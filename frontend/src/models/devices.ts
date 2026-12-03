@@ -126,8 +126,6 @@ type IDeviceAccountState = {
 
 // The devices being registered, by detail key: until a read of one lands, any read of it registers it.
 const registering = new Set<string>()
-// The devices registered and counted in their list's total this run: each once.
-const counted = new Set<string>()
 
 const settingsWrites = inOrder(() => store.getState().auth.user?.id)
 
@@ -347,13 +345,8 @@ export default createModel<RootModel>()({
         if (newDevice) {
           const model = selectDeviceModelAttributes(state, accountId)
           matchesFilter = deviceMatchesFilters(result, model, accountId)
-          // Counted once, by whichever read of its registering lands first (two may overlap: a silent one, and the page's).
-          const key = detailKey(accountId, result.id)
-          if (matchesFilter) {
-            result.newDevice = true
-            if (!counted.has(key)) dispatch.devices.incrementTotal(accountId)
-            counted.add(key)
-          }
+          // Counted as it is added to the list (accounts.setDevice): once, whichever read of its registering lands first.
+          if (matchesFilter) result.newDevice = true
         }
 
         console.log('FETCHED FULL DEVICE', { id, device: result, accountId, matchesFilter })

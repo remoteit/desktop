@@ -364,11 +364,14 @@ export default createModel<RootModel>()({
     ) {
       const previousDevices = getDevices(state, accountId)
       let updated = false
+      // Held hidden (read for a network, out of the list as filtered): not counted in the total yet.
+      let wasHidden = false
 
       const devices = previousDevices
         .map(d => {
           if (d.id === id) {
             updated = true
+            wasHidden = !!d.hidden
             // Kept hidden as it was, unless it is put at the top of the list as new: shown, as it is counted.
             return device ? { ...device, hidden: prepend ? device.hidden : d.hidden } : null
           }
@@ -376,8 +379,10 @@ export default createModel<RootModel>()({
         })
         .filter((d): d is IDevice => !!d)
 
-      // Add if new (unless suppressed because it doesn't match the active filter)
+      // Add if new (unless suppressed because it doesn't match the active filter). One put at the top as new — added, or
+      // shown from hidden — is counted then, once: a second read of it finds it listed and shown.
       if (!updated && device && !suppressAdd) prepend ? devices.unshift(device) : devices.push(device)
+      if (device && !suppressAdd && prepend && (!updated || wasHidden)) dispatch.devices.incrementTotal(accountId)
       await dispatch.accounts.setDevices({ devices, accountId })
     },
     /* 

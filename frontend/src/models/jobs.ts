@@ -11,7 +11,7 @@ import { getJobLogs, triggerBrowserDownload } from '../services/jobLogs'
 import { fetchJobTargets, parseJobDevice } from '../services/jobDevices'
 import { jobRunsComplete } from '../helpers/jobHelper'
 import { RootModel } from '.'
-import { accountReached, forgetsAccounts } from './accountScope'
+import { accountReached, forgetsAccounts, requestStarted } from './accountScope'
 import { detailKey, listGeneration, listState, needsRead, readList } from './lists'
 import i18n from '../i18n'
 
@@ -31,6 +31,8 @@ const defaultState: ScriptsState = {
 }
 
 const REFRESH_MS = 2000
+// When each job read on its own last started (readSingle): a list page read before it never undoes it.
+const readAlone = new Map<string, number>()
 // The jobs read on their own now (fetchSingle), each asked for again meanwhile or not.
 const singles = new Map<string, { gen: string; again?: Promise<void>; done: Promise<void> }>()
 const refreshing: ILookup<ReturnType<typeof setTimeout>> = {}
@@ -58,6 +60,7 @@ export default createModel<RootModel>()({
         dispatch,
         { list: 'jobs', key },
         async current => {
+          const started = requestStarted()
           const result = await graphQLJobs({ accountId, fileIds, from, size })
           if (result === 'ERROR' || !current()) return undefined
           const total = result?.data?.data?.login?.account?.jobs?.total ?? 0
@@ -68,7 +71,7 @@ export default createModel<RootModel>()({
           const merge = from > 0 || !!fileID
           if (merge) await dispatch.jobs.appendJobs({ accountId, jobs })
           else {
-            await dispatch.jobs.setAccount({ accountId, jobs })
+            await dispatch.jobs.replaceAccount({ accountId, jobs, since: started })
             // The account's rows replaced: each file's list within them (its rows, its offset), as they are now, starts
             // afresh — any read of one still out voided — and is read again where it is shown (JobsPage).
             dispatch.lists.dropWithin({ list: 'jobs', accountId })
@@ -133,11 +136,13 @@ export default createModel<RootModel>()({
         dispatch,
         { list: 'jobs', key: jobDetailKey(accountId, jobId) },
         async current => {
+          const started = requestStarted()
           const result = await graphQLJobs({ accountId, ids: [jobId] })
           if (result === 'ERROR' || !current()) return undefined
           const jobs = await dispatch.jobs.parse(result)
           if (!current()) return undefined
           console.log('LOADED JOB', accountId, jobs)
+          readAlone.set(jobId, started)
           await dispatch.jobs.setJobs({ accountId, jobs })
           return true
         },
@@ -294,6 +299,14 @@ export default createModel<RootModel>()({
       return getDevices(state, accountId).filter(
         d => deviceIds.includes(d.id) && (!d.permissions.includes('SCRIPTING') || !d.scriptable)
       )
+    },
+    /** The account's first page, read as it was when `since` started: a job read on its own since (jobs.readSingle)
+     *  is newer — kept, where the page has it and where it does not. */
+    async replaceAccount({ accountId, jobs, since }: { accountId: string; jobs: IJob[]; since: number }, state) {
+      const newer = (state.jobs.all[accountId] || []).filter(job => (readAlone.get(job.id) || 0) > since)
+      const kept = jobs.map(job => newer.find(read => read.id === job.id) || job)
+      const extra = newer.filter(read => !kept.some(job => job.id === read.id))
+      dispatch.jobs.setAccount({ accountId, jobs: [...extra, ...kept] })
     },
     async setJobs({ accountId, jobs }: { accountId: string; jobs: IJob[] }, state) {
       // Prepends new entries — fetchSingle uses this so freshly-saved jobs appear at the top.
