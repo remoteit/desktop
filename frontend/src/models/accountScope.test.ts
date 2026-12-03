@@ -586,10 +586,10 @@ describe('an account let in', () => {
     expect(pending.filter(request => request.key === 'networks')).toHaveLength(1)
   })
 
-  it('a device list let go of is read again whole on its next look, page by page under graphql’s cap', async () => {
+  it('a device list let go of is read again whole on its next look: in one query to graphql’s cap, by pages beyond', async () => {
     const store = makeStore()
     const dispatch = store.dispatch as any
-    loaded(dispatch, 'devices', 'B', 2950)
+    loaded(dispatch, 'devices', 'B', 19950)
     await letInB(dispatch)
     const asked: any[] = []
     api.list = vi.fn(async (options: any) => {
@@ -597,29 +597,35 @@ describe('an account let in', () => {
       return items(...Array.from({ length: options.size }, (_, i) => `d${options.from + i}`))
     })
     await dispatch.devices.fetchIfEmpty('B')
-    // Every row it had (to 2950 + 50), at most 1,000 a request.
+    // Every row it had (to 19950 + 50), at most 10,000 a request.
     expect(asked).toEqual([
-      [0, 1000],
-      [1000, 1000],
-      [2000, 1000],
+      [0, 10000],
+      [10000, 10000],
     ])
     const state = store.getState() as any
-    expect(state.devices.B.all).toHaveLength(3000)
-    expect(listState(state, 'devices', 'B')).toMatchObject({ loaded: true, stale: false, from: 2950, loading: false })
+    expect(state.devices.B.all).toHaveLength(20000)
+    expect(listState(state, 'devices', 'B')).toMatchObject({ loaded: true, stale: false, from: 19950, loading: false })
+
+    // One loaded within the cap: one query, one consistent answer.
+    loaded(dispatch, 'devices', 'B', 2950)
+    dispatch.lists.expire({ list: 'devices', keys: ['B'] })
+    asked.length = 0
+    await dispatch.devices.fetchIfEmpty('B')
+    expect(asked).toEqual([[0, 3000]])
   })
 
   it('a device list read again whole is written only once every page answered: one failing leaves it as it was', async () => {
     const store = makeStore()
     const dispatch = store.dispatch as any
-    loaded(dispatch, 'devices', 'B', 1950)
+    loaded(dispatch, 'devices', 'B', 10950)
     await letInB(dispatch)
     api.list = vi.fn(async (options: any) =>
-      options.from === 0 ? items(...Array.from({ length: 1000 }, (_, i) => `d${i}`)) : 'ERROR'
+      options.from === 0 ? items(...Array.from({ length: 10000 }, (_, i) => `d${i}`)) : 'ERROR'
     )
     await dispatch.devices.fetchIfEmpty('B')
     const state = store.getState() as any
     expect(state.devices.B.all.map((d: any) => d.id)).toEqual(['B-held'])
-    expect(listState(state, 'devices', 'B')).toMatchObject({ from: 1950, stale: true, loading: false })
+    expect(listState(state, 'devices', 'B')).toMatchObject({ from: 10950, stale: true, loading: false })
   })
 
   it('a file’s runs start afresh once the account’s rows are read again, and are read again where shown', async () => {

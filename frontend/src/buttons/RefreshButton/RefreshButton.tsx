@@ -50,6 +50,8 @@ export const RefreshButton: React.FC<ButtonProps> = props => {
   // The /admin section is deliberately English-only, so its titles below stay
   // untranslated - see the admin pages, none of which use useTranslation.
   let title = t('refreshButton.application', 'Refresh application')
+  // The refreshes started here: only the latest one goes on.
+  const runs = React.useRef(0)
   let methods: Methods = []
 
   // connection pages
@@ -83,7 +85,10 @@ export const RefreshButton: React.FC<ButtonProps> = props => {
       ? t('refreshButton.deviceLogs', { name: device.name, defaultValue: 'Refresh {{name}} logs' })
       : t('refreshButton.logs', 'Refresh logs')
     methods.push(async () => {
+      // A step of the refresh started last only: one replaced while its device was read goes no further.
+      const run = runs.current
       if (device) await dispatch.devices.fetchSingleFull({ id: device.id, accountId: device.accountId })
+      if (run !== runs.current) return
       await dispatch.logs.set({ after: undefined, maxDate: undefined })
       await dispatch.logs.fetch({ deviceId: device?.id, accountId })
     })
@@ -96,8 +101,12 @@ export const RefreshButton: React.FC<ButtonProps> = props => {
       ? t('refreshButton.device', { name: device.name, defaultValue: 'Refresh {{name}}' })
       : t('refreshButton.devices', 'Refresh devices')
     methods.push(async () => {
-      if (device) {
-        await dispatch.devices.fetchSingleFull({ id: device.id, accountId: device.accountId })
+      // The device of the route, read before its row is: the same detail read the page waits on, replaced.
+      if (device || deviceID) {
+        await dispatch.devices.fetchSingleFull({
+          id: device?.id || deviceID!,
+          accountId: device?.accountId || accountId,
+        })
       } else {
         await dispatch.devices.fetchList({ accountId })
       }
@@ -153,9 +162,6 @@ export const RefreshButton: React.FC<ButtonProps> = props => {
     title = 'Refresh notices'
     methods.push(async () => await dispatch.adminNotices.fetch())
   }
-
-  // The refreshes started here: only the latest one goes on.
-  const runs = React.useRef(0)
 
   const refresh = async () => {
     // Clicked while reading: read again now. Each read replacing a list lets go of the one before it, through the one

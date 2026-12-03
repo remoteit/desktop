@@ -114,13 +114,13 @@ describe('a failed device list fetch keeps the held list', () => {
       data: {
         data: {
           login: {
-            account: { devices: { total: 2000, items: Array.from({ length: n }, (_, i) => ({ id: `d${i}` })) } },
+            account: { devices: { total: 20000, items: Array.from({ length: n }, (_, i) => ({ id: `d${i}` })) } },
           },
         },
       },
     })
-    graphQLFetchDeviceList.mockResolvedValueOnce(page(1000)).mockResolvedValueOnce('ERROR')
-    expect(await effects().fetchList({ accountId: 'acct', whole: true }, stateWith({ from: 1950 }))).toBe(false)
+    graphQLFetchDeviceList.mockResolvedValueOnce(page(10000)).mockResolvedValueOnce('ERROR')
+    expect(await effects().fetchList({ accountId: 'acct', whole: true }, stateWith({ from: 10950 }))).toBe(false)
     expect(graphQLFetchDeviceList).toHaveBeenCalledTimes(2)
     expect(graphQLDeviceAdaptor).not.toHaveBeenCalled()
     expect(dispatch.accounts.truncateMergeDevices).not.toHaveBeenCalled()

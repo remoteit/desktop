@@ -95,8 +95,9 @@ export type IDeviceModel = IDeviceState & {
   from: number
 }
 
-// The rows read at once where a list is read again whole, page by page: well under graphql's cap on one page (10,000).
-export const REREAD_PAGE = 1000
+// The rows read at once where a list is read again whole: graphql's cap on one page. A list loaded no further is read
+// in one query — one consistent answer; only one loaded beyond it is read page by page.
+export const REREAD_PAGE = 10000
 
 export const defaultState: IDeviceState = {
   all: [],
@@ -186,8 +187,10 @@ export default createModel<RootModel>()({
             raw.push(...(gqlDevices || []))
             if ((gqlDevices || []).length < rows) break
           }
-          // Adapted once every page answered and the read is still current: the adaptor writes saved connections.
-          const read = await graphQLListProcessor({ ...options(0, raw.length), current, gqlDevices: raw })
+          // Adapted once every page answered and the read is still current: the adaptor writes saved connections. A
+          // device that moved across a page's edge between queries (beyond the cap only) is kept once.
+          const once = [...new Map(raw.map(device => [device?.id, device])).values()]
+          const read = await graphQLListProcessor({ ...options(0, once.length), current, gqlDevices: once })
           if (!read || !current()) return undefined
           if (more) await appendUniqueDevices({ devices: read.devices, accountId })
           else await truncateMergeDevices({ devices: read.devices, accountId })

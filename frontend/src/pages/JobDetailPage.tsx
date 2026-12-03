@@ -98,7 +98,7 @@ export const JobDetailPage: React.FC<Props> = () => {
     if (attempted.current.has(key)) return
     attempted.current.add(key)
     dispatch.jobs.fetchSingle({ jobId: jobID, accountId })
-  }, [file, job, fetching, fileID, jobID, jobsFetching])
+  }, [file, job, fetching, fileID, jobID, jobsFetching, voids])
 
   // Ensure files are loaded for file argument display
   useEffect(() => {
