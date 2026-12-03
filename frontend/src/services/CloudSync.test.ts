@@ -32,7 +32,6 @@ vi.mock('../selectors/devices', () => ({ selectDeviceModelAttributes: attributes
 vi.mock('../selectors/accounts', () => ({ selectActiveAccountId: (s: any) => s.active }))
 
 import cloudSync from './CloudSync'
-import { forgetAccounts } from '../models/accountScope'
 
 describe('CloudSync.call', () => {
   it.each([true, false])('runs every fetch and clears the spinner when one throws (parallel: %s)', async parallel => {
@@ -47,7 +46,7 @@ describe('CloudSync.call', () => {
 })
 
 describe('CloudSync.all', () => {
-  it('pages the account it read, though another is chosen while its reads are out', async () => {
+  it('reads every page loaded of the account it read at once, its stored paging left as it is', async () => {
     vi.spyOn(console, 'log').mockImplementation(() => {})
     state.active = 'A'
     attributes.mockReturnValue({ from: 100, size: 100 })
@@ -58,24 +57,8 @@ describe('CloudSync.all', () => {
     await cloudSync.all()
 
     expect(attributes).toHaveBeenCalledWith(expect.anything(), 'A')
-    expect(dispatch.devices.set.mock.calls.map(([params]) => params)).toEqual([
-      { from: 0, size: 200, accountId: 'A' },
-      { from: 100, size: 100, accountId: 'A' },
-    ])
-  })
-
-  it('keeps the paging a list was let go with (its account let in meanwhile), its page size restored', async () => {
-    vi.spyOn(console, 'log').mockImplementation(() => {})
-    state.active = 'A'
-    dispatch.devices.set.mockClear()
-    attributes.mockReturnValue({ from: 100, size: 100 })
-    dispatch.devices.fetchList.mockImplementation(async () => forgetAccounts(['A']))
-
-    await cloudSync.all()
-
-    expect(dispatch.devices.set.mock.calls.map(([params]) => params)).toEqual([
-      { from: 0, size: 200, accountId: 'A' },
-      { size: 100, accountId: 'A' },
-    ])
+    expect(dispatch.devices.fetchList).toHaveBeenCalledWith({ accountId: 'A', page: { from: 0, size: 200 } })
+    expect(dispatch.devices.set).not.toHaveBeenCalled()
+    expect(dispatch.connections.fetch).toHaveBeenCalledWith({ prune: true })
   })
 })

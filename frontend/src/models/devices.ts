@@ -129,7 +129,9 @@ const defaultAccountState: IDeviceAccountState = {
 export default createModel<RootModel>()({
   state: { ...defaultAccountState },
   effects: dispatch => ({
-    async fetchList({ accountId }: { accountId: string }, state) {
+    /** The list read as its paging says — or as `page` says, for this read alone (a sync reading every page loaded at
+     *  once): what is stored of its paging is not changed for it, so nothing else reads it half-changed. */
+    async fetchList({ accountId, page }: { accountId: string; page?: { from: number; size: number } }, state) {
       const deviceModel = selectDeviceModelAttributes(state, accountId)
       const columns = selectActiveColumns(state, accountId)
       const { set, graphQLListProcessor } = dispatch.devices
@@ -143,8 +145,8 @@ export default createModel<RootModel>()({
         columns,
         deviceTimeSeries,
         serviceTimeSeries,
-        size: deviceModel.size,
-        from: deviceModel.from,
+        size: page?.size ?? deviceModel.size,
+        from: page?.from ?? deviceModel.from,
         tag: deviceModel.tag,
         sort: deviceModel.sort,
         platform: deviceModel.platform,

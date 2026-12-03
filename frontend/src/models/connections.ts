@@ -106,7 +106,8 @@ export default createModel<RootModel>()({
       const devices = graphQLDeviceAdaptor({ gqlDevices, accountId, hidden: true })
       await dispatch.accounts.truncateMergeDevices({ devices, accountId: 'connections' })
 
-      if (prune) cleanOrphanConnections(serviceIds)
+      // Asked again just before: a forgetting or a let-in while the devices were written makes what was left out no sign.
+      if (prune && current()) cleanOrphanConnections(serviceIds)
       await dispatch.connections.set({ initialized: true })
     },
 

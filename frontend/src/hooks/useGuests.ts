@@ -1,4 +1,5 @@
-import { useEffect } from 'react'
+import { useEffect, useSyncExternalStore } from 'react'
+import { accountGeneration, subscribeForgettings } from '../models/accountScope'
 import { useSelector, useDispatch } from 'react-redux'
 import { Dispatch } from '../store'
 import { selectOrganization } from '../selectors/organizations'
@@ -12,10 +13,12 @@ export function useGuests(): { guests: IGuest[]; guestsLoaded: boolean } {
   const dispatch = useDispatch<Dispatch>()
   const accountId = useSelector(selectActiveAccountId)
   const { guests, guestsLoaded } = useSelector(selectOrganization)
+  // A read voided as the account is forgotten or let in never says it is loaded: read again.
+  const generation = useSyncExternalStore(subscribeForgettings, () => accountGeneration(accountId))
 
   useEffect(() => {
     if (!guestsLoaded) dispatch.organization.fetchGuests(accountId)
-  }, [guests, accountId])
+  }, [guests, accountId, generation])
 
   return { guests, guestsLoaded }
 }

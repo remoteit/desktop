@@ -1,31 +1,32 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { DEFAULT_CONNECTION } from '@common/constants'
 
-const {
-  setConnection,
-  graphQLConnect,
-  graphQLSetLink,
-  byId,
-  web,
-  ready,
-  target,
-  selected,
-} = vi.hoisted(() => ({
-  byId: vi.fn((..._args: any[]): any[] => []),
-  web: vi.fn(async (): Promise<boolean | undefined> => false),
-  ready: vi.fn(async (_id: string): Promise<any> => true),
-  target: vi.fn((..._args: any[]): any => undefined),
-  selected: vi.fn(),
-  setConnection: vi.fn(),
-  graphQLConnect: vi.fn(),
-  graphQLSetLink: vi.fn(),
-}))
+const { setConnection, graphQLConnect, graphQLSetLink, byId, web, ready, target, selected, clean, fetchConnections } =
+  vi.hoisted(() => ({
+    byId: vi.fn((..._args: any[]): any[] => []),
+    web: vi.fn(async (): Promise<boolean | undefined> => false),
+    ready: vi.fn(async (_id: string): Promise<any> => true),
+    target: vi.fn((..._args: any[]): any => undefined),
+    selected: vi.fn(),
+    setConnection: vi.fn(),
+    graphQLConnect: vi.fn(),
+    graphQLSetLink: vi.fn(),
+    clean: vi.fn(),
+    fetchConnections: vi.fn(),
+  }))
 
 vi.mock('../services/browser', () => ({ default: { hasBackend: false } }))
 vi.mock('../constants', () => ({ REGEX_HIDDEN_PASSWORD: /^\*+$/ }))
-vi.mock('../helpers/connectionHelper', () => ({ setConnection }))
+vi.mock('../helpers/connectionHelper', () => ({
+  setConnection,
+  cleanOrphanConnections: clean,
+  getFetchConnectionIds: () => ['service-1'],
+}))
 vi.mock('../services/graphQLMutation', () => ({ graphQLConnect, graphQLDisconnect: vi.fn(), graphQLSetLink }))
-vi.mock('../services/graphQLDevice', () => ({}))
+vi.mock('../services/graphQLDevice', () => ({
+  graphQLFetchConnections: fetchConnections,
+  graphQLDeviceAdaptor: () => [],
+}))
 vi.mock('../selectors/applications', () => ({}))
 vi.mock('./accounts', () => ({}))
 vi.mock('../selectors/connections', () => ({ selectConnection: selected }))
@@ -37,6 +38,7 @@ vi.mock('../services/Heartbeat', () => ({ default: {} }))
 vi.mock('../i18n', () => ({ default: { t: (_key: string, options: any) => options.defaultValue } }))
 
 import connectionsModel from './connections'
+import { forgetAccounts } from './accountScope'
 
 const connection: IConnection = { ...DEFAULT_CONNECTION, id: 'service-1', public: true, autoLaunch: true }
 
@@ -116,7 +118,10 @@ describe('connections — persistent links', () => {
         'A password protects web (HTTPS) links only — this service is not a web one, so its link cannot have a password',
     })
 
-    await effects.setConnectLink({ ...connection, enabled: true, password: 'secret' }, { auth: { user: { id: 'USER' } } })
+    await effects.setConnectLink(
+      { ...connection, enabled: true, password: 'secret' },
+      { auth: { user: { id: 'USER' } } }
+    )
 
     expect(dispatch.connections.patchConnection).toHaveBeenCalledWith({
       id: connection.id,
@@ -306,5 +311,34 @@ describe('connecting to a service opened at its web address', () => {
     await new Promise(resolve => setTimeout(resolve, 300))
     expect(dispatch.connections.connect).not.toHaveBeenCalled()
     selected.mockReset()
+  })
+})
+
+describe('the devices of saved connections read again', () => {
+  const state = { auth: { user: { id: 'U' } }, user: { id: 'U' } }
+  const answered = { data: { data: { login: { device: [] } } } }
+
+  it('drops a connection no device answered for, unless asked not to', async () => {
+    const dispatch = { accounts: { truncateMergeDevices: vi.fn() }, connections: { set: vi.fn() } }
+    const effects = (connectionsModel as any).effects(dispatch)
+    clean.mockReset()
+    fetchConnections.mockResolvedValue(answered)
+    await effects.fetch(undefined, state)
+    expect(clean).toHaveBeenCalledWith(['service-1'])
+    clean.mockReset()
+    await effects.fetch({ prune: false }, state)
+    expect(clean).not.toHaveBeenCalled()
+  })
+
+  it('prunes nothing where an account was forgotten or let in while its devices were written', async () => {
+    const dispatch = {
+      accounts: { truncateMergeDevices: vi.fn(async () => forgetAccounts(['ORG'])) },
+      connections: { set: vi.fn() },
+    }
+    const effects = (connectionsModel as any).effects(dispatch)
+    clean.mockReset()
+    fetchConnections.mockResolvedValue(answered)
+    await effects.fetch(undefined, state)
+    expect(clean).not.toHaveBeenCalled()
   })
 })

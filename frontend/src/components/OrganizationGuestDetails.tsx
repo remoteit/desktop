@@ -1,4 +1,5 @@
-import React, { useEffect, useState } from 'react'
+import React, { useEffect, useState, useSyncExternalStore } from 'react'
+import { accountGeneration, subscribeForgettings } from '../models/accountScope'
 import { useTranslation } from 'react-i18next'
 import { getAllDevices } from '../selectors/devices'
 import { selectNetworks } from '../selectors/networks'
@@ -21,6 +22,8 @@ export const OrganizationGuestDetails: React.FC<Props> = ({ guest, loaded }) => 
   const { t } = useTranslation()
   const dispatch = useDispatch<Dispatch>()
   const accountId = useSelector(selectActiveAccountId)
+  // A read voided as the account is forgotten or let in never says it is loaded: read again.
+  const generation = useSyncExternalStore(subscribeForgettings, () => accountGeneration(accountId))
   const [fetched, setFetched] = useState<boolean>(false)
 
   const networks = useSelector((state: State) => selectNetworks(state))
@@ -41,7 +44,7 @@ export const OrganizationGuestDetails: React.FC<Props> = ({ guest, loaded }) => 
 
   useEffect(() => {
     if (!loaded) dispatch.organization.fetchGuests(accountId)
-  }, [guest, loaded])
+  }, [guest, loaded, generation])
 
   if (!loaded) return <LinearProgress color="info" sx={{ marginTop: 5, marginX: 5, width: 150, height: '1px' }} />
 
@@ -103,7 +106,11 @@ export const OrganizationGuestDetails: React.FC<Props> = ({ guest, loaded }) => 
                   to={`/networks/${id}`}
                   icon={network ? <Icon name={network.icon} size="md" /> : <Icon name="spinner-third" spin />}
                   title={
-                    network ? network.name : <Box sx={{ opacity: 0.3 }}>{t('organizationGuestDetails.loading', 'loading...')}</Box>
+                    network ? (
+                      network.name
+                    ) : (
+                      <Box sx={{ opacity: 0.3 }}>{t('organizationGuestDetails.loading', 'loading...')}</Box>
+                    )
                   }
                 />
               )
