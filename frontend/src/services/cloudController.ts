@@ -658,6 +658,9 @@ ${await productFullEventFields()}
           this.log('DEVICE TRANSFER EVENT', { isReceiving, newOwnerId, authUserId: event.authUserId }, event)
 
           if (isReceiving) {
+            // Held here already — shared with this person before, or in an organization's list that owned it: out of
+            // every list first, and each list's count, so the new owner's list counts it once, as a new device.
+            if (target.deviceId) await dispatch.accounts.removeDevice(target.deviceId)
             // NEW OWNER: Refresh device list to show transferred device
             dispatch.ui.set({ successMessage: `${target.name} was transferred to you!` })
             dispatch.devices.fetchSingleFull({ id: target.deviceId, newDevice: true, accountId: newOwnerId })

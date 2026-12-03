@@ -1,0 +1,91 @@
+import { describe, it, expect, vi } from 'vitest'
+import { init } from '@rematch/core'
+import immerPlugin from '@rematch/immer'
+
+/* A device transferred to this person that is held here already — shared with them before, and in the list of the
+   organization that owned it — is in the new owner's list once, counted once, and in no other list. On a real store. */
+
+const holder = vi.hoisted(() => ({ store: undefined as any }))
+const full = vi.hoisted(() => vi.fn())
+
+vi.mock('../store', () => ({
+  get store() {
+    return holder.store
+  },
+}))
+vi.mock('./graphQLDevice', () => ({
+  graphQLFetchFullDevice: (...a: any[]) => full(...a),
+  graphQLFetchDeviceList: vi.fn(),
+  graphQLPreloadDevices: vi.fn(),
+  graphQLFetchDeviceCount: vi.fn(),
+  graphQLFetchConnections: vi.fn(),
+  graphQLDeviceAdaptor: ({ gqlDevices, accountId }: any) =>
+    (gqlDevices || []).map((d: any) => ({ id: d.id, name: d.id, accountId, services: [], tags: [], permissions: [] })),
+}))
+vi.mock('./graphQLVirtualDevices', () => ({}))
+vi.mock('./graphQLRequest', () => ({}))
+vi.mock('./graphQL', () => ({ graphQLBasicRequest: vi.fn(), graphQLGetErrors: vi.fn(), refusalOf: vi.fn() }))
+vi.mock('./graphQLDeviceProducts', () => ({}))
+vi.mock('./graphQLMutation', () => ({}))
+vi.mock('./Controller', () => ({ emit: vi.fn() }))
+vi.mock('./Network', () => ({ default: {} }))
+vi.mock('./oidc', () => ({}))
+vi.mock('./Notifications', () => ({}))
+vi.mock('./browser', () => ({ default: {}, agent: {} }))
+vi.mock('../i18n', () => ({ default: { t: (k: string) => k } }))
+
+import accounts from '../models/accounts'
+import devices from '../models/devices'
+import cloudController from './cloudController'
+
+const stub = (state: object = {}, effects: string[] = []) => ({
+  state,
+  reducers: { set: (s: any, p: any) => ({ ...s, ...p }) },
+  effects: () => Object.fromEntries(effects.map(name => [name, async () => undefined])),
+})
+
+const member = (id: string) => ({ account: { id, email: `${id}@x` }, name: id, roleId: 'r', roleName: 'r' })
+
+describe('a device transferred to this person, held here already', () => {
+  it('is out of every list it was in, and in the new owner’s once, counted once', async () => {
+    holder.store = init({
+      models: {
+        accounts,
+        devices,
+        auth: stub({ user: { id: 'ME', email: 'me@x' } }),
+        user: stub({ id: 'ME' }),
+        ui: stub({ columns: [], deviceTimeSeries: undefined, serviceTimeSeries: undefined, silent: undefined }),
+        connections: stub({ all: [] }, ['updateConnectionState']),
+        organization: stub({ accounts: {} }),
+        plans: stub({ tests: {}, plans: [] }),
+      } as any,
+      plugins: [immerPlugin()],
+    })
+    const dispatch = holder.store.dispatch as any
+    dispatch.accounts.set({ membership: [member('ORG')] })
+    const listed = (accountId: string, ids: string[]) =>
+      dispatch.devices.set({
+        all: ids.map(id => ({ id, accountId, services: [] })),
+        total: ids.length,
+        initialized: true,
+        accountId,
+      })
+    await listed('ME', ['MINE', 'MOVED'])
+    await listed('ORG', ['MOVED', 'ORGS'])
+    full.mockResolvedValue({ data: { data: { login: { device: [{ id: 'MOVED' }] } } } })
+
+    cloudController.update({
+      type: 'DEVICE_TRANSFER',
+      authUserId: 'ME',
+      target: [{ deviceId: 'MOVED', name: 'moved', owner: { id: 'ME' }, device: { id: 'MOVED' } }],
+    } as unknown as ICloudEvent)
+    await vi.waitFor(() => expect(full).toHaveBeenCalled())
+    await new Promise(resolve => setTimeout(resolve, 0))
+
+    const state = holder.store.getState()
+    expect(state.devices.ME.all.map((d: any) => d.id).sort()).toEqual(['MINE', 'MOVED'])
+    expect(state.devices.ME.total).toBe(2)
+    expect(state.devices.ORG.all.map((d: any) => d.id)).toEqual(['ORGS'])
+    expect(state.devices.ORG.total).toBe(1)
+  })
+})
