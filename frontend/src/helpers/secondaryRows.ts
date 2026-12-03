@@ -42,5 +42,7 @@ export function withoutSecondaryRows<T>(stored: T, model?: string): T {
   const kept: Record<string, unknown> = withoutRows(stored)
   for (const nested of ['all', 'accounts']) if (isLookup(kept[nested])) kept[nested] = withoutRows(kept[nested])
   if (model === 'connections' && Array.isArray(kept.all)) kept.all = ownConnections(kept.all)
+  // A session read for another sign-in carries its `sub` too: none of this one's.
+  if (model === 'sessions' && Array.isArray(kept.all)) kept.all = kept.all.filter(record => isLookup(record) && !record.sub)
   return kept as T
 }

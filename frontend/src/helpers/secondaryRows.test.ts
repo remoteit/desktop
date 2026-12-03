@@ -24,6 +24,11 @@ describe('stored rows of another sign-in', () => {
     expect(withoutSecondaryRows({ all }, 'connections')).toEqual({ all: [{ id: 'svc-1', name: 'mine' }, { id: 'svc-2', sub: '' }] })
   })
 
+  it('drops sessions another sign-in kept', () => {
+    const all = [{ id: 's1' }, { id: 's2', sub: 'sub9' }]
+    expect(withoutSecondaryRows({ all }, 'sessions')).toEqual({ all: [{ id: 's1' }] })
+  })
+
   it('leaves lists and anything not a lookup as it is', () => {
     expect(withoutSecondaryRows({ all: [{ id: 'x~y' }] })).toEqual({ all: [{ id: 'x~y' }] })
     expect(withoutSecondaryRows(undefined)).toBeUndefined()
