@@ -36,8 +36,8 @@ const singles = new Map<string, { gen: string; again?: Promise<void>; done: Prom
 const refreshing: ILookup<ReturnType<typeof setTimeout>> = {}
 /** The list a jobs read is of: the account's, or one file's within it. */
 export const jobsKey = (accountId: string, fileID?: string) => (fileID ? `${accountId}/${fileID}` : accountId)
-/** A read of one job, or of a few files' jobs, apart from the list: a detail read (models/lists) — replacing the list
- *  never voids it, a forgetting or a let-in does. */
+/** A read of one job, or of a few files' jobs, apart from the list — replacing the list never voids it — and of its
+ *  account: only that account forgotten or let in does (models/lists). */
 export const jobDetailKey = (accountId: string, what: string) => detailKey(accountId, `jobs:${what}`)
 
 export default createModel<RootModel>()({
@@ -99,13 +99,13 @@ export default createModel<RootModel>()({
      *  holds back the read replacing it. Answers once the read asked for is done. */
     fetchSingle({ accountId, jobId }: { accountId: string; jobId: string }): Promise<void> {
       const key = jobDetailKey(accountId, jobId)
-      const gen = listGeneration({ list: 'detail', key })
+      const gen = listGeneration({ list: 'jobs', key })
       const out = singles.get(key)
       if (out?.gen === gen) {
         out.again ||= (async () => {
           await out.done
           // Voided meanwhile: the read of the generation since is its caller's.
-          if (listGeneration({ list: 'detail', key }) === gen) await dispatch.jobs.fetchSingle({ accountId, jobId })
+          if (listGeneration({ list: 'jobs', key }) === gen) await dispatch.jobs.fetchSingle({ accountId, jobId })
         })()
         return out.again
       }
@@ -123,7 +123,7 @@ export default createModel<RootModel>()({
     async readSingle({ accountId, jobId }: { accountId: string; jobId: string }) {
       await readList(
         dispatch,
-        { list: 'detail', key: jobDetailKey(accountId, jobId) },
+        { list: 'jobs', key: jobDetailKey(accountId, jobId) },
         async current => {
           const result = await graphQLJobs({ accountId, ids: [jobId] })
           if (result === 'ERROR' || !current()) return undefined
@@ -138,7 +138,7 @@ export default createModel<RootModel>()({
     async fetchByFileIds({ accountId, fileIds }: { accountId: string; fileIds: string[] }) {
       await readList(
         dispatch,
-        { list: 'detail', key: jobDetailKey(accountId, fileIds.join(',')) },
+        { list: 'jobs', key: jobDetailKey(accountId, fileIds.join(',')) },
         async current => {
           const result = await graphQLJobs({ accountId, fileIds })
           if (result === 'ERROR' || !current()) return undefined

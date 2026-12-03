@@ -35,7 +35,7 @@ export const ScriptPage: React.FC = () => {
 
   // Load jobs if not already loaded — and again where that read was voided while out (models/lists: a forgetting or a
   // let-in).
-  const voids = useSelector((state: State) => listState(state, 'detail', jobDetailKey(accountId, fileID || '')).voids)
+  const voids = useSelector((state: State) => listState(state, 'jobs', jobDetailKey(accountId, fileID || '')).voids)
   useEffect(() => {
     if (!jobs.length && !fetching && file) dispatch.jobs.fetchByFileIds({ fileIds: [file.id], accountId })
   }, [file, voids, fetching])

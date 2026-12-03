@@ -106,6 +106,8 @@ export const RefreshButton: React.FC<ButtonProps> = props => {
         await dispatch.devices.fetchSingleFull({
           id: device?.id || deviceID!,
           accountId: device?.accountId || accountId,
+          // As the page reads it: out of the list until the list's own read has it.
+          hidden: true,
         })
       } else {
         await dispatch.devices.fetchList({ accountId })
@@ -177,8 +179,10 @@ export const RefreshButton: React.FC<ButtonProps> = props => {
       false
     )
     if (!own()) return
+    await cloudSync.core(false, false, own)
+    // Only the refresh still wanted ends the spinner, and goes on.
+    if (!own()) return
     await dispatch.ui.set({ fetching: false })
-    await cloudSync.core(!methods.length)
     dispatch.devices.expire()
     cloudController.ping()
     network.connect()

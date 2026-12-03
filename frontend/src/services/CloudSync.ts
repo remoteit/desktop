@@ -54,10 +54,12 @@ class CloudSync {
   /** Memberships first — they say which accounts are reached, and organization depends on them — then the account in
    *  use, read once, named to every read of it: another may be chosen while they are out, and each answer lands in the
    *  account it was read for (models/accountScope). Answers that account. */
-  async core(spinner: boolean = false, readsAll = false): Promise<string> {
+  async core(spinner: boolean = false, readsAll = false, own: () => boolean = () => true): Promise<string> {
     // `readsAll`: the caller reads every list after (all), so an account found with another role is read by it.
+    // `own`: whether the caller's sync is still the one wanted — one replaced starts nothing more.
     await this.call([() => dispatch.accounts.fetch({ syncing: readsAll })], false, spinner)
     const accountId = selectActiveAccountId(store.getState())
+    if (!own()) return accountId
     await this.call(
       [
         dispatch.user.fetch,

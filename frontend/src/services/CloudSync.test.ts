@@ -57,4 +57,12 @@ describe('CloudSync.all', () => {
     expect(dispatch.devices.set).not.toHaveBeenCalled()
     expect(dispatch.connections.fetch).toHaveBeenCalledWith({ prune: true })
   })
+
+  it('core goes no further for a sync no longer wanted', async () => {
+    vi.spyOn(console, 'log').mockImplementation(() => {})
+    dispatch.user.fetch.mockClear()
+    await cloudSync.core(false, false, () => false)
+    expect(dispatch.accounts.fetch).toHaveBeenCalled()
+    expect(dispatch.user.fetch).not.toHaveBeenCalled()
+  })
 })

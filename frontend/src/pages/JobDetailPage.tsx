@@ -56,7 +56,7 @@ export const JobDetailPage: React.FC<Props> = () => {
   const own = [jobDetailKey(accountId, jobID || ''), ...(file ? [jobDetailKey(accountId, file.id)] : [])]
   const jobsFetching = useSelector(
     (state: State) =>
-      listState(state, 'jobs', accountId).loading || own.some(key => listState(state, 'detail', key).loading)
+      listState(state, 'jobs', accountId).loading || own.some(key => listState(state, 'jobs', key).loading)
   )
   const scriptName = file?.name || jobName(job)
 
@@ -72,7 +72,7 @@ export const JobDetailPage: React.FC<Props> = () => {
     (state: State) =>
       listState(state, 'jobs', accountId).voids +
       listState(state, 'files', accountId).voids +
-      own.reduce((sum, key) => sum + listState(state, 'detail', key).voids, 0)
+      own.reduce((sum, key) => sum + listState(state, 'jobs', key).voids, 0)
   )
   useEffect(() => {
     attempted.current = new Set()

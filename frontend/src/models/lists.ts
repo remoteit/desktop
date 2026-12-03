@@ -242,7 +242,8 @@ export default createModel<RootModel>()({
     /** The lists within an account's (a file's runs within its jobs), as they are now, start afresh: its rows were
      *  replaced under them. Every read of them still out voided. */
     dropWithin({ list, accountId }: { list: ListName; accountId: string }, state) {
-      const within = (key: string) => key.startsWith(`${accountId}/`)
+      // Lists within it, not reads of one item of it (`<account>/<what>:<id>`), which no list read replaces.
+      const within = (key: string) => key.startsWith(`${accountId}/`) && !key.includes(':')
       const reads = Object.keys(state.lists.reading)
         .filter(id => id.startsWith(`${list} `))
         .map(id => id.slice(list.length + 1))

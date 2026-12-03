@@ -812,10 +812,10 @@ describe('an account let in', () => {
     const store = makeStore()
     const dispatch = store.dispatch as any
     api.jobs = later('jobs')
-    void dispatch.jobs.fetchSingle({ accountId: 'A', jobId: 'K' })
+    void dispatch.jobs.fetchSingle({ accountId: 'B', jobId: 'K' })
     await new Promise(resolve => setTimeout(resolve, 0))
     await letInB(dispatch)
-    const again = dispatch.jobs.fetchSingle({ accountId: 'A', jobId: 'K' })
+    const again = dispatch.jobs.fetchSingle({ accountId: 'B', jobId: 'K' })
     await new Promise(resolve => setTimeout(resolve, 0))
     expect(pending.filter(request => request.key === 'jobs')).toHaveLength(2)
     let done = false
@@ -975,6 +975,23 @@ describe('an account let in', () => {
     dispatch.jobs.set({ totals: { A: 3, 'A/file': 2, B: 5 } })
     await dispatch.accounts.forget(['A'])
     expect((store.getState() as any).jobs.totals).toEqual({ B: 5 })
+  })
+
+  it('a job read on its own is of its account: another let in leaves it to land, and its file lists’ drop too', async () => {
+    const store = makeStore()
+    const dispatch = store.dispatch as any
+    api.jobs = later('jobs')
+    const single = dispatch.jobs.fetchSingle({ accountId: 'A', jobId: 'J2' })
+    await new Promise(resolve => setTimeout(resolve, 0))
+    await letInB(dispatch)
+    const first = dispatch.jobs.fetch({ accountId: 'A' })
+    await new Promise(resolve => setTimeout(resolve, 0))
+    const [forSingle, forFirst] = pending.filter(request => request.key === 'jobs')
+    forFirst.resolve(login({ jobs: { items: [], total: 0 } }))
+    await first
+    forSingle.resolve(login({ jobs: { items: [{ id: 'J2', jobDevices: [] }], total: 1 } }))
+    await single
+    expect(((store.getState() as any).jobs.all.A || []).map((j: any) => j.id)).toEqual(['J2'])
   })
 
   it('partner stats, whose rows are not stored, keep their state to the run', async () => {
