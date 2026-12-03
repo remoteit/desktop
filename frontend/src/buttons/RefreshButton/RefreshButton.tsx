@@ -47,6 +47,9 @@ export const RefreshButton: React.FC<ButtonProps> = props => {
   const scriptingPage = useRouteMatch(['/script', '/scripts', '/runs'])
   const runsPage = useRouteMatch<{ fileID?: string }>('/runs/:fileID?')
   const scriptPage = useRouteMatch('/script')
+  // A job's page: its job read outright, before the scripting pages' lists (whose routes match it too).
+  const jobPage = useRouteMatch<{ jobID: string }>(['/runs/job/:jobID', '/script/:fileID/:jobID'])
+  const pageJobID = jobPage?.params.jobID
 
   // The /admin section is deliberately English-only, so its titles below stay
   // untranslated - see the admin pages, none of which use useTranslation.
@@ -64,6 +67,12 @@ export const RefreshButton: React.FC<ButtonProps> = props => {
   } else if (networkPage) {
     title = t('refreshButton.networks', 'Refresh networks')
     methods.push(() => dispatch.networks.fetchAll(accountId))
+
+    // a job's page
+  } else if (pageJobID && pageJobID.length >= VALID_JOB_ID_LENGTH) {
+    title = t('refreshButton.script', 'Refresh script')
+    if (fileID) methods.push(async () => await dispatch.files.fetchSingle({ fileId: fileID, accountId }))
+    methods.push(async () => await dispatch.jobs.fetchSingle({ jobId: pageJobID, accountId, replace: true }))
 
     // scripting pages
   } else if (scriptingPage) {
@@ -107,7 +116,10 @@ export const RefreshButton: React.FC<ButtonProps> = props => {
       // The device of the route, read before its row is: the same detail read the page waits on, replaced.
       if (device || deviceID) {
         // The list too where it was never read: the page waits on it, and a device not found resolves only by it.
+        const own = owner.current
         if (!listRead) await dispatch.devices.fetchList({ accountId })
+        // Replaced meanwhile: the newer refresh reads the device.
+        if (!own()) return
         await dispatch.devices.fetchSingleFull({
           id: device?.id || deviceID!,
           accountId: device?.accountId || accountId,

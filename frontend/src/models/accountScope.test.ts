@@ -1030,6 +1030,17 @@ describe('an account let in', () => {
     expect(((store.getState() as any).jobs.all.A || []).map((j: any) => j.id)).toEqual(['R'])
   })
 
+  it('job events during an outright read wait behind it: no read beside it', async () => {
+    const store = makeStore()
+    const dispatch = store.dispatch as any
+    api.jobs = later('jobs')
+    void dispatch.jobs.fetchSingle({ accountId: 'A', jobId: 'E', replace: true })
+    await new Promise(resolve => setTimeout(resolve, 0))
+    void dispatch.jobs.fetchSingle({ accountId: 'A', jobId: 'E' })
+    await new Promise(resolve => setTimeout(resolve, 0))
+    expect(pending.filter(request => request.key === 'jobs')).toHaveLength(1)
+  })
+
   it('partner stats, whose rows are not stored, keep their state to the run', async () => {
     const store = makeStore()
     const dispatch = store.dispatch as any

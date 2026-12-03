@@ -177,6 +177,8 @@ async function flush() {
       return flush()
     }
     const errors = graphQLGetErrors(response, true, { query, variables: {} })
+    // Noting a refusal can let an account in (accounts.letIn), voiding this read: asked again before anything is kept.
+    if (!current()) return
     if (withoutDeviceSessions(errors, 'subnetName')) unsupported = true
     answered = unsupported || !errors
     refused = !unsupported && accessNeedsOf(errors).length > 0

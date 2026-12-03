@@ -101,8 +101,12 @@ export default createModel<RootModel>()({
      *  holds back the read replacing it. Answers once the read asked for is done. */
     fetchSingle({ accountId, jobId, replace }: { accountId: string; jobId: string; replace?: boolean }): Promise<void> {
       const key = jobDetailKey(accountId, jobId)
-      // Asked for outright (a refresh, a save): the read out now is replaced, not waited on (models/lists).
-      if (replace) singles.delete(key)
+      // Asked for outright (a refresh, a save): the read out now is replaced, not waited on (models/lists) — superseded
+      // here, so the read replacing it is the one the next events wait behind.
+      if (replace) {
+        singles.delete(key)
+        dispatch.lists.supersede({ list: 'jobs', key })
+      }
       const gen = listGeneration({ list: 'jobs', key })
       const out = singles.get(key)
       if (!replace && out?.gen === gen) {
@@ -116,7 +120,7 @@ export default createModel<RootModel>()({
       const read = { gen, again: undefined as Promise<void> | undefined, done: Promise.resolve() }
       read.done = (async () => {
         try {
-          await dispatch.jobs.readSingle({ accountId, jobId, replace })
+          await dispatch.jobs.readSingle({ accountId, jobId })
         } finally {
           if (singles.get(key) === read) singles.delete(key)
         }
@@ -124,7 +128,7 @@ export default createModel<RootModel>()({
       singles.set(key, read)
       return read.done
     },
-    async readSingle({ accountId, jobId, replace }: { accountId: string; jobId: string; replace?: boolean }) {
+    async readSingle({ accountId, jobId }: { accountId: string; jobId: string }) {
       await readList(
         dispatch,
         { list: 'jobs', key: jobDetailKey(accountId, jobId) },
@@ -137,7 +141,7 @@ export default createModel<RootModel>()({
           await dispatch.jobs.setJobs({ accountId, jobs })
           return true
         },
-        { part: true, replaces: !!replace }
+        { part: true }
       )
     },
     async fetchByFileIds({ accountId, fileIds }: { accountId: string; fileIds: string[] }) {
