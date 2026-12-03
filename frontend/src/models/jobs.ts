@@ -12,7 +12,7 @@ import { fetchJobTargets, parseJobDevice } from '../services/jobDevices'
 import { jobRunsComplete } from '../helpers/jobHelper'
 import { RootModel } from '.'
 import { accountReached, forgetsAccounts, readFor } from './accountScope'
-import { listState, needsRead, readList } from './lists'
+import { detailKey, listState, needsRead, readList } from './lists'
 import i18n from '../i18n'
 
 type ScriptsState = {
@@ -37,6 +37,9 @@ let listReads = 0
 
 /** The list a jobs read is of: the account's, or one file's within it. */
 export const jobsKey = (accountId: string, fileID?: string) => (fileID ? `${accountId}/${fileID}` : accountId)
+/** A read of one job, or of a few files' jobs, apart from the list: a detail read (models/lists) — replacing the list
+ *  never voids it, a forgetting or a let-in does. */
+export const jobDetailKey = (accountId: string, what: string) => detailKey(accountId, `jobs:${what}`)
 
 export default createModel<RootModel>()({
   state: { ...defaultState },
@@ -82,7 +85,7 @@ export default createModel<RootModel>()({
     async fetchSingle({ accountId, jobId }: { accountId: string; jobId: string }) {
       await readList(
         dispatch,
-        { list: 'jobs', key: accountId },
+        { list: 'detail', key: jobDetailKey(accountId, jobId) },
         async current => {
           const result = await graphQLJobs({ accountId, ids: [jobId] })
           if (result === 'ERROR' || !current()) return undefined
@@ -97,7 +100,7 @@ export default createModel<RootModel>()({
     async fetchByFileIds({ accountId, fileIds }: { accountId: string; fileIds: string[] }) {
       await readList(
         dispatch,
-        { list: 'jobs', key: accountId },
+        { list: 'detail', key: jobDetailKey(accountId, fileIds.join(',')) },
         async current => {
           const result = await graphQLJobs({ accountId, fileIds })
           if (result === 'ERROR' || !current()) return undefined

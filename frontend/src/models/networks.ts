@@ -147,7 +147,8 @@ export default createModel<RootModel>()({
         const gqlNetworks = [gqlResponse?.data?.data?.login?.network]
         await dispatch.networks.preloadNetworkDevices({ gqlNetworks, accountId, fetchAll: true })
         if (!current()) return undefined
-        await dispatch.networks.setNetwork({ ...network, loaded: true })
+        // Loaded, on the network as it is now: what a read of the list wrote meanwhile stays.
+        await dispatch.networks.markLoaded(network)
         return true
       })
     },
@@ -324,6 +325,11 @@ export default createModel<RootModel>()({
     },
 
     // A network changed in the account it is of: only where that account's list has it.
+    async markLoaded({ id, accountId }: INetwork, state) {
+      const now = state.networks.all[accountId]?.find(network => network.id === id)
+      if (now) dispatch.networks.setNetwork({ ...now, loaded: true })
+    },
+
     async setNetwork(params: INetwork) {
       if (params.id === DEFAULT_ID) return
       dispatch.networks.updateNetworkIn(params)

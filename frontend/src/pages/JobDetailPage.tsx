@@ -29,6 +29,7 @@ import { Gutters } from '../components/Gutters'
 import { JobRunPanel, JobRunStatus, useJobRuns, useJobWatch } from '../components/JobRunPanel'
 import { radius, spacing } from '../styling'
 import { listState } from '../models/lists'
+import { jobDetailKey } from '../models/jobs'
 
 type Props = {
   showBack?: boolean
@@ -51,7 +52,12 @@ export const JobDetailPage: React.FC<Props> = () => {
   const scriptFileRef = file || (!isPrivateScript ? job?.file : undefined)
   const files = useSelector((state: State) => state.files.all[accountId] || [])
   const fetching = useSelector((state: State) => listState(state, 'files', accountId).loading)
-  const jobsFetching = useSelector((state: State) => listState(state, 'jobs', accountId).loading)
+  // The account's runs, and this page's own reads of them (models/jobs jobDetailKey): out, or voided while out.
+  const own = [jobDetailKey(accountId, jobID || ''), ...(file ? [jobDetailKey(accountId, file.id)] : [])]
+  const jobsFetching = useSelector(
+    (state: State) =>
+      listState(state, 'jobs', accountId).loading || own.some(key => listState(state, 'detail', key).loading)
+  )
   const scriptName = file?.name || jobName(job)
 
   // Track fetches we've already attempted so empty/missing results don't loop
@@ -63,7 +69,10 @@ export const JobDetailPage: React.FC<Props> = () => {
   // switch orgs/accounts can re-attempt the same URL under the new context.
   // So do reads of its jobs or files voided while out (models/lists: the account let in, or forgotten).
   const voids = useSelector(
-    (state: State) => listState(state, 'jobs', accountId).voids + listState(state, 'files', accountId).voids
+    (state: State) =>
+      listState(state, 'jobs', accountId).voids +
+      listState(state, 'files', accountId).voids +
+      own.reduce((sum, key) => sum + listState(state, 'detail', key).voids, 0)
   )
   useEffect(() => {
     attempted.current = new Set()

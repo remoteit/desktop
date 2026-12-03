@@ -154,15 +154,23 @@ export const RefreshButton: React.FC<ButtonProps> = props => {
     methods.push(async () => await dispatch.adminNotices.fetch())
   }
 
+  // The account whose device list this button is reading again, while it is.
+  const refreshing = React.useRef<string>()
+
   const refresh = async () => {
     if (fetching) {
-      // The list read still out let go of through the one loader (models/lists): its answer lands nowhere, and the
-      // next click reads it again.
+      // The device list read this button started, still out, let go of through the one loader (models/lists): its
+      // answer lands nowhere, and the next click reads it again. A read it did not start is left alone.
       await cloudSync.cancel()
-      dispatch.lists.supersede({ list: 'devices', key: accountId })
+      if (refreshing.current) dispatch.lists.supersede({ list: 'devices', key: refreshing.current })
       return
     }
-    await cloudSync.call(methods)
+    refreshing.current = accountId
+    try {
+      await cloudSync.call(methods)
+    } finally {
+      if (refreshing.current === accountId) refreshing.current = undefined
+    }
     await cloudSync.core(!methods.length)
     dispatch.devices.expire()
     cloudController.ping()

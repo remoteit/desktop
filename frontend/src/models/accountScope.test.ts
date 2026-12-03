@@ -28,7 +28,7 @@ vi.mock('../services/graphQLVirtualDevices', () => ({
 }))
 vi.mock('../services/graphQLRequest', () => ({
   graphQLPreloadNetworks: (...a: any[]) => api.networks(...a),
-  graphQLFetchNetworkSingle: vi.fn(),
+  graphQLFetchNetworkSingle: (...a: any[]) => api.single(...a),
   graphQLFiles: (...a: any[]) => api.files(...a),
   graphQLJobs: (...a: any[]) => api.jobs(...a),
   graphQLPartnerEntities: (...a: any[]) => api.partners(...a),
@@ -730,6 +730,39 @@ describe('an account let in', () => {
     api.full = vi.fn(async () => 'ERROR')
     await dispatch.devices.fetchSingleFull({ id: 'D', accountId: 'A' })
     expect(listState(store.getState() as any, 'detail', 'A/D')).toMatchObject({ stale: true, loading: false })
+  })
+
+  it('a run read on its own is no part of the list: a first page replacing the list leaves it to land', async () => {
+    const store = makeStore()
+    const dispatch = store.dispatch as any
+    api.jobs = later('jobs')
+    const single = dispatch.jobs.fetchSingle({ accountId: 'A', jobId: 'old' })
+    await new Promise(resolve => setTimeout(resolve, 0))
+    const first = dispatch.jobs.fetch({ accountId: 'A' })
+    await new Promise(resolve => setTimeout(resolve, 0))
+    const [forSingle, forFirst] = pending.filter(request => request.key === 'jobs')
+    forFirst.resolve(login({ jobs: { items: [], total: 0 } }))
+    await first
+    forSingle.resolve(login({ jobs: { items: [{ id: 'old', jobDevices: [] }], total: 1 } }))
+    await single
+    expect(((store.getState() as any).jobs.all.A || []).map((j: any) => j.id)).toEqual(['old'])
+  })
+
+  it('a network read on its own marks the network loaded as it is now: what the list wrote meanwhile stays', async () => {
+    const store = makeStore()
+    const dispatch = store.dispatch as any
+    const before = { id: 'N', accountId: 'A', cloud: true, name: 'old', serviceIds: [] }
+    dispatch.networks.putAccount({ accountId: 'A', networks: [before] })
+    api.single = later('single')
+    const read = dispatch.networks.fetchSingle({ network: before })
+    await new Promise(resolve => setTimeout(resolve, 0))
+    dispatch.networks.putAccount({ accountId: 'A', networks: [{ ...before, name: 'new' }] })
+    pending
+      .find(request => request.key === 'single')!
+      .resolve({ data: { data: { login: { network: { id: 'N', connections: [] } } } } })
+    await read
+    const now = (store.getState() as any).networks.all.A[0]
+    expect({ name: now.name, loaded: now.loaded }).toEqual({ name: 'new', loaded: true })
   })
 
   it('partner stats, whose rows are not stored, keep their state to the run', async () => {

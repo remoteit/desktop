@@ -177,16 +177,20 @@ export default createModel<RootModel>()({
         async current => {
           // Every page read before any is written: a read failing part way leaves the list as it was, rows and offset.
           let total = 0
-          const read: IDevice[] = []
+          const raw: any[] = []
           for (const [from, rows] of pages) {
-            const result = await graphQLListProcessor({ ...options(from, rows), current })
-            if (!result || !current()) return undefined
-            total = result.total
-            read.push(...result.devices)
-            if (result.devices.length < rows) break
+            const gqlResponse = await graphQLFetchDeviceList(options(from, rows))
+            if (!gqlResponse || gqlResponse === 'ERROR' || !current()) return undefined
+            const [gqlDevices, count] = graphQLMetadata(gqlResponse)
+            total = count
+            raw.push(...(gqlDevices || []))
+            if ((gqlDevices || []).length < rows) break
           }
-          if (more) await appendUniqueDevices({ devices: read, accountId })
-          else await truncateMergeDevices({ devices: read, accountId })
+          // Adapted once every page answered and the read is still current: the adaptor writes saved connections.
+          const read = await graphQLListProcessor({ ...options(0, raw.length), current, gqlDevices: raw })
+          if (!read || !current()) return undefined
+          if (more) await appendUniqueDevices({ devices: read.devices, accountId })
+          else await truncateMergeDevices({ devices: read.devices, accountId })
           return current() ? total : undefined
         },
         { more, from: reached }
@@ -468,15 +472,23 @@ export default createModel<RootModel>()({
 
     /** A page of a list, adapted only while the read is current — `current`, the loader's (models/lists): a read
      *  superseded or voided is never adapted, as the adaptor writes saved connections and attributes. */
-    async graphQLListProcessor({ current: still, ...options }: gqlOptions & { current?: () => boolean }) {
+    async graphQLListProcessor({
+      current: still,
+      gqlDevices: read,
+      ...options
+    }: gqlOptions & { current?: () => boolean; gqlDevices?: any[] }) {
       const ofAccount = readFor(options.accountId)
       const current = () => ofAccount() && (!still || still())
-      const gqlResponse = await graphQLFetchDeviceList(options)
-      if (!gqlResponse || gqlResponse === 'ERROR' || !current()) return
-
-      const [gqlDevices, total] = graphQLMetadata(gqlResponse)
+      let gqlDevices = read
+      let total = read?.length ?? 0
+      if (!gqlDevices) {
+        const gqlResponse = await graphQLFetchDeviceList(options)
+        if (!gqlResponse || gqlResponse === 'ERROR' || !current()) return
+        ;[gqlDevices, total] = graphQLMetadata(gqlResponse)
+      }
+      if (!current()) return
       const devices = graphQLDeviceAdaptor({
-        gqlDevices,
+        gqlDevices: gqlDevices || [],
         accountId: options.accountId,
         serviceLoaded: !!options.applicationTypes?.length,
         deviceTimeSeries: options.deviceTimeSeries,

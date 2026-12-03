@@ -109,6 +109,23 @@ describe('a failed device list fetch keeps the held list', () => {
     expect(graphQLDeviceAdaptor).not.toHaveBeenCalled()
   })
 
+  it('a list read again whole adapts nothing where a later page fails: the adaptor writes saved connections', async () => {
+    const page = (n: number) => ({
+      data: {
+        data: {
+          login: {
+            account: { devices: { total: 2000, items: Array.from({ length: n }, (_, i) => ({ id: `d${i}` })) } },
+          },
+        },
+      },
+    })
+    graphQLFetchDeviceList.mockResolvedValueOnce(page(1000)).mockResolvedValueOnce('ERROR')
+    expect(await effects().fetchList({ accountId: 'acct', whole: true }, stateWith({ from: 1950 }))).toBe(false)
+    expect(graphQLFetchDeviceList).toHaveBeenCalledTimes(2)
+    expect(graphQLDeviceAdaptor).not.toHaveBeenCalled()
+    expect(dispatch.accounts.truncateMergeDevices).not.toHaveBeenCalled()
+  })
+
   it('the next page is asked for after the last that answered, and appended', async () => {
     graphQLFetchDeviceList.mockResolvedValue({ data: { data: { login: { account: { devices: { total: 200 } } } } } })
     graphQLDeviceAdaptor.mockReturnValue([{ id: 'd2' }])

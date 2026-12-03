@@ -107,4 +107,16 @@ describe('a device page of another account’s device', () => {
     await act(async () => root.render(<DeviceContextWrapper>{null}</DeviceContextWrapper>))
     expect(fetchNetwork).toHaveBeenCalledTimes(2)
   })
+
+  it('a device shown from storage whose first read was voided while out is read again', async () => {
+    route.deviceID = 'D'
+    route.serviceID = undefined
+    shown.network = undefined
+    fetchSingleFull.mockClear()
+    // No entry this run (never read fresh), one read of it voided by a let-in.
+    state.lists = { ...state.lists, run: {}, reading: {}, voids: { 'detail ORG/D': 1 } }
+    const root = createRoot(document.createElement('div'))
+    await act(async () => root.render(<DeviceContextWrapper>{null}</DeviceContextWrapper>))
+    expect(fetchSingleFull).toHaveBeenCalledWith(expect.objectContaining({ id: 'D', accountId: 'ORG' }))
+  })
 })

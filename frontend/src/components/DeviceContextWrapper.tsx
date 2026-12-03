@@ -5,7 +5,7 @@ import { selectNetwork } from '../models/networks'
 import { REGEX_FIRST_PATH, REGEX_SERVICE_ID } from '../constants'
 import { useLocation, useParams } from 'react-router-dom'
 import { shallowEqual, useDispatch, useSelector } from 'react-redux'
-import { detailKey, listState } from '../models/lists'
+import { ListView, detailKey, listState } from '../models/lists'
 import { State, Dispatch } from '../store'
 import { selectSharedNetwork } from '../models/networks'
 import { selectConnection } from '../selectors/connections'
@@ -54,8 +54,10 @@ export const DeviceContextWrapper: React.FC<{ children: React.ReactNode }> = ({ 
   const waiting = fetching || !initialized || !!own?.loading || !!ofNetwork?.loading
   // Each read let go of is read again once: one failing stays stale, read again when next let go of — never in a loop.
   const tried = useRef(new Set<string>())
-  const ownTry = own?.stale ? `own ${accountId}/${ownId} ${own.voids}` : ''
-  const networkTry = ofNetwork?.stale ? `network ${network?.accountId}/${network?.id} ${ofNetwork.voids}` : ''
+  // Let go of: stale — or, never read fresh this run (shown from storage), a read of it voided while out.
+  const letGo = (read?: ListView) => !!read && (read.stale || (read.voids > 0 && !read.loaded))
+  const ownTry = letGo(own) ? `own ${accountId}/${ownId} ${own!.voids}` : ''
+  const networkTry = letGo(ofNetwork) ? `network ${network?.accountId}/${network?.id} ${ofNetwork!.voids}` : ''
   const ownStale = !!ownTry && !tried.current.has(ownTry)
   const networkStale = !!networkTry && !tried.current.has(networkTry)
 
