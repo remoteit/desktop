@@ -371,6 +371,8 @@ export class ReadAlone {
    *  listing it — answered already. */
   found(key: string, at: number): boolean {
     if (at < (this.reads.get(key)?.at ?? -Infinity) || at < (this.listed.get(key) ?? -Infinity)) return false
+    const snapshot = this.complete.get(accountOf(key))
+    if (snapshot && at < snapshot.at && !snapshot.keys.has(key)) return false
     this.reads.set(key, { at, gone: false })
     return true
   }
@@ -383,6 +385,13 @@ export class ReadAlone {
   /** A complete list read started at `at` did not list these: gone then — an older read finding one never puts it back. */
   omitted(keys: string[], at: number) {
     for (const key of keys) this.missing(key, at)
+  }
+  // Each account's latest complete list: what it listed, and when it started — any item it left out was gone then,
+  // held here or not.
+  private complete = new Map<string, { at: number; keys: Set<string> }>()
+  /** A complete list read of an account started at `at` listed exactly these. */
+  completed(account: string, keys: string[], at: number) {
+    if (at > (this.complete.get(account)?.at ?? -Infinity)) this.complete.set(account, { at, keys: new Set(keys) })
   }
   /** A read of the item on its own found it gone. Answers whether that is news: not where a newer read found it. */
   missing(key: string, at: number): boolean {

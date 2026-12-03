@@ -126,6 +126,8 @@ type ProductsAccountState = {
 const credentialRefreshes = new Map<string, number>()
 // The products read on their own (fetchSingle), by account: kept through a list read that does not list them.
 const readAlone = new ReadAlone()
+// When each product's credentials were last read (a full read, or a credentials read): an older read never puts them back.
+const credentialsAt = new Map<string, number>()
 // The products being read on their own now, by key: a page mounting shares the read out.
 const singleReads = new Map<string, { gen: string; read: Promise<IDeviceProduct | null> }>()
 let credentialRefreshCount = 0
@@ -209,8 +211,11 @@ export default createModel<RootModel>()({
             response !== 'ERROR' ? response?.data?.data?.login?.account?.deviceProducts?.items?.[0] : undefined
           const started = startOf(response)
           // Written only where newer than what a list read since says of it.
-          if (product && current() && readAlone.found(`${accountId}/${product.id}`, started))
+          if (product && current() && readAlone.found(`${accountId}/${product.id}`, started)) {
+            const credentialsKey = `${accountId}/${product.id}`
+            if (started > (credentialsAt.get(credentialsKey) ?? -Infinity)) credentialsAt.set(credentialsKey, started)
             dispatch.products.storeProduct({ accountId, product })
+          }
           // Asked for by its id and not found: it is gone (deleted, moved) — out of the list as held.
           if (response !== 'ERROR' && !product && current()) {
             if (readAlone.missing(`${accountId}/${id}`, started)) dispatch.products.dropProduct({ accountId, id })
@@ -329,8 +334,11 @@ export default createModel<RootModel>()({
       // Voided (its account let in or forgotten meanwhile): no answer — nothing merged, nothing cleared.
       if (credentialRefreshes.get(key) !== request || !current()) return
       const fresh = response !== 'ERROR' ? response?.data?.data?.login?.account?.deviceProducts?.items?.[0] : undefined
-      // Ordered with the product's own reads: an older full read never puts these credentials back (readSingle).
-      if (fresh && !readAlone.found(`${accountId}/${productId}`, startOf(response))) return
+      // Ordered with the reads that carry credentials (its full reads, and these): an older one never puts them back. A
+      // list read carries none, so says nothing of them.
+      const at = startOf(response)
+      if (fresh && at < (credentialsAt.get(`${accountId}/${productId}`) ?? -Infinity)) return
+      if (fresh) credentialsAt.set(`${accountId}/${productId}`, at)
       dispatch.products.mergeCredentials({
         accountId,
         productId,
@@ -464,6 +472,12 @@ export default createModel<RootModel>()({
         products.map(product => key(product.id)),
         since
       )
+      if (complete)
+        readAlone.completed(
+          accountId,
+          products.map(item => key(item.id)),
+          since
+        )
       if (complete)
         readAlone.omitted(
           held.filter(product => !products.some(listed => listed.id === product.id)).map(product => key(product.id)),

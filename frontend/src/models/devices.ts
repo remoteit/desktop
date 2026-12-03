@@ -333,20 +333,37 @@ export default createModel<RootModel>()({
       },
       state: State
     ): Promise<true | undefined> {
-      let result: IDevice | undefined
       const { serviceTimeSeries, deviceTimeSeries } = selectTimeSeries(state)
-      const gqlResponse = await graphQLFetchFullDevice(id, accountId, serviceTimeSeries, deviceTimeSeries)
+      const read = () => graphQLFetchFullDevice(id, accountId, serviceTimeSeries, deviceTimeSeries)
+      const adapt = (answer: Awaited<ReturnType<typeof read>>): IDevice | undefined =>
+        answer === 'ERROR'
+          ? undefined
+          : graphQLDeviceAdaptor({
+              gqlDevices: answer?.data?.data?.login?.device,
+              accountId,
+              hidden,
+              loaded: true,
+              deviceTimeSeries,
+              serviceTimeSeries,
+            })[0]
+      let gqlResponse = await read()
       if (!current()) return undefined
-      if (gqlResponse !== 'ERROR') {
-        const gqlData = gqlResponse?.data?.data?.login || {}
-        result = graphQLDeviceAdaptor({
-          gqlDevices: gqlData.device,
-          accountId,
-          hidden,
-          loaded: true,
-          deviceTimeSeries,
-          serviceTimeSeries,
-        })[0]
+      let result = adapt(gqlResponse)
+      // Not found: asked again once access is read again (no account locked) before it is taken as gone — what only a
+      // locked account reaches is left out of every answer (services/accessNeeds), one newly locked before any lock
+      // says so; one found then is found.
+      let gone = false
+      if (!result && gqlResponse !== 'ERROR') {
+        const confirmed = (await dispatch.accounts.fetchAccess()) && current()
+        if (confirmed && !Object.keys(store.getState().accounts?.locks || {}).length) {
+          const again = await read()
+          if (!current()) return undefined
+          if (again !== 'ERROR') {
+            gqlResponse = again
+            result = adapt(again)
+            gone = !result
+          }
+        }
       }
 
       if (result) {
@@ -388,17 +405,8 @@ export default createModel<RootModel>()({
                 }),
           })
         if (redirect) dispatch.ui.set({ redirect })
-        // Not in this account: out of its list alone — another account here that has it keeps it, and its connections.
-        // Only on access read again since, and no account locked: what only a locked account reaches is left out of
-        // every answer (services/accessNeeds) — one newly locked before any lock says so — so not finding it is no sign
-        // it is gone.
-        const confirmed = gqlResponse !== 'ERROR' && (await dispatch.accounts.fetchAccess()) && current()
-        // And not found again, asked after access was read: a lock lifted since may have hidden it.
-        const again =
-          confirmed && !Object.keys(store.getState().accounts?.locks || {}).length
-            ? await graphQLFetchFullDevice(id, accountId, serviceTimeSeries, deviceTimeSeries)
-            : 'ERROR'
-        const gone = again !== 'ERROR' && current() && !again?.data?.data?.login?.device?.length
+        // Gone as confirmed (above): out of this account's list alone — another account here that has it keeps it,
+        // and its connections.
         if (gone) {
           if (isService) dispatch.connections.forget(id)
           else dispatch.devices.cleanupFor({ ids: [id], accountIds: [accountId] })

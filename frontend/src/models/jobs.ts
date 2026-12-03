@@ -323,6 +323,12 @@ export default createModel<RootModel>()({
         since
       )
       if (complete)
+        readAlone.completed(
+          accountId,
+          jobs.map(item => key(item.id)),
+          since
+        )
+      if (complete)
         readAlone.omitted(
           held.filter(job => !jobs.some(listed => listed.id === job.id)).map(job => key(job.id)),
           since

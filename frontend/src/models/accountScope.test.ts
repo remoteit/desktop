@@ -1367,6 +1367,19 @@ describe('an account let in', () => {
     expect((store.getState() as any).products.A.all.map((p: any) => p.id)).toEqual(['kept'])
   })
 
+  it('a device not found, found when asked again once access is read again, is stored as found', async () => {
+    const store = makeStore()
+    const dispatch = store.dispatch as any
+    api.basic = vi.fn(async () => access())
+    api.full = vi
+      .fn()
+      .mockResolvedValueOnce({ data: { data: { login: { device: [] } } } })
+      .mockResolvedValueOnce({ data: { data: { login: { device: [{ id: 'late' }] } } } })
+    await dispatch.devices.fetchSingleFull({ id: 'late', accountId: 'A' })
+    expect((store.getState() as any).devices.A.all.map((d: any) => d.id)).toContain('late')
+    expect((store.getState() as any).ui?.noticeMessage).toBeUndefined()
+  })
+
   it('partner stats, whose rows are not stored, keep their state to the run', async () => {
     const store = makeStore()
     const dispatch = store.dispatch as any

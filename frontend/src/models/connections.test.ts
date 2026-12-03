@@ -1,19 +1,31 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { DEFAULT_CONNECTION } from '@common/constants'
 
-const { setConnection, graphQLConnect, graphQLSetLink, byId, web, ready, target, selected, clean, fetchConnections } =
-  vi.hoisted(() => ({
-    byId: vi.fn((..._args: any[]): any[] => []),
-    web: vi.fn(async (): Promise<boolean | undefined> => false),
-    ready: vi.fn(async (_id: string): Promise<any> => true),
-    target: vi.fn((..._args: any[]): any => undefined),
-    selected: vi.fn(),
-    setConnection: vi.fn(),
-    graphQLConnect: vi.fn(),
-    graphQLSetLink: vi.fn(),
-    clean: vi.fn(),
-    fetchConnections: vi.fn(),
-  }))
+const {
+  setConnection,
+  graphQLConnect,
+  graphQLSetLink,
+  byId,
+  web,
+  ready,
+  target,
+  selected,
+  clean,
+  fetchConnections,
+  adaptor,
+} = vi.hoisted(() => ({
+  byId: vi.fn((..._args: any[]): any[] => []),
+  web: vi.fn(async (): Promise<boolean | undefined> => false),
+  ready: vi.fn(async (_id: string): Promise<any> => true),
+  target: vi.fn((..._args: any[]): any => undefined),
+  selected: vi.fn(),
+  setConnection: vi.fn(),
+  graphQLConnect: vi.fn(),
+  graphQLSetLink: vi.fn(),
+  clean: vi.fn(),
+  fetchConnections: vi.fn(),
+  adaptor: vi.fn((..._args: any[]): any[] => []),
+}))
 
 vi.mock('../services/browser', () => ({ default: { hasBackend: false } }))
 vi.mock('../constants', () => ({ REGEX_HIDDEN_PASSWORD: /^\*+$/ }))
@@ -25,7 +37,7 @@ vi.mock('../helpers/connectionHelper', () => ({
 vi.mock('../services/graphQLMutation', () => ({ graphQLConnect, graphQLDisconnect: vi.fn(), graphQLSetLink }))
 vi.mock('../services/graphQLDevice', () => ({
   graphQLFetchConnections: fetchConnections,
-  graphQLDeviceAdaptor: () => [],
+  graphQLDeviceAdaptor: (...args: any[]) => adaptor(...args),
 }))
 vi.mock('../selectors/applications', () => ({}))
 vi.mock('./accounts', () => ({}))
@@ -405,5 +417,19 @@ describe('the devices of saved connections read again', () => {
     await effects.fetch(undefined, state)
     expect(fetchConnections).toHaveBeenCalledTimes(2)
     expect(clean).toHaveBeenCalledTimes(1)
+  })
+
+  it('reads access and the devices again only where the first answer leaves a connection unanswered', async () => {
+    const dispatch = {
+      accounts: { truncateMergeDevices: vi.fn(), fetchAccess: vi.fn(async () => true) },
+      connections: { set: vi.fn() },
+    }
+    const effects = (connectionsModel as any).effects(dispatch)
+    fetchConnections.mockReset()
+    fetchConnections.mockResolvedValue({ data: { data: { login: { device: [{ id: 'd' }] } } } })
+    adaptor.mockReturnValueOnce([{ id: 'd', services: [{ id: 'service-1' }] }])
+    await effects.fetch(undefined, state)
+    expect(dispatch.accounts.fetchAccess).not.toHaveBeenCalled()
+    expect(fetchConnections).toHaveBeenCalledTimes(1)
   })
 })

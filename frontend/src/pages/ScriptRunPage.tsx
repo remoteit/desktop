@@ -113,7 +113,6 @@ export const ScriptRunPage: React.FC<Props> = ({ isNew }) => {
         return
       }
       hasConsumedScriptForm.current = true
-      setFormFor(jobID)
       const prefill = (targets: IJobDevice['device'][]) => {
         const defaultDeviceIds = targets.map(d => d.id)
         const access = tagValues.length ? 'TAG' : defaultDeviceIds.length ? 'CUSTOM' : selectedIds.length ? 'SELECTED' : 'NONE'
@@ -129,6 +128,8 @@ export const ScriptRunPage: React.FC<Props> = ({ isNew }) => {
           access,
           argumentValues,
         })
+        // Ready for this run only now: its targets and arguments in the form.
+        setFormFor(jobID)
       }
       // The job holds only its first runs where it has more: every one is read for the form.
       if (!job || jobRunsComplete(job)) prefill(job?.jobDevices.map(jd => jd.device) || [])
