@@ -223,6 +223,15 @@ accountCache(forgotten => {
   failed.clear()
   missingAsked.clear()
   asking.clear()
+  if (forgotten === EVERY_ACCOUNT) {
+    // Nothing asked for is read, and whoever waits on an answer has none.
+    if (timer) clearTimeout(timer)
+    timer = undefined
+    wanted = new Set()
+    const waited = [...waiting.values()].flat()
+    waiting.clear()
+    waited.forEach(resolve => resolve())
+  }
   ids.forEach(id => wanted.add(id))
   if (wanted.size) timer ??= setTimeout(flush)
   listeners.forEach(listener => listener())

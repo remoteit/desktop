@@ -3,7 +3,7 @@ import { useSelector } from 'react-redux'
 import { selectActiveAccountId } from '../selectors/accounts'
 import { useDeviceSessions } from './useDeviceSessions'
 import { useAccountLocked } from './useAccountLocked'
-import { accountCache, isForgotten } from '../models/accountScope'
+import { accountCache, accountGeneration, isForgotten, subscribeForgettings } from '../models/accountScope'
 import {
   DeviceProductState,
   NOTHING_SERVED,
@@ -109,9 +109,12 @@ export function useProductPolicy(productId?: string) {
   const locked = useAccountLocked(accountId)
   const policy = useSyncExternalStore(products.subscribe, () => (enabled ? products.answers.get(key) : null))
 
+  // Forgotten while shown (another role, say): read again.
+  const generation = useSyncExternalStore(subscribeForgettings, () => accountGeneration(accountId))
+
   useEffect(() => {
     if (enabled) products.first(key, productId!, accountId)
-  }, [enabled, key, locked])
+  }, [enabled, key, locked, generation])
 
   const reload = useCallback(
     () => (enabled ? products.read(key, productId!, accountId) : Promise.resolve()),
@@ -132,9 +135,12 @@ export function useDeviceProduct(device?: IDevice) {
   const locked = useAccountLocked(accountId)
   const state = useSyncExternalStore(devices.subscribe, () => (enabled ? devices.answers.get(key) : null))
 
+  // Forgotten while shown (another role, say): read again.
+  const generation = useSyncExternalStore(subscribeForgettings, () => accountGeneration(accountId))
+
   useEffect(() => {
     if (enabled) devices.first(key, deviceId!, accountId)
-  }, [enabled, key, locked])
+  }, [enabled, key, locked, generation])
 
   const reload = useCallback(
     () => (enabled ? devices.read(key, deviceId!, accountId) : Promise.resolve()),

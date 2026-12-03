@@ -391,11 +391,17 @@ describe('an account forgotten (models/accountScope)', () => {
     const waiting = readDeviceSessionName('A', 'S')
     await vi.waitFor(() => expect(request).toHaveBeenCalledTimes(1))
     request.mockResolvedValueOnce({
-      data: { data: { login: { device: [{ id: 'A', subnetName: 'now', services: [{ id: 'S', subnetName: 's-now' }] }] } } },
+      data: {
+        data: { login: { device: [{ id: 'A', subnetName: 'now', services: [{ id: 'S', subnetName: 's-now' }] }] } },
+      },
     })
     forgetAccounts(['ORG'])
     first({
-      data: { data: { login: { device: [{ id: 'A', subnetName: 'before', services: [{ id: 'S', subnetName: 's-before' }] }] } } },
+      data: {
+        data: {
+          login: { device: [{ id: 'A', subnetName: 'before', services: [{ id: 'S', subnetName: 's-before' }] }] },
+        },
+      },
     })
     expect(await waiting).toBe('s-now')
     expect(deviceSessionInfo('A')?.subnetName).toBe('now')
@@ -409,5 +415,20 @@ describe('an account forgotten (models/accountScope)', () => {
     await new Promise(resolve => setTimeout(resolve, 0))
     expect(deviceSessionInfo('A')).toBeUndefined()
     expect(request).toHaveBeenCalledTimes(1)
+  })
+
+  it('with every account forgotten, one asked for is not read, and one waited on is settled with none', async () => {
+    let out: (value: unknown) => void = () => {}
+    request.mockReturnValueOnce(new Promise(resolve => (out = resolve)))
+    const waiting = readDeviceSessionName('A', 'S')
+    await vi.waitFor(() => expect(request).toHaveBeenCalledTimes(1))
+    requestDeviceSessionInfo('QUEUED')
+    forgetAccounts(EVERY_ACCOUNT)
+    expect(await waiting).toBeUndefined()
+    out(answer('A', 'a'))
+    await new Promise(resolve => setTimeout(resolve, 10))
+    expect(request).toHaveBeenCalledTimes(1)
+    expect(deviceSessionInfo('A')).toBeUndefined()
+    expect(deviceSessionInfo('QUEUED')).toBeUndefined()
   })
 })

@@ -2,7 +2,13 @@ import { useCallback, useEffect, useSyncExternalStore } from 'react'
 import { useSelector } from 'react-redux'
 import { selectActiveAccountId } from '../selectors/accounts'
 import { useAccountLocked } from './useAccountLocked'
-import { accountCache, isForgotten, readFor } from '../models/accountScope'
+import {
+  accountCache,
+  accountGeneration,
+  isForgotten,
+  readFor,
+  subscribeForgettings,
+} from '../models/accountScope'
 
 /* Something of the active account read once and shared — by a list and the page beside it, where a change made on the
    page is read again for the list (reload). undefined while it is first read. A reload asked for during a read reads
@@ -27,29 +33,34 @@ export function accountStore<T>(read: (accountId: string) => Promise<T>) {
     }
   }
 
+  // Reads by account and generation: one asked after the account was forgotten starts apart from one still out from
+  // before, whose answer lands nowhere.
   async function load(accountId: string): Promise<void> {
-    if (reading.has(accountId)) {
-      again.add(accountId)
+    const key = `${accountId} ${accountGeneration(accountId)}`
+    if (reading.has(key)) {
+      again.add(key)
       return
     }
-    reading.add(accountId)
+    reading.add(key)
     const current = readFor(accountId)
     const value = await read(accountId)
-    reading.delete(accountId)
+    reading.delete(key)
     if (current()) byAccount.set(accountId, value)
     listeners.forEach(listener => listener())
-    if (again.delete(accountId)) await load(accountId)
+    if (again.delete(key)) await load(accountId)
   }
 
   return function useAccountStore() {
     const accountId = useSelector(selectActiveAccountId)
     const locked = useAccountLocked(accountId)
     const value = useSyncExternalStore(subscribe, () => byAccount.get(accountId))
+    // Forgotten while shown (another role, say): read again.
+    const generation = useSyncExternalStore(subscribeForgettings, () => accountGeneration(accountId))
 
     useEffect(() => {
       const kept = byAccount.get(accountId)
       if (kept === undefined || kept === 'ERROR') load(accountId)
-    }, [accountId, locked])
+    }, [accountId, locked, generation])
 
     const reload = useCallback(() => load(accountId), [accountId])
     return { value, reload }

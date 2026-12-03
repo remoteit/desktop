@@ -434,7 +434,9 @@ describe('accounts.forget', () => {
     const held = (id: string, accountId: string) => ({ id, target: { id: 's', accountId, deviceId: 'd' } })
     dispatch.sessions.set({ all: [held('sA', 'A'), held('sB', 'B')] })
     dispatch.search.set({ results: { A: [], B: [] } })
-    dispatch.accounts.set({ locks: { A: { code: 'SSO_REQUIRED', accountId: 'A' }, B: { code: 'SSO_REQUIRED', accountId: 'B' } } })
+    dispatch.accounts.set({
+      locks: { A: { code: 'SSO_REQUIRED', accountId: 'A' }, B: { code: 'SSO_REQUIRED', accountId: 'B' } },
+    })
     const told: unknown[] = []
     const off = accountCache(forgotten => told.push(forgotten))
     await dispatch.accounts.forget(['A'])
@@ -449,5 +451,27 @@ describe('accounts.forget', () => {
       }
     expect(state.sessions.all.map((s: any) => s.id)).toEqual(['sB'])
     expect(told).toEqual([['A']])
+  })
+
+  it('a read of every account’s sessions made before keeps what a read made since says of the account forgotten', async () => {
+    const store = makeStore()
+    const dispatch = store.dispatch as any
+    // getAccountIds: the person's own first, then A and B.
+    const asked = (sessions: object) => ({ data: { data: { login: sessions } } })
+    const older = dispatch.sessions.fetch()
+    await new Promise(resolve => setTimeout(resolve, 0))
+    const member = (store.getState() as any).accounts.membership
+    dispatch.accounts.set({ membership: member.filter((m: any) => m.account.id !== 'A') })
+    await dispatch.accounts.forget(['A'])
+    dispatch.accounts.set({ membership: member })
+    const newer = dispatch.sessions.fetch()
+    await new Promise(resolve => setTimeout(resolve, 0))
+    const [first, second] = pending.filter(request => request.key === 'sessions')
+    second.resolve(asked({ _1: { sessions: [session('sA-new')] }, _2: { sessions: [session('sB-new')] } }))
+    await newer
+    first.resolve(asked({ _1: { sessions: [session('sA-old')] }, _2: { sessions: [session('sB-old')] } }))
+    await older
+    const ids = (store.getState() as any).sessions.all.map((x: any) => x.id).sort()
+    expect(ids).toEqual(['sA-new', 'sB-old'])
   })
 })

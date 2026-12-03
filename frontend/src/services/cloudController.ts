@@ -27,7 +27,7 @@ import { selectActiveAccountId } from '../selectors/accounts'
 import { graphQLGetErrors } from './graphQL'
 import { agent } from './browser'
 import { emit } from './Controller'
-import { isReading } from '../models/accountScope'
+import { CONNECTIONS_ACCOUNT, isReading } from '../models/accountScope'
 
 const stateTimes = new CloudTimes()
 const connectTimes = new CloudTimes()
@@ -650,28 +650,28 @@ ${await productFullEventFields()}
         if (deleteIds.length) dispatch.devices.cleanup(deleteIds)
         break
 
-      case 'DEVICE_TRANSFER':
-        event.target.forEach(async target => {
-          const newOwnerId = target.owner?.id
-          const isReceiving = newOwnerId === event.authUserId
-
-          this.log('DEVICE TRANSFER EVENT', { isReceiving, newOwnerId, authUserId: event.authUserId }, event)
-
-          if (isReceiving) {
-            // Held here already — shared with this person before, or in an organization's list that owned it: out of
-            // every list first, and each list's count, so the new owner's list counts it once, as a new device.
-            if (target.deviceId) await dispatch.accounts.removeDevice(target.deviceId)
-            // NEW OWNER: Refresh device list to show transferred device
+      case 'DEVICE_TRANSFER': {
+        const receiving = event.target.filter(target => target.owner?.id === event.authUserId)
+        this.log('DEVICE TRANSFER EVENT', { receiving: receiving.length, authUserId: event.authUserId }, event)
+        // Those transferred to this person, held here already — shared with them before, or in the list of an
+        // organization that owned it: out of every list first, all at once with each list's count, so the new owner's
+        // list counts each once, as a new device. The copy kept for saved connections stays: it is what they open by,
+        // whether or not the device shows in the list as it is filtered.
+        const transfer = async () => {
+          const ids = receiving.map(target => target.deviceId).filter((id): id is string => !!id)
+          if (ids.length) await dispatch.accounts.removeDevices({ ids, keep: [CONNECTIONS_ACCOUNT] })
+          receiving.forEach(target => {
             dispatch.ui.set({ successMessage: `${target.name} was transferred to you!` })
-            dispatch.devices.fetchSingleFull({ id: target.deviceId, newDevice: true, accountId: newOwnerId })
-          } else {
-            // OLD OWNER or ORG MEMBER: Remove from local list
-            if (target.device) {
-              dispatch.devices.cleanup([target.deviceId])
-            }
-          }
+            dispatch.devices.fetchSingleFull({ id: target.deviceId, newDevice: true, accountId: event.authUserId })
+          })
+        }
+        void transfer()
+        // OLD OWNER or ORG MEMBER: Remove from local list
+        event.target.forEach(target => {
+          if (!receiving.includes(target) && target.device) dispatch.devices.cleanup([target.deviceId])
         })
         break
+      }
 
       case 'LICENSE_UPDATED':
         setTimeout(

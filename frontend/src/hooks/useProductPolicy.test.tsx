@@ -116,18 +116,24 @@ describe('product policy’s reads', () => {
     expect(seen.v.state).toBeNull()
   })
 
-  it('an account no longer reached takes its reads with it, and one still out then lands nowhere', async () => {
+  it('an account forgotten takes its reads with it, one still out then lands nowhere, and what is shown reads anew', async () => {
     await render(<Product id="P1" name="a" />)
     expect(seen.a.policy).toEqual({ sync: 'synced' })
     let late: (value: any) => void = () => {}
-    productPolicy.mockReturnValueOnce(new Promise(resolve => (late = resolve)))
+    let anew: (value: any) => void = () => {}
+    productPolicy
+      .mockReturnValueOnce(new Promise(resolve => (late = resolve)))
+      .mockReturnValueOnce(new Promise(resolve => (anew = resolve)))
     act(() => {
       seen.a.reload()
     })
     await act(async () => forgetAccounts(['A1']))
     expect(seen.a.policy).toBeUndefined()
+    expect(productPolicy).toHaveBeenCalledTimes(3)
     await act(async () => late({ sync: 'template' }))
     expect(seen.a.policy).toBeUndefined()
+    await act(async () => anew({ sync: 'manual' }))
+    expect(seen.a.policy).toEqual({ sync: 'manual' })
   })
 
   it('a failed read is not kept: asked for again, it is read again', async () => {

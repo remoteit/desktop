@@ -27,15 +27,19 @@ export default createModel<RootModel>()({
       const result = await graphQLFetchSessions(ids)
       if (result === 'ERROR') return
 
-      // An account forgotten meanwhile: its sessions as read are of a reach that ended (accountScope).
-      const all = (await dispatch.sessions.parse({ result, ids })).filter(s => current.get(s.target.accountId)?.())
-      console.log('SESSIONS', all)
-      await dispatch.sessions.setAll(all)
+      // The accounts this read answers for: an account forgotten meanwhile is of a reach that ended (accountScope), and
+      // what a read made since says of it stays.
+      const stale = ids.filter(id => !current.get(id)?.())
+      const read = (await dispatch.sessions.parse({ result, ids })).filter(s => !stale.includes(s.target.accountId))
+      console.log('SESSIONS', read)
+      await dispatch.sessions.setAll({ read, stale })
     },
-    // Sessions as read: each kept while its account is reached (accountScope), so an answer read before an account was
-    // forgotten never puts its sessions back.
-    async setAll(read: ISession[], state) {
-      const all = read.filter(session => accountReached(state, session.target.accountId))
+    // Sessions as read, in place of those before but those of the `stale` accounts — forgotten while it was read, whose
+    // sessions are what a read made since says; each kept while its account is reached (accountScope), so an answer
+    // read before an account was forgotten never puts its sessions back.
+    async setAll({ read, stale = [] }: { read: ISession[]; stale?: string[] }, state) {
+      const kept = state.sessions.all.filter(session => stale.includes(session.target.accountId))
+      const all = [...kept, ...read].filter(session => accountReached(state, session.target.accountId))
       dispatch.sessions.updatePublicConnections(all)
       dispatch.sessions.set({ all })
     },

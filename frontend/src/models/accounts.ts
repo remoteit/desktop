@@ -305,16 +305,21 @@ export default createModel<RootModel>()({
     /* 
       Remove all references to a device for cleanup after device is deleted
      */
-    async removeDevice(id: string, state) {
+    async removeDevice(id: string) {
+      await dispatch.accounts.removeDevices({ ids: [id] })
+    },
+    /** Several devices out of every list (but those of the accounts in `keep`), each list and its count written once:
+     *  removals made one by one, side by side, would each count down from the same total. */
+    async removeDevices({ ids, keep = [] }: { ids: string[]; keep?: string[] }, state) {
       for (const accountId in state.devices) {
+        if (keep.includes(accountId)) continue
         const all = state.devices[accountId].all
-        const filtered = all.filter(d => d.id !== id)
-        if (filtered.length !== all.length) {
-          await dispatch.accounts.setDevices({ devices: filtered, accountId })
-          // A disabled device was never in the total (graphql leaves it out of the list).
-          if (!all.find(d => d.id === id)?.disabled)
-            await dispatch.devices.set({ total: state.devices[accountId].total - 1, accountId })
-        }
+        const filtered = all.filter(d => !ids.includes(d.id))
+        if (filtered.length === all.length) continue
+        await dispatch.accounts.setDevices({ devices: filtered, accountId })
+        // A disabled device was never in the total (graphql leaves it out of the list).
+        const counted = all.filter(d => ids.includes(d.id) && !d.disabled).length
+        if (counted) await dispatch.devices.set({ total: state.devices[accountId].total - counted, accountId })
       }
     },
     /** Drop what was read of these accounts — in the store and every cache beside it — and every read of them still

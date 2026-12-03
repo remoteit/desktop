@@ -120,6 +120,8 @@ export default createModel<RootModel>()({
           fetchAll: !!fetchAll,
           accountId,
         })
+        // Asked again where it is written: the account may have been forgotten while its devices were read.
+        if (!current()) return
         await dispatch.networks.setNetworks({ networks, accountId })
         console.log('LOADED NETWORKS', networks)
       })
@@ -146,6 +148,7 @@ export default createModel<RootModel>()({
 
       const gqlNetworks = [gqlResponse?.data?.data?.login?.network]
       await dispatch.networks.preloadNetworkDevices({ gqlNetworks, accountId, fetchAll: true })
+      if (!current()) return
       await dispatch.networks.setNetwork({ ...network, loaded: true })
 
       dispatch.devices.set({ fetching: false, accountId })

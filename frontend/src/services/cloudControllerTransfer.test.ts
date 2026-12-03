@@ -46,30 +46,41 @@ const stub = (state: object = {}, effects: string[] = []) => ({
 
 const member = (id: string) => ({ account: { id, email: `${id}@x` }, name: id, roleId: 'r', roleName: 'r' })
 
+function makeStore() {
+  holder.store = init({
+    models: {
+      accounts,
+      devices,
+      auth: stub({ user: { id: 'ME', email: 'me@x' } }),
+      user: stub({ id: 'ME' }),
+      ui: stub({ columns: [], deviceTimeSeries: undefined, serviceTimeSeries: undefined, silent: undefined }),
+      connections: stub({ all: [] }, ['updateConnectionState']),
+      organization: stub({ accounts: {} }),
+      plans: stub({ tests: {}, plans: [] }),
+    } as any,
+    plugins: [immerPlugin()],
+  })
+  const dispatch = holder.store.dispatch as any
+  dispatch.accounts.set({ membership: [member('ORG')] })
+  const listed = (accountId: string, ids: string[]) =>
+    dispatch.devices.set({
+      all: ids.map(id => ({ id, accountId, services: [] })),
+      total: ids.length,
+      initialized: true,
+      accountId,
+    })
+  return { dispatch, listed }
+}
+
+const settle = async () => {
+  await vi.waitFor(() => expect(full).toHaveBeenCalled())
+  for (let i = 0; i < 5; i++) await new Promise(resolve => setTimeout(resolve, 0))
+}
+
 describe('a device transferred to this person, held here already', () => {
   it('is out of every list it was in, and in the new owner’s once, counted once', async () => {
-    holder.store = init({
-      models: {
-        accounts,
-        devices,
-        auth: stub({ user: { id: 'ME', email: 'me@x' } }),
-        user: stub({ id: 'ME' }),
-        ui: stub({ columns: [], deviceTimeSeries: undefined, serviceTimeSeries: undefined, silent: undefined }),
-        connections: stub({ all: [] }, ['updateConnectionState']),
-        organization: stub({ accounts: {} }),
-        plans: stub({ tests: {}, plans: [] }),
-      } as any,
-      plugins: [immerPlugin()],
-    })
-    const dispatch = holder.store.dispatch as any
-    dispatch.accounts.set({ membership: [member('ORG')] })
-    const listed = (accountId: string, ids: string[]) =>
-      dispatch.devices.set({
-        all: ids.map(id => ({ id, accountId, services: [] })),
-        total: ids.length,
-        initialized: true,
-        accountId,
-      })
+    full.mockReset()
+    const { listed } = makeStore()
     await listed('ME', ['MINE', 'MOVED'])
     await listed('ORG', ['MOVED', 'ORGS'])
     full.mockResolvedValue({ data: { data: { login: { device: [{ id: 'MOVED' }] } } } })
@@ -79,13 +90,32 @@ describe('a device transferred to this person, held here already', () => {
       authUserId: 'ME',
       target: [{ deviceId: 'MOVED', name: 'moved', owner: { id: 'ME' }, device: { id: 'MOVED' } }],
     } as unknown as ICloudEvent)
-    await vi.waitFor(() => expect(full).toHaveBeenCalled())
-    await new Promise(resolve => setTimeout(resolve, 0))
+    await settle()
 
     const state = holder.store.getState()
     expect(state.devices.ME.all.map((d: any) => d.id).sort()).toEqual(['MINE', 'MOVED'])
     expect(state.devices.ME.total).toBe(2)
     expect(state.devices.ORG.all.map((d: any) => d.id)).toEqual(['ORGS'])
     expect(state.devices.ORG.total).toBe(1)
+  })
+
+  it('several in one event: each list and its count written once, and the copy kept for saved connections stays', async () => {
+    full.mockReset()
+    const { listed } = makeStore()
+    await listed('ME', ['MINE', 'ONE', 'TWO'])
+    await listed('connections', ['ONE'])
+    full.mockImplementation(async (id: string) => ({ data: { data: { login: { device: [{ id }] } } } }))
+
+    cloudController.update({
+      type: 'DEVICE_TRANSFER',
+      authUserId: 'ME',
+      target: ['ONE', 'TWO'].map(id => ({ deviceId: id, name: id, owner: { id: 'ME' }, device: { id } })),
+    } as unknown as ICloudEvent)
+    await settle()
+
+    const state = holder.store.getState()
+    expect(state.devices.ME.all.map((d: any) => d.id).sort()).toEqual(['MINE', 'ONE', 'TWO'])
+    expect(state.devices.ME.total).toBe(3)
+    expect(state.devices.connections.all.map((d: any) => d.id)).toEqual(['ONE'])
   })
 })

@@ -50,7 +50,7 @@ describe('something of the active account, shared by a list and the page beside 
     expect(container.querySelector('[data-show="list"]')?.textContent).toBe('A:latest')
   })
 
-  it('drops an account no longer reached, and an answer to a read made before it was forgotten', async () => {
+  it('drops an account forgotten, and an answer to a read made before; what is shown reads anew', async () => {
     const answers: ((value: string) => void)[] = []
     const read = vi.fn((accountId: string) => new Promise<string>(resolve => answers.push(value => resolve(`${accountId}:${value}`))))
     const useStore = accountStore(read)
@@ -70,7 +70,11 @@ describe('something of the active account, shared by a list and the page beside 
     })
     await act(async () => forgetAccounts(['A']))
     expect(container.textContent).toBe('none')
+    // Still shown: read anew, apart from the read still out.
+    expect(read).toHaveBeenCalledTimes(3)
     await act(async () => answers[1]('late'))
     expect(container.textContent).toBe('none')
+    await act(async () => answers[2]('anew'))
+    expect(container.textContent).toBe('A:anew')
   })
 })
