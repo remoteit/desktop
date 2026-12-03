@@ -227,7 +227,7 @@ async function flush() {
   })
 }
 
-// Whether a device is listed only under accounts locked now (models/accounts `locks`).
+// Whether a device may be one only accounts locked now reach (models/accounts `locks`): listed only under them.
 function lockedDevice(deviceId: string): boolean {
   const { devices, accounts } = store.getState() as any
   // The devices of saved connections are kept by no account: being there is no sign one reaches it.
@@ -235,7 +235,9 @@ function lockedDevice(deviceId: string): boolean {
     ([accountId, slice]: [string, any]) =>
       accountId !== CONNECTIONS_ACCOUNT && slice?.all?.some((device: IDevice) => device.id === deviceId)
   )
-  return lists.length > 0 && lists.every(([accountId]) => !!accounts?.locks?.[accountId])
+  const locks = accounts?.locks || {}
+  // One no account here lists (a saved connection's, a page not loaded) may be a locked one's while any is locked.
+  return lists.length ? lists.every(([accountId]) => !!locks[accountId]) : Object.keys(locks).length > 0
 }
 
 /* An account forgotten (models/accountScope): what was read of a device is not kept by the account it was read for, so

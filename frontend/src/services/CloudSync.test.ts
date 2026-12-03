@@ -32,6 +32,7 @@ vi.mock('../selectors/devices', () => ({ selectDeviceModelAttributes: attributes
 vi.mock('../selectors/accounts', () => ({ selectActiveAccountId: (s: any) => s.active }))
 
 import cloudSync from './CloudSync'
+import { forgetAccounts } from '../models/accountScope'
 
 describe('CloudSync.call', () => {
   it.each([true, false])('runs every fetch and clears the spinner when one throws (parallel: %s)', async parallel => {
@@ -60,6 +61,21 @@ describe('CloudSync.all', () => {
     expect(dispatch.devices.set.mock.calls.map(([params]) => params)).toEqual([
       { from: 0, size: 200, accountId: 'A' },
       { from: 100, size: 100, accountId: 'A' },
+    ])
+  })
+
+  it('keeps the paging a list was let go with (its account let in meanwhile), its page size restored', async () => {
+    vi.spyOn(console, 'log').mockImplementation(() => {})
+    state.active = 'A'
+    dispatch.devices.set.mockClear()
+    attributes.mockReturnValue({ from: 100, size: 100 })
+    dispatch.devices.fetchList.mockImplementation(async () => forgetAccounts(['A']))
+
+    await cloudSync.all()
+
+    expect(dispatch.devices.set.mock.calls.map(([params]) => params)).toEqual([
+      { from: 0, size: 200, accountId: 'A' },
+      { size: 100, accountId: 'A' },
     ])
   })
 })

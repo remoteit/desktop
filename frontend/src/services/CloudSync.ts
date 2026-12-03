@@ -2,6 +2,7 @@ import network from './Network'
 import { store, dispatch } from '../store'
 import { selectDeviceModelAttributes } from '../selectors/devices'
 import { selectActiveAccountId } from '../selectors/accounts'
+import { readFor } from '../models/accountScope'
 
 class CloudSync {
   initialized = false
@@ -80,6 +81,8 @@ class CloudSync {
   all = async ({ prune = true }: { prune?: boolean } = {}) => {
     console.log('CLOUD SYNC ALL')
     const accountId = await this.core(false, true)
+    // A list let go of meanwhile (accountScope: the account forgotten or let in) keeps the paging it was given then.
+    const current = readFor(accountId)
     // Preserve pagination: re-fetch all loaded devices instead of resetting to first page.
     const deviceModel = selectDeviceModelAttributes(store.getState(), accountId)
     const loadedCount = deviceModel.from + deviceModel.size
@@ -99,7 +102,8 @@ class CloudSync {
     ])
     // Restore original pagination position after refresh
     if (loadedCount > deviceModel.size) {
-      await dispatch.devices.set({ from: deviceModel.from, size: deviceModel.size, accountId })
+      const from = current() ? { from: deviceModel.from } : {}
+      await dispatch.devices.set({ ...from, size: deviceModel.size, accountId })
     }
   }
 }

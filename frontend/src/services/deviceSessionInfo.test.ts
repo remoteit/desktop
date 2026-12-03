@@ -488,6 +488,23 @@ describe('a read refused for an org’s sign-in rule', () => {
     }
   })
 
+  it('keeps nothing of a device no account here lists, left out while an org is locked', async () => {
+    storeState.devices = { ME: { all: [{ id: 'OPEN' }] }, connections: { all: [{ id: 'SAVED' }] } }
+    storeState.accounts = { locks: { ORG: { code: 'SSO_REQUIRED', accountId: 'ORG' } } }
+    try {
+      request.mockResolvedValueOnce({
+        data: { data: { login: { device: [{ id: 'OPEN', subnetName: 'open', services: [] }] } } },
+      })
+      requestDeviceSessionInfo('OPEN')
+      requestDeviceSessionInfo('SAVED')
+      await settled()
+      expect(deviceSessionInfo('SAVED')).toBeUndefined()
+    } finally {
+      delete storeState.devices
+      delete storeState.accounts
+    }
+  })
+
   it('reads the device again once the org is let in', async () => {
     request.mockResolvedValueOnce(refused)
     requestDeviceSessionInfo('OPEN')
