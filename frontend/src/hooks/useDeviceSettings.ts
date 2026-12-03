@@ -7,7 +7,7 @@ import {
 } from '../services/graphQLDeviceSettings'
 import { useDeviceSessions } from './useDeviceSessions'
 import { useLetIn } from './useAccountLocked'
-import { forgettings, subscribeForgettings } from '../models/accountScope'
+import { forgettings, readSince, subscribeForgettings } from '../models/accountScope'
 
 type Read = ReturnType<typeof graphQLDeviceSettings>
 
@@ -88,8 +88,10 @@ export function useDeviceSettings(deviceId?: string): DeviceSettings {
   const reload = useCallback(async () => {
     if (!enabled || !deviceId) return
     const saved = saves.current
+    // A device's read is of whichever account lists it: one out as any account is forgotten answers nothing.
+    const current = readSince()
     const result = await read(deviceId, letIn)
-    if (saved === saves.current) setSettings(Array.isArray(result) ? result : null)
+    if (saved === saves.current && current()) setSettings(Array.isArray(result) ? result : null)
   }, [enabled, deviceId, letIn])
 
   useEffect(() => {

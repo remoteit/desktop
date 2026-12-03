@@ -186,8 +186,11 @@ export default createModel<RootModel>()({
 
     async fetchPage({ from, append = false, accountId }: { from: number; append?: boolean; accountId: string }, state) {
       const previous = selectDeviceModelAttributes(state, accountId).from
+      const current = readFor(accountId)
       await dispatch.devices.set({ from, append, accountId })
-      if (!(await dispatch.devices.fetchList({ accountId }))) await dispatch.devices.set({ from: previous, accountId })
+      // A failed page goes back to the one before; not one of a list forgotten meanwhile, read anew from where it is now.
+      if (!(await dispatch.devices.fetchList({ accountId })) && current())
+        await dispatch.devices.set({ from: previous, accountId })
     },
 
     async fetchIfEmpty(accountId: string, state) {
@@ -1227,13 +1230,16 @@ export default createModel<RootModel>()({
       Object.keys(params).forEach(key => (state[key] = params[key]))
       return state
     },
-    /** Devices out of every list but those of the accounts in `keep`, in one write of the lists as they are now: the
+    /** Devices out of every list but those of the accounts in `keep` (or of those `only`), in one write of the lists as they are now: the
      *  count of each goes down by those it counted — not a disabled device (graphql leaves it out), nor one held hidden
      *  (read for a network, not the list as it is filtered). */
-    withoutDevices(state: IDeviceAccountState, { ids, keep = [] }: { ids: string[]; keep?: string[] }) {
+    withoutDevices(
+      state: IDeviceAccountState,
+      { ids, keep = [], only }: { ids: string[]; keep?: string[]; only?: string[] }
+    ) {
       for (const accountId of Object.keys(state)) {
         const model = state[accountId]
-        if (keep.includes(accountId) || !model?.all) continue
+        if (keep.includes(accountId) || (only && !only.includes(accountId)) || !model?.all) continue
         const removed = model.all.filter(d => ids.includes(d.id))
         if (!removed.length) continue
         model.all = model.all.filter(d => !ids.includes(d.id))

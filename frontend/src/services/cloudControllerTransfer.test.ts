@@ -162,4 +162,22 @@ describe('a device transferred to this person, held here already', () => {
     await settle()
     expect(holder.store.getState().devices.ME.total).toBe(2)
   })
+
+  it('one the new owner’s list shows already stays there, counted once, if reading it again fails', async () => {
+    full.mockReset()
+    const { listed } = makeStore()
+    await listed('ME', ['MINE', 'MOVED'])
+    await listed('ORG', ['MOVED'])
+    full.mockResolvedValue('ERROR')
+    cloudController.update({
+      type: 'DEVICE_TRANSFER',
+      authUserId: 'ME',
+      target: [{ deviceId: 'MOVED', name: 'moved', owner: { id: 'ME' }, device: { id: 'MOVED' } }],
+    } as unknown as ICloudEvent)
+    await settle()
+    const state = holder.store.getState()
+    expect(state.devices.ME.all.map((d: any) => d.id).sort()).toEqual(['MINE', 'MOVED'])
+    expect(state.devices.ME.total).toBe(2)
+    expect(state.devices.ORG.all).toEqual([])
+  })
 })

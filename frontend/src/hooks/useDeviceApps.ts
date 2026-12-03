@@ -18,7 +18,7 @@ import {
 } from '../services/graphQLDeviceApps'
 import { appServiceOf, isAppService, serviceApp } from '../helpers/appsHelper'
 import { useAccountLocked, useLetIn } from './useAccountLocked'
-import { forgettings, subscribeForgettings } from '../models/accountScope'
+import { forgettings, readSince, subscribeForgettings } from '../models/accountScope'
 
 type Read = ReturnType<typeof graphQLDeviceApps>
 
@@ -128,7 +128,10 @@ export function useDeviceApps(
       const answer = await call()
       if (!refused(answer)) {
         for (let waited = 0; waited < 30_000; waited += 2_000) {
+          // A device's read is of whichever account lists it: one out as any account is forgotten answers nothing.
+          const current = readSince()
           const now = await graphQLDeviceApps(deviceId)
+          if (!current()) break
           tell(deviceId, now)
           if (!waiting(now?.find(a => a.id === app.id))) break
           await new Promise(resolve => setTimeout(resolve, 2_000))

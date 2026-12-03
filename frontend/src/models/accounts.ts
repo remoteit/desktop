@@ -312,8 +312,8 @@ export default createModel<RootModel>()({
     },
     /** Several devices out of every list (but those of the accounts in `keep`): one reducer of the lists as they are
      *  when it runs, so removals side by side never count down from the same total, nor put back each other's. */
-    async removeDevices({ ids, keep = [] }: { ids: string[]; keep?: string[] }) {
-      dispatch.devices.withoutDevices({ ids, keep })
+    async removeDevices(params: { ids: string[]; keep?: string[]; only?: string[] }) {
+      dispatch.devices.withoutDevices(params)
     },
     /** Drop what was read of these accounts — in the store and every cache beside it — and every read of them still
      *  out (accountScope). */
