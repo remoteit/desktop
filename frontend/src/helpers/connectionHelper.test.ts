@@ -105,9 +105,10 @@ describe('orphaned connections: pruned only where the cache says their target is
   })
   afterEach(() => (state.devices = undefined))
 
-  it('a target found gone, left out of a complete read, or read without the service goes; one not known stays', () => {
+  it('a target found gone, left out of a complete read, or read without the service goes; one held stays', () => {
     cleanOrphanConnections()
-    expect(forget.mock.calls.map(([id]) => id).sort()).toEqual(['leftOut', 'serviceGone', 'tombstoned'])
+    // One with no device known (restored from the CLI) goes too, no device a complete read returned holding it.
+    expect(forget.mock.calls.map(([id]) => id).sort()).toEqual(['leftOut', 'serviceGone', 'tombstoned', 'unknown'])
   })
 
   it('none a read newer than that found, in any cache, hidden or not, is pruned', () => {

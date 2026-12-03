@@ -361,6 +361,9 @@ declare global {
 
   interface IDevice extends IInstance {
     state: 'active' | 'inactive'
+    /** Left out by a list read since it was read: held, but not known to be there — out of every list of devices until
+     *  read again (frontend models/itemCache). */
+    unverified?: boolean
     hardwareId?: string
     lastReported: Date
     externalAddress: ipAddress

@@ -126,10 +126,18 @@ export default createModel<RootModel>()({
       const gone = await dispatch.connections.gone(serviceIds)
       const confirmed = prune && gone.length > 0 && current() && (await dispatch.accounts.fetchAccess())
       const again = confirmed && current() ? await graphQLFetchConnections({ ids: serviceIds }) : 'ERROR'
-      if (again !== 'ERROR' && current()) {
+      // Of the saved connections it asked for: one saved since (its device read meanwhile) is no part of it.
+      const same = await dispatch.connections.sameTargets(serviceIds)
+      if (again !== 'ERROR' && current() && same) {
         await write(again)
         if (current()) cleanOrphanConnections(serviceIds)
       }
+    },
+
+    // Whether the saved connections read now are these.
+    async sameTargets(serviceIds: string[], state): Promise<boolean> {
+      const now = getFetchConnectionIds(state)
+      return now.length === serviceIds.length && now.every(id => serviceIds.includes(id))
     },
 
     // The saved connections among these whose target the cache says is gone, as the store is now.

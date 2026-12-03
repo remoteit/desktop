@@ -334,7 +334,7 @@ describe('the devices of saved connections read again', () => {
   it('drops a connection no device answered for, unless asked not to', async () => {
     const dispatch = {
       accounts: { truncateMergeDevices: vi.fn(), fetchAccess: vi.fn(async () => true) },
-      connections: { set: vi.fn(), gone: vi.fn(async (ids: string[]) => ids) },
+      connections: { set: vi.fn(), gone: vi.fn(async (ids: string[]) => ids), sameTargets: vi.fn(async () => true) },
     }
     const effects = (connectionsModel as any).effects(dispatch)
     clean.mockReset()
@@ -349,7 +349,7 @@ describe('the devices of saved connections read again', () => {
   it('prunes nothing where an account was forgotten or let in while its devices were written', async () => {
     const dispatch = {
       accounts: { truncateMergeDevices: vi.fn(async () => forgetAccounts(['ORG'])) },
-      connections: { set: vi.fn(), gone: vi.fn(async (ids: string[]) => ids) },
+      connections: { set: vi.fn(), gone: vi.fn(async (ids: string[]) => ids), sameTargets: vi.fn(async () => true) },
     }
     const effects = (connectionsModel as any).effects(dispatch)
     clean.mockReset()
@@ -361,7 +361,7 @@ describe('the devices of saved connections read again', () => {
   it('a read an earlier refresh made, answering after a newer one, writes with its own older stamp', async () => {
     const dispatch = {
       accounts: { truncateMergeDevices: vi.fn(), fetchAccess: vi.fn(async () => true) },
-      connections: { set: vi.fn(), gone: vi.fn(async () => []) },
+      connections: { set: vi.fn(), gone: vi.fn(async () => []), sameTargets: vi.fn(async () => true) },
     }
     const effects = (connectionsModel as any).effects(dispatch)
     let older: (value: unknown) => void = () => {}
@@ -384,7 +384,7 @@ describe('the devices of saved connections read again', () => {
         truncateMergeDevices: vi.fn(),
         fetchAccess: vi.fn(async () => (order.push('access'), true)),
       },
-      connections: { set: vi.fn(), gone: vi.fn(async (ids: string[]) => ids) },
+      connections: { set: vi.fn(), gone: vi.fn(async (ids: string[]) => ids), sameTargets: vi.fn(async () => true) },
     }
     const effects = (connectionsModel as any).effects(dispatch)
     clean.mockReset()
@@ -397,7 +397,7 @@ describe('the devices of saved connections read again', () => {
   it('prunes nothing where access could not be read again', async () => {
     const dispatch = {
       accounts: { truncateMergeDevices: vi.fn(), fetchAccess: vi.fn(async () => false) },
-      connections: { set: vi.fn(), gone: vi.fn(async (ids: string[]) => ids) },
+      connections: { set: vi.fn(), gone: vi.fn(async (ids: string[]) => ids), sameTargets: vi.fn(async () => true) },
     }
     const effects = (connectionsModel as any).effects(dispatch)
     clean.mockReset()
@@ -409,7 +409,7 @@ describe('the devices of saved connections read again', () => {
   it('prunes by an answer given after access was read: the first, under a lock since lifted, is read again', async () => {
     const dispatch = {
       accounts: { truncateMergeDevices: vi.fn(), fetchAccess: vi.fn(async () => true) },
-      connections: { set: vi.fn(), gone: vi.fn(async (ids: string[]) => ids) },
+      connections: { set: vi.fn(), gone: vi.fn(async (ids: string[]) => ids), sameTargets: vi.fn(async () => true) },
     }
     const effects = (connectionsModel as any).effects(dispatch)
     clean.mockReset()
@@ -423,7 +423,7 @@ describe('the devices of saved connections read again', () => {
   it('reads access and the devices again only where the first answer leaves a connection unanswered', async () => {
     const dispatch = {
       accounts: { truncateMergeDevices: vi.fn(), fetchAccess: vi.fn(async () => true) },
-      connections: { set: vi.fn(), gone: vi.fn(async (ids: string[]) => ids) },
+      connections: { set: vi.fn(), gone: vi.fn(async (ids: string[]) => ids), sameTargets: vi.fn(async () => true) },
     }
     const effects = (connectionsModel as any).effects(dispatch)
     fetchConnections.mockReset()

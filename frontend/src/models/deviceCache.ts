@@ -13,8 +13,9 @@ export function deviceRows(model: IDeviceState | undefined, accountId?: string):
   const ids = model.ids || []
   const listed = new Set(ids)
   const rows = cacheRows(model.items, ids).map(d => (d.hidden && !connections ? { ...d, hidden: false } : d))
+  // Beside the list: those read on their own — not one a list left out since, unverified until read again.
   const beside = cacheItems(model.items)
-    .filter(d => !listed.has(d.id))
+    .filter(d => !listed.has(d.id) && !d.unverified)
     .map(d => (d.hidden ? d : { ...d, hidden: true }))
   return [...rows, ...beside]
 }

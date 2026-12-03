@@ -1243,7 +1243,7 @@ describe('an account let in', () => {
     expect(rowsOf((store.getState() as any).jobs, 'A')).toEqual([])
   })
 
-  it('a device held hidden — read on its own — stays through a list read that does not list it', async () => {
+  it('a device held hidden — read on its own — is kept through a list read that does not list it, to be read again', async () => {
     const store = makeStore()
     const dispatch = store.dispatch as any
     api.full = vi.fn(async () => ({ data: { data: { login: { device: [{ id: 'own' }] } } } }))
@@ -1251,11 +1251,11 @@ describe('an account let in', () => {
     api.list = vi.fn(async () => items('listed'))
     await dispatch.devices.fetchList({ accountId: 'A' })
     const model = (store.getState() as any).devices.A
-    const all = devicesOf(model)
     expect(listedOf(model).map((d: any) => d.id)).toEqual(['listed'])
-    expect(all.map((d: any) => d.id)).toContain('own')
-    // Kept, but read again before shown in detail: the list no longer vouches for it.
-    expect(all.find((d: any) => d.id === 'own').loaded).toBe(false)
+    // Kept in the cache, but unverified — out of every list of devices, its page reading it again: the list no longer
+    // vouches for it.
+    expect(cached<any>(model.items, 'own')).toMatchObject({ loaded: false, unverified: true })
+    expect(devicesOf(model).map((d: any) => d.id)).not.toContain('own')
   })
 
   it('the devices of saved connections are what their read says: one no longer answered goes', async () => {
@@ -2085,5 +2085,15 @@ describe('per-item cache: overlapping reads in any order', () => {
     })
     await dispatch.devices.totalAsListed({ accountId: 'A', total: 1, read: ['one'] })
     expect(state().devices.A.total).toBe(2)
+  })
+
+  it('a device a list left out is out of every list of devices until read again (r5, r7)', () => {
+    const { dispatch, state } = store()
+    const dev = { id: 'D', accountId: 'A', services: [] }
+    dispatch.devices.cache({ accountId: 'A', devices: [dev], at: at(1), list: 'replace' })
+    dispatch.devices.cache({ accountId: 'A', devices: [], at: at(2), list: 'replace' })
+    expect(devicesOf(state().devices.A).map((d: any) => d.id)).not.toContain('D')
+    dispatch.devices.cache({ accountId: 'A', devices: [dev], at: at(3), merge: true })
+    expect(devicesOf(state().devices.A).map((d: any) => d.id)).toContain('D')
   })
 })

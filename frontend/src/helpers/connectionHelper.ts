@@ -5,7 +5,7 @@ import { Application, getApplicationType } from '@common/applications'
 import { State, store } from '../store'
 import { selectEnabledConnections } from '../selectors/connections'
 import { selectActiveUser } from '../selectors/accounts'
-import { cacheGoneAt } from '../models/itemCache'
+import { cacheGoneAt, cacheItems } from '../models/itemCache'
 import { CONNECTIONS_ACCOUNT } from '../models/accountScope'
 import { selectById } from '../selectors/devices'
 import browser from '../services/browser'
@@ -232,7 +232,12 @@ export function sanitizeUrl(name: string) {
 export function connectionGoneAt(state: State, connection: IConnection): number | undefined {
   const cache = state.devices?.[CONNECTIONS_ACCOUNT]?.items
   const deviceId = connection.deviceID
-  if (!deviceId) return
+  // No device known (a connection restored from the CLI): gone where a complete read left out every device holding it.
+  if (!deviceId) {
+    if (cacheItems(cache).some(device => device.services?.some(service => service.id === connection.id))) return
+    const mark = cache?.['']
+    return mark && foundSince(state, connection.id, mark.at) ? undefined : mark?.at
+  }
   const entry = cache?.[deviceId]
   const goneAt = entry?.item
     ? entry.item.services?.some(service => service.id === connection.id)
@@ -240,13 +245,16 @@ export function connectionGoneAt(state: State, connection: IConnection): number 
       : entry.at
     : cacheGoneAt(cache, deviceId)
   if (goneAt === undefined) return
-  const foundSince = Object.values(state.devices || {}).some(model =>
+  return foundSince(state, connection.id, goneAt) ? undefined : goneAt
+}
+
+// Whether any cache holds this service from a read newer than `at`.
+const foundSince = (state: State, serviceId: string, at: number) =>
+  Object.values(state.devices || {}).some(model =>
     Object.values(model?.items || {}).some(
-      held => held.item && held.at > goneAt && held.item.services?.some(service => service.id === connection.id)
+      held => held.item && held.at > at && held.item.services?.some(service => service.id === serviceId)
     )
   )
-  return foundSince ? undefined : goneAt
-}
 
 /** The saved connections (of these ids, or all) whose target the cache says is gone (connectionGoneAt). */
 export function goneConnections(state: State, ids?: IService['id'][]): IService['id'][] {

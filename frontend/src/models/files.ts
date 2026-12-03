@@ -63,7 +63,8 @@ export default createModel<RootModel>()({
       )
       if (read) dispatch.files.fetchSizes(accountId)
     },
-    async fetchSingle({ accountId, fileId }: { accountId: string; fileId: string }) {
+    /** `fresh`: an explicit Refresh — the read of it out now (stalled, perhaps) let go of, this one counted instead. */
+    async fetchSingle({ accountId, fileId, fresh }: { accountId: string; fileId: string; fresh?: boolean }) {
       // A read of its own, apart from the list — reading the list again never voids it — and of its account: only that
       // account forgotten or let in voids it (models/lists).
       const read = await readList(
@@ -86,7 +87,7 @@ export default createModel<RootModel>()({
           })
           return true
         },
-        { part: true }
+        { part: true, replaces: fresh }
       )
       if (read) dispatch.files.fetchSizes(accountId)
     },

@@ -1372,10 +1372,11 @@ export default createModel<RootModel>()({
     },
 
     /** Those of these devices the cache holds as written by the read stamped `at`. */
-    /** A first page's total, and the devices the list kept beside what it read (registered since it was sent). */
-    async totalAsListed({ accountId, total, read }: { accountId: string; total: number; read: string[] }, state) {
-      const kept = (state.devices[accountId]?.ids || []).filter(id => !read.includes(id)).length
-      await dispatch.devices.set({ total: total + kept, accountId })
+    /** A first page's total — never fewer than the list holds, registrations since it was sent kept in it. */
+    async totalAsListed({ accountId, total }: { accountId: string; total: number; read: string[] }, state) {
+      // At least as many as it lists: a registration the server counted already is never counted twice.
+      const listed = (state.devices[accountId]?.ids || []).length
+      await dispatch.devices.set({ total: Math.max(total, listed), accountId })
     },
 
     /** Those of these devices — as this read returned them, only the services it carried — that the cache took from the
@@ -1472,8 +1473,8 @@ export default createModel<RootModel>()({
           // Unloaded without a newer stamp: the list says nothing of its details, so a read of it whole still lands.
           items = { ...items }
           for (const d of cacheItems(items))
-            if (!read.includes(d.id) && d.loaded !== false)
-              items[d.id] = { ...items[d.id], item: { ...d, loaded: false } }
+            if (!read.includes(d.id) && (d.loaded !== false || !d.unverified))
+              items[d.id] = { ...items[d.id], item: { ...d, loaded: false, unverified: true } }
         }
         ids = listAsRead(items, ids, read, at)
       } else if (list === 'append') ids = [...ids, ...read.filter(id => !ids.includes(id))]
@@ -1555,6 +1556,8 @@ export function mergeDevice(overwrite: IDevice, device: IDevice): IDevice {
     ...device,
     services: [...overwrite.services.filter(os => !serviceIds.has(os.id)), ...device.services],
     hidden: device.hidden && overwrite.hidden,
+    // Read again: verified as this read found it.
+    unverified: device.unverified,
   }
 }
 
