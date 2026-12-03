@@ -24,7 +24,7 @@ import { registrationCodesToRetire } from '../helpers/productCredentials'
 import { selectActiveAccountId } from '../selectors/accounts'
 import { State } from '../store'
 import { accountReached, forgetsAccounts, readFor, startOf } from './accountScope'
-import { detailKey, listGeneration, listState, needsRead, readList } from './lists'
+import { detailKey, listGeneration, listState, readList, loadsNow } from './lists'
 import {
   Cache,
   cacheComplete,
@@ -184,7 +184,7 @@ export default createModel<RootModel>()({
     },
 
     async fetchIfEmpty(accountId: string, state) {
-      if (needsRead(state, 'products', accountId)) await dispatch.products.fetch(accountId)
+      if (loadsNow(state, 'products', accountId)) await dispatch.products.fetch(accountId)
     },
 
     /** A product read on its own. A page mounting shares a read of it out. Reads of it overlapping need no ordering:

@@ -27,9 +27,13 @@ export const selectFiles = createSelector([getFiles, selectActiveAccountId], (fi
   return files[accountId]?.filter(f => !f.executable) || []
 })
 
+// A script's runs as its own list read them, where it was read (models/jobs fileIds) — its history, paging and latest
+// from one list; else the account's runs of it.
 export const selectJobs = createSelector(
-  [getJobs, selectActiveAccountId, optionalSecondParam],
-  (jobs, accountId, fileId) => {
+  [getJobs, getJobItems, getFileJobIds, selectActiveAccountId, optionalSecondParam],
+  (jobs, items, fileIds, accountId, fileId) => {
+    const own = fileId ? fileIds?.[`${accountId}/${fileId}`] : undefined
+    if (own) return sortJobs(cacheRows(items?.[accountId], own))
     const sorted = sortJobs(jobs[accountId])
     return fileId ? sorted.filter(f => f.file?.id === fileId) : sorted
   }

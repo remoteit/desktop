@@ -5,7 +5,7 @@ import { graphQLFiles } from '../services/graphQLRequest'
 import { graphQLDeleteFile, graphQLModifyFile } from '../services/graphQLMutation'
 import { RootModel } from '.'
 import { accountReached, forgetsAccounts, readFor, startOf } from './accountScope'
-import { detailKey, needsRead, readList } from './lists'
+import { detailKey, readList, loadsNow } from './lists'
 import { Cache, cacheComplete, cacheDrop, cacheListed, cacheItems, cacheOf, cacheWrite, listAsRead } from './itemCache'
 import { postFile } from '../services/post'
 import { get } from '../services/get'
@@ -101,7 +101,7 @@ export default createModel<RootModel>()({
       if (sizes && typeof sizes === 'object' && current()) dispatch.files.setSizes({ accountId, sizes })
     },
     async fetchIfEmpty(accountId: string, state) {
-      if (needsRead(state, 'files', accountId)) dispatch.files.fetch(accountId)
+      if (loadsNow(state, 'files', accountId)) dispatch.files.fetch(accountId)
     },
     async parse(result: AxiosResponse<any>): Promise<IFile[]> {
       const data = result.data?.data?.login?.account

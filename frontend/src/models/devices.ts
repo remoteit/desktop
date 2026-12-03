@@ -63,7 +63,7 @@ import { State, store } from '../store'
 import { CONNECTIONS_ACCOUNT } from './accountScope'
 import { inOrder } from '../helpers/inOrder'
 import { accountReached, forgetsAccounts, readFor, readSince, startOf } from './accountScope'
-import { detailKey, listState, needsRead, readList } from './lists'
+import { detailKey, listState, readList, loadsNow } from './lists'
 import {
   Cache,
   cacheComplete,
@@ -255,7 +255,7 @@ export default createModel<RootModel>()({
 
     async fetchIfEmpty(accountId: string, state) {
       // Never read, or let go of since (models/lists): every page it had, read again.
-      if (needsRead(state, 'devices', accountId)) {
+      if (loadsNow(state, 'devices', accountId)) {
         await dispatch.devices.fetchList({ accountId, whole: true })
         await dispatch.applicationTypes.fetch(accountId)
       }

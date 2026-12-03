@@ -10,7 +10,7 @@ import { fetchJobTargets, parseJobDevice } from '../services/jobDevices'
 import { jobRunsComplete } from '../helpers/jobHelper'
 import { RootModel } from '.'
 import { accountReached, forgetsAccounts, startOf } from './accountScope'
-import { detailKey, listGeneration, listState, needsRead, readList } from './lists'
+import { detailKey, listGeneration, listState, readList, loadsNow } from './lists'
 import { Cache, cacheComplete, cacheDrop, cacheListed, cacheWrite, cached, listAsRead, writtenNow } from './itemCache'
 import i18n from '../i18n'
 
@@ -106,7 +106,11 @@ export default createModel<RootModel>()({
       const totals = Object.fromEntries(
         Object.entries(state.jobs.totals || {}).filter(([key]) => !key.startsWith(`${accountId}/`))
       )
-      dispatch.jobs.set({ totals })
+      // Each file's own runs list goes with its paging: read again where it is shown.
+      const fileIds = Object.fromEntries(
+        Object.entries(state.jobs.fileIds || {}).filter(([key]) => !key.startsWith(`${accountId}/`))
+      )
+      dispatch.jobs.set({ totals, fileIds })
     },
     async loadMore({ fileID, accountId }: { fileID?: string; accountId: string }, state) {
       if (listState(state, 'jobs', jobsKey(accountId, fileID)).loading) return
@@ -181,7 +185,7 @@ export default createModel<RootModel>()({
       )
     },
     async fetchIfEmpty(accountId: string, state) {
-      if (needsRead(state, 'jobs', accountId)) dispatch.jobs.fetch({ accountId })
+      if (loadsNow(state, 'jobs', accountId)) dispatch.jobs.fetch({ accountId })
     },
     async parse(result: AxiosResponse<any>): Promise<IJob[]> {
       // No account in the answer (not reached, or no longer): no runs said — nothing written, nothing found gone.

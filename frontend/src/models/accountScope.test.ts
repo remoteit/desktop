@@ -2207,4 +2207,22 @@ describe('per-item cache: overlapping reads in any order', () => {
     await new Promise(resolve => setTimeout(resolve, 0))
     expect(pending.filter(request => request.key === 'files')).toHaveLength(1)
   })
+
+  it('a script’s history is its own runs list, and an account refresh lets that list go to be read again (r12)', async () => {
+    const { selectJobs } = await import('../selectors/scripting')
+    const { dispatch, state } = store()
+    const run = (id: string) => ({ id, file: { id: 'F' } })
+    dispatch.jobs.cache({ accountId: 'A', jobs: [run('kept'), run('deleted')], at: at(1), list: 'replace' })
+    dispatch.jobs.cache({
+      accountId: 'A',
+      jobs: [run('kept')],
+      at: at(2),
+      list: 'add',
+      fileList: { key: 'A/F', more: false },
+    })
+    const view = () => ({ ...state(), accounts: { ...state().accounts, activeId: 'A' } })
+    expect(selectJobs(view(), undefined, 'F').map((j: any) => j.id)).toEqual(['kept'])
+    await dispatch.jobs.dropTotalsWithin('A')
+    expect(state().jobs.fileIds['A/F']).toBeUndefined()
+  })
 })

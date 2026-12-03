@@ -31,7 +31,7 @@ import {
   listAsRead,
   writtenNow,
 } from './itemCache'
-import { detailKey, needsRead, readList } from './lists'
+import { detailKey, readList, loadsNow } from './lists'
 import i18n from '../i18n'
 
 export const DEFAULT_ID = 'local'
@@ -192,7 +192,7 @@ export default createModel<RootModel>()({
 
     async fetchIfEmpty(accountId: string, state) {
       // Never read, or let go of since (models/lists): read again, what it holds shown meanwhile.
-      if (needsRead(state, 'networks', accountId)) await dispatch.networks.fetch({ accountId })
+      if (loadsNow(state, 'networks', accountId)) await dispatch.networks.fetch({ accountId })
     },
 
     /** The devices of these networks read, while the read asking for them (`current`) still is. */

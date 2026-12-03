@@ -256,6 +256,9 @@ export const RefreshButton: React.FC<ButtonProps> = props => {
   const refresh = async () => {
     if (fetching) {
       await cloudSync.cancel()
+      // Stopped: the device list's read out let go of too — the page stops waiting on it, and its late answer lands
+      // nowhere (models/lists).
+      if (devicesPage || addDevicePage) dispatch.lists.supersede({ list: 'devices', key: accountId })
       return
     }
     // At once, every one: a Refresh stopped has no read queued behind another to start later over a newer one's.

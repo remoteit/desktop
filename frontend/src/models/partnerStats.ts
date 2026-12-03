@@ -1,7 +1,7 @@
 import { createModel } from '@rematch/core'
 import { RootModel } from '.'
 import { accountReached, forgetsAccounts } from './accountScope'
-import { listState, needsRead, readList } from './lists'
+import { listState, readList, loadsNow } from './lists'
 import { graphQLPartnerEntities } from '../services/graphQLRequest'
 import { selectActiveAccountId } from '../selectors/accounts'
 import { State } from '../store'
@@ -152,7 +152,7 @@ export default createModel<RootModel>()({
     },
 
     async fetchIfEmpty(accountId: string, state) {
-      if (needsRead(state, 'partnerStats', accountId)) await dispatch.partnerStats.fetch(accountId)
+      if (loadsNow(state, 'partnerStats', accountId)) await dispatch.partnerStats.fetch(accountId)
     },
 
     // An account's partner stats: to that account, while it is reached (accountScope).
