@@ -2,16 +2,19 @@ import { useEffect, useState } from 'react'
 import { useSelector } from 'react-redux'
 import { State } from '../store'
 import { fetchFileStorage, FileStorage } from '../services/fileStorage'
+import { accountGeneration } from '../models/accountScope'
 
 type Read = ReturnType<typeof fetchFileStorage>
 
-// One read per account for every part of a page that asks in the same moment (the bar and the upload form).
+// One read per account for every part of a page that asks in the same moment (the bar and the upload form). One asked
+// after the account was forgotten is a new read, not the one still out from before (models/accountScope).
 const reading = new Map<string, Read>()
 function read(accountId: string): Read {
-  let answer = reading.get(accountId)
+  const key = `${accountId} ${accountGeneration(accountId)}`
+  let answer = reading.get(key)
   if (!answer) {
-    answer = fetchFileStorage(accountId).finally(() => reading.delete(accountId))
-    reading.set(accountId, answer)
+    answer = fetchFileStorage(accountId).finally(() => reading.delete(key))
+    reading.set(key, answer)
   }
   return answer
 }

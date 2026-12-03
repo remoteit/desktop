@@ -16,7 +16,7 @@ import { graphQLFetchOrganizations, graphQLFetchGuests, graphQLGetResellerReport
 import { selectOrganization, selectOrganizationReseller } from '../selectors/organizations'
 import { AxiosResponse } from 'axios'
 import { RootModel } from '.'
-import { accountReached } from './accountScope'
+import { accountReached, forgetsAccounts } from './accountScope'
 import { State } from '../store'
 import i18n from '../i18n'
 import { selectDeviceSessionsSetting } from '../hooks/useDeviceSessions'
@@ -426,6 +426,7 @@ export default createModel<RootModel>()({
     },
   }),
   reducers: {
+    ...forgetsAccounts('organization'),
     putAccount(
       state: IOrganizationAccountState,
       { id, organization }: { id: string; organization: IOrganizationState }

@@ -6,7 +6,7 @@ import { selectActiveAccountId } from '../selectors/accounts'
 import { selectDeviceModelAttributes } from '../selectors/devices'
 import { alphaSort } from '../helpers/utilHelper'
 import { RootModel } from '.'
-import { AccountReads, accountReached, countRead, readFor, reading } from './accountScope'
+import { AccountReads, accountReached, countRead, forgetsAccounts, readFor, reading } from './accountScope'
 
 type ISearchState = ILookup<any> & {
   /** Each account's results, for the latest search of it: shown only in the account searched (accountScope). */
@@ -157,6 +157,7 @@ export default createModel<RootModel>()({
   }),
 
   reducers: {
+    ...forgetsAccounts('search'),
     countRead,
     reset(state: ISearchState) {
       state = { ...searchState }

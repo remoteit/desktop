@@ -3,7 +3,7 @@ import { useSelector } from 'react-redux'
 import { selectActiveAccountId } from '../selectors/accounts'
 import { useDeviceSessions } from './useDeviceSessions'
 import { useAccountLocked } from './useAccountLocked'
-import { onForgotten } from '../models/accountScope'
+import { accountCache, isForgotten } from '../models/accountScope'
 import {
   DeviceProductState,
   NOTHING_SERVED,
@@ -50,8 +50,8 @@ function shared<T>(load: (...args: string[]) => Promise<T | 'ERROR'>) {
   const listeners = new Set<() => void>()
   let count = 0
 
-  onForgotten(accountIds => {
-    const gone = (key: string) => accountIds.includes(key.slice(0, key.indexOf(':')))
+  accountCache(forgotten => {
+    const gone = (key: string) => isForgotten(forgotten, key.slice(0, key.indexOf(':')))
     for (const key of [...latest.keys(), ...answers.keys()].filter(gone)) {
       latest.delete(key)
       answers.delete(key)

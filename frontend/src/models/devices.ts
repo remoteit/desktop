@@ -61,7 +61,7 @@ import { createModel } from '@rematch/core'
 import { RootModel } from '.'
 import { State, store } from '../store'
 import { inOrder } from '../helpers/inOrder'
-import { accountReached } from './accountScope'
+import { accountReached, forgetsAccounts } from './accountScope'
 
 export type IDeviceState = {
   all: IDevice[]
@@ -1212,17 +1212,13 @@ export default createModel<RootModel>()({
   }),
 
   reducers: {
+    ...forgetsAccounts('devices'),
     reset(state: IDeviceAccountState) {
       state = { ...defaultAccountState }
       return state
     },
     rootSet(state: IDeviceAccountState, params: IDeviceAccountState) {
       Object.keys(params).forEach(key => (state[key] = params[key]))
-      return state
-    },
-    /** Accounts no longer reached: their device lists go (accounts.forget). */
-    forgetAccounts(state: IDeviceAccountState, accountIds: string[]) {
-      accountIds.forEach(id => delete state[id])
       return state
     },
   },

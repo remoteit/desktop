@@ -7,7 +7,7 @@ vi.mock('react-redux', () => ({ useSelector: (select: any) => select({}) }))
 vi.mock('../selectors/accounts', () => ({ selectActiveAccountId: () => account.id }))
 
 import { accountStore } from './useAccountStore'
-import { forgotten } from '../models/accountScope'
+import { forgetAccounts } from '../models/accountScope'
 ;(globalThis as any).IS_REACT_ACT_ENVIRONMENT = true
 
 describe('something of the active account, shared by a list and the page beside it', () => {
@@ -68,7 +68,7 @@ describe('something of the active account, shared by a list and the page beside 
     act(() => {
       reload()
     })
-    await act(async () => forgotten(['A']))
+    await act(async () => forgetAccounts(['A']))
     expect(container.textContent).toBe('none')
     await act(async () => answers[1]('late'))
     expect(container.textContent).toBe('none')

@@ -3,7 +3,6 @@ import {
   DuplicateCopy,
   IdentityServed,
   copiesByOriginal,
-  copiesForgets,
   deviceIdentityServed,
   duplicateCopies,
   groupCopies,
@@ -11,6 +10,7 @@ import {
   requestDuplicateCopies,
   subscribeDuplicateCopies,
 } from '../services/deviceIdentity'
+import { forgettings, subscribeForgettings } from '../models/accountScope'
 
 /* What this API serves of device identity (services/deviceIdentity): undefined until it has answered. */
 export function useDeviceIdentity(): IdentityServed | undefined {
@@ -72,7 +72,7 @@ export function useDuplicateCopies(
   }, [served, accountId, reading, counted, originals])
 
   // Every original's copies go as an account is forgotten (services/deviceIdentity): a list still shown reads its own.
-  const forgets = useSyncExternalStore(subscribeDuplicateCopies, copiesForgets)
+  const forgets = useSyncExternalStore(subscribeForgettings, forgettings)
   const forgot = useRef(forgets)
   useEffect(() => {
     if (forgot.current === forgets) return

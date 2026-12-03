@@ -13,6 +13,7 @@ import { UNSUPPORTED, withoutDeviceSessions } from './graphQLDaemon'
 import { defaultHttpOnName } from './graphQLDetectedScheme'
 import { localSubnetName, subnetWebPort, subnetWebURL } from './localSubnet'
 import { post } from './post'
+import { accountCache, readSince } from '../models/accountScope'
 
 /* A web service's address on remote.it's proxies (graphql-api docs/WEB-ADDRESSES.md): one for each service, the same
    from one visit to the next, where each visitor signs in and goes through as themselves. Where the new proxies are
@@ -206,6 +207,15 @@ const known = new Map<string, string>()
 const read = new Set<string>()
 let wanted = new Map<string, string>()
 
+/* An account forgotten (models/accountScope): the addresses are not kept by the account they were read for, so all go,
+   and a read out then lands nowhere — what is shown asks again (hooks/useWebAddress). */
+accountCache(() => {
+  known.clear()
+  read.clear()
+  wanted = new Map()
+  listeners.forEach(listener => listener())
+})
+
 /** A service's web address, where there is one known. */
 export const knownWebAddress = (serviceId?: string): string | undefined =>
   serviceId ? known.get(serviceId) : undefined
@@ -222,11 +232,13 @@ async function readWanted() {
   const asked = wanted
   wanted = new Map()
   const ids = [...new Set(asked.values())]
+  const current = readSince()
   const response = await graphQLBasicRequest(
     `query WebAddresses($ids: [String!]!) { login { device(id: $ids) { id services { id webAddress } } } }`,
     { ids },
     true
   )
+  if (!current()) return
   if (response === 'ERROR') asked.forEach((_deviceID, id) => read.delete(id))
   else
     for (const device of response.data?.data?.login?.device ?? [])

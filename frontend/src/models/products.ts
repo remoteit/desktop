@@ -23,7 +23,7 @@ import {
 import { registrationCodesToRetire } from '../helpers/productCredentials'
 import { selectActiveAccountId } from '../selectors/accounts'
 import { State } from '../store'
-import { accountReached } from './accountScope'
+import { accountReached, forgetsAccounts } from './accountScope'
 
 export interface IProductService {
   id: string
@@ -392,6 +392,7 @@ export default createModel<RootModel>()({
     },
   }),
   reducers: {
+    ...forgetsAccounts('products'),
     reset(state: ProductsAccountState) {
       state = { ...defaultAccountState }
       return state
@@ -399,10 +400,6 @@ export default createModel<RootModel>()({
     rootSet(state: ProductsAccountState, params: ProductsAccountState) {
       Object.keys(params).forEach(key => (state[key] = params[key]))
       return state
-    },
-    /** Accounts no longer reached go (accounts.forget). */
-    forgetAccounts(state: ProductsAccountState, accountIds: string[]) {
-      return Object.fromEntries(Object.entries(state).filter(([id]) => !accountIds.includes(id)))
     },
     // Through storeProduct alone, which asks that the account is reached.
     putProduct(state: ProductsAccountState, { accountId, product }: { accountId: string; product: IDeviceProduct }) {

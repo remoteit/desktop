@@ -8,7 +8,7 @@ import { isReverseProxy } from './applicationTypes'
 import { AxiosResponse } from 'axios'
 import { combinedName } from '@common/nameHelper'
 import { RootModel } from '.'
-import { accountReached } from './accountScope'
+import { accountReached, forgetsAccounts } from './accountScope'
 
 type ISessionsState = ILookup<ISession[]> & {
   all: ISession[]
@@ -125,6 +125,7 @@ export default createModel<RootModel>()({
     },
   }),
   reducers: {
+    ...forgetsAccounts('sessions'),
     // One of a session for each account that holds its device: each account's list has its own (fetch reads them
     // account by account), and the active account's is the one shown.
     setSession(state, session: ISession) {
@@ -136,11 +137,6 @@ export default createModel<RootModel>()({
     // Ended: out of every account's list. A session not held (already ended, or gone with a refresh) changes nothing.
     removeSession(state, sessionId: string) {
       state.all = state.all.filter(s => s.id !== sessionId)
-      return state
-    },
-    // Accounts forgotten (accounts.forget): their sessions go with what else was read of them.
-    forgetAccounts(state, accountIds: string[]) {
-      state.all = state.all.filter(s => !accountIds.includes(s.target.accountId))
       return state
     },
     reset(state: ISessionsState) {

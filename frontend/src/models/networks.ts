@@ -19,7 +19,7 @@ import {
 } from '../services/graphQLMutation'
 import { AxiosResponse } from 'axios'
 import { RootModel } from '.'
-import { AccountReads, accountReached, countRead, reading } from './accountScope'
+import { AccountReads, accountReached, countRead, forgetsAccounts, reading } from './accountScope'
 import i18n from '../i18n'
 
 export const DEFAULT_ID = 'local'
@@ -332,6 +332,7 @@ export default createModel<RootModel>()({
     },
   }),
   reducers: {
+    ...forgetsAccounts('networks'),
     countRead,
     putAccount(state: INetworksAccountState, { accountId, networks }: { accountId: string; networks: INetwork[] }) {
       state.all = { ...state.all, [accountId]: [...networks] }

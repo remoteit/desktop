@@ -9,7 +9,7 @@ import { AxiosResponse } from 'axios'
 import { mergeDevice } from './devices'
 import type { AccessCode, AccessNeed } from '../services/accessNeeds'
 import { RootModel } from '.'
-import { forgotten } from './accountScope'
+import { FORGET_ACCOUNTS, forgetAccounts, forgetsAccounts } from './accountScope'
 
 export type IAccountsState = {
   membership: IMembership[]
@@ -311,23 +311,11 @@ export default createModel<RootModel>()({
         }
       }
     },
-    /** Drop what was read of these accounts: their devices, networks, tags, files, jobs, products, partner stats,
-     *  application types, organization details, search results and sessions. Nothing read for them after comes back (accountScope). */
-    async forget(accountIds: string[], state) {
-      forgotten(accountIds)
-      const without = <T>(lookup: ILookup<T>) =>
-        Object.fromEntries(Object.entries(lookup).filter(([id]) => !accountIds.includes(id)))
-      dispatch.devices.forgetAccounts(accountIds)
-      dispatch.networks.set({ all: without(state.networks.all) })
-      dispatch.tags.set({ all: without(state.tags.all) })
-      dispatch.files.set({ all: without(state.files.all) })
-      dispatch.jobs.set({ all: without(state.jobs.all) })
-      dispatch.organization.set({ accounts: without(state.organization.accounts) })
-      dispatch.products.forgetAccounts(accountIds)
-      dispatch.partnerStats.forgetAccounts(accountIds)
-      dispatch.applicationTypes.set({ account: without(state.applicationTypes.account) })
-      dispatch.search.set({ results: without(state.search.results) })
-      dispatch.sessions.forgetAccounts(accountIds)
+    /** Drop what was read of these accounts — in the store and every cache beside it — and every read of them still
+     *  out (accountScope). */
+    async forget(accountIds: string[]) {
+      forgetAccounts(accountIds)
+      dispatch({ type: FORGET_ACCOUNTS, payload: accountIds })
     },
     /** Take a device out of these accounts' lists alone (a share with them ended). Answers whether another account
      *  here still lists it — its owner's, another it is shared with — so its connections and networks stay. */
@@ -351,6 +339,7 @@ export default createModel<RootModel>()({
     },
   }),
   reducers: {
+    ...forgetsAccounts('accounts'),
     addMembership(state: IAccountsState, member: IMembership) {
       state.membership = [...state.membership.filter(existing => existing.account.id !== member.account.id), member]
       return state

@@ -59,6 +59,7 @@ const forgetBrowserClientAtSignOut = async () => {
   if (browserClientUsed()) await withTimeout(resetBrowserClient({ signingOut: true }).catch(() => {}), 15_000)
 }
 import { parseAgentOwned } from '@common/agentOwner'
+import { EVERY_ACCOUNT, forgetAccounts } from './accountScope'
 
 export type SignInErrorCode = OidcErrorCode | 'agentOwned'
 
@@ -600,8 +601,10 @@ export default createModel<RootModel>()({
       Controller.close()
       reloadIfStageChanged()
     },
-    /** Every persisted model: what sign-out clears, and what a sign-in finding another account's state clears. */
+    /** Every persisted model: what sign-out clears, and what a sign-in finding another account's state clears — and
+     *  every account's data kept beside the store, with each read of it still out (accountScope). */
     resetAccountData() {
+      forgetAccounts(EVERY_ACCOUNT)
       dispatch.chat.reset()
       dispatch.user.reset()
       dispatch.organization.reset()

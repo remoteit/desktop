@@ -11,7 +11,7 @@ import { getJobLogs, triggerBrowserDownload } from '../services/jobLogs'
 import { fetchJobTargets, parseJobDevice } from '../services/jobDevices'
 import { jobRunsComplete } from '../helpers/jobHelper'
 import { RootModel } from '.'
-import { AccountReads, accountReached, countRead, isReading, reading } from './accountScope'
+import { AccountReads, accountReached, countRead, forgetsAccounts, isReading, reading } from './accountScope'
 import i18n from '../i18n'
 
 type ScriptsState = {
@@ -234,6 +234,7 @@ export default createModel<RootModel>()({
     },
   }),
   reducers: {
+    ...forgetsAccounts('jobs'),
     countRead,
     putAccount(state, { jobs, accountId }: { jobs: IJob[]; accountId: string }) {
       state.all = { ...state.all, [accountId]: jobs }

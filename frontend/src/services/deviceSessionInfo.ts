@@ -1,6 +1,7 @@
 import { post } from './post'
 import { graphQLBasicRequest, graphQLGetErrors } from './graphQL'
 import { Upkeep, withoutDeviceSessions } from './graphQLDaemon'
+import { EVERY_ACCOUNT, accountCache, readSince } from '../models/accountScope'
 
 /* What the device-session API says of each device, for the device list and a device's pages: its name in device
    subnets (Device.subnetName, <name>-<owner slug>.on.remote.it), who it acts for in user mode (Device.actsFor), and
@@ -138,7 +139,10 @@ async function flush() {
     withServiceNames ? ` subnetOwnName subnetPort${withNamePorts ? ' subnetPorts subnetDefaultLabel' : ''}` : ''
   } } } } }`
   ids.forEach(id => asking.set(id, Date.now()))
+  const current = readSince()
   const response = await post({ query }).catch(() => 'ERROR' as const)
+  // Read before an account was forgotten: it lands nowhere. Those it was for are read again (forgetting, below).
+  if (!current()) return
   let answered = false
   if (response !== 'ERROR') {
     if (withUpkeep && withoutDeviceSessions(response.data?.errors, 'howToUpdate')) {
@@ -208,6 +212,21 @@ async function flush() {
     waited.forEach(resolve => resolve())
   })
 }
+
+/* An account forgotten (models/accountScope): what was read of a device is not kept by the account it was read for, so
+   every device's goes — a device only that account reached is none of this sign-in's now —, and those read so far, and
+   being read, are read anew: answered for what this sign-in reaches now, the rest none. With every account forgotten
+   (signed out, another person's state) there is nothing to read them for. */
+accountCache(forgotten => {
+  const ids = forgotten === EVERY_ACCOUNT ? [] : [...info.keys(), ...asking.keys()]
+  info.clear()
+  failed.clear()
+  missingAsked.clear()
+  asking.clear()
+  ids.forEach(id => wanted.add(id))
+  if (wanted.size) timer ??= setTimeout(flush)
+  listeners.forEach(listener => listener())
+})
 
 // Every device read so far, read anew: an account's slug changed, and with it each of its devices' names.
 export function refreshDeviceSessionInfo() {

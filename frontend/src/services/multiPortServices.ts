@@ -1,6 +1,6 @@
 import type { TFunction } from 'i18next'
 import { post } from './post'
-import { onForgotten } from '../models/accountScope'
+import { accountCache, isForgotten } from '../models/accountScope'
 
 /* Multi-port services (graphql-api docs/MULTI-PORT-SERVICES.md): a service's ports are a list of ports and ranges,
    the first where its type's launch goes. Address mode (the device subnet) reaches every one; a connection here —
@@ -15,7 +15,9 @@ export const MAX_PORT_ENTRIES = 100 // graphql's cap on a service's entries
 let schema: Promise<boolean> | undefined
 const accounts = new Map<string, Promise<boolean>>()
 // An account no longer reached is asked again if it is reached again (models/accountScope).
-onForgotten(accountIds => accountIds.forEach(id => accounts.delete(id)))
+accountCache(forgotten => {
+  for (const id of [...accounts.keys()]) if (isForgotten(forgotten, id)) accounts.delete(id)
+})
 
 // Whether this API has Service.ports and User.multiPortServices. Read once; asked again after a failed request.
 export function multiPortServicesServed(): Promise<boolean> {
@@ -48,7 +50,7 @@ export function multiPortServicesOn(accountId?: string): Promise<boolean> {
         query: `query MultiPortServices($accountId: String) { login { id account(id: $accountId) { id multiPortServices } } }`,
         variables: { accountId },
       })
-      if (response === 'ERROR') accounts.delete(accountId)
+      if (response === 'ERROR' && accounts.get(accountId) === on) accounts.delete(accountId)
       return response !== 'ERROR' && !!response.data?.data?.login?.account?.multiPortServices
     })
     accounts.set(accountId, on)

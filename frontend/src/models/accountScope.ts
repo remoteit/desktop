@@ -8,7 +8,7 @@ export const CONNECTIONS_ACCOUNT = 'connections'
  *  account's included). Every write of an account's slice (devices, networks, tags, files, jobs, products, partner stats,
  *  application types, organization details) asks it of the store as it is when the write is made — each effect names the
  *  account it read for, and its answer lands only there: an account no longer reached (left, unjoined, signed out of)
- *  gets nothing, so a late answer never recreates what accounts.forget dropped. */
+ *  gets nothing, so a late answer never recreates what forgetAccounts dropped. */
 export function accountReached(state: State, accountId: string | undefined): boolean {
   const userId = state.auth?.user?.id
   if (!userId || !accountId) return false
@@ -16,46 +16,145 @@ export function accountReached(state: State, accountId: string | undefined): boo
   return state.accounts.membership.some(member => member.account.id === accountId)
 }
 
-/* What is kept of an account outside the store (hooks/useAccountStore, services/deviceIdentity) is dropped with the
-   store's (accounts.forget, through forgotten), and so is an answer to a read made before: each such read takes
-   readFor(accountId) as it starts and keeps its answer only while that says it is still current. */
-const forgets = new Map<string, number>()
-const forgetListeners = new Set<(accountIds: string[]) => void>()
+/* ONE mechanism forgets an account: accounts.forget — an organization left or closed, a join ended — takes it from the
+   store, every slice ACCOUNT_STATE names at once (each model's reducer of FORGET_ACCOUNTS), and from every cache kept
+   beside the store (forgetAccounts: each registers how it forgets with accountCache). Every account goes with the rest
+   of the person's state (auth.resetAccountData: the store reset, forgetAccounts(EVERY_ACCOUNT)). A cache added is
+   registered here or it keeps a forgotten account's data: none has a forgetting of its own anywhere else.
 
-export function forgotten(accountIds: string[]) {
-  accountIds.forEach(id => forgets.set(id, (forgets.get(id) || 0) + 1))
-  forgetListeners.forEach(listener => listener(accountIds))
-}
+   And a read made before lands nowhere. One of an account takes readFor(accountId) as it starts; one of what is not
+   kept by account — a device's, a service's, read for whichever account lists it — takes readSince(), which any
+   forgetting voids. Each keeps its answer only while that says it is still current. The store's writes ask
+   accountReached as they are made. */
 
-export function onForgotten(listener: (accountIds: string[]) => void): () => void {
-  forgetListeners.add(listener)
+export const EVERY_ACCOUNT = 'every'
+/** The accounts forgotten: those named, or every one. */
+export type Forgotten = string[] | typeof EVERY_ACCOUNT
+
+export const isForgotten = (forgotten: Forgotten, accountId: string): boolean =>
+  forgotten === EVERY_ACCOUNT || forgotten.includes(accountId)
+
+const caches = new Set<(forgotten: Forgotten) => void>()
+const listeners = new Set<() => void>()
+// Each account's forgettings, those of every account, and all of them: what a read compares its start with.
+const generations = new Map<string, number>()
+let everyGeneration = 0
+let epoch = 0
+
+/** Registers a cache kept outside the store, by how it drops these accounts' data. Answers how to take it off again. */
+export function accountCache(forget: (forgotten: Forgotten) => void): () => void {
+  caches.add(forget)
   return () => {
-    forgetListeners.delete(listener)
+    caches.delete(forget)
   }
 }
 
+/** Forgets these accounts — or every one — in every registered cache at once, and voids each read of them still out. */
+export function forgetAccounts(forgotten: Forgotten) {
+  if (forgotten !== EVERY_ACCOUNT && !forgotten.length) return
+  epoch++
+  if (forgotten === EVERY_ACCOUNT) everyGeneration++
+  else forgotten.forEach(id => generations.set(id, (generations.get(id) || 0) + 1))
+  caches.forEach(forget => forget(forgotten))
+  listeners.forEach(listener => listener())
+}
+
+/** An account's generation: changed by each forgetting of it. Part of a key, it keeps a read from before apart. */
+export const accountGeneration = (accountId: string): string =>
+  `${everyGeneration}.${generations.get(accountId) || 0}`
+
 /** Whether a read for this account, started now, is still current when asked: not if the account was forgotten since. */
 export function readFor(accountId: string): () => boolean {
-  const at = forgets.get(accountId) || 0
-  return () => (forgets.get(accountId) || 0) === at
+  const at = accountGeneration(accountId)
+  return () => accountGeneration(accountId) === at
+}
+
+/** Whether a read of what is not kept by account, started now, is still current: not if any account was forgotten. */
+export function readSince(): () => boolean {
+  const at = epoch
+  return () => epoch === at
+}
+
+/** How many forgettings so far, and who is told of the next: a view still shown reads its own again after one. */
+export const forgettings = () => epoch
+export function subscribeForgettings(listener: () => void): () => void {
+  listeners.add(listener)
+  return () => {
+    listeners.delete(listener)
+  }
+}
+
+/* The store's slices kept by account: each model's lookups by account id (a path in its state, '' for the state itself),
+   or how it drops an account kept otherwise. Apart from those, what is this run's alone (`perRun`): the counts of reads
+   in flight, kept through a forgetting (a read still out counts itself over), never stored and always loaded empty — a
+   count stored as the app closed mid-read would never be counted down, and a slice an older build stored without one
+   must still have one to count into. */
+type AccountKeyed = {
+  lookups: string[]
+  perRun?: string[]
+  forget?: (slice: any, forgotten: Forgotten) => any
+}
+
+export const ACCOUNT_STATE: Record<string, AccountKeyed> = {
+  accounts: { lookups: ['locks'] },
+  applicationTypes: { lookups: ['account'] },
+  devices: { lookups: [''] },
+  files: { lookups: ['all'], perRun: ['reading'] },
+  jobs: { lookups: ['all'], perRun: ['reading'] },
+  networks: { lookups: ['all'], perRun: ['reading'] },
+  organization: { lookups: ['accounts'] },
+  partnerStats: { lookups: [''] },
+  products: { lookups: [''] },
+  search: { lookups: ['results'], perRun: ['reading'] },
+  sessions: {
+    lookups: [],
+    forget: (slice, forgotten) => ({
+      ...slice,
+      all: (slice.all || []).filter((session: any) => !isForgotten(forgotten, session.target?.accountId)),
+    }),
+  },
+  tags: { lookups: ['all'] },
+}
+
+/** The action every slice ACCOUNT_STATE names listens to (forgetsAccounts), sent with forgetAccounts by accounts.forget. */
+export const FORGET_ACCOUNTS = 'accountScope/forget'
+
+const isLookup = (value: unknown): value is Record<string, unknown> =>
+  !!value && typeof value === 'object' && !Array.isArray(value)
+
+const without = (lookup: unknown, forgotten: Forgotten) =>
+  isLookup(lookup) ? Object.fromEntries(Object.entries(lookup).filter(([id]) => !isForgotten(forgotten, id))) : lookup
+
+/** A model's state without these accounts' data, as ACCOUNT_STATE says it is kept. */
+export function forgetSlice<S>(model: string, slice: S, forgotten: Forgotten): S {
+  const keyed = ACCOUNT_STATE[model]
+  if (!keyed || !isLookup(slice)) return slice
+  let next: any = slice
+  for (const path of keyed.lookups)
+    next = path ? { ...next, [path]: without(next[path], forgotten) } : without(next, forgotten)
+  return keyed.forget ? keyed.forget(next, forgotten) : next
+}
+
+/** The reducer each model ACCOUNT_STATE names spreads into its own: so any store made of the models forgets. */
+export const forgetsAccounts = (model: string) => ({
+  [FORGET_ACCOUNTS]: (slice: any, forgotten: Forgotten) => forgetSlice(model, slice, forgotten),
+})
+
+/** The models with state of this run alone (ACCOUNT_STATE's perRun): none of it is stored. */
+export const PER_RUN_MODELS = Object.keys(ACCOUNT_STATE).filter(model => ACCOUNT_STATE[model].perRun)
+
+/** A model's state as stored, or as it loads from storage: without what is this run's alone — empty, also for state an
+ *  older build stored without it. */
+export function withoutPerRun<T>(state: T, model: string): T {
+  const perRun = ACCOUNT_STATE[model]?.perRun
+  if (!perRun || !isLookup(state)) return state
+  return { ...state, ...Object.fromEntries(perRun.map(path => [path, {}])) }
 }
 
 /* Reads in flight, by account (files, networks, jobs, search): an account shows as loading only while a read of it is
    out — a read of the account looked at before, still out after a switch, never says this one is loading, nor does its
    end say this one is done. A count, as reads of one account overlap (a list and one item). */
 export type AccountReads = ILookup<number>
-
-/** The persisted models that count reads in flight (store.ts's readsTransform). */
-export const READ_COUNTED_MODELS = ['files', 'jobs', 'networks'] as const
-
-/** A read-counting model's state as stored, or as it loads from storage: with no reads in flight. They are of this run
- *  alone — one kept when the app closed mid-read would never be counted over, and its account would show as reading for
- *  good (jobs.loadMore refusing). Always an empty count, also for state a build without the count stored: countRead
- *  needs one to count into. */
-export function withoutReads<T>(state: T): T {
-  if (!state || typeof state !== 'object') return state
-  return { ...state, reading: {} }
-}
 
 /** Whether a read of this account is out. */
 export const isReading = (reads: AccountReads | undefined, accountId: string | undefined): boolean =>

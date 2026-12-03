@@ -18,6 +18,7 @@ import {
   resetDeviceSessionInfo,
   subscribeDeviceSessionInfo,
 } from './deviceSessionInfo'
+import { EVERY_ACCOUNT, forgetAccounts } from '../models/accountScope'
 
 const settled = () =>
   new Promise<void>(resolve => {
@@ -360,5 +361,53 @@ describe('device session info', () => {
   it('does not read a device not read yet for a service', () => {
     requestServiceSessionInfo('NEW', 'VNC')
     expect(request).not.toHaveBeenCalled()
+  })
+})
+
+describe('an account forgotten (models/accountScope)', () => {
+  const answer = (id: string, subnetName: string) => ({
+    data: { data: { login: { device: [{ id, subnetName, services: [] }] } } },
+  })
+  const unseen = { data: { data: { login: { device: [] } } } }
+
+  it('takes what was read of every device, and reads those again for what is reached now', async () => {
+    request.mockResolvedValueOnce(answer('A', 'a.on.remote.it'))
+    requestDeviceSessionInfo('A')
+    await settled()
+    expect(deviceSessionInfo('A')?.subnetName).toBe('a.on.remote.it')
+
+    // A was only the forgotten account's: no longer seen.
+    request.mockResolvedValueOnce(unseen)
+    forgetAccounts(['ORG'])
+    expect(deviceSessionInfo('A')).toBeUndefined()
+    await settled()
+    expect(deviceSessionInfo('A')?.subnetName).toBeNull()
+    expect(request).toHaveBeenCalledTimes(2)
+  })
+
+  it('drops a read out as it was forgotten, and answers its waiters with the read made after', async () => {
+    let first: (value: unknown) => void = () => {}
+    request.mockReturnValueOnce(new Promise(resolve => (first = resolve)))
+    const waiting = readDeviceSessionName('A', 'S')
+    await vi.waitFor(() => expect(request).toHaveBeenCalledTimes(1))
+    request.mockResolvedValueOnce({
+      data: { data: { login: { device: [{ id: 'A', subnetName: 'now', services: [{ id: 'S', subnetName: 's-now' }] }] } } },
+    })
+    forgetAccounts(['ORG'])
+    first({
+      data: { data: { login: { device: [{ id: 'A', subnetName: 'before', services: [{ id: 'S', subnetName: 's-before' }] }] } } },
+    })
+    expect(await waiting).toBe('s-now')
+    expect(deviceSessionInfo('A')?.subnetName).toBe('now')
+  })
+
+  it('with every account forgotten (signed out), nothing is kept and nothing read again', async () => {
+    request.mockResolvedValueOnce(answer('A', 'a.on.remote.it'))
+    requestDeviceSessionInfo('A')
+    await settled()
+    forgetAccounts(EVERY_ACCOUNT)
+    await new Promise(resolve => setTimeout(resolve, 0))
+    expect(deviceSessionInfo('A')).toBeUndefined()
+    expect(request).toHaveBeenCalledTimes(1)
   })
 })

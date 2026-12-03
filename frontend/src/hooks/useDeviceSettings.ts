@@ -7,14 +7,16 @@ import {
 } from '../services/graphQLDeviceSettings'
 import { useDeviceSessions } from './useDeviceSessions'
 import { useLetIn } from './useAccountLocked'
+import { forgettings } from '../models/accountScope'
 
 type Read = ReturnType<typeof graphQLDeviceSettings>
 
 // One read per device for every row that asks in the same moment: a page shows several of its settings. One asked
-// once an account is let in (letIn) is a new read, not the one still out from before.
+// once an account is let in (letIn), or after one is forgotten (models/accountScope), is a new read, not the one still
+// out from before.
 const reading = new Map<string, Read>()
 function read(deviceId: string, letIn = 0): Read {
-  const key = `${deviceId} ${letIn}`
+  const key = `${deviceId} ${letIn} ${forgettings()}`
   let answer = reading.get(key)
   if (!answer) {
     answer = graphQLDeviceSettings(deviceId).finally(() => reading.delete(key))

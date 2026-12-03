@@ -19,6 +19,7 @@ import {
   webTarget,
 } from '../services/webAddress'
 import { useDeviceSessions } from './useDeviceSessions'
+import { forgettings, subscribeForgettings } from '../models/accountScope'
 
 // A service as the web address is decided of it (services/webAddress webTarget).
 export function useWebTarget(service?: IService, connection?: IConnection): WebTarget | undefined {
@@ -80,10 +81,12 @@ export function useRecheck(target: WebTarget | undefined) {
 // A service's web address, where it is opened at one (`on`) and there is one: to show, and to copy.
 export function useKnownWebAddress(target: WebTarget | undefined, on: boolean): string | undefined {
   const address = useSyncExternalStore(subscribeWebAddresses, () => knownWebAddress(target?.id))
+  // Asked again after an account is forgotten, which takes every address known (services/webAddress).
+  const forgets = useSyncExternalStore(subscribeForgettings, forgettings)
 
   useEffect(() => {
     if (on && target) requestWebAddress(target)
-  }, [on, target?.id, target?.deviceID])
+  }, [on, target?.id, target?.deviceID, forgets])
 
   return on ? address : undefined
 }

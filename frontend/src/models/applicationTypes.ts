@@ -3,7 +3,7 @@ import { DEFAULT_SERVICE } from '@common/constants'
 import { UDP_TYPES, getApplicationType } from '@common/applications'
 import { graphQLBasicRequest } from '../services/graphQL'
 import { RootModel } from '.'
-import { accountReached } from './accountScope'
+import { accountReached, forgetsAccounts } from './accountScope'
 import { State } from '../store'
 
 type IApplicationTypeState = {
@@ -71,6 +71,7 @@ export default createModel<RootModel>()({
     },
   }),
   reducers: {
+    ...forgetsAccounts('applicationTypes'),
     putAccount(
       state: IApplicationTypeState,
       { accountId, applicationTypes }: { accountId: string; applicationTypes: IApplicationType[] }

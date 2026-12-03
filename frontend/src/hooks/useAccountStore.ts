@@ -2,7 +2,7 @@ import { useCallback, useEffect, useSyncExternalStore } from 'react'
 import { useSelector } from 'react-redux'
 import { selectActiveAccountId } from '../selectors/accounts'
 import { useAccountLocked } from './useAccountLocked'
-import { onForgotten, readFor } from '../models/accountScope'
+import { accountCache, isForgotten, readFor } from '../models/accountScope'
 
 /* Something of the active account read once and shared — by a list and the page beside it, where a change made on the
    page is read again for the list (reload). undefined while it is first read. A reload asked for during a read reads
@@ -15,8 +15,8 @@ export function accountStore<T>(read: (accountId: string) => Promise<T>) {
   const again = new Set<string>()
   const listeners = new Set<() => void>()
 
-  onForgotten(accountIds => {
-    accountIds.forEach(id => byAccount.delete(id))
+  accountCache(forgotten => {
+    for (const id of [...byAccount.keys()]) if (isForgotten(forgotten, id)) byAccount.delete(id)
     listeners.forEach(listener => listener())
   })
 

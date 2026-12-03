@@ -18,7 +18,7 @@ vi.mock('./useDeviceSessions', () => ({ useDeviceSessions: () => sessions.on }))
 vi.mock('react-redux', () => ({ useSelector: (select: any) => select({}) }))
 vi.mock('../selectors/accounts', () => ({ selectActiveAccountId: () => 'A1' }))
 
-import { forgotten } from '../models/accountScope'
+import { forgetAccounts } from '../models/accountScope'
 import { resetProductPolicyReads, useDeviceProduct, useProductPolicy, useProductPolicyServed } from './useProductPolicy'
 ;(globalThis as any).IS_REACT_ACT_ENVIRONMENT = true
 
@@ -124,7 +124,7 @@ describe('product policy’s reads', () => {
     act(() => {
       seen.a.reload()
     })
-    await act(async () => forgotten(['A1']))
+    await act(async () => forgetAccounts(['A1']))
     expect(seen.a.policy).toBeUndefined()
     await act(async () => late({ sync: 'template' }))
     expect(seen.a.policy).toBeUndefined()

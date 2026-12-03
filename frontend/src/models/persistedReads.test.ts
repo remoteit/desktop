@@ -9,13 +9,14 @@ vi.mock('../services/browser', () => ({ default: {}, getLocalStorage: vi.fn(), s
 import { readsTransform } from '../store'
 import { models } from './index'
 import { PERSISTED_MODELS } from './persistedModels'
-import { READ_COUNTED_MODELS, countRead } from './accountScope'
+import { PER_RUN_MODELS, countRead } from './accountScope'
 
 const counted = PERSISTED_MODELS.filter(name => 'reading' in ((models as any)[name].state || {}))
 
 describe('reads in flight across a reload', () => {
-  it('the persisted models that count reads are the ones expected', () => {
-    expect([...counted].sort()).toEqual([...READ_COUNTED_MODELS].sort())
+  it('every persisted model that counts reads says so (accountScope ACCOUNT_STATE perRun)', () => {
+    expect(counted.length).toBeGreaterThan(0)
+    for (const name of counted) expect(PER_RUN_MODELS).toContain(name)
   })
 
   it.each(counted)('%s: a count is neither stored nor restored, and the rest is kept', name => {

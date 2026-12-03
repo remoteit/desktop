@@ -2,7 +2,7 @@ import { post } from './post'
 import { graphQLBasicRequest, graphQLRequestWithReason } from './graphQL'
 import { SchemaField, TypeRef, buildCall, named } from './graphQLSchema'
 import { deviceDisableFields, disabledAdaptor } from './deviceDisable'
-import { onForgotten, readFor } from '../models/accountScope'
+import { accountCache, isForgotten, readFor, readSince } from '../models/accountScope'
 
 /* A device's identity (graphql-api docs/PROXY-GROUPS.md §11, "Wave 3: device identity"): the join keys that bring a
    device that starts fresh at every boot back as itself, a device added ahead of its first boot, and duplicates — two
@@ -238,7 +238,6 @@ export function resetDeviceIdentity() {
   byOriginal = new Map()
   readingOf.clear()
   out.clear()
-  forgets = 0
   epoch = 0
 }
 
@@ -417,7 +416,7 @@ export const duplicateCopies = (accountId: string): DuplicateCopy[] | undefined 
 let byOriginal = new Map<string, DuplicateCopy[]>()
 const readingOf = new Map<string, Promise<void>>()
 // How many reads of each are out since the last forgetting — not only the latest: a decision re-reads every original
-// whose answer it voids, and none read before a forgetting.
+// whose answer it voids, and none read before a forgetting (models/accountScope).
 const out = new Map<string, number>()
 const count = (ids: string[], step: 1 | -1) =>
   ids.forEach(id => {
@@ -428,24 +427,20 @@ const count = (ids: string[], step: 1 | -1) =>
 export const copiesByOriginal = () => byOriginal
 const notify = () => listeners.forEach(listener => listener())
 
-/* An account no longer reached: its copies go, and a read of them made before keeps nothing (models/accountScope) — its
-   list's, and every original's: which accounts' lists an original is in is not kept, and kept, its copies would be
-   what a list shows when the account is reached again, as they were before (kept, removed or replaced meanwhile not
-   read, and Keep all sending ids that are no copies any more). A list still shown reads its own again
-   (hooks/useDeviceIdentity). */
-let forgets = 0
-export const copiesForgets = () => forgets
-// Forgettings and decisions so far: an original's read made before either answers what is no longer so.
-let epoch = 0
-onForgotten(accountIds => {
-  forgets++
-  epoch++
+/* An account forgotten (models/accountScope): its copies go, and a read of them made before keeps nothing — its list's,
+   and every original's: which accounts' lists an original is in is not kept, and kept, its copies would be what a list
+   shows when the account is reached again, as they were before (kept, removed or replaced meanwhile not read, and Keep
+   all sending ids that are no copies any more). A list still shown reads its own again (hooks/useDeviceIdentity). */
+accountCache(forgotten => {
   readingOf.clear()
   out.clear()
-  accountIds.forEach(id => copies.delete(id))
+  for (const id of [...copies.keys()]) if (isForgotten(forgotten, id)) copies.delete(id)
+  for (const id of [...reading.keys()]) if (isForgotten(forgotten, id)) reading.delete(id)
   byOriginal = new Map()
   notify()
 })
+// Decisions so far: an original's read made before one answers what is no longer so.
+let epoch = 0
 
 export function subscribeDuplicateCopies(listener: Listener) {
   listeners.add(listener)
@@ -550,15 +545,15 @@ export function requestCopiesOf(ids: string[], again?: boolean): Promise<void> {
   const wanted = [...new Set(ids)].filter(id => again || (!byOriginal.has(id) && !readingOf.has(id)))
   if (!wanted.length) return Promise.all(ids.map(id => readingOf.get(id))).then(() => undefined)
   const at = epoch
-  const forgot = forgets
+  const current = readSince()
   count(wanted, 1)
   const read: Promise<void> = graphQLFetchCopiesOf(wanted).then(result => {
-    if (forgets === forgot) count(wanted, -1)
+    if (current()) count(wanted, -1)
     // Only its own: one read after a forgetting is still out.
     wanted.forEach(id => {
       if (readingOf.get(id) === read) readingOf.delete(id)
     })
-    if (result === 'ERROR' || epoch !== at) return
+    if (result === 'ERROR' || epoch !== at || !current()) return
     byOriginal = new Map(byOriginal)
     for (const id of wanted) byOriginal.set(id, result.get(id) || [])
     notify()
@@ -586,8 +581,8 @@ function requestAccountCopies(accountId: string, again?: boolean): Promise<void>
   const pending = reading.get(accountId)
   if (pending) return pending
   const current = readFor(accountId)
-  const read = graphQLFetchDuplicateCopies(accountId).then(result => {
-    reading.delete(accountId)
+  const read: Promise<void> = graphQLFetchDuplicateCopies(accountId).then(result => {
+    if (reading.get(accountId) === read) reading.delete(accountId)
     if (result === 'ERROR' || !current()) return
     copies.set(accountId, result)
     notify()

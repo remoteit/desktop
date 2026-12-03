@@ -20,7 +20,7 @@ import { State } from '../store'
 import { findTagIndex, tagsInclude } from '../helpers/utilHelper'
 import { getNextLabel } from './labels'
 import { RootModel } from '.'
-import { accountReached } from './accountScope'
+import { accountReached, forgetsAccounts } from './accountScope'
 
 type ITagState = {
   all: { [accountId: string]: ITag[] }
@@ -242,6 +242,7 @@ export default createModel<RootModel>()({
     },
   }),
   reducers: {
+    ...forgetsAccounts('tags'),
     putAccount(state: ITagState, { accountId, tags }: { accountId: string; tags: ITag[] }) {
       state.all = { ...state.all, [accountId]: tags }
       return state

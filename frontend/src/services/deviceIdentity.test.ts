@@ -39,7 +39,7 @@ import {
   copiesByOriginal,
   resetDeviceIdentity,
 } from './deviceIdentity'
-import { forgotten } from '../models/accountScope'
+import { forgetAccounts } from '../models/accountScope'
 
 const scalar = (name: string) => ({ kind: 'SCALAR', name })
 const object = (name: string, fields?: string[]) => ({ kind: 'OBJECT', name, fields: fields?.map(f => ({ name: f })) })
@@ -611,7 +611,7 @@ describe('the copies awaiting a decision', () => {
       answer = () => new Promise(resolve => held.push(resolve))
       const first = requestCopiesOf(['X1'])
       await vi.waitFor(() => expect(held).toHaveLength(1))
-      forgotten(['ORG'])
+      forgetAccounts(['ORG'])
       await requestDuplicateCopies('A1', true)
       expect(held).toHaveLength(1)
       held[0]({ data: { login: { device: [{ id: 'X1', copies: [copy('Y1', 'X1')] }] } } })
@@ -652,7 +652,7 @@ describe('the copies awaiting a decision', () => {
       ])
 
       // Which accounts' lists each is in is not kept: all go, and the account reached again reads them anew.
-      forgotten(['ORG'])
+      forgetAccounts(['ORG'])
       expect(ids()).toEqual([])
       await requestCopiesOf(['X1'])
       expect(ids()).toEqual([['X1', ['Y2']]])
@@ -660,7 +660,7 @@ describe('the copies awaiting a decision', () => {
       // A read out as an account is forgotten keeps nothing.
       const out = requestCopiesOf(['X3'])
       await vi.waitFor(() => expect(hold).toBeDefined())
-      forgotten(['ORG'])
+      forgetAccounts(['ORG'])
       hold!()
       await out
       expect(ids()).toEqual([])

@@ -1,6 +1,6 @@
 import { createModel } from '@rematch/core'
 import { RootModel } from '.'
-import { accountReached } from './accountScope'
+import { accountReached, forgetsAccounts } from './accountScope'
 import { graphQLPartnerEntities } from '../services/graphQLRequest'
 import { selectActiveAccountId } from '../selectors/accounts'
 import { State } from '../store'
@@ -154,6 +154,7 @@ export default createModel<RootModel>()({
     },
   }),
   reducers: {
+    ...forgetsAccounts('partnerStats'),
     reset(state: PartnerStatsAccountState) {
       state = { ...defaultAccountState }
       return state
@@ -161,10 +162,6 @@ export default createModel<RootModel>()({
     rootSet(state: PartnerStatsAccountState, params: PartnerStatsAccountState) {
       Object.keys(params).forEach(key => (state[key] = params[key]))
       return state
-    },
-    /** Accounts no longer reached go (accounts.forget). */
-    forgetAccounts(state: PartnerStatsAccountState, accountIds: string[]) {
-      return Object.fromEntries(Object.entries(state).filter(([id]) => !accountIds.includes(id)))
     },
   },
 })

@@ -18,15 +18,17 @@ import {
 } from '../services/graphQLDeviceApps'
 import { appServiceOf, isAppService, serviceApp } from '../helpers/appsHelper'
 import { useAccountLocked, useLetIn } from './useAccountLocked'
+import { forgettings } from '../models/accountScope'
 
 type Read = ReturnType<typeof graphQLDeviceApps>
 
 // One read per device for every part of a page that asks in the same moment: its Apps section, and an app's service's
 // row in its services and connect panel.
-// One asked once an account is let in (letIn) is a new read, not the one still out from before.
+// One asked once an account is let in (letIn), or after one is forgotten (models/accountScope), is a new read, not the
+// one still out from before.
 const reading = new Map<string, Read>()
 function read(deviceId: string, letIn = 0): Read {
-  const key = `${deviceId} ${letIn}`
+  const key = `${deviceId} ${letIn} ${forgettings()}`
   let answer = reading.get(key)
   if (!answer) {
     answer = graphQLDeviceApps(deviceId).finally(() => reading.delete(key))

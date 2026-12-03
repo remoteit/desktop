@@ -1,5 +1,6 @@
 import { post } from './post'
 import { graphQLGetErrors } from './graphQL'
+import { forgettings } from '../models/accountScope'
 
 /* Who is signed in on a device (graphql-api docs/PROXY-GROUPS.md §15): a sign-in belongs to the OS account that made
    it, several at once — each the account (its OS id, and its name there), the person, since when, and whether they
@@ -84,15 +85,17 @@ export const settingSignInFields = async () => (await served()).setting
 // The field a device's exit query adds for why its exit is not working on it: none where not served.
 export const exitErrorFields = async () => (await served()).exitError
 
-// One read per device for every part of a page that asks in the same moment.
+// One read per device for every part of a page that asks in the same moment. One asked after an account is forgotten
+// (models/accountScope) is a new read, not the one still out from before.
 const reading = new Map<string, Promise<DeviceSignIn[] | null>>()
 
 // A device's sign-ins, by account; null where the API has none, the device is not one the caller manages, or it failed.
 export function graphQLDeviceSignIns(deviceId: string): Promise<DeviceSignIn[] | null> {
-  let answer = reading.get(deviceId)
+  const key = `${deviceId} ${forgettings()}`
+  let answer = reading.get(key)
   if (!answer) {
-    answer = readSignIns(deviceId).finally(() => reading.delete(deviceId))
-    reading.set(deviceId, answer)
+    answer = readSignIns(deviceId).finally(() => reading.delete(key))
+    reading.set(key, answer)
   }
   return answer
 }

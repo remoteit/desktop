@@ -66,7 +66,7 @@ import applicationTypes from './applicationTypes'
 import organization from './organization'
 import search from './search'
 import sessions from './sessions'
-import { isReading } from './accountScope'
+import { ACCOUNT_STATE, accountCache, isReading } from './accountScope'
 
 const stub = (state: object = {}, effects: string[] = []) => ({
   state,
@@ -414,5 +414,28 @@ describe('accounts.forget', () => {
     const state = store.getState() as any
     expect(state.sessions.all.map((s: any) => s.id)).toEqual(['sB'])
     expect(Object.keys(state.search.results)).toEqual(['B'])
+  })
+
+  it('takes the account from every slice kept by account, and every cache beside the store, at once', async () => {
+    const store = makeStore()
+    const dispatch = store.dispatch as any
+    const held = (id: string, accountId: string) => ({ id, target: { id: 's', accountId, deviceId: 'd' } })
+    dispatch.sessions.set({ all: [held('sA', 'A'), held('sB', 'B')] })
+    dispatch.search.set({ results: { A: [], B: [] } })
+    dispatch.accounts.set({ locks: { A: { code: 'SSO_REQUIRED', accountId: 'A' }, B: { code: 'SSO_REQUIRED', accountId: 'B' } } })
+    const told: unknown[] = []
+    const off = accountCache(forgotten => told.push(forgotten))
+    await dispatch.accounts.forget(['A'])
+    off()
+
+    const state = store.getState() as any
+    for (const [name, keyed] of Object.entries(ACCOUNT_STATE))
+      for (const path of keyed.lookups) {
+        const lookup = path ? state[name][path] : state[name]
+        expect({ name, path, A: 'A' in lookup }).toEqual({ name, path, A: false })
+        expect({ name, path, B: 'B' in lookup }).toEqual({ name, path, B: true })
+      }
+    expect(state.sessions.all.map((s: any) => s.id)).toEqual(['sB'])
+    expect(told).toEqual([['A']])
   })
 })

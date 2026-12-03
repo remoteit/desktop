@@ -5,7 +5,7 @@ import { createModel } from '@rematch/core'
 import { graphQLFiles } from '../services/graphQLRequest'
 import { graphQLDeleteFile, graphQLModifyFile } from '../services/graphQLMutation'
 import { RootModel } from '.'
-import { AccountReads, accountReached, countRead, reading } from './accountScope'
+import { AccountReads, accountReached, countRead, forgetsAccounts, reading } from './accountScope'
 import { postFile } from '../services/post'
 import { get } from '../services/get'
 import { fetchFileSizes } from '../services/fileStorage'
@@ -210,6 +210,7 @@ export default createModel<RootModel>()({
     },
   }),
   reducers: {
+    ...forgetsAccounts('files'),
     countRead,
     putAccount(state, { files, accountId }: { files: IFile[]; accountId: string }) {
       state.all = { ...state.all, [accountId]: files }

@@ -9,6 +9,7 @@ vi.mock('../selectors/accounts', () => ({
 }))
 
 import accounts from './accounts'
+import { FORGET_ACCOUNTS, accountCache } from './accountScope'
 
 const CLEARED = { selected: [], selectionAnchor: undefined }
 const state = { accounts: { activeId: 'ORG-A', membership: [] }, auth: { user: { id: 'USER' } }, user: { id: 'USER' } }
@@ -92,41 +93,14 @@ describe('accounts no longer reached', () => {
     expect(dispatch.accounts.forget).toHaveBeenCalledWith(['ORG-JOINED'])
   })
 
-  it('take what was read of them with them', async () => {
-    const lookup = (ids: string[]) => Object.fromEntries(ids.map(id => [id, [id]]))
-    const held = {
-      networks: { all: lookup(['ORG-A', 'GONE']) },
-      tags: { all: lookup(['ORG-A', 'GONE']) },
-      files: { all: lookup(['GONE']) },
-      jobs: { all: lookup(['GONE', 'ORG-A']) },
-      organization: { accounts: lookup(['GONE']) },
-      applicationTypes: { account: lookup(['GONE', 'ORG-A']) },
-      search: { results: lookup(['GONE', 'ORG-A']) },
-    }
-    const set = () => vi.fn()
-    const dispatch: any = {
-      devices: { forgetAccounts: vi.fn() },
-      networks: { set: set() },
-      tags: { set: set() },
-      files: { set: set() },
-      jobs: { set: set() },
-      organization: { set: set() },
-      products: { forgetAccounts: vi.fn() },
-      partnerStats: { forgetAccounts: vi.fn() },
-      applicationTypes: { set: set() },
-      search: { set: set() },
-      sessions: { forgetAccounts: vi.fn() },
-    }
-    await (accounts as any).effects(dispatch).forget(['GONE'], held)
-    expect(dispatch.devices.forgetAccounts).toHaveBeenCalledWith(['GONE'])
-    expect(dispatch.networks.set).toHaveBeenCalledWith({ all: { 'ORG-A': ['ORG-A'] } })
-    expect(dispatch.files.set).toHaveBeenCalledWith({ all: {} })
-    expect(dispatch.organization.set).toHaveBeenCalledWith({ accounts: {} })
-    expect(dispatch.products.forgetAccounts).toHaveBeenCalledWith(['GONE'])
-    expect(dispatch.partnerStats.forgetAccounts).toHaveBeenCalledWith(['GONE'])
-    expect(dispatch.applicationTypes.set).toHaveBeenCalledWith({ account: { 'ORG-A': ['ORG-A'] } })
-    expect(dispatch.search.set).toHaveBeenCalledWith({ results: { 'ORG-A': ['ORG-A'] } })
-    expect(dispatch.sessions.forgetAccounts).toHaveBeenCalledWith(['GONE'])
+  it('take what was read of them with them: forgotten in one place, the store and every cache beside it', async () => {
+    const dispatch: any = vi.fn()
+    const told: unknown[] = []
+    const off = accountCache(forgotten => told.push(forgotten))
+    await (accounts as any).effects(dispatch).forget(['GONE'])
+    off()
+    expect(told).toEqual([['GONE']])
+    expect(dispatch).toHaveBeenCalledWith({ type: FORGET_ACCOUNTS, payload: ['GONE'] })
   })
 })
 

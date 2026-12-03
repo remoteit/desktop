@@ -7,7 +7,6 @@ const { served, store } = vi.hoisted(() => ({
   store: {
     copies: new Map<string, any[]>(),
     byOriginal: new Map<string, any[]>(),
-    forgets: 0,
     listeners: new Set<() => void>(),
     request: vi.fn(),
     requestOf: vi.fn(),
@@ -28,11 +27,11 @@ vi.mock('../services/deviceIdentity', () => ({
   },
   requestDuplicateCopies: store.request,
   copiesByOriginal: () => store.byOriginal,
-  copiesForgets: () => store.forgets,
   requestCopiesOf: store.requestOf,
 }))
 
 import { useDuplicateCopies, useKnownCopies } from './useDeviceIdentity'
+import { forgetAccounts } from '../models/accountScope'
 ;(globalThis as any).IS_REACT_ACT_ENVIRONMENT = true
 
 let root: Root
@@ -54,7 +53,6 @@ beforeEach(() => {
   served.current = { duplicates: true }
   store.copies.clear()
   store.byOriginal = new Map()
-  store.forgets = 0
   store.request.mockReset()
   store.requestOf.mockReset()
   root = createRoot(document.createElement('div'))
@@ -136,8 +134,7 @@ describe('useDuplicateCopies', () => {
     expect(store.requestOf.mock.calls).toEqual([[['X1'], false]])
     // Every original's copies dropped as another account is forgotten (services/deviceIdentity).
     store.byOriginal = new Map()
-    store.forgets = 1
-    await changed()
+    await act(async () => forgetAccounts(['OTHER']))
     expect(groups.size).toBe(0)
     expect(store.requestOf.mock.calls).toEqual([[['X1'], false], [['X1']]])
   })
