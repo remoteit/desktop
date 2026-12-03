@@ -52,7 +52,9 @@ const accountsState: IAccountsState = {
 export default createModel<RootModel>()({
   state: { ...accountsState },
   effects: dispatch => ({
-    async fetch() {
+    /** The memberships read again. An account reached now with another role is read again too — but by a full sync
+     *  that read them (`syncing`: CloudSync.core), which reads everything after them anyway. */
+    async fetch({ syncing }: { syncing?: boolean } = {}) {
       void dispatch.accounts.fetchOrganizationClosures()
       const result = await graphQLBasicRequest(
         ` query Accounts {
@@ -77,12 +79,17 @@ export default createModel<RootModel>()({
             }`
       )
       if (result === 'ERROR') return
-      await dispatch.accounts.parse(result)
+      const changed: string[] = await dispatch.accounts.parse(result)
+      if (syncing || !changed.length) return
+      await Promise.all(changed.map(id => dispatch.accounts.reopen(id)))
+      // Every account's sessions are read at once: those of one forgotten for its role are read again however it is shown.
+      void dispatch.sessions.fetch()
     },
-    async parse(gqlResponse: AxiosResponse<any>, state) {
+    /** Answers the accounts reached now with another role: forgotten, to be read again. */
+    async parse(gqlResponse: AxiosResponse<any>, state): Promise<string[]> {
       const gqlData = gqlResponse.data?.data?.login
       console.log('MEMBERSHIPS', gqlData)
-      if (!gqlData) return
+      if (!gqlData) return []
       const membership = gqlData.membership || []
       const memberships: IMembership[] = membership.map(membershipFrom)
       // Only an organization the user has left is stale - their own id means they
@@ -103,10 +110,8 @@ export default createModel<RootModel>()({
         .map(m => m.account.id)
       dispatch.accounts.set({ membership: memberships, ...(stale ? { activeId: undefined } : {}) })
       if (left.length || changed.length) await dispatch.accounts.forget([...left, ...changed])
-      await Promise.all(changed.map(id => dispatch.accounts.reopen(id)))
-      // Every account's sessions are read at once: those of one forgotten for its role are read again however it is shown.
-      if (changed.length) void dispatch.sessions.fetch()
       void dispatch.accounts.fetchAccess()
+      return changed
     },
     /** Every org's state for this sign-in (graphql `login { access }`): the locks, said again. Nothing from an API
      *  without it. An account no longer locked is read again (reopen), however it was let in — an upgrade made here,
@@ -294,7 +299,8 @@ export default createModel<RootModel>()({
         .map(d => {
           if (d.id === id) {
             updated = true
-            return device ? { ...device, hidden: d.hidden } : null
+            // Kept hidden as it was, unless it is put at the top of the list as new: shown, as it is counted.
+            return device ? { ...device, hidden: prepend ? device.hidden : d.hidden } : null
           }
           return d
         })

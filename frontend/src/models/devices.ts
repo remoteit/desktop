@@ -61,7 +61,7 @@ import { createModel } from '@rematch/core'
 import { RootModel } from '.'
 import { State, store } from '../store'
 import { inOrder } from '../helpers/inOrder'
-import { accountReached, forgetsAccounts, readFor } from './accountScope'
+import { accountReached, forgetsAccounts, readFor, readSince } from './accountScope'
 
 export type IDeviceState = {
   all: IDevice[]
@@ -250,9 +250,16 @@ export default createModel<RootModel>()({
       if (!silent) dispatch.devices.set({ fetching: true, accountId })
       const { serviceTimeSeries, deviceTimeSeries } = selectTimeSeries(state)
 
-      const current = readFor(accountId)
+      // The device as this sign-in reaches it, through whichever account: a read out as any account is forgotten is of
+      // a reach that may have ended (accountScope).
+      const current = readSince()
+      const ofAccount = readFor(accountId)
       const gqlResponse = await graphQLFetchFullDevice(id, accountId, serviceTimeSeries, deviceTimeSeries)
-      if (!current()) return
+      if (!current()) {
+        // Its account's list still as it was (that one not forgotten): no longer fetching.
+        if (!silent && ofAccount()) dispatch.devices.set({ fetching: false, accountId })
+        return
+      }
       if (gqlResponse !== 'ERROR') {
         const gqlData = gqlResponse?.data?.data?.login || {}
         result = graphQLDeviceAdaptor({

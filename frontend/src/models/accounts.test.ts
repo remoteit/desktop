@@ -1,6 +1,7 @@
 import { describe, it, expect, vi } from 'vitest'
 
-vi.mock('../services/graphQL', () => ({}))
+const { basic } = vi.hoisted(() => ({ basic: vi.fn() }))
+vi.mock('../services/graphQL', () => ({ graphQLBasicRequest: basic }))
 vi.mock('../services/graphQLMutation', () => ({ graphQLLeaveMembership: vi.fn(async () => ({ data: {} })), graphQLCreateOrganization: vi.fn() }))
 vi.mock('../selectors/devices', () => ({}))
 vi.mock('./devices', () => ({}))
@@ -103,22 +104,37 @@ describe('accounts no longer reached', () => {
     expect(dispatch.accounts.reopen).not.toHaveBeenCalled()
   })
 
-  it('and one reached now with another role is forgotten and read again: its data was read with the access it had', async () => {
+  it('and one reached now with another role is forgotten, and read again unless a full sync is reading everything', async () => {
     const before = {
       ...state,
       accounts: { activeId: 'ORG-A', membership: [{ account: { id: 'ORG-A' }, roleId: 'ADMIN' }] },
     }
+    const member = { created: '2026-12-01', customRole: { id: 'MEMBER', name: 'Member' }, organization: { account: { id: 'ORG-A' }, name: 'A' } }
+    const response = { data: { data: { login: { membership: [member] } } } }
     const dispatch: any = {
       ui: { set: vi.fn() },
-      accounts: { set: vi.fn(), fetchAccess: vi.fn(), forget: vi.fn(), reopen: vi.fn() },
+      accounts: {
+        set: vi.fn(),
+        fetchAccess: vi.fn(),
+        fetchOrganizationClosures: vi.fn(),
+        forget: vi.fn(),
+        reopen: vi.fn(),
+        parse: (r: any) => fx.parse(r, before),
+      },
       sessions: { fetch: vi.fn() },
     }
-    const member = { created: '2026-12-01', customRole: { id: 'MEMBER', name: 'Member' }, organization: { account: { id: 'ORG-A' }, name: 'A' } }
-    await (accounts as any).effects(dispatch).parse({ data: { data: { login: { membership: [member] } } } }, before)
+    const fx = (accounts as any).effects(dispatch)
+    expect(await fx.parse(response, before)).toEqual(['ORG-A'])
     expect(dispatch.accounts.forget).toHaveBeenCalledWith(['ORG-A'])
+
+    basic.mockResolvedValue(response)
+    await fx.fetch({ syncing: true })
+    expect(dispatch.accounts.reopen).not.toHaveBeenCalled()
+    await fx.fetch()
     expect(dispatch.accounts.reopen).toHaveBeenCalledWith('ORG-A')
     expect(dispatch.sessions.fetch).toHaveBeenCalled()
   })
+
 
   it('take what was read of them with them: forgotten in one place, the store and every cache beside it', async () => {
     const dispatch: any = Object.assign(vi.fn(), { connections: { fetch: vi.fn() } })

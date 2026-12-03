@@ -654,20 +654,18 @@ ${await productFullEventFields()}
         const receiving = event.target.filter(target => target.owner?.id === event.authUserId)
         this.log('DEVICE TRANSFER EVENT', { receiving: receiving.length, authUserId: event.authUserId }, event)
         // Those transferred to this person, held here already — shared with them before, or in the list of an
-        // organization that owned it: out of every other list, all at once with each list's count. One the new owner's
-        // list shows already stays and is read again in place, counted once; one it holds hidden (read for a network)
-        // goes and is read in as a new device. The copy kept for saved connections stays: it is what they open by,
-        // whether or not the device shows in the list as it is filtered.
+        // organization that owned it: out of every other list, all at once with each list's count. In the new owner's
+        // list it stays as it is until read again — so a failed read loses nothing: one shown is read again in place,
+        // counted once; one held hidden (read for a network) is read in as a new device, shown and counted where it
+        // matches the list's filter, else left hidden. The copy kept for saved connections stays too: it is what they
+        // open by.
         const transfer = async () => {
           const owner = event.authUserId
           const ids = receiving.map(target => target.deviceId).filter((id): id is string => !!id)
           const shown = new Set(
             (store.getState().devices[owner]?.all || []).filter(d => ids.includes(d.id) && !d.hidden).map(d => d.id)
           )
-          if (ids.length) {
-            await dispatch.accounts.removeDevices({ ids, keep: [CONNECTIONS_ACCOUNT, owner] })
-            await dispatch.accounts.removeDevices({ ids: ids.filter(id => !shown.has(id)), only: [owner] })
-          }
+          if (ids.length) await dispatch.accounts.removeDevices({ ids, keep: [CONNECTIONS_ACCOUNT, owner] })
           receiving.forEach(target => {
             dispatch.ui.set({ successMessage: `${target.name} was transferred to you!` })
             const newDevice = !shown.has(target.deviceId)

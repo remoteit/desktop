@@ -1,8 +1,8 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useState, useSyncExternalStore } from 'react'
 import { useSelector } from 'react-redux'
 import { State } from '../store'
 import { fetchFileStorage, FileStorage } from '../services/fileStorage'
-import { accountGeneration } from '../models/accountScope'
+import { accountGeneration, subscribeForgettings } from '../models/accountScope'
 
 type Read = ReturnType<typeof fetchFileStorage>
 
@@ -25,6 +25,12 @@ function read(accountId: string): Read {
 export function useFileStorage(accountId?: string): FileStorage | null | undefined {
   const files = useSelector((state: State) => (accountId ? state.files.all[accountId] : undefined))
   const [storage, setStorage] = useState<FileStorage | null>()
+  // The account forgotten while shown (another role, say): what was read goes, and it is read anew.
+  const generation = useSyncExternalStore(subscribeForgettings, () => (accountId ? accountGeneration(accountId) : ''))
+
+  useEffect(() => {
+    setStorage(undefined)
+  }, [generation])
 
   useEffect(() => {
     if (!accountId) return setStorage(null)
@@ -36,7 +42,7 @@ export function useFileStorage(accountId?: string): FileStorage | null | undefin
     return () => {
       current = false
     }
-  }, [accountId, files])
+  }, [accountId, files, generation])
 
   return storage
 }

@@ -161,6 +161,7 @@ describe('a device transferred to this person, held here already', () => {
     } as unknown as ICloudEvent)
     await settle()
     expect(holder.store.getState().devices.ME.total).toBe(2)
+    expect(holder.store.getState().devices.ME.all.find((d: any) => d.id === 'SHARED').hidden).toBeFalsy()
   })
 
   it('one the new owner’s list shows already stays there, counted once, if reading it again fails', async () => {

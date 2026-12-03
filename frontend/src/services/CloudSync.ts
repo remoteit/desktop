@@ -56,7 +56,7 @@ class CloudSync {
    *  use, read once, named to every read of it: another may be chosen while they are out, and each answer lands in the
    *  account it was read for (models/accountScope). Answers that account. */
   async core(spinner: boolean = false): Promise<string> {
-    await this.call([dispatch.accounts.fetch], false, spinner)
+    await this.call([() => dispatch.accounts.fetch({ syncing: true })], false, spinner)
     const accountId = selectActiveAccountId(store.getState())
     await this.call(
       [
