@@ -10,6 +10,7 @@ import { mergeDevice } from './devices'
 import type { AccessCode, AccessNeed } from '../services/accessNeeds'
 import { RootModel } from '.'
 import {
+  CONNECTIONS_ACCOUNT,
   FORGET_ACCOUNTS,
   LET_IN_ACCOUNTS,
   accountReached,
@@ -325,7 +326,11 @@ export default createModel<RootModel>()({
       })
       // Devices held hidden (read on their own: a device's page, a network's) the list does not list stay: out of the
       // list either way, and a page showing one keeps what its own read found.
-      const held = all.filter(device => device.hidden && !devices.some(read => read.id === device.id))
+      // Not the devices of saved connections: that list is every one it holds, and says which are gone.
+      const held =
+        accountId === CONNECTIONS_ACCOUNT
+          ? []
+          : all.filter(device => device.hidden && !devices.some(read => read.id === device.id))
 
       await dispatch.accounts.setDevices({ devices: [...mergedDevices, ...held], accountId })
     },

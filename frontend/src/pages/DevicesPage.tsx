@@ -22,7 +22,7 @@ export const DevicesPage: React.FC<Props> = ({ restore, select }) => {
   const { accounts } = useDispatch<Dispatch>()
   const [initLoad, setInitLoad] = useState<boolean>(false)
   const { attributes, required } = useSelector(selectDeviceListAttributes)
-  const { fetching: deviceFetching, initialized, applicationTypes } = useSelector(selectDeviceModelAttributes)
+  const { fetching: deviceFetching, initialized, stale, applicationTypes } = useSelector(selectDeviceModelAttributes)
   const devices = useSelector(selectVisibleDevices)
   const canRegister = useSelector(selectCanRegister)
   const defaultAccountId = useSelector(selectDefaultAccountId)
@@ -33,7 +33,8 @@ export const DevicesPage: React.FC<Props> = ({ restore, select }) => {
 
   // initLoad so only a list that loaded during this mount redirects, initialized so it
   // has actually finished - a switched-to account swaps in an empty, unloaded model.
-  const shouldRedirect = initLoad && initialized && canRegister
+  // Only on a list read fresh: one let go of (expired) and empty may have devices by now.
+  const shouldRedirect = initLoad && initialized && !stale && canRegister
 
   /* An empty list means "add your first device" only once it has actually loaded — so
      arm on the way down and redirect on the way up, never both in one pass. The latch is

@@ -73,17 +73,19 @@ const getListLoading = (state: State, accountId?: string) => listOf(state, accou
 const getListLoadingMore = (state: State, accountId?: string) => listOf(state, accountId).loadingMore
 const getListLoaded = (state: State, accountId?: string) => listOf(state, accountId).loaded
 const getListFrom = (state: State, accountId?: string) => listOf(state, accountId).from
+const getListStale = (state: State, accountId?: string) => listOf(state, accountId).stale
 
 /** The account's device list as views see it: its settings, and its state as a list (models/lists) — the one source of
  *  whether it is being read, was read, and how far it is paged. */
 export const selectDeviceModelAttributes = createSelector(
-  [getDeviceModel, getListLoading, getListLoadingMore, getListLoaded, getListFrom],
-  (deviceModel, fetching, fetchingMore, initialized, from): Omit<IDeviceModel, 'all'> => ({
+  [getDeviceModel, getListLoading, getListLoadingMore, getListLoaded, getListFrom, getListStale],
+  (deviceModel, fetching, fetchingMore, initialized, from, stale): Omit<IDeviceModel, 'all'> => ({
     ...removeObjectAttribute(deviceModel, 'all'),
     fetching,
     fetchingMore,
     initialized,
     from,
+    stale,
   })
 )
 

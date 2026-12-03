@@ -93,6 +93,8 @@ export type IDeviceModel = IDeviceState & {
   fetchingMore: boolean
   initialized: boolean
   from: number
+  /** Read, but let go of since (expired, let in): what it holds is not current until read again. */
+  stale: boolean
 }
 
 // The rows read at once where a list is read again whole: graphql's cap on one page. A list loaded no further is read

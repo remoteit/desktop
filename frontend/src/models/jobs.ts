@@ -145,9 +145,14 @@ export default createModel<RootModel>()({
           const jobs = await dispatch.jobs.parse(result)
           if (!current()) return undefined
           console.log('LOADED JOB', accountId, jobs)
-          // Fresh only as answered: a read finding nothing says nothing newer of it.
-          if (jobs.some(job => job.id === jobId)) readAlone.set(`${accountId}/${jobId}`, started)
-          await dispatch.jobs.setJobs({ accountId, jobs })
+          // Found: fresh as answered. Asked for by its id and not found: it is gone (deleted) — out of the list as held.
+          if (jobs.some(job => job.id === jobId)) {
+            readAlone.set(`${accountId}/${jobId}`, started)
+            await dispatch.jobs.setJobs({ accountId, jobs })
+          } else {
+            readAlone.delete(`${accountId}/${jobId}`)
+            await dispatch.jobs.dropJob({ accountId, jobId })
+          }
           return true
         },
         { part: true }
@@ -324,6 +329,12 @@ export default createModel<RootModel>()({
           (!complete || (readAlone.get(`${accountId}/${read.id}`) || 0) > since)
       )
       dispatch.jobs.setAccount({ accountId, jobs: [...extra, ...kept] })
+    },
+    // A job gone: out of its account's list as it is now.
+    async dropJob({ accountId, jobId }: { accountId: string; jobId: string }, state) {
+      const all = state.jobs.all[accountId]
+      if (all?.some(job => job.id === jobId))
+        dispatch.jobs.setAccount({ accountId, jobs: all.filter(job => job.id !== jobId) })
     },
     async setJobs({ accountId, jobs }: { accountId: string; jobs: IJob[] }, state) {
       // Prepends new entries — fetchSingle uses this so freshly-saved jobs appear at the top.

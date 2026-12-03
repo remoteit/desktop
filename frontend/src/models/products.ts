@@ -177,11 +177,13 @@ export default createModel<RootModel>()({
     /** A product read on its own. A page mounting shares a read of it out (`replace` unset); a refresh replaces it. */
     async fetchSingle({ id, accountId, replace }: { id: string; accountId: string; replace?: boolean }) {
       const key = productKey(accountId, id)
+      // A refresh replaces the read out — superseded here, so the read it starts is the one shared after.
+      if (replace) dispatch.lists.supersede({ list: 'products', key })
       // Shared only within its generation: one voided (its account forgotten or let in) is never waited on.
       const gen = listGeneration({ list: 'products', key })
       const out = singleReads.get(key)
       if (out && out.gen === gen && !replace) return out.read
-      const read = dispatch.products.readSingle({ id, accountId, replace })
+      const read = dispatch.products.readSingle({ id, accountId })
       singleReads.set(key, { gen, read })
       try {
         return await read
@@ -190,7 +192,7 @@ export default createModel<RootModel>()({
       }
     },
 
-    async readSingle({ id, accountId, replace }: { id: string; accountId: string; replace?: boolean }) {
+    async readSingle({ id, accountId }: { id: string; accountId: string }) {
       // A read of its own, apart from the list — reading the list again never voids it — and of its account: only that
       // account forgotten or let in voids it (models/lists).
       const product = await readList(
@@ -211,7 +213,7 @@ export default createModel<RootModel>()({
           }
           return product ?? null
         },
-        { part: true, replaces: !!replace }
+        { part: true }
       )
       return product || null
     },
@@ -448,7 +450,10 @@ export default createModel<RootModel>()({
         : (state.products[accountId]?.all || []).filter(
             product => readAlone.has(`${accountId}/${product.id}`) && !products.some(p => p.id === product.id)
           )
-      dispatch.products.set({ all: [...products, ...own], accountId })
+      // A product as the list sums it up keeps what its own read found beyond that (join keys, warnings).
+      const held = state.products[accountId]?.all || []
+      const merged = products.map(product => ({ ...held.find(p => p.id === product.id), ...product }))
+      dispatch.products.set({ all: [...merged, ...own], accountId })
     },
 
     // A product gone: out of its account's list as it is now.

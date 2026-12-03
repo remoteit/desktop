@@ -1234,6 +1234,37 @@ describe('an account let in', () => {
     expect((store.getState() as any).devices.A.all.map((d: any) => d.id).sort()).toEqual(['listed', 'own'])
   })
 
+  it('the devices of saved connections are what their read says: one no longer answered goes', async () => {
+    const store = makeStore()
+    const dispatch = store.dispatch as any
+    await dispatch.accounts.setDevices({
+      devices: [{ id: 'old', hidden: true, services: [] }],
+      accountId: 'connections',
+    })
+    await dispatch.accounts.truncateMergeDevices({ devices: [], accountId: 'connections' })
+    expect((store.getState() as any).devices.connections.all).toEqual([])
+  })
+
+  it('a run asked for by its id and not found is gone from the list', async () => {
+    const store = makeStore()
+    const dispatch = store.dispatch as any
+    api.jobs = vi.fn(async () => login({ jobs: { items: [{ id: 'deleted2', jobDevices: [] }], total: 1 } }))
+    await dispatch.jobs.fetchSingle({ accountId: 'A', jobId: 'deleted2', replace: true })
+    api.jobs = vi.fn(async () => login({ jobs: { items: [], total: 0 } }))
+    await dispatch.jobs.fetchSingle({ accountId: 'A', jobId: 'deleted2', replace: true })
+    expect((store.getState() as any).jobs.all.A.map((j: any) => j.id)).not.toContain('deleted2')
+  })
+
+  it('a product as a list sums it up keeps what its own read found beyond that', async () => {
+    const store = makeStore()
+    const dispatch = store.dispatch as any
+    api.product = vi.fn(async () => login({ deviceProducts: { items: [{ id: 'P3', joinKeys: ['k'] }] } }))
+    await dispatch.products.fetchSingle({ id: 'P3', accountId: 'A' })
+    api.products = vi.fn(async () => login({ deviceProducts: { items: [{ id: 'P3', name: 'p' }], total: 1 } }))
+    await dispatch.products.fetch('A')
+    expect((store.getState() as any).products.A.all[0]).toMatchObject({ id: 'P3', name: 'p', joinKeys: ['k'] })
+  })
+
   it('partner stats, whose rows are not stored, keep their state to the run', async () => {
     const store = makeStore()
     const dispatch = store.dispatch as any
