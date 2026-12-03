@@ -168,6 +168,9 @@ export default createModel<RootModel>()({
 
       // The offset reached: that of the next page, or the stored one where every page it had was read again.
       const reached = more ? next : whole ? deviceModel.from : 0
+      // A read that replaces the list (a filter, a sort, a refresh) voids every read of it still out — a next page of
+      // the list as it was must never land on it, nor move its offset.
+      if (!more) dispatch.lists.supersede({ list: 'devices', key: accountId })
       const read = await readList(
         dispatch,
         { list: 'devices', key: accountId },
@@ -336,7 +339,9 @@ export default createModel<RootModel>()({
           })
         if (redirect) dispatch.ui.set({ redirect })
         // Not in this account: out of its list alone — another account here that has it keeps it, and its connections.
-        if (gqlResponse !== 'ERROR') {
+        // Not while any account is locked: what only it reaches is left out of every answer (services/accessNeeds), so
+        // not finding it is no sign it is gone.
+        if (gqlResponse !== 'ERROR' && !Object.keys(state.accounts?.locks || {}).length) {
           if (isService) dispatch.connections.forget(id)
           else dispatch.devices.cleanupFor({ ids: [id], accountIds: [accountId] })
         }

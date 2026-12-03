@@ -468,13 +468,14 @@ export default createModel<RootModel>()({
     async appReady(_: void, state) {
       // Temp migration of state
       await dispatch.connections.migrate()
+      await dispatch.lists.migrate()
 
       if (state.backend.initialized) {
         console.warn('BACKEND ALREADY INITIALIZED')
         return
       }
 
-      if (selectDeviceModelAttributes(state).initialized) {
+      if (selectDeviceModelAttributes(store.getState()).initialized) {
         console.warn('STATE ALREADY INITIALIZED')
         return
       } else {

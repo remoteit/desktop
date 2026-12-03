@@ -70,4 +70,17 @@ describe('a device page of another account’s device', () => {
     await act(async () => root.render(<DeviceContextWrapper>{null}</DeviceContextWrapper>))
     expect(fetchNetwork).toHaveBeenCalled()
   })
+
+  it('on a device’s page, a cloud network it shares is not its read: let go of, it starts nothing here', async () => {
+    route.deviceID = 'D'
+    route.serviceID = 'S'
+    shown.network = { id: 'N', accountId: 'ORG', cloud: true, loaded: true }
+    fetchSingleFull.mockClear()
+    fetchNetwork.mockClear()
+    state.lists = { ...state.lists, run: { detail: { 'ORG/N': { loaded: true, stale: true, from: 0 } } } }
+    const root = createRoot(document.createElement('div'))
+    await act(async () => root.render(<DeviceContextWrapper>{null}</DeviceContextWrapper>))
+    expect(fetchNetwork).not.toHaveBeenCalled()
+    expect(fetchSingleFull).not.toHaveBeenCalled()
+  })
 })

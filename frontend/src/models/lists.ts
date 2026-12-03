@@ -65,9 +65,15 @@ const accountOf = (key: string) => key.split('/')[0]
 export const detailKey = (accountId: string, id: string) => `${accountId}/${id}`
 const readingKey = ({ list, key }: ListKey) => `${list} ${key}`
 
-/** The generation a read of this list starts in: its account's, or — a detail read — that of every forgetting. */
+// Reads of a list superseded (a read replacing it, its rows replaced under it): each list's count of them.
+const superseded = new Map<string, number>()
+
+/** The generation a read of this list starts in: its account's, or — a detail read — that of every forgetting; and the
+ *  list's own, which a read replacing it moves on. */
 export const listGeneration = ({ list, key }: ListKey): string =>
-  ANY_FORGETTING.includes(list) ? `any.${forgettings()}` : accountGeneration(accountOf(key))
+  `${ANY_FORGETTING.includes(list) ? `any.${forgettings()}` : accountGeneration(accountOf(key))}/${
+    superseded.get(readingKey({ list, key })) || 0
+  }`
 
 /** A list's state as views see it. */
 export type ListView = { loaded: boolean; stale: boolean; from: number; loading: boolean; loadingMore: boolean }
@@ -144,7 +150,46 @@ function letGo(state: ListsState, which: (list: ListName, key: string) => boolea
 
 export default createModel<RootModel>()({
   state: { ...defaultState },
+  effects: dispatch => ({
+    /** A device list an older build stored kept its own state (initialized, from): taken into the lists' state once,
+     *  where it has none yet — so a list stored paged is read again as far as it was. */
+    migrate(_: void, state) {
+      for (const [key, slice] of Object.entries(state.devices || {}) as [string, any][]) {
+        if (['default', CONNECTIONS_ACCOUNT].includes(key) || table(state.lists, 'devices')?.[key]) continue
+        if (!slice?.initialized) continue
+        dispatch.lists.adopt({ list: 'devices', key, entry: { loaded: true, stale: false, from: slice.from || 0 } })
+      }
+    },
+    /** Every read of this list still out voided: one replacing it is starting. What it holds stays. */
+    supersede(target: ListKey) {
+      const id = readingKey(target)
+      superseded.set(id, (superseded.get(id) || 0) + 1)
+      dispatch.lists.unread([target])
+    },
+    /** The lists within an account's (a file's runs within its jobs), as they are now, start afresh: its rows were
+     *  replaced under them. Every read of them still out voided. */
+    dropWithin({ list, accountId }: { list: ListName; accountId: string }, state) {
+      const within = (key: string) => key.startsWith(`${accountId}/`)
+      const reads = Object.keys(state.lists.reading)
+        .filter(id => id.startsWith(`${list} `))
+        .map(id => id.slice(list.length + 1))
+      const keys = [...new Set([...Object.keys(table(state.lists, list) || {}), ...reads])].filter(within)
+      for (const key of keys)
+        superseded.set(readingKey({ list, key }), (superseded.get(readingKey({ list, key })) || 0) + 1)
+      if (keys.length) dispatch.lists.drop({ list, keys })
+    },
+  }),
   reducers: {
+    adopt(state: ListsState, { list, key, entry }: ListKey & { entry: ListEntry }) {
+      const place = where(list)
+      state[place] = { ...state[place], [list]: { ...state[place]?.[list], [key]: entry } }
+      return state
+    },
+    /** These lists' reads out, voided: none counted now. */
+    unread(state: ListsState, targets: ListKey[]) {
+      for (const target of targets) delete state.reading[readingKey(target)]
+      return state
+    },
     started(state: ListsState, { list, key, gen, more }: ListKey & { gen: string; more: boolean }) {
       const id = readingKey({ list, key })
       const reads = state.reading[id]?.gen === gen ? state.reading[id] : { gen, reads: 0, more: 0 }

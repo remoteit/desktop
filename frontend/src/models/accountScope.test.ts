@@ -619,6 +619,65 @@ describe('an account let in', () => {
     expect(needsRead(state, 'jobs', 'A')).toBe(false)
   })
 
+  it('a file’s runs read meanwhile start afresh too: the account’s rows are replaced as they are when it answers', async () => {
+    const store = makeStore()
+    const dispatch = store.dispatch as any
+    api.jobs = later('jobs')
+    const account = dispatch.jobs.fetch({ accountId: 'A' })
+    await new Promise(resolve => setTimeout(resolve, 0))
+    const file = dispatch.jobs.fetch({ accountId: 'A', fileID: 'file' })
+    await new Promise(resolve => setTimeout(resolve, 0))
+    const [forAccount, forFile] = pending.filter(request => request.key === 'jobs')
+    forFile.resolve(login({ jobs: { items: [], total: 0 } }))
+    await file
+    expect(needsRead(store.getState() as any, 'jobs', 'A/file')).toBe(false)
+    forAccount.resolve(login({ jobs: { items: [], total: 0 } }))
+    await account
+    expect(needsRead(store.getState() as any, 'jobs', 'A/file')).toBe(true)
+  })
+
+  it('a filter changed while a next page is out: that page never lands on the new list, nor moves its offset', async () => {
+    const store = makeStore()
+    const dispatch = store.dispatch as any
+    loaded(dispatch, 'devices', 'B', 0)
+    api.list = later('list')
+    const more = dispatch.devices.fetchList({ accountId: 'B', more: true })
+    await new Promise(resolve => setTimeout(resolve, 0))
+    const filtered = dispatch.devices.fetchList({ accountId: 'B' })
+    await new Promise(resolve => setTimeout(resolve, 0))
+    const [forMore, forFilter] = pending.filter(request => request.key === 'list')
+    forFilter.resolve(items('new'))
+    await filtered
+    forMore.resolve(items('old-page'))
+    await more
+    const state = store.getState() as any
+    expect(state.devices.B.all.map((d: any) => d.id)).toEqual(['new'])
+    expect(listState(state, 'devices', 'B')).toMatchObject({ from: 0, loading: false, loadingMore: false })
+  })
+
+  it('a saved service not found while an account is locked is kept: not finding it is no sign it is gone', async () => {
+    const store = makeStore()
+    const dispatch = store.dispatch as any
+    dispatch.accounts.set({ locks: { B: { ...NEED, accountId: 'B' } } })
+    const forget = vi.fn()
+    dispatch.connections.forget = forget
+    api.full = vi.fn(async () => ({ data: { data: { login: { device: [] } } } }))
+    await dispatch.devices.fetchSingleFull({ id: 'S', accountId: 'A', isService: true })
+    expect(forget).not.toHaveBeenCalled()
+  })
+
+  it('a device list an older build stored paged is taken into the lists’ state once', async () => {
+    const store = makeStore()
+    const dispatch = store.dispatch as any
+    dispatch.devices.rootSet({ B: { ...(store.getState() as any).devices.B, initialized: true, from: 150 } })
+    await dispatch.lists.migrate()
+    expect(listState(store.getState() as any, 'devices', 'B')).toMatchObject({ loaded: true, from: 150 })
+    // Once: what the lists' state says since is kept.
+    dispatch.devices.rootSet({ B: { ...(store.getState() as any).devices.B, from: 300 } })
+    await dispatch.lists.migrate()
+    expect(listState(store.getState() as any, 'devices', 'B').from).toBe(150)
+  })
+
   it('partner stats, whose rows are not stored, keep their state to the run', async () => {
     const store = makeStore()
     const dispatch = store.dispatch as any

@@ -43,9 +43,11 @@ export const DeviceContextWrapper: React.FC<{ children: React.ReactNode }> = ({ 
     (state: State) => (ownId ? listState(state, 'detail', detailKey(accountId, ownId)) : undefined),
     shallowEqual
   )
+  // A cloud network's read only where this route reads it: a service's page under it, not a device's.
+  const readsNetwork = !deviceID && !!serviceID && !!network?.cloud
   const ofNetwork = useSelector(
     (state: State) =>
-      network?.cloud ? listState(state, 'detail', detailKey(network.accountId, network.id)) : undefined,
+      readsNetwork && network ? listState(state, 'detail', detailKey(network.accountId, network.id)) : undefined,
     shallowEqual
   )
 

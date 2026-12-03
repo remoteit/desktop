@@ -4,7 +4,6 @@ import { ScanPage } from '../pages/ScanPage'
 import { DeviceDiscoverPage } from '../pages/DeviceDiscoverPage'
 import { DeviceContext } from '../services/Context'
 import { ServiceRouter } from './ServiceRouter'
-import { selectDeviceModelAttributes } from '../selectors/devices'
 import { Switch, Route, Redirect, useParams } from 'react-router-dom'
 import { ServiceAddPage } from '../pages/ServiceAddPage'
 import { DeviceLogPage } from '../pages/DeviceLogPage'
@@ -27,10 +26,9 @@ import { DeviceAppPage } from '../pages/DeviceAppPage'
 
 export const DeviceRouter: React.FC<{ layout: ILayout }> = ({ layout }) => {
   const { deviceID } = useParams<{ deviceID?: string; serviceID?: string; networkID?: string }>()
-  const { device } = React.useContext(DeviceContext)
-  const { fetching, initialized } = useSelector(selectDeviceModelAttributes)
+  // Waiting as the context says: the list, and this route's own detail read (DeviceContextWrapper).
+  const { device, waiting } = React.useContext(DeviceContext)
   const defaultServiceLookup = useSelector((state: State) => state.ui.defaultService)
-  const waiting = fetching || !initialized
   const deviceSessions = useDeviceSessions()
 
   const defaultService = () => {
