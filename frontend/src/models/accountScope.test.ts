@@ -2251,4 +2251,16 @@ describe('per-item cache: overlapping reads in any order', () => {
     dispatch.files.cache({ accountId: 'B', files: [{ id: 'G' }], at: at(2), list: 'replace', drop: [] })
     expect(getFiles(state()).A).toBe(before)
   })
+
+  it('a device confirmed gone before any list held it stays out of an older list answering after (r17)', async () => {
+    const { dispatch, state } = store()
+    await dispatch.accounts.removeDeviceFrom({ id: 'X', accountIds: ['A'], at: at(2) })
+    dispatch.devices.cache({
+      accountId: 'A',
+      devices: [{ id: 'X', accountId: 'A', services: [] }],
+      at: at(1),
+      list: 'replace',
+    })
+    expect(cached(state().devices.A.items, 'X')).toBeUndefined()
+  })
 })

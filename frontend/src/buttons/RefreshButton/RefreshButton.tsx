@@ -280,7 +280,11 @@ export const RefreshButton: React.FC<ButtonProps> = props => {
       // answers land nowhere (models/lists).
       const now = store.getState()
       for (const target of routeReads())
-        if (listState(now, target.list, target.key).loading) dispatch.lists.supersede(target)
+        if (listState(now, target.list, target.key).loading) {
+          dispatch.lists.supersede(target)
+          // A list's replacement stopped: what it holds is no longer the list as asked for — read again before paged.
+          if (target.list !== 'detail') dispatch.lists.expire({ list: target.list, keys: [target.key] })
+        }
       return
     }
     // At once, every one: a Refresh stopped has no read queued behind another to start later over a newer one's.

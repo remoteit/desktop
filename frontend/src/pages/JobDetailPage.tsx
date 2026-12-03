@@ -29,7 +29,7 @@ import { Gutters } from '../components/Gutters'
 import { JobRunPanel, JobRunStatus, useJobRuns, useJobWatch } from '../components/JobRunPanel'
 import { radius, spacing } from '../styling'
 import { listState } from '../models/lists'
-import { jobDetailKey } from '../models/jobs'
+import { jobDetailKey, jobsKey } from '../models/jobs'
 import { getFiles } from '../selectors/state'
 import { VALID_JOB_ID_LENGTH } from '../constants'
 
@@ -59,7 +59,8 @@ export const JobDetailPage: React.FC<Props> = () => {
   const files = useSelector((state: State) => getFiles(state)[accountId] || EMPTY_FILES)
   const fetching = useSelector((state: State) => listState(state, 'files', accountId).loading)
   // The account's runs, and this page's own reads of them (models/jobs jobDetailKey): out, or voided while out.
-  const own = [jobDetailKey(accountId, jobID || ''), ...(file ? [jobDetailKey(accountId, file.id)] : [])]
+  // The job's own read, and its script's own runs list (jobsKey) — the read this page starts for it.
+  const own = [jobDetailKey(accountId, jobID || ''), ...(file ? [jobsKey(accountId, file.id)] : [])]
   const jobsFetching = useSelector(
     (state: State) =>
       listState(state, 'jobs', accountId).loading || own.some(key => listState(state, 'jobs', key).loading)

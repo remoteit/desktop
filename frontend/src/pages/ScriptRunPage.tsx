@@ -67,6 +67,16 @@ export const ScriptRunPage: React.FC<Props> = ({ isNew }) => {
     setVerifyAfter(undefined)
     setFormFor(undefined)
   }, [heldAt, verifyAfter])
+  // Read again since the form was filled (a Refresh): filled again from the run as read now, held meanwhile.
+  const filledAt = useRef<number>()
+  useEffect(() => {
+    if (formFor === jobID) filledAt.current ??= heldAt
+    else filledAt.current = undefined
+    if (formFor === jobID && heldAt !== undefined && filledAt.current !== undefined && heldAt > filledAt.current) {
+      filledAt.current = undefined
+      setFormFor(undefined)
+    }
+  }, [heldAt, formFor, jobID])
   // And only while it is still there: one gone since (deleted elsewhere) is not run again as a new one.
   const awaitingRun =
     !isNew &&

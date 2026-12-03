@@ -410,7 +410,11 @@ export default createModel<RootModel>()({
           kept ||= accounts.includes(accountId) && !!device && !device.unverified
           continue
         }
-        if (!device) continue
+        // Not held (yet): gone all the same as of this read — a list sent before it, answering after, never puts it in.
+        if (!device) {
+          if (model?.items) await dispatch.devices.remove({ accountId, ids: [id], at })
+          continue
+        }
         // Removed only where this read is newer than what the cache holds of it (models/itemCache): a newer read that
         // found it keeps it — here still, as another account's copy would be.
         if (!deviceNewer(state, accountId, id, at)) {
