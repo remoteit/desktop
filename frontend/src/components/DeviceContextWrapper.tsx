@@ -38,13 +38,16 @@ export const DeviceContextWrapper: React.FC<{ children: React.ReactNode }> = ({ 
   // and a cloud network's — has its own detail state (models/lists): out now, or let go of (voided by a forgetting or a
   // let-in, under whichever account) and so read again here.
   const accountId = device?.accountId || activeAccountId
-  const ownId = deviceID || serviceID
+  // What this route reads, as the effect below reads it: the device — but not in Remote UI on this device — else the
+  // service, or its cloud network.
+  const readsDevice = !!deviceID && !(remoteUI && thisId)
+  const ownId = readsDevice ? deviceID : serviceID
   const own = useSelector(
     (state: State) => (ownId ? listState(state, 'detail', detailKey(accountId, ownId)) : undefined),
     shallowEqual
   )
   // A cloud network's read only where this route reads it: a service's page under it, not a device's.
-  const readsNetwork = !deviceID && !!serviceID && !!network?.cloud
+  const readsNetwork = !readsDevice && !!serviceID && !!network?.cloud
   const ofNetwork = useSelector(
     (state: State) =>
       readsNetwork && network ? listState(state, 'detail', detailKey(network.accountId, network.id)) : undefined,
@@ -62,11 +65,13 @@ export const DeviceContextWrapper: React.FC<{ children: React.ReactNode }> = ({ 
   const networkStale = !!networkTry && !tried.current.has(networkTry)
 
   useEffect(() => {
-    if ((instance?.loaded && device?.loaded && !ownStale && !networkStale) || waiting) return
+    // Ready as what it reads is: a device route never waits on a network it does not read.
+    const ready = readsDevice ? device?.loaded : instance?.loaded && device?.loaded
+    if ((ready && !ownStale && !networkStale) || waiting) return
 
     // Away from the page only where nothing of it could be shown: one read again in the background stays.
     const initial = !(instance?.loaded && device?.loaded)
-    if (deviceID && !(remoteUI && thisId)) {
+    if (readsDevice && deviceID) {
       console.log('LOADING DEVICE DATA', deviceID)
       const redirect = initial ? '/devices' : undefined
       if (ownStale) tried.current.add(ownTry)

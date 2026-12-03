@@ -154,12 +154,13 @@ export default createModel<RootModel>()({
         dispatch,
         { list: 'jobs', key: jobDetailKey(accountId, fileIds.join(',')) },
         async current => {
+          const started = requestStarted()
           const result = await graphQLJobs({ accountId, fileIds })
           if (result === 'ERROR' || !current()) return undefined
           const jobs = await dispatch.jobs.parse(result)
           if (!current()) return undefined
           console.log('LOADED FILE JOBS', accountId, jobs)
-          await dispatch.jobs.appendJobs({ accountId, jobs })
+          await dispatch.jobs.appendJobs({ accountId, jobs, since: started })
           return true
         },
         { part: true }

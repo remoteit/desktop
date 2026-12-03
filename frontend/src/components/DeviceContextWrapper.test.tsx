@@ -119,4 +119,17 @@ describe('a device page of another account’s device', () => {
     await act(async () => root.render(<DeviceContextWrapper>{null}</DeviceContextWrapper>))
     expect(fetchSingleFull).toHaveBeenCalledWith(expect.objectContaining({ id: 'D', accountId: 'ORG' }))
   })
+
+  it('a device route never waits on, nor reads again for, a network it does not read', async () => {
+    route.deviceID = 'D'
+    route.serviceID = 'S'
+    shown.network = { id: 'N', accountId: 'ORG', cloud: true, loaded: false }
+    fetchSingleFull.mockClear()
+    fetchNetwork.mockClear()
+    state.lists = { ...state.lists, run: {}, reading: {}, voids: {} }
+    const root = createRoot(document.createElement('div'))
+    for (let i = 0; i < 3; i++) await act(async () => root.render(<DeviceContextWrapper>{null}</DeviceContextWrapper>))
+    expect(fetchSingleFull).not.toHaveBeenCalled()
+    expect(fetchNetwork).not.toHaveBeenCalled()
+  })
 })

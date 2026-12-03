@@ -1150,18 +1150,20 @@ describe('an account let in', () => {
     expect(listState(store.getState() as any, 'devices', 'B')).toMatchObject({ from: 50, loading: false })
     expect((store.getState() as any).devices.B.all.map((d: any) => d.id)).toEqual(['B-held'])
 
-    // Let go of, it is never paged further: Load More reads its first page again instead.
-    api.list = vi.fn(async (options: any) => (options.from === 0 ? items('first') : 'ERROR'))
+    // Let go of, it is never paged further: Load More reads every page it had again instead, its offset kept.
+    const asked: number[][] = []
+    api.list = vi.fn(async (options: any) => (asked.push([options.from, options.size]), items('again')))
     await dispatch.devices.fetchList({ accountId: 'B', more: true })
-    expect(listState(store.getState() as any, 'devices', 'B')).toMatchObject({ from: 0, stale: false })
+    expect(asked).toEqual([[0, 100]])
+    expect(listState(store.getState() as any, 'devices', 'B')).toMatchObject({ from: 50, stale: false })
 
     // A next page that fails leaves the offset; one that answers moves it.
     api.list = vi.fn(async () => 'ERROR')
     await dispatch.devices.fetchList({ accountId: 'B', more: true })
-    expect(listState(store.getState() as any, 'devices', 'B').from).toBe(0)
-    api.list = vi.fn(async (options: any) => (options.from === 50 ? items('next') : 'ERROR'))
-    await dispatch.devices.fetchList({ accountId: 'B', more: true })
     expect(listState(store.getState() as any, 'devices', 'B').from).toBe(50)
+    api.list = vi.fn(async (options: any) => (options.from === 100 ? items('next') : 'ERROR'))
+    await dispatch.devices.fetchList({ accountId: 'B', more: true })
+    expect(listState(store.getState() as any, 'devices', 'B').from).toBe(100)
   })
 
   it('a next page refreshes nothing before it: a list to be read again stays so', async () => {
@@ -1175,7 +1177,7 @@ describe('an account let in', () => {
     expect(listState(store.getState() as any, 'devices', 'B')).toMatchObject({ from: 50, stale: true })
   })
 
-  it('a filter whose first read failed is never paged with the old offset: its first page is read', async () => {
+  it('a filter whose first read failed is never paged with the old offset: every page it had is read anew', async () => {
     const store = makeStore()
     const dispatch = store.dispatch as any
     loaded(dispatch, 'devices', 'B', 500)
@@ -1186,7 +1188,7 @@ describe('an account let in', () => {
     api.list = vi.fn(async (options: any) => (asked.push(options.from), items('match')))
     await dispatch.devices.fetchList({ accountId: 'B', more: true })
     expect(asked).toEqual([0])
-    expect(listState(store.getState() as any, 'devices', 'B')).toMatchObject({ from: 0, stale: false })
+    expect(listState(store.getState() as any, 'devices', 'B')).toMatchObject({ from: 500, stale: false })
   })
 
   it('a job asked for again while it is read is read once more after, not once each time', async () => {

@@ -139,11 +139,16 @@ export default createModel<RootModel>()({
     /** The list read, through the one loader (models/lists): its first page, a filter or a sort being new (default);
      *  the next page (`more`), after the last that answered; or every page it had loaded (`whole`: read again in place,
      *  page by page, each well under graphql's cap). Its offset moves only as a page answers. */
-    async fetchList({ accountId, more: paging, whole }: { accountId: string; more?: boolean; whole?: boolean }, state) {
+    async fetchList(
+      { accountId, more: paging, whole: every }: { accountId: string; more?: boolean; whole?: boolean },
+      state
+    ) {
       const deviceModel = selectDeviceModelAttributes(state, accountId)
-      // A list to be read again (its settings changed and that read failed, or let go of) is never paged further: its
-      // first page is read instead.
-      const more = !!paging && !listState(state, 'devices', accountId).stale
+      // A list to be read again (let go of, or its settings changed and that read failed) is never paged further: every
+      // page it had is read again instead, as its settings are now — nothing shown goes, nothing is skipped.
+      const stale = listState(state, 'devices', accountId).stale
+      const more = !!paging && !stale
+      const whole = every || (!!paging && stale)
       const columns = selectActiveColumns(state, accountId)
       const { set, graphQLListProcessor } = dispatch.devices
       const { truncateMergeDevices, appendUniqueDevices } = dispatch.accounts
