@@ -181,7 +181,7 @@ export default createModel<RootModel>()({
           if (product && current()) dispatch.products.storeProduct({ accountId, product })
           return product ?? null
         },
-        { part: true }
+        { part: true, replaces: true }
       )
       return product || null
     },

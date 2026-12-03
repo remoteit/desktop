@@ -190,9 +190,18 @@ describe('the order of the locks', () => {
 
 describe('an account left', () => {
   it('keeps no lock: a refusal from before it was left answering after never puts one back', async () => {
-    state.accounts.membership = [{ account: { id: 'BETA' } }]
-    await effects().lock({ needs: [NEED], at: requestStarted() }, state)
+    const refusedAt = requestStarted()
+    dispatch.connections = { fetch: vi.fn() }
+    await effects().forget(['ACME'])
+    await effects().lock({ needs: [NEED], at: refusedAt }, state)
     expect(state.accounts.locks || {}).toEqual({})
+  })
+
+  it('an account access says is locked keeps its lock, though no membership lists it (a joined personal one)', async () => {
+    state.accounts.membership = []
+    request.mockResolvedValueOnce(answer('ACME'))
+    await effects().fetchAccess(undefined, state)
+    expect(Object.keys(state.accounts.locks)).toEqual(['ACME'])
   })
 })
 

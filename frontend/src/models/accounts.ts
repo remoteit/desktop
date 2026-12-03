@@ -9,7 +9,15 @@ import { AxiosResponse } from 'axios'
 import { mergeDevice } from './devices'
 import type { AccessCode, AccessNeed } from '../services/accessNeeds'
 import { RootModel } from '.'
-import { FORGET_ACCOUNTS, LET_IN_ACCOUNTS, accountReached, forgetAccounts, forgetsAccounts, startOf } from './accountScope'
+import {
+  FORGET_ACCOUNTS,
+  LET_IN_ACCOUNTS,
+  accountReached,
+  forgetAccounts,
+  forgetsAccounts,
+  requestStarted,
+  startOf,
+} from './accountScope'
 
 export type IAccountsState = {
   membership: IMembership[]
@@ -51,6 +59,9 @@ let membershipReads = 0
 // since.
 let accessAt = 0
 const refusedAt = new Map<string, number>()
+// When each account was last forgotten (left, unjoined, another role): a refusal from a request made before puts no lock
+// back.
+const forgottenAt = new Map<string, number>()
 // The access read each account was last read again for (let in, or recovered from a refusal it outdates).
 const recovered = new Map<string, number>()
 
@@ -183,15 +194,14 @@ export default createModel<RootModel>()({
         }
       } else {
         next = { ...known }
-        // Each account's newest refusal says what it needs: an older one answering after it changes nothing.
+        // Each account's newest refusal says what it needs: an older one answering after it changes nothing — nor one
+        // made before its account was left (forgotten): it puts no lock back.
         for (const id of Object.keys(locks)) {
-          if (at < (refusedAt.get(id) || 0)) continue
+          if (at < (refusedAt.get(id) || 0) || at < (forgottenAt.get(id) || 0)) continue
           next[id] = { ...known[id], ...locks[id] }
           refusedAt.set(id, at)
         }
       }
-      // An account no longer reached keeps no lock: an answer to a request made before it was left never puts one back.
-      for (const id of Object.keys(next)) if (!accountReached(state, id)) delete next[id]
       const letIn = Object.keys(known).filter(id => !next[id])
       if (whole) letIn.forEach(id => recovered.set(id, at))
       dispatch.accounts.set({ locks: next })
@@ -399,6 +409,8 @@ export default createModel<RootModel>()({
     /** Drop what was read of these accounts — in the store and every cache beside it — and every read of them still
      *  out (accountScope). */
     async forget(accountIds: string[]) {
+      const at = requestStarted()
+      accountIds.forEach(id => forgottenAt.set(id, at))
       forgetAccounts(accountIds)
       dispatch({ type: FORGET_ACCOUNTS, payload: accountIds })
       // The devices of saved connections went with them (ACCOUNT_STATE): read again, for what is reached now — a

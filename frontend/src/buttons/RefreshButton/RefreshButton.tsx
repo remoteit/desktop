@@ -92,6 +92,7 @@ export const RefreshButton: React.FC<ButtonProps> = props => {
   const devicesPage = useRouteMatch('/devices')
   const addDevicePage = useRouteMatch(['/add', '/onboard'])
   const productsPage = useRouteMatch('/products')
+  const productPageId = useRouteMatch<{ productId: string }>('/products/:productId')?.params.productId
   const accountPage = useRouteMatch('/account')
   const partnerStatsPage = useRouteMatch('/partner-stats')
   const adminUsersPage = useRouteMatch('/admin/users')
@@ -113,6 +114,18 @@ export const RefreshButton: React.FC<ButtonProps> = props => {
   // The refresh this button began last: its steps ask it whether they still go on.
   const owner = React.useRef<() => boolean>(() => true)
   let methods: Methods = []
+  // Whether this page's reads go through the one loader (models/lists), each replacing the one before.
+  const replacesReads = !!(
+    connectionPage ||
+    networkPage ||
+    scriptingPage ||
+    scriptPage ||
+    logsPage ||
+    devicesPage ||
+    addDevicePage ||
+    productsPage ||
+    partnerStatsPage
+  )
 
   // connection pages
   if (connectionPage) {
@@ -141,6 +154,8 @@ export const RefreshButton: React.FC<ButtonProps> = props => {
           ? dispatch.files.fetchSingle({ fileId: scriptFileID, accountId })
           : dispatch.files.fetch(accountId),
         dispatch.jobs.fetchSingle({ jobId: pageJobID, accountId, replace: true }),
+        // The runs list shown beside it, read again too, never holding the job up.
+        dispatch.jobs.fetch({ fileID: fileID || undefined, accountId }),
       ])
     )
 
@@ -208,7 +223,13 @@ export const RefreshButton: React.FC<ButtonProps> = props => {
     // products pages
   } else if (productsPage) {
     title = t('refreshButton.products', 'Refresh products')
-    methods.push(() => dispatch.products.fetch(accountId))
+    // A product's page: its own read replaced too, beside the list — it may be beyond the list's first page.
+    methods.push(() =>
+      Promise.all([
+        dispatch.products.fetch(accountId),
+        productPageId ? dispatch.products.fetchSingle({ id: productPageId, accountId }) : undefined,
+      ])
+    )
 
     // account section (any /account/* page) — refresh the connected apps the section owns
   } else if (accountPage) {
@@ -263,7 +284,12 @@ export const RefreshButton: React.FC<ButtonProps> = props => {
     // Kept by the sync itself, so a refresh begun from a button mounted since replaces this one too.
     const own = cloudSync.begin()
     owner.current = own
-    if (fetching) await cloudSync.cancel()
+    // Clicked while reading, on a page whose reads let go of those they replace: read again; elsewhere, only stopped
+    // waiting — an older answer there could land over the newer.
+    if (fetching) {
+      await cloudSync.cancel()
+      if (!replacesReads) return
+    }
     await dispatch.ui.set({ fetching: true })
     await cloudSync.call(
       methods.map(method => async () => own() ? method() : undefined),
