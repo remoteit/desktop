@@ -1,4 +1,4 @@
-import React, { useEffect } from 'react'
+import React, { useEffect, useRef } from 'react'
 import { selectFile, selectJobs } from '../selectors/scripting'
 import { State, Dispatch } from '../store'
 import { Redirect, useParams, useHistory } from 'react-router-dom'
@@ -18,8 +18,8 @@ import { Title } from '../components/Title'
 import { Icon } from '../components/Icon'
 import { jobRunTotal } from '../helpers/jobHelper'
 import { selectActiveAccountId } from '../selectors/accounts'
-import { listState } from '../models/lists'
-import { jobDetailKey } from '../models/jobs'
+import { listState, loadsNow } from '../models/lists'
+import { jobsKey } from '../models/jobs'
 
 const MAX_RUNS = 12
 
@@ -36,11 +36,18 @@ export const ScriptPage: React.FC = () => {
 
   // Load jobs if not already loaded — and again where that read was voided while out (models/lists: a forgetting or a
   // let-in).
-  const voids = useSelector((state: State) => listState(state, 'jobs', jobDetailKey(accountId, fileID || '')).voids)
+  // The script's own runs list (jobsKey), the one its history shows (selectors/scripting selectJobs): read where it needs
+  // reading — never read, or let go of — and no read of it is out.
+  // Once each time it is let go of: one failing is read again by Refresh, never in a loop.
+  const loads = useSelector((state: State) => !!fileID && loadsNow(state, 'jobs', jobsKey(accountId, fileID)))
+  const voids = useSelector((state: State) => (fileID ? listState(state, 'jobs', jobsKey(accountId, fileID)).voids : 0))
+  const tried = useRef(new Set<string>())
   useEffect(() => {
-    // The script's own runs list: the one its history shows (selectors/scripting selectJobs).
-    if (!jobs.length && !fetching && file) dispatch.jobs.fetch({ fileID: file.id, accountId })
-  }, [file, voids, fetching])
+    const attempt = `${accountId}/${fileID}/${voids}`
+    if (!loads || fetching || !file || tried.current.has(attempt)) return
+    tried.current.add(attempt)
+    dispatch.jobs.fetch({ fileID: file.id, accountId })
+  }, [file, loads, fetching, voids])
 
   if (!file) return <Redirect to={{ pathname: '/scripts', state: { isRedirect: true } }} />
 

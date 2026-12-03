@@ -4,7 +4,10 @@ import network from '../../services/Network'
 import cloudController from '../../services/cloudController'
 import cloudSync from '../../services/CloudSync'
 import { emit } from '../../services/Controller'
-import { Dispatch, State } from '../../store'
+import { Dispatch, State, store } from '../../store'
+import { ListKey, detailKey, listState } from '../../models/lists'
+import { jobDetailKey } from '../../models/jobs'
+import { productKey } from '../../models/products'
 import { VALID_JOB_ID_LENGTH, GUIDE_START_DATE, ADMIN_ADDONS_ROUTE, REGEX_SERVICE_ID } from '../../constants'
 import { useParams, useRouteMatch } from 'react-router-dom'
 import { selectDevice, selectDeviceModelAttributes, selectDeviceService } from '../../selectors/devices'
@@ -255,12 +258,26 @@ export const RefreshButton: React.FC<ButtonProps> = props => {
     methods.push(async () => await dispatch.adminNotices.fetch())
   }
 
+  // The reads a Refresh of this route starts (the lists' keys, models/lists).
+  const routeReads = (): ListKey[] =>
+    [
+      (devicesPage || addDevicePage || deviceID || serviceID) && { list: 'devices', key: accountId },
+      readsDevice && deviceID && { list: 'detail', key: detailKey(device?.accountId || accountId, deviceID) },
+      serviceID && { list: 'detail', key: detailKey(serviceAccountId || accountId, serviceID) },
+      routeNetwork?.cloud && { list: 'detail', key: detailKey(routeNetwork.accountId, routeNetwork.id) },
+      (pageJobID || jobID) && { list: 'jobs', key: jobDetailKey(accountId, (pageJobID || jobID)!) },
+      fileID && { list: 'files', key: detailKey(accountId, `file:${fileID}`) },
+      productPageId && { list: 'products', key: productKey(accountId, productPageId) },
+    ].filter(Boolean) as ListKey[]
+
   const refresh = async () => {
     if (fetching) {
       await cloudSync.cancel()
-      // Stopped: the device list's read out let go of too — the page stops waiting on it, and its late answer lands
-      // nowhere (models/lists).
-      if (devicesPage || addDevicePage) dispatch.lists.supersede({ list: 'devices', key: accountId })
+      // Stopped: the reads it started that are still out let go of too — the page stops waiting on them, and their late
+      // answers land nowhere (models/lists).
+      const now = store.getState()
+      for (const target of routeReads())
+        if (listState(now, target.list, target.key).loading) dispatch.lists.supersede(target)
       return
     }
     // At once, every one: a Refresh stopped has no read queued behind another to start later over a newer one's.

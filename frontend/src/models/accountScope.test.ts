@@ -2242,4 +2242,13 @@ describe('per-item cache: overlapping reads in any order', () => {
     await dispatch.devices.keepMatching({ accountId: 'A', read: ['hit'], appliedName: 'pump' })
     expect(listedOf(state().devices.A).map((d: any) => d.id)).toEqual(['hit'])
   })
+
+  it('an account’s file rows stay the same array while another account’s files change (r15)', async () => {
+    const { getFiles } = await import('../selectors/state')
+    const { dispatch, state } = store()
+    dispatch.files.cache({ accountId: 'A', files: [{ id: 'F' }], at: at(1), list: 'replace', drop: [] })
+    const before = getFiles(state()).A
+    dispatch.files.cache({ accountId: 'B', files: [{ id: 'G' }], at: at(2), list: 'replace', drop: [] })
+    expect(getFiles(state()).A).toBe(before)
+  })
 })

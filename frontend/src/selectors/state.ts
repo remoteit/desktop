@@ -63,18 +63,26 @@ export const getUpdateStatus = (state: State) => state.backend.updateStatus
 export const getPreferences = (state: State) => state.backend.preferences
 export const getAnnouncements = (state: State) => state.announcements.all
 export const getNotifiedVersion = (state: State) => getLocalStorage(state, NOTICE_VERSION_ID)
+// Each account's rows, made again only where its own list or cache changed: an update of another account's leaves
+// them the same arrays, so nothing that watches them runs again.
+function rowsByAccount<T>() {
+  const made = new WeakMap<string[], { items: unknown; rows: T[] }>()
+  return (slice: { ids?: ILookup<string[]>; items?: ILookup<any> }) =>
+    Object.fromEntries(
+      Object.entries(slice.ids || {}).map(([accountId, ids]) => {
+        const items = slice.items?.[accountId]
+        const last = made.get(ids)
+        if (last && last.items === items) return [accountId, last.rows]
+        const rows = cacheRows<T>(items, ids)
+        made.set(ids, { items, rows })
+        return [accountId, rows]
+      })
+    ) as ILookup<T[]>
+}
 // Each account's files list, as the cache holds each file (models/itemCache).
-export const getFiles = createSelector([(state: State) => state.files], files =>
-  Object.fromEntries(
-    Object.entries(files.ids || {}).map(([accountId, ids]) => [accountId, cacheRows(files.items?.[accountId], ids)])
-  )
-)
+export const getFiles = createSelector([(state: State) => state.files], rowsByAccount<IFile>())
 // Each account's runs list, as the cache holds each run (models/itemCache).
-export const getJobs = createSelector([(state: State) => state.jobs], jobs =>
-  Object.fromEntries(
-    Object.entries(jobs.ids || {}).map(([accountId, ids]) => [accountId, cacheRows(jobs.items?.[accountId], ids)])
-  )
-)
+export const getJobs = createSelector([(state: State) => state.jobs], rowsByAccount<IJob>())
 /** Each account's cache of runs: a run shown on its own page by its id, listed or not. */
 export const getJobItems = (state: State) => state.jobs.items
 /** Each file's own runs list (models/jobs fileIds). */

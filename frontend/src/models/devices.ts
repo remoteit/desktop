@@ -242,14 +242,13 @@ export default createModel<RootModel>()({
       // redirects to /add. The list as it was stays, paged as far as the last page that answered.
       if (read === undefined) return false
 
+      // Registrations a first page kept beside what it read, only where they match the filters and search it was read
+      // by — before either count.
+      if (!more) await dispatch.devices.keepMatching({ accountId, read: readIds, appliedName: query })
       if (searched) set({ results: read, accountId })
       // The total as read, and those registered since it was sent that the list keeps (models/itemCache listAsRead).
       else if (more) set({ total: read, accountId })
-      else {
-        // Registrations the list kept beside what it read, only where they match the filters it was read by.
-        await dispatch.devices.keepMatching({ accountId, read: readIds, appliedName: query })
-        await dispatch.devices.totalAsListed({ accountId, total: read, read: readIds })
-      }
+      else await dispatch.devices.totalAsListed({ accountId, total: read, read: readIds })
       dispatch.search.updateSearch()
       // Record the name the current list was actually filtered by (the live `query` can
       // be ahead of the results until re-submitted) so new devices match the same view.
