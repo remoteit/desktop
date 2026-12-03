@@ -2037,4 +2037,35 @@ describe('per-item cache: overlapping reads in any order', () => {
     })
     expect(cached<any>(state().products.A.items, 'P')).toMatchObject({ name: 'renamed', joinKeys: ['k'] })
   })
+
+  it('a network’s detail read stamps only what it carries: its list answering after still renames it (r5)', () => {
+    const { dispatch, state } = store()
+    const net = (name: string) => ({ id: 'N', accountId: 'A', name, loaded: false, serviceIds: ['old'] })
+    dispatch.networks.cache({ accountId: 'A', networks: [net('old')], at: at(1), list: 'replace' })
+    dispatch.networks.cache({ accountId: 'A', networks: [{ id: 'N', serviceIds: ['s'], loaded: true }], at: at(3) })
+    dispatch.networks.cache({ accountId: 'A', networks: [net('new')], at: at(2), list: 'replace' })
+    expect(cached<any>(state().networks.items.A, 'N')).toMatchObject({ name: 'new', loaded: true, serviceIds: ['s'] })
+  })
+
+  it('saved connections follow the cached presence of the services a read carried, and only those (r4, r5)', async () => {
+    const { dispatch } = store()
+    const followed = vi.fn()
+    dispatch.connections.updateFromServices = followed
+    const dev = (states: Record<string, string>) => ({
+      id: 'D',
+      accountId: 'A',
+      services: Object.entries(states).map(([id, state]) => ({ id, state })),
+    })
+    dispatch.devices.cache({ accountId: 'A', devices: [dev({ S: 'inactive', T: 'active' })], at: at(1) })
+    dispatch.devices.patchItem({ accountId: 'A', id: 'D', paths: { 'services.S.state': 'active' }, at: at(3) })
+    await dispatch.devices.write({
+      accountId: 'A',
+      devices: [dev({ S: 'inactive' })],
+      at: at(2),
+      merge: true,
+      read: true,
+    })
+    const [{ devices }] = followed.mock.calls[0]
+    expect(devices[0].services).toEqual([{ id: 'S', state: 'active' }])
+  })
 })

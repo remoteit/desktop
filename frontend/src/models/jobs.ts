@@ -347,7 +347,8 @@ export default createModel<RootModel>()({
       return state
     },
     removeJob(state, { accountId, jobId }: { accountId: string; jobId: string }) {
-      // Deleted here: gone as of now.
+      // Deleted here: gone as of now — in an account still held (one forgotten meanwhile is not made again).
+      if (!state.items?.[accountId]) return state
       state.items = { ...state.items, [accountId]: cacheDrop(state.items?.[accountId], [jobId], writtenNow()) }
       state.ids = { ...state.ids, [accountId]: (state.ids?.[accountId] || []).filter(id => id !== jobId) }
       return state

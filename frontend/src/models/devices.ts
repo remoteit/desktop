@@ -1375,7 +1375,14 @@ export default createModel<RootModel>()({
       state
     ): Promise<IDevice[]> {
       const items = state.devices[accountId]?.items || {}
-      return devices.filter(device => items[device.id]?.item && items[device.id].at === at)
+      // As the cache holds each (presence patched since kept), with only the services this read carried.
+      return devices
+        .filter(device => items[device.id]?.item && items[device.id].at === at)
+        .map(device => {
+          const held = items[device.id].item!
+          const carried = new Set(device.services.map(service => service.id))
+          return { ...held, services: held.services.filter(service => carried.has(service.id)) }
+        })
     },
 
     /** Fields of a device changed on their own (its presence, an event), stamped `at`: kept over a read of the whole

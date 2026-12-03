@@ -24,10 +24,9 @@ import {
   Cache,
   cacheDrop,
   cacheComplete,
-  cacheNewer,
   cacheOf,
   cacheRows,
-  cacheWrite,
+  cacheWriteFields,
   cached,
   listAsRead,
   writtenNow,
@@ -371,10 +370,11 @@ export default createModel<RootModel>()({
     ) {
       if (!accountReached(state, accountId)) return
       const now = cached(state.networks.items?.[accountId], id)
-      if (now && cacheNewer(state.networks.items[accountId], id, at))
+      // Only the fields this read carries (models/itemCache cacheWriteFields): the list's own stay as it said them.
+      if (now)
         dispatch.networks.cache({
           accountId,
-          networks: [{ ...now, ...(serviceIds ? { serviceIds } : {}), loaded: true }],
+          networks: [{ id, ...(serviceIds ? { serviceIds } : {}), loaded: true } as INetwork],
           at,
         })
     },
@@ -419,7 +419,7 @@ export default createModel<RootModel>()({
         list,
       }: { accountId: string; networks: INetwork[]; at: number; drop?: string[]; list?: 'replace' }
     ) {
-      let items = cacheDrop(cacheWrite(state.items?.[accountId], networks, at), drop, at)
+      let items = cacheDrop(cacheWriteFields(state.items?.[accountId], networks, at), drop, at)
       // The account's whole list: those it leaves out are gone (models/itemCache).
       if (list === 'replace')
         items = cacheComplete(
@@ -445,7 +445,7 @@ export default createModel<RootModel>()({
       if (!held) return state
       state.items = {
         ...state.items,
-        [network.accountId]: cacheWrite(state.items[network.accountId], [{ ...held, ...network }], writtenNow()),
+        [network.accountId]: cacheWriteFields(state.items[network.accountId], [network], writtenNow()),
       }
       return state
     },
