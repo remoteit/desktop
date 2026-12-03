@@ -55,6 +55,7 @@ export const RefreshButton: React.FC<ButtonProps> = props => {
   const remoteUI = useSelector(isRemoteUI)
   const thisId = useSelector((state: State) => state.backend.thisId)
   const listRead = useSelector((state: State) => selectDeviceModelAttributes(state).initialized)
+  const listFetching = useSelector((state: State) => selectDeviceModelAttributes(state).fetching)
   const fetching = useSelector((state: State) => (deviceID && state.logs.fetching) || state.ui.fetching)
   const connectionPage = useRouteMatch('/connections')
   const networkPage = useRouteMatch('/networks')
@@ -95,7 +96,8 @@ export const RefreshButton: React.FC<ButtonProps> = props => {
     serviceID && routeNetwork?.cloud ? dispatch.networks.fetchSingle({ network: routeNetwork, fresh: true }) : undefined
   // The route's own read, as its page makes it (DeviceContextWrapper): the device's — not in Remote UI on this device —
   // else the service's; read afresh, the one out let go of.
-  const readsDevice = !!deviceID && !(remoteUI && thisId)
+  // A Remote UI route with no service (its device's details) reads the device.
+  const readsDevice = !!deviceID && (!(remoteUI && thisId) || !serviceID)
   const routeRead = () =>
     readsDevice
       ? dispatch.devices.fetchSingleFull({
@@ -105,6 +107,12 @@ export const RefreshButton: React.FC<ButtonProps> = props => {
           fresh: true,
         })
       : serviceRead()
+  // The account's device list where it blocks a route's page (DeviceContextWrapper waits on it): never read, or a read
+  // of it out — read again whole, the one out let go of.
+  const blockingList = () =>
+    (deviceID || serviceID) && (!listRead || listFetching)
+      ? dispatch.devices.fetchList({ accountId, whole: true })
+      : undefined
 
   // The /admin section is deliberately English-only, so its titles below stay
   // untranslated - see the admin pages, none of which use useTranslation.
@@ -115,7 +123,7 @@ export const RefreshButton: React.FC<ButtonProps> = props => {
   if (connectionPage) {
     title = t('refreshButton.connections', 'Refresh connections')
     // The route's shared cloud network too, read afresh — a service's page under it waits on that read — and the service.
-    methods.push(() => Promise.all([dispatch.connections.fetch(), networkRead(), serviceRead()]))
+    methods.push(() => Promise.all([dispatch.connections.fetch(), networkRead(), serviceRead(), blockingList()]))
 
     // network pages
   } else if (networkPage) {
@@ -181,9 +189,7 @@ export const RefreshButton: React.FC<ButtonProps> = props => {
       : t('refreshButton.devices', 'Refresh devices')
     methods.push(async () => {
       if (deviceID || serviceID) {
-        // The list too where never read: the page waits on it.
-        const list = !listRead ? dispatch.devices.fetchList({ accountId, whole: true }) : undefined
-        await Promise.all([routeRead(), list])
+        await Promise.all([routeRead(), blockingList()])
       } else {
         await dispatch.devices.fetchList({ accountId })
       }

@@ -72,7 +72,11 @@ const effects = () => {
 beforeEach(() => {
   vi.resetAllMocks()
   dispatch = {
-    devices: { set: vi.fn(), fetchList: vi.fn() },
+    devices: {
+      set: vi.fn(),
+      fetchList: vi.fn(),
+      totalAsListed: vi.fn(async ({ accountId, total }: any) => dispatch.devices.set({ total, accountId })),
+    },
     accounts: { truncateMergeDevices: vi.fn(), appendUniqueDevices: vi.fn() },
     search: { updateSearch: vi.fn() },
     lists: { started: vi.fn(), ended: vi.fn(), supersede: vi.fn(), replaced: vi.fn() },

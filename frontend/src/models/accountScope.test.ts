@@ -2068,4 +2068,22 @@ describe('per-item cache: overlapping reads in any order', () => {
     const [{ devices }] = followed.mock.calls[0]
     expect(devices[0].services).toEqual([{ id: 'S', state: 'active' }])
   })
+
+  it('a first page’s total counts the devices registered since it was sent, kept in the list (r6)', async () => {
+    const { dispatch, state } = store()
+    dispatch.devices.cache({
+      accountId: 'A',
+      devices: [{ id: 'new', accountId: 'A', services: [] }],
+      at: at(5),
+      list: 'prepend',
+    })
+    dispatch.devices.cache({
+      accountId: 'A',
+      devices: [{ id: 'one', accountId: 'A', services: [] }],
+      at: at(4),
+      list: 'replace',
+    })
+    await dispatch.devices.totalAsListed({ accountId: 'A', total: 1, read: ['one'] })
+    expect(state().devices.A.total).toBe(2)
+  })
 })

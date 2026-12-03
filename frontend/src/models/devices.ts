@@ -201,6 +201,7 @@ export default createModel<RootModel>()({
 
       // The offset reached: that of the next page, or the stored one where every page it had was read again.
       const reached = more ? next : whole ? deviceModel.from : 0
+      let readIds: string[] = []
       const read = await readList(
         dispatch,
         { list: 'devices', key: accountId },
@@ -225,6 +226,7 @@ export default createModel<RootModel>()({
           if (!read || !current()) return undefined
           // Stamped with when its first page was sent: each device as of then, newer reads of one standing.
           const at = since ?? writtenNow()
+          readIds = read.devices.map(device => device.id)
           if (more) await appendUniqueDevices({ devices: read.devices, accountId, at })
           else await truncateMergeDevices({ devices: read.devices, accountId, at })
           return current() ? total : undefined
@@ -236,7 +238,9 @@ export default createModel<RootModel>()({
       if (read === undefined) return false
 
       if (searched) set({ results: read, accountId })
-      else set({ total: read, accountId })
+      // The total as read, and those registered since it was sent that the list keeps (models/itemCache listAsRead).
+      else if (more) set({ total: read, accountId })
+      else await dispatch.devices.totalAsListed({ accountId, total: read, read: readIds })
       dispatch.search.updateSearch()
       // Record the name the current list was actually filtered by (the live `query` can
       // be ahead of the results until re-submitted) so new devices match the same view.
@@ -1368,6 +1372,12 @@ export default createModel<RootModel>()({
     },
 
     /** Those of these devices the cache holds as written by the read stamped `at`. */
+    /** A first page's total, and the devices the list kept beside what it read (registered since it was sent). */
+    async totalAsListed({ accountId, total, read }: { accountId: string; total: number; read: string[] }, state) {
+      const kept = (state.devices[accountId]?.ids || []).filter(id => !read.includes(id)).length
+      await dispatch.devices.set({ total: total + kept, accountId })
+    },
+
     /** Those of these devices — as this read returned them, only the services it carried — that the cache took from the
      *  read stamped `at` (models/itemCache): what the saved connections follow. */
     async taken(

@@ -170,6 +170,12 @@ export default createModel<RootModel>()({
             return undefined
           }
 
+          // None found (deleted, or no longer shared): gone as of this read — the page leaves, never reading it again.
+          if (!gqlResponse?.data?.data?.login?.network) {
+            dispatch.networks.cache({ accountId, networks: [], at: startOf(gqlResponse), drop: [network.id] })
+            if (redirect) dispatch.ui.set({ redirect })
+            return true
+          }
           const gqlNetworks = [gqlResponse?.data?.data?.login?.network]
           await dispatch.networks.preloadNetworkDevices({ gqlNetworks, accountId, fetchAll: true, current })
           if (!current()) return undefined
