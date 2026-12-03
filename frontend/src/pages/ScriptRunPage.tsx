@@ -114,8 +114,9 @@ export const ScriptRunPage: React.FC<Props> = ({ isNew }) => {
     (verifying ||
       runReading ||
       !ownListReady ||
-      !formKey ||
-      formFor !== formKey ||
+      // A run to fill from: filled from it as held now. None (a script never run, its history read empty): a new run's
+      // form — unless a run named by its id is not there.
+      (script?.job ? !formKey || formFor !== formKey : named) ||
       (named && script?.job?.id !== jobID))
   const [unauthorized, setUnauthorized] = useState<IDevice[]>()
   const [jobTargets, setJobTargets] = useState<IJobDevice['device'][]>()

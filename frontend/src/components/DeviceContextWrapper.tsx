@@ -79,8 +79,13 @@ export const DeviceContextWrapper: React.FC<{ children: React.ReactNode }> = ({ 
       dispatch.devices.fetchSingleFull({ id: deviceID, hidden: true, redirect, accountId })
     } else if (serviceID) {
       const redirect = initial ? location.pathname.match(REGEX_FIRST_PATH)?.[0] : undefined
+      // Once each time: a read of it answering nothing (a miss not confirmed) is read again when let go of, or by Refresh —
+      // never in a loop.
+      const firstTry = `network-first ${network?.accountId}/${network?.id} ${ofNetwork?.voids || 0}`
       if (network && network.cloud && (!network.loaded || networkStale)) {
+        if (!networkStale && tried.current.has(firstTry)) return
         if (networkStale) tried.current.add(networkTry)
+        else tried.current.add(firstTry)
         console.log('LOADING NETWORK DATA', network, redirect)
         dispatch.networks.fetchSingle({ network, redirect })
       } else {
