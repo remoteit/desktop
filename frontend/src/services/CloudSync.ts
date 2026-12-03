@@ -47,6 +47,13 @@ class CloudSync {
     if (spinner) await dispatch.ui.set({ fetching: false })
   }
 
+  // The refreshes begun (RefreshButton, whichever is mounted): only the latest one goes on.
+  private refreshes = 0
+  begin(): () => boolean {
+    const run = ++this.refreshes
+    return () => run === this.refreshes
+  }
+
   async cancel() {
     await dispatch.ui.set({ fetching: false })
   }

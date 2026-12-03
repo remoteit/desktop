@@ -994,6 +994,20 @@ describe('an account let in', () => {
     expect(((store.getState() as any).jobs.all.A || []).map((j: any) => j.id)).toEqual(['J2'])
   })
 
+  it('runs read for a list superseded while they were parsed write nothing', async () => {
+    const store = makeStore()
+    const dispatch = store.dispatch as any
+    api.jobs = vi.fn(async () => login({ jobs: { items: [{ id: 'old', jobDevices: [] }], total: 1 } }))
+    const parse = dispatch.jobs.parse
+    dispatch.jobs.parse = async (result: any) => {
+      dispatch.lists.supersede({ list: 'jobs', key: 'A' })
+      return parse(result)
+    }
+    await dispatch.jobs.fetch({ accountId: 'A' })
+    dispatch.jobs.parse = parse
+    expect((store.getState() as any).jobs.all.A || []).toEqual([])
+  })
+
   it('partner stats, whose rows are not stored, keep their state to the run', async () => {
     const store = makeStore()
     const dispatch = store.dispatch as any

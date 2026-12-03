@@ -48,6 +48,7 @@ export default createModel<RootModel>()({
         const result = await graphQLFiles(accountId)
         if (result === 'ERROR' || !current()) return undefined
         const files = await dispatch.files.parse(result)
+        if (!current()) return undefined
         console.log('LOADED FILES', accountId, files)
         await dispatch.files.setAccount({ accountId, files })
         return true
@@ -64,6 +65,7 @@ export default createModel<RootModel>()({
           const result = await graphQLFiles(accountId, [fileId])
           if (result === 'ERROR' || !current()) return undefined
           const files = await dispatch.files.parse(result)
+        if (!current()) return undefined
           if (files?.[0]) await dispatch.files.setFile({ accountId, file: files[0] })
           return true
         },

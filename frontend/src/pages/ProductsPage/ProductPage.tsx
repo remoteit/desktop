@@ -16,7 +16,8 @@ import { ProductTagEditor } from '../../components/ProductTagEditor'
 import { ProductPolicyLink } from '../../components/ProductPolicyLink'
 import { dispatch } from '../../store'
 import { getProductModel } from '../../selectors/products'
-import { detailKey, listState } from '../../models/lists'
+import { listState } from '../../models/lists'
+import { productKey } from '../../models/products'
 import { State } from '../../store'
 import { spacing } from '../../styling'
 import { Gutters } from '../../components/Gutters'
@@ -31,7 +32,7 @@ export const ProductPage: React.FC = () => {
   const product = products.find(p => p.id === productId)
   // Its own read (models/lists, a detail read): out, or voided while out — then read again.
   const own = useSelector(
-    (state: State) => listState(state, 'detail', detailKey(accountId, `product:${productId}`)),
+    (state: State) => listState(state, 'products', productKey(accountId, productId)),
     shallowEqual
   )
 

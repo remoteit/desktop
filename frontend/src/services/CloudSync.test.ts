@@ -65,4 +65,11 @@ describe('CloudSync.all', () => {
     expect(dispatch.accounts.fetch).toHaveBeenCalled()
     expect(dispatch.user.fetch).not.toHaveBeenCalled()
   })
+
+  it('a refresh begun replaces every one begun before, whichever button began it', () => {
+    const first = cloudSync.begin()
+    const second = cloudSync.begin()
+    expect(first()).toBe(false)
+    expect(second()).toBe(true)
+  })
 })

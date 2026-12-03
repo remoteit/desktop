@@ -97,6 +97,7 @@ export default createModel<RootModel>()({
           )
           if (response === 'ERROR' || latest[id] !== search || !current()) return undefined
           const results = await dispatch.search.parse({ response, id })
+          if (latest[id] !== search || !current()) return undefined
           await dispatch.search.setAccount({ accountId: id, results })
           return true
         },

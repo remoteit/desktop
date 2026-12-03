@@ -9,7 +9,7 @@ import { AxiosResponse } from 'axios'
 import { mergeDevice } from './devices'
 import type { AccessCode, AccessNeed } from '../services/accessNeeds'
 import { RootModel } from '.'
-import { FORGET_ACCOUNTS, LET_IN_ACCOUNTS, forgetAccounts, forgetsAccounts, startOf } from './accountScope'
+import { FORGET_ACCOUNTS, LET_IN_ACCOUNTS, accountReached, forgetAccounts, forgetsAccounts, startOf } from './accountScope'
 
 export type IAccountsState = {
   membership: IMembership[]
@@ -178,6 +178,8 @@ export default createModel<RootModel>()({
           refusedAt.set(id, at)
         }
       }
+      // An account no longer reached keeps no lock: an answer to a request made before it was left never puts one back.
+      for (const id of Object.keys(next)) if (!accountReached(state, id)) delete next[id]
       const letIn = Object.keys(known).filter(id => !next[id])
       dispatch.accounts.set({ locks: next })
       if (letIn.length) await dispatch.accounts.letIn(letIn)

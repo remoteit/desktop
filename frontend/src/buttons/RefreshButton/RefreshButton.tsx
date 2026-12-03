@@ -50,8 +50,8 @@ export const RefreshButton: React.FC<ButtonProps> = props => {
   // The /admin section is deliberately English-only, so its titles below stay
   // untranslated - see the admin pages, none of which use useTranslation.
   let title = t('refreshButton.application', 'Refresh application')
-  // The refreshes started here: only the latest one goes on.
-  const runs = React.useRef(0)
+  // The refresh this button began last: its steps ask it whether they still go on.
+  const owner = React.useRef<() => boolean>(() => true)
   let methods: Methods = []
 
   // connection pages
@@ -86,9 +86,9 @@ export const RefreshButton: React.FC<ButtonProps> = props => {
       : t('refreshButton.logs', 'Refresh logs')
     methods.push(async () => {
       // A step of the refresh started last only: one replaced while its device was read goes no further.
-      const run = runs.current
+      const own = owner.current
       if (device) await dispatch.devices.fetchSingleFull({ id: device.id, accountId: device.accountId })
-      if (run !== runs.current) return
+      if (!own()) return
       await dispatch.logs.set({ after: undefined, maxDate: undefined })
       await dispatch.logs.fetch({ deviceId: device?.id, accountId })
     })
@@ -169,8 +169,9 @@ export const RefreshButton: React.FC<ButtonProps> = props => {
     // Clicked while reading: read again now. Each read replacing a list lets go of the one before it, through the one
     // loader (models/lists) — no answer of it lands — so a stalled refresh is retried. The refresh it replaces starts
     // nothing more: none of its later steps, nor the end that would clear the newer one's spinner.
-    const run = ++runs.current
-    const own = () => run === runs.current
+    // Kept by the sync itself, so a refresh begun from a button mounted since replaces this one too.
+    const own = cloudSync.begin()
+    owner.current = own
     if (fetching) await cloudSync.cancel()
     await dispatch.ui.set({ fetching: true })
     await cloudSync.call(

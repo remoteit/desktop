@@ -62,6 +62,8 @@ export default createModel<RootModel>()({
           if (result === 'ERROR' || !current()) return undefined
           const total = result?.data?.data?.login?.account?.jobs?.total ?? 0
           const jobs = await dispatch.jobs.parse(result)
+          // Asked again where it is written: superseded or let go of while it was parsed, it writes nothing.
+          if (!current()) return undefined
           console.log('LOADED JOBS', accountId, jobs)
           const merge = from > 0 || !!fileID
           if (merge) await dispatch.jobs.appendJobs({ accountId, jobs })
@@ -128,6 +130,7 @@ export default createModel<RootModel>()({
           const result = await graphQLJobs({ accountId, ids: [jobId] })
           if (result === 'ERROR' || !current()) return undefined
           const jobs = await dispatch.jobs.parse(result)
+          if (!current()) return undefined
           console.log('LOADED JOB', accountId, jobs)
           await dispatch.jobs.setJobs({ accountId, jobs })
           return true
@@ -143,6 +146,7 @@ export default createModel<RootModel>()({
           const result = await graphQLJobs({ accountId, fileIds })
           if (result === 'ERROR' || !current()) return undefined
           const jobs = await dispatch.jobs.parse(result)
+          if (!current()) return undefined
           console.log('LOADED FILE JOBS', accountId, jobs)
           await dispatch.jobs.appendJobs({ accountId, jobs })
           return true

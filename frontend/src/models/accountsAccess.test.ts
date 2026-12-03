@@ -28,7 +28,8 @@ const effects = () => (accounts as any).effects(dispatch)
 
 beforeEach(() => {
   state = {
-    accounts: { activeId: 'USER', membership: [] },
+    // Members of ACME and BETA: an account not reached keeps no lock.
+    accounts: { activeId: 'USER', membership: ['ACME', 'BETA'].map(id => ({ account: { id } })) },
     auth: { user: { id: 'USER' } },
     user: { id: 'USER' },
     devices: {},
@@ -170,6 +171,14 @@ describe('the order of the locks', () => {
     await effects().lock({ needs: [stepUp], at: newer }, state)
     await effects().lock({ needs: [NEED], at: older }, state)
     expect(state.accounts.locks.ACME).toEqual(stepUp)
+  })
+})
+
+describe('an account left', () => {
+  it('keeps no lock: a refusal from before it was left answering after never puts one back', async () => {
+    state.accounts.membership = [{ account: { id: 'BETA' } }]
+    await effects().lock({ needs: [NEED], at: requestStarted() }, state)
+    expect(state.accounts.locks || {}).toEqual({})
   })
 })
 

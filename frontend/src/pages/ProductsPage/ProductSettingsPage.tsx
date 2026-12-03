@@ -16,6 +16,9 @@ import { ProductMaxDevices } from '../../components/ProductMaxDevices'
 import { ProductOneTimeCodes } from '../../components/ProductOneTimeCodes'
 import { ProductRegistrationCodes, ProductRevokedCodes } from '../../components/ProductRegistrationCodes'
 import { getProductModel } from '../../selectors/products'
+import { listState } from '../../models/lists'
+import { productKey } from '../../models/products'
+import { State } from '../../store'
 import { selectActiveAccountId } from '../../selectors/accounts'
 import { dispatch } from '../../store'
 
@@ -33,16 +36,18 @@ export const ProductSettingsPage: React.FC = () => {
   // read that keeps failing is not retried in a loop.
   const accountId = useSelector(selectActiveAccountId)
   const detailed = product?.joinKeys !== undefined
+  // Its own read let go of (models/lists: its account forgotten or let in): read again.
+  const voids = useSelector((state: State) => listState(state, 'products', productKey(accountId, productId)).voids)
   const fetched = useRef<string>()
   useEffect(() => {
     if (!productId) return
-    if (fetched.current !== productId) {
-      fetched.current = productId
+    if (fetched.current !== `${productId} ${voids}`) {
+      fetched.current = `${productId} ${voids}`
       dispatch.products.fetchSingle({ id: productId, accountId })
     } else if (product && !detailed) {
       dispatch.products.refreshCredentials({ productId, accountId })
     }
-  }, [productId, product])
+  }, [productId, product, voids])
 
   if (!product) {
     return (

@@ -94,6 +94,9 @@ const CREDENTIAL_FIELDS = [
   'lifecycle',
 ] as const
 
+/** A product's own read: within its account's products (models/lists). */
+export const productKey = (accountId: string, id: string) => detailKey(accountId, `product:${id}`)
+
 export type IProductCredentials = Pick<IDeviceProduct, (typeof CREDENTIAL_FIELDS)[number]>
 
 export type IJoinKeyInput = {
@@ -166,10 +169,11 @@ export default createModel<RootModel>()({
     },
 
     async fetchSingle({ id, accountId }: { id: string; accountId: string }) {
-      // A detail read (models/lists), apart from the list: reading the list again never voids it.
+      // A read of its own, apart from the list — reading the list again never voids it — and of its account: only that
+      // account forgotten or let in voids it (models/lists).
       const product = await readList(
         dispatch,
-        { list: 'detail', key: detailKey(accountId, `product:${id}`) },
+        { list: 'products', key: productKey(accountId, id) },
         async current => {
           const response = await graphQLDeviceProduct(id, accountId)
           const product =
