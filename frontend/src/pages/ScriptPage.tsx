@@ -30,7 +30,8 @@ export const ScriptPage: React.FC = () => {
   const history = useHistory()
   const { fileID } = useParams<{ fileID?: string }>()
   const file = useSelector((state: State) => selectFile(state, undefined, fileID))
-  const jobs = useSelector(selectJobs).filter(j => j.file?.id === fileID)
+  // The script's own runs list, where it was read (selectors/scripting selectJobs): one history with its latest.
+  const jobs = useSelector((state: State) => selectJobs(state, undefined, fileID)).filter(j => j.file?.id === fileID)
   const fetching = useSelector((state: State) => listState(state, 'files', accountId).loading)
 
   // Load jobs if not already loaded — and again where that read was voided while out (models/lists: a forgetting or a

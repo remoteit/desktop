@@ -214,7 +214,10 @@ export default createModel<RootModel>()({
         async current => {
           const response = await graphQLDeviceProduct(id, accountId)
           if (response === 'ERROR' || !current()) return undefined
-          const product = response?.data?.data?.login?.account?.deviceProducts?.items?.[0]
+          const items = response?.data?.data?.login?.account?.deviceProducts?.items
+          // No account in the answer (not reached, or no longer): no read — nothing written, nothing found gone.
+          if (!Array.isArray(items)) return undefined
+          const product = items[0]
           // Found: into the cache. Asked for by its id and not found: gone. Either only where this read is newer than
           // what the cache holds of it.
           dispatch.products.write({

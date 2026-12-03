@@ -130,7 +130,8 @@ export default createModel<RootModel>()({
       const same = await dispatch.connections.sameTargets(serviceIds)
       if (again !== 'ERROR' && current() && same) {
         await write(again)
-        if (current()) cleanOrphanConnections(serviceIds)
+        // Only those both reads found gone: one the confirmation alone misses (a lock new since) stays.
+        if (current()) cleanOrphanConnections(gone)
       }
     },
 

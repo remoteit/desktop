@@ -2225,4 +2225,12 @@ describe('per-item cache: overlapping reads in any order', () => {
     await dispatch.jobs.dropTotalsWithin('A')
     expect(state().jobs.fileIds['A/F']).toBeUndefined()
   })
+
+  it('a product answered for no account is no read: nothing gone (r13)', async () => {
+    const { dispatch, state } = store()
+    dispatch.products.cache({ accountId: 'A', products: [{ id: 'P' }], at: at(1), list: 'add' })
+    api.product = vi.fn(async () => ({ data: { data: { login: { account: null } } } }))
+    await dispatch.products.fetchSingle({ id: 'P', accountId: 'A', fresh: true })
+    expect(cached(state().products.A.items, 'P')).toBeDefined()
+  })
 })
