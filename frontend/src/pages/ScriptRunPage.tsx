@@ -11,7 +11,7 @@ import { jobRunsComplete } from '../helpers/jobHelper'
 import { ScriptRunForm } from '../components/ScriptRunForm'
 import { Container } from '../components/Container'
 import { selectActiveAccountId } from '../selectors/accounts'
-import { listState } from '../models/lists'
+import { detailKey, listState } from '../models/lists'
 
 type Props = {
   isNew?: boolean
@@ -30,7 +30,12 @@ export const ScriptRunPage: React.FC<Props> = ({ isNew }) => {
   const scriptRunForms = useSelector((state: State) => state.ui.scriptRunForms)
   const devices = useSelector(getDevices)
   const allDevices = useSelector(getAllDevices)
-  const fetching = useSelector((state: State) => listState(state, 'files', accountId).loading)
+  // The account's files, or this script's own read of its file (a refresh): its arguments may be changing.
+  const fetching = useSelector(
+    (state: State) =>
+      listState(state, 'files', accountId).loading ||
+      (!!fileID && listState(state, 'files', detailKey(accountId, `file:${fileID}`)).loading)
+  )
 
   const [running, setRunning] = useState(false)
   const [unauthorized, setUnauthorized] = useState<IDevice[]>()

@@ -61,7 +61,7 @@ import { createModel } from '@rematch/core'
 import { RootModel } from '.'
 import { State, store } from '../store'
 import { inOrder } from '../helpers/inOrder'
-import { accountReached, forgetsAccounts, readFor, readSince } from './accountScope'
+import { accountGeneration, accountReached, forgetsAccounts, readFor, readSince } from './accountScope'
 import { detailKey, listState, needsRead, readList } from './lists'
 
 export type IDeviceState = {
@@ -125,7 +125,8 @@ type IDeviceAccountState = {
 }
 
 // The devices being registered, by detail key: until a read of one lands, any read of it registers it.
-const registering = new Set<string>()
+// Kept by the account's generation as it began: one forgotten or let in meanwhile ends it (models/accountScope).
+const registering = new Map<string, string>()
 
 const settingsWrites = inOrder(() => store.getState().auth.user?.id)
 
@@ -282,8 +283,8 @@ export default createModel<RootModel>()({
       // A device being registered (newDevice) stays so through a read replacing its read: it is still to be counted and
       // shown at the top of the list.
       const key = detailKey(accountId, id)
-      const registers = !!newDevice || registering.has(key)
-      if (newDevice) registering.add(key)
+      const registers = !!newDevice || registering.get(key) === accountGeneration(accountId)
+      if (newDevice) registering.set(key, accountGeneration(accountId))
       const read = async (current: () => boolean) => {
         const done = await dispatch.devices.readFull({
           id,

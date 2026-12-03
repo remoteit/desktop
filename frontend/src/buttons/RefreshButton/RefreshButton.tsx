@@ -9,7 +9,8 @@ import { VALID_JOB_ID_LENGTH, GUIDE_START_DATE, ADMIN_ADDONS_ROUTE, REGEX_SERVIC
 import { useParams, useRouteMatch } from 'react-router-dom'
 import { selectDeviceModelAttributes, selectDevice, selectDeviceService } from '../../selectors/devices'
 import { selectNetwork, selectSharedNetwork } from '../../models/networks'
-import { useDispatch, useSelector } from 'react-redux'
+import { shallowEqual, useDispatch, useSelector } from 'react-redux'
+import { detailKey, listState } from '../../models/lists'
 import { IconButton, ButtonProps } from '../IconButton'
 import { GuideBubble } from '../../components/GuideBubble'
 import { Typography } from '@mui/material'
@@ -47,10 +48,16 @@ export const RefreshButton: React.FC<ButtonProps> = props => {
   const routeNetwork = useSelector((state: State) =>
     networkID ? selectNetwork(state, networkID) : selectSharedNetwork(state, serviceID)
   )
+  const networkRead = useSelector(
+    (state: State) =>
+      routeNetwork?.cloud ? listState(state, 'detail', detailKey(routeNetwork.accountId, routeNetwork.id)) : undefined,
+    shallowEqual
+  )
   const routeRead = async () => {
     if (!serviceID) return
-    // As the page reads it: the network while it is not loaded, then the service.
-    if (routeNetwork?.cloud && !routeNetwork.loaded && !deviceID)
+    // As the page reads it: the network while it is not loaded — or while its read is out, or let go of — then the
+    // service.
+    if (routeNetwork?.cloud && !deviceID && (!routeNetwork.loaded || networkRead?.loading || networkRead?.stale))
       return dispatch.networks.fetchSingle({ network: routeNetwork })
     await dispatch.devices.fetchSingleFull({
       id: serviceID,

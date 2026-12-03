@@ -1144,6 +1144,22 @@ describe('an account let in', () => {
     expect(((store.getState() as any).jobs.all.B || []).map((j: any) => j.id)).toContain('both')
   })
 
+  it('a registering voided by its account forgotten registers nothing on a later read', async () => {
+    const store = makeStore()
+    const dispatch = store.dispatch as any
+    api.full = later('full')
+    void dispatch.devices.fetchSingleFull({ id: 'reg', accountId: 'A', newDevice: true })
+    await new Promise(resolve => setTimeout(resolve, 0))
+    await dispatch.accounts.forget(['A'])
+    dispatch.devices.set({ all: [{ id: 'A-held', accountId: 'A', services: [] }], total: 5, accountId: 'A' })
+    const opened = dispatch.devices.fetchSingleFull({ id: 'reg', accountId: 'A' })
+    await new Promise(resolve => setTimeout(resolve, 0))
+    for (const request of pending.filter(request => request.key === 'full'))
+      request.resolve({ data: { data: { login: { device: [{ id: 'reg' }] } } } })
+    await opened
+    expect((store.getState() as any).devices.A.total).toBe(5)
+  })
+
   it('partner stats, whose rows are not stored, keep their state to the run', async () => {
     const store = makeStore()
     const dispatch = store.dispatch as any
