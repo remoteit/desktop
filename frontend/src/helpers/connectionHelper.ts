@@ -242,12 +242,22 @@ export function orphanConnections(state: State, expectedIds: IService['id'][] = 
 }
 
 /** Saved connections no device answers for, dropped. Never while an account is locked: what only it reaches is left out
- *  of every answer (services/accessNeeds), so not knowing a connection's device is not that it is gone. */
-export function cleanOrphanConnections(expectedIds?: IService['id'][]) {
+ *  of every answer (services/accessNeeds), so not knowing a connection's device is not that it is gone. Nor one a read
+ *  newer than the one confirming it (`at`) found, in any cache, hidden or not (models/itemCache). */
+export function cleanOrphanConnections(expectedIds?: IService['id'][], at = -Infinity) {
   const state = store.getState()
   if (!expectedIds?.length || state.ui.offline || Object.keys(state.accounts?.locks || {}).length) return
-  orphanConnections(state, expectedIds).forEach(id => {
-    store.dispatch.connections.forget(id)
-    console.log('FORGET ORPHANED CONNECTION', id)
-  })
+  const foundSince = new Set(
+    Object.values(state.devices || {}).flatMap((model: any) =>
+      Object.values(model?.items || {})
+        .filter((entry: any) => entry.item && entry.at > at)
+        .flatMap((entry: any) => entry.item.services?.map((s: IService) => s.id) || [])
+    )
+  )
+  orphanConnections(state, expectedIds)
+    .filter(id => !foundSince.has(id))
+    .forEach(id => {
+      store.dispatch.connections.forget(id)
+      console.log('FORGET ORPHANED CONNECTION', id)
+    })
 }

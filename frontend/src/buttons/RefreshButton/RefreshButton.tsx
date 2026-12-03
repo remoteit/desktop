@@ -15,6 +15,7 @@ import { Typography } from '@mui/material'
 import { selectActiveAccountId } from '../../selectors/accounts'
 import { selectJob } from '../../selectors/scripting'
 import { isRemoteUI } from '../../helpers/uiHelper'
+import { selectNetwork, selectSharedNetwork } from '../../models/networks'
 
 export const RefreshButton: React.FC<ButtonProps> = props => {
   const { t } = useTranslation()
@@ -23,6 +24,7 @@ export const RefreshButton: React.FC<ButtonProps> = props => {
   const {
     deviceID,
     serviceID: routeServiceID,
+    networkID,
     fileID,
     jobID,
     userId,
@@ -30,6 +32,7 @@ export const RefreshButton: React.FC<ButtonProps> = props => {
   } = useParams<{
     deviceID?: string
     serviceID?: string
+    networkID?: string
     fileID?: string
     jobID?: string
     userId?: string
@@ -41,6 +44,10 @@ export const RefreshButton: React.FC<ButtonProps> = props => {
   // The route's service, under the account that lists it.
   const serviceAccountId = useSelector(
     (state: State) => selectDeviceService(state, undefined, deviceID, serviceID)[1]?.accountId
+  )
+  // The route's network, as its page takes it (DeviceContextWrapper): named, or the shared one the service is in.
+  const routeNetwork = useSelector((state: State) =>
+    networkID ? selectNetwork(state, networkID) : selectSharedNetwork(state, serviceID)
   )
   // A refresh running: a click stops waiting on it. A list read stalled is no refresh — a click reads it again, and that
   // read replaces it (models/lists).
@@ -109,7 +116,16 @@ export const RefreshButton: React.FC<ButtonProps> = props => {
     // network pages
   } else if (networkPage) {
     title = t('refreshButton.networks', 'Refresh networks')
-    methods.push(() => Promise.all([dispatch.networks.fetchAll(accountId), serviceRead()]))
+    // The route's cloud network too, read afresh — a service's page under it waits on that read — and the service.
+    methods.push(() =>
+      Promise.all([
+        dispatch.networks.fetchAll(accountId),
+        serviceID && routeNetwork?.cloud
+          ? dispatch.networks.fetchSingle({ network: routeNetwork, fresh: true })
+          : undefined,
+        serviceRead(),
+      ])
+    )
 
     // a job's page
   } else if (pageJobID && pageJobID.length >= VALID_JOB_ID_LENGTH) {

@@ -106,17 +106,24 @@ export default createModel<RootModel>()({
       // Through the cache of saved connections' devices (models/itemCache): each as of when this read was sent — one it
       // leaves out gone where this read is newer than what is held of it; an older read answering after changes
       // nothing a newer one wrote.
-      const write = async (answer: any) =>
-        dispatch.accounts.truncateMergeDevices({
-          devices: graphQLDeviceAdaptor({
-            gqlDevices: answer?.data?.data?.login?.device || [],
-            accountId,
-            hidden: true,
-          }),
+      // A device a newer read holds (in any cache) is not adapted — adapting updates connections' state: it stays as that
+      // read found it, still counted as listed by this read.
+      const write = async (answer: any) => {
+        const at = startOf(answer)
+        const gqlDevices: any[] = answer?.data?.data?.login?.device || []
+        const newer: ILookup<IDevice> = await dispatch.connections.newerCopies({ ids: gqlDevices.map(d => d.id), at })
+        await dispatch.accounts.truncateMergeDevices({
+          devices: [
+            ...graphQLDeviceAdaptor({ gqlDevices: gqlDevices.filter(d => !newer[d.id]), accountId, hidden: true }),
+            ...Object.values(newer),
+          ],
           accountId: CONNECTIONS_ACCOUNT,
-          at: startOf(answer),
+          at,
         })
+      }
       await write(gqlResponse)
+      // Shown as read: what pruning confirms below comes after.
+      if (current()) await dispatch.connections.set({ initialized: true })
 
       // Saved connections no device now held answers for: pruned only on access read since (no account locked) — an
       // organization newly requiring more of this sign-in leaves its devices out before any lock says so — and on an
@@ -126,10 +133,19 @@ export default createModel<RootModel>()({
       const again = confirmed && current() ? await graphQLFetchConnections({ ids: serviceIds }) : 'ERROR'
       if (again !== 'ERROR' && current()) {
         await write(again)
-        if (current()) cleanOrphanConnections(candidates)
+        if (current()) cleanOrphanConnections(candidates, startOf(again))
       }
-      // Not for a read voided meanwhile (signed out, an account forgotten): the next read is the one to say so.
-      if (current()) await dispatch.connections.set({ initialized: true })
+    },
+
+    /** The devices among these that a read newer than `at` holds, in any cache, as held. */
+    async newerCopies({ ids, at }: { ids: string[]; at: number }, state): Promise<ILookup<IDevice>> {
+      const newer: ILookup<IDevice> = {}
+      for (const model of Object.values(state.devices || {}))
+        for (const id of ids) {
+          const entry = model?.items?.[id]
+          if (entry?.item && entry.at > at) newer[id] = entry.item
+        }
+      return newer
     },
 
     // The saved connections no device held now answers for (helpers/connectionHelper), as the store is now.

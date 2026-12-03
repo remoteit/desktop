@@ -1432,12 +1432,10 @@ export default createModel<RootModel>()({
         // list is filtered and paged: one it leaves out is only not shown — kept, read again before shown in detail.
         if (accountId === CONNECTIONS_ACCOUNT) items = cacheComplete(items, read, at)
         else {
-          const omitted = cacheItems(items).filter(d => !read.includes(d.id))
-          items = cacheWrite(
-            items,
-            omitted.map(d => ({ ...d, loaded: false })),
-            at
-          )
+          // Unloaded without a newer stamp: the list says nothing of its details, so a read of it whole still lands.
+          items = { ...items }
+          for (const d of cacheItems(items))
+            if (!read.includes(d.id) && d.loaded !== false) items[d.id] = { ...items[d.id], item: { ...d, loaded: false } }
         }
         ids = listAsRead(items, ids, read, at)
       } else if (list === 'append') ids = [...ids, ...read.filter(id => !ids.includes(id))]

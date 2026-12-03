@@ -93,6 +93,15 @@ describe('orphaned connections', () => {
     expect(forget).toHaveBeenCalledWith('gone')
   })
 
+  it('none a read newer than the confirming one found, hidden or not, is pruned (r3)', () => {
+    state.accounts = { locks: {} }
+    state.connections.all = [{ id: 'kept' }, { id: 'gone' }, { id: 'found' }] as IConnection[]
+    state.devices = { A: { items: { D: { at: 5, item: { id: 'D', hidden: true, services: [{ id: 'found' }] } } } } }
+    cleanOrphanConnections(['kept', 'gone', 'found'], 4)
+    expect(forget.mock.calls).toEqual([['gone']])
+    state.devices = undefined
+  })
+
   it('none is pruned while an account is locked: what only it reaches is left out of every answer', () => {
     state.accounts = { locks: { ORG: { code: 'SSO_REQUIRED', accountId: 'ORG' } } }
     cleanOrphanConnections(['kept', 'gone'])

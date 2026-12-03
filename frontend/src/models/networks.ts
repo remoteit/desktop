@@ -154,27 +154,33 @@ export default createModel<RootModel>()({
     },
 
     /** One network, read on its own: a detail read (models/lists), read again by the view showing it once voided. */
-    async fetchSingle({ network, redirect }: { network: INetwork; redirect?: string }) {
+    /** `fresh`: an explicit Refresh — the read of it out now (stalled, perhaps) let go of, this one counted instead. */
+    async fetchSingle({ network, redirect, fresh }: { network: INetwork; redirect?: string; fresh?: boolean }) {
       if (!network || !network.cloud) return
 
       const { accountId } = network
-      await readList(dispatch, { list: 'detail', key: detailKey(accountId, network.id) }, async current => {
-        const gqlResponse = await graphQLFetchNetworkSingle(network.id)
-        if (!current()) return undefined
+      await readList(
+        dispatch,
+        { list: 'detail', key: detailKey(accountId, network.id) },
+        async current => {
+          const gqlResponse = await graphQLFetchNetworkSingle(network.id)
+          if (!current()) return undefined
 
-        if (gqlResponse === 'ERROR') {
-          if (redirect) dispatch.ui.set({ redirect })
-          return undefined
-        }
+          if (gqlResponse === 'ERROR') {
+            if (redirect) dispatch.ui.set({ redirect })
+            return undefined
+          }
 
-        const gqlNetworks = [gqlResponse?.data?.data?.login?.network]
-        await dispatch.networks.preloadNetworkDevices({ gqlNetworks, accountId, fetchAll: true, current })
-        if (!current()) return undefined
-        // Loaded, with its connections as read: into the network as the cache holds it, where this read is newer.
-        const serviceIds = gqlNetworks[0]?.connections?.map(c => c.service?.id).filter(Boolean)
-        await dispatch.networks.markLoaded({ id: network.id, accountId, serviceIds, at: startOf(gqlResponse) })
-        return true
-      })
+          const gqlNetworks = [gqlResponse?.data?.data?.login?.network]
+          await dispatch.networks.preloadNetworkDevices({ gqlNetworks, accountId, fetchAll: true, current })
+          if (!current()) return undefined
+          // Loaded, with its connections as read: into the network as the cache holds it, where this read is newer.
+          const serviceIds = gqlNetworks[0]?.connections?.map(c => c.service?.id).filter(Boolean)
+          await dispatch.networks.markLoaded({ id: network.id, accountId, serviceIds, at: startOf(gqlResponse) })
+          return true
+        },
+        { replaces: fresh }
+      )
     },
 
     async fetchIfEmpty(accountId: string, state) {

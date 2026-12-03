@@ -1998,4 +1998,14 @@ describe('per-item cache: overlapping reads in any order', () => {
     expect(redirected).not.toHaveBeenCalled()
     expect(cached(state().devices.A.items, 'A-held')).toBeDefined()
   })
+
+  it('a list leaving a device out unloads it without a newer stamp: a full read sent before still lands (r3)', () => {
+    const { dispatch, state } = store()
+    const dev = (over: object) => ({ id: 'D', accountId: 'A', services: [], ...over })
+    dispatch.devices.cache({ accountId: 'A', devices: [dev({ loaded: true })], at: at(1), list: 'replace' })
+    dispatch.devices.cache({ accountId: 'A', devices: [], at: at(3), list: 'replace' })
+    expect(cached<any>(state().devices.A.items, 'D').loaded).toBe(false)
+    dispatch.devices.cache({ accountId: 'A', devices: [dev({ loaded: true, name: 'full' })], at: at(2) })
+    expect(cached<any>(state().devices.A.items, 'D')).toMatchObject({ loaded: true, name: 'full' })
+  })
 })
