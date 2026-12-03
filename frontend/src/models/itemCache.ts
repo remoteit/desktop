@@ -202,16 +202,18 @@ export const cacheItems = <T>(cache: Cache<T> | undefined): T[] =>
     .filter((item): item is T => !!item)
 
 /** The newest stamp a cache holds. */
-export const newestStamp = (cache: Cache<unknown> | undefined): number =>
-  Math.max(
-    -Infinity,
-    ...Object.values(cache || {}).flatMap(entry => [
-      entry?.at ?? -Infinity,
-      // Fields patched since the item was read, and fields written on their own: newer than it, perhaps.
-      ...Object.values(entry?.patched || {}).map(patch => patch.at),
-      ...Object.values(entry?.fieldsAt || {}),
-    ])
-  )
+export function newestStamp(cache: Cache<unknown> | undefined): number {
+  // Counted one by one: a large cache never spreads into one call's arguments.
+  let newest = -Infinity
+  for (const entry of Object.values(cache || {})) {
+    if (!entry) continue
+    newest = Math.max(newest, entry.at ?? -Infinity)
+    // Fields patched since the item was read, and fields written on their own: newer than it, perhaps.
+    for (const patch of Object.values(entry.patched || {})) newest = Math.max(newest, patch.at)
+    for (const at of Object.values(entry.fieldsAt || {})) newest = Math.max(newest, at)
+  }
+  return newest
+}
 
 /** A cache built from rows an older build stored as a plain list: stamped 0, older than any read of this run. */
 export const cacheOf = <T extends { id: string }>(rows: T[] = []): Cache<T> => cacheWrite({}, rows, 0)

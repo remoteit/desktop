@@ -31,6 +31,7 @@ import { radius, spacing } from '../styling'
 import { listState } from '../models/lists'
 import { jobDetailKey } from '../models/jobs'
 import { getFiles } from '../selectors/state'
+import { VALID_JOB_ID_LENGTH } from '../constants'
 
 const EMPTY_FILES: IFile[] = []
 
@@ -90,7 +91,9 @@ export const JobDetailPage: React.FC<Props> = () => {
     if (job) {
       if (voids === seenVoids.current || !jobID || jobsFetching) return
       seenVoids.current = voids
-      dispatch.jobs.fetchSingle({ jobId: jobID, accountId })
+      // A run named by its id read by it; `latest`, the script's runs as a list (a run deleted since goes).
+      if (jobID.length >= VALID_JOB_ID_LENGTH) dispatch.jobs.fetchSingle({ jobId: jobID, accountId })
+      else if (job.file?.id) dispatch.jobs.fetch({ fileID: job.file.id, accountId })
       return
     }
 

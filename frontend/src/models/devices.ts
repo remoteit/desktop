@@ -1551,6 +1551,8 @@ function graphQLMetadata(gqlData: AxiosResponse) {
 }
 
 export function mergeDevice(overwrite: IDevice, device: IDevice): IDevice {
+  // A copy a list left out since carries nothing forward: its services are not known to be there.
+  if (overwrite.unverified) return { ...overwrite, ...device, unverified: device.unverified }
   const serviceIds = new Set(device.services.map(s => s.id))
   return {
     ...overwrite,

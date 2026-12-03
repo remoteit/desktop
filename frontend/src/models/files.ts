@@ -53,7 +53,8 @@ export default createModel<RootModel>()({
           const result = await graphQLFiles(accountId)
           if (result === 'ERROR' || !current()) return undefined
           const files = await dispatch.files.parse(result)
-          if (!current()) return undefined
+          // No account in the answer (not reached yet, or no longer): no read — nothing written, nothing found gone.
+          if (!current() || !Array.isArray(files)) return undefined
           console.log('LOADED FILES', accountId, files)
           // The account's whole list: those it leaves out are gone, as of when it was sent (models/itemCache).
           await dispatch.files.write({ accountId, files, at: startOf(result), list: 'replace' })
@@ -74,7 +75,8 @@ export default createModel<RootModel>()({
           const result = await graphQLFiles(accountId, [fileId])
           if (result === 'ERROR' || !current()) return undefined
           const files = await dispatch.files.parse(result)
-          if (!current()) return undefined
+          // No account in the answer (not reached yet, or no longer): no read — nothing written, nothing found gone.
+          if (!current() || !Array.isArray(files)) return undefined
           // Into the cache — or, asked for by its id and not found, gone — where newer than what it holds of the file
           // (models/itemCache).
           const file = files?.find(f => f.id === fileId)

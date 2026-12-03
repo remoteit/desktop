@@ -159,7 +159,8 @@ export const RefreshButton: React.FC<ButtonProps> = props => {
     if (fileID) methods.push(async () => await dispatch.files.fetchSingle({ fileId: fileID, accountId, fresh: true }))
     if (jobID && jobID.length >= VALID_JOB_ID_LENGTH)
       methods.push(async () => await dispatch.jobs.fetchSingle({ jobId: jobID, accountId, fresh: true }))
-    else if (fileID) methods.push(async () => await dispatch.jobs.fetchByFileIds({ fileIds: [fileID], accountId }))
+    // Its latest run (no run named): the script's runs read again as a list — a run deleted since goes.
+    else if (fileID) methods.push(async () => await dispatch.jobs.fetch({ fileID, accountId }))
 
     // log pages
   } else if (logsPage) {

@@ -2110,4 +2110,22 @@ describe('per-item cache: overlapping reads in any order', () => {
     expect(newestStamp({ D: { at: 1, patched: { state: { value: 'active', at: 9 } } } } as any)).toBe(9)
     expect(newestStamp({ P: { at: 1, fieldsAt: { name: 7 } } } as any)).toBe(7)
   })
+
+  it('a device read again after a list left it out shows only the services that read found (r9)', () => {
+    const { dispatch, state } = store()
+    const dev = (services: string[]) => ({ id: 'D', accountId: 'A', services: services.map(id => ({ id })) })
+    dispatch.devices.cache({ accountId: 'A', devices: [dev(['s1', 's2'])], at: at(1), list: 'replace', merge: true })
+    dispatch.devices.cache({ accountId: 'A', devices: [], at: at(2), list: 'replace', merge: true })
+    dispatch.devices.cache({ accountId: 'A', devices: [dev(['s1'])], at: at(3), list: 'replace', merge: true })
+    expect(cached<any>(state().devices.A.items, 'D').services.map((x: any) => x.id)).toEqual(['s1'])
+  })
+
+  it('files answered for no account are no read: nothing written, nothing gone (r9)', async () => {
+    const { dispatch, state } = store()
+    dispatch.files.cache({ accountId: 'A', files: [{ id: 'F' }], at: at(1), list: 'replace', drop: [] })
+    api.files = vi.fn(async () => ({ data: { data: { login: { account: null } } } }))
+    await dispatch.files.fetchSingle({ accountId: 'A', fileId: 'F' })
+    await dispatch.files.fetch('A')
+    expect(cached(state().files.items.A, 'F')).toBeDefined()
+  })
 })
