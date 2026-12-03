@@ -327,6 +327,8 @@ export default createModel<RootModel>()({
       const response = await graphQLDeviceProduct(productId, accountId)
       if (credentialRefreshes.get(key) !== request) return
       const fresh = response !== 'ERROR' ? response?.data?.data?.login?.account?.deviceProducts?.items?.[0] : undefined
+      // Ordered with the product's own reads: an older full read never puts these credentials back (readSingle).
+      if (fresh && !readAlone.found(`${accountId}/${productId}`, startOf(response))) return
       dispatch.products.mergeCredentials({
         accountId,
         productId,

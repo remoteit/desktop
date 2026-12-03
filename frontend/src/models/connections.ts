@@ -115,12 +115,20 @@ export default createModel<RootModel>()({
       // Asked again just before: a forgetting or a let-in while the devices were written makes what was left out no sign.
       // Pruned only on access confirmed since: an organization newly requiring more of this sign-in leaves its devices
       // out of the answer before any lock says so (accounts.fetchAccess) — then nothing is pruned.
+      // And only on an answer given after access was read: one read before, under a lock since lifted, is read again.
       const confirmed = prune && current() && (await dispatch.accounts.fetchAccess())
-      if (confirmed && current())
+      const again = confirmed && current() ? await graphQLFetchConnections({ ids: serviceIds }) : 'ERROR'
+      if (again !== 'ERROR' && current()) {
+        const found = graphQLDeviceAdaptor({
+          gqlDevices: again?.data?.data?.login?.device || [],
+          accountId,
+          hidden: true,
+        })
         cleanOrphanConnections(
           serviceIds,
-          devices.flatMap(device => device.services.map(service => service.id))
+          found.flatMap(device => device.services.map(service => service.id))
         )
+      }
       await dispatch.connections.set({ initialized: true })
     },
 

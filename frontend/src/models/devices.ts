@@ -393,7 +393,13 @@ export default createModel<RootModel>()({
         // every answer (services/accessNeeds) — one newly locked before any lock says so — so not finding it is no sign
         // it is gone.
         const confirmed = gqlResponse !== 'ERROR' && (await dispatch.accounts.fetchAccess()) && current()
-        if (confirmed && !Object.keys(store.getState().accounts?.locks || {}).length) {
+        // And not found again, asked after access was read: a lock lifted since may have hidden it.
+        const again =
+          confirmed && !Object.keys(store.getState().accounts?.locks || {}).length
+            ? await graphQLFetchFullDevice(id, accountId, serviceTimeSeries, deviceTimeSeries)
+            : 'ERROR'
+        const gone = again !== 'ERROR' && current() && !again?.data?.data?.login?.device?.length
+        if (gone) {
           if (isService) dispatch.connections.forget(id)
           else dispatch.devices.cleanupFor({ ids: [id], accountIds: [accountId] })
         }

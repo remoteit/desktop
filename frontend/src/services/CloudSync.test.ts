@@ -88,4 +88,11 @@ describe('CloudSync.all', () => {
     expect(own()).toBe(false)
     expect(cloudSync.refreshing()).toBe(false)
   })
+
+  it('signing out (reset) stops a refresh still out', () => {
+    const own = cloudSync.begin()
+    cloudSync.reset()
+    expect(own()).toBe(false)
+    expect(cloudSync.refreshing()).toBe(false)
+  })
 })

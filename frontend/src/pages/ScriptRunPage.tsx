@@ -8,6 +8,7 @@ import { getDevices, getAllDevices } from '../selectors/devices'
 import { selectRole } from '../selectors/organizations'
 import { initialForm } from '../models/files'
 import { jobRunsComplete } from '../helpers/jobHelper'
+import { VALID_JOB_ID_LENGTH } from '../constants'
 import { ScriptRunForm } from '../components/ScriptRunForm'
 import { Container } from '../components/Container'
 import { selectActiveAccountId } from '../selectors/accounts'
@@ -102,8 +103,13 @@ export const ScriptRunPage: React.FC<Props> = ({ isNew }) => {
       setRunForm(prev => ({ ...prev, ...scriptFormFromState }))
       dispatch.ui.set({ scriptForm: undefined })
     } else if (jobID && !hasConsumedScriptForm.current) {
-      hasConsumedScriptForm.current = true
       const job = script.job
+      // A run named by its id not held yet: read by its id, the form filled once it is (never as a new run).
+      if (!job && jobID.length >= VALID_JOB_ID_LENGTH) {
+        dispatch.jobs.fetchSingle({ jobId: jobID, accountId })
+        return
+      }
+      hasConsumedScriptForm.current = true
       const prefill = (targets: IJobDevice['device'][]) => {
         const defaultDeviceIds = targets.map(d => d.id)
         const access = tagValues.length ? 'TAG' : defaultDeviceIds.length ? 'CUSTOM' : selectedIds.length ? 'SELECTED' : 'NONE'
@@ -130,7 +136,7 @@ export const ScriptRunPage: React.FC<Props> = ({ isNew }) => {
       hasConsumedScriptForm.current = true
       setRunForm({ ...role, ...initialForm, fileId: script.id, access: selectedIds.length ? 'SELECTED' : 'NONE' })
     }
-  }, [fileID, script?.id, jobID])
+  }, [fileID, script?.id, jobID, script?.job?.id])
 
   // Initialize run form from scriptFormFromState (new script only)
   useEffect(() => {

@@ -5,6 +5,7 @@ import {
   accountReached,
   CONNECTIONS_ACCOUNT,
   EVERY_ACCOUNT,
+  accountCache,
   FORGET_ACCOUNTS,
   Forgotten,
   LET_IN_ACCOUNTS,
@@ -359,6 +360,13 @@ export default createModel<RootModel>()({
  *  never undoes it — a copy of an item found since is not taken over it, and one found gone since is not put back. */
 export class ReadAlone {
   private reads = new Map<string, { at: number; gone: boolean }>()
+  constructor() {
+    // An account forgotten: what was read of its items goes (keys `<account>/<id>`).
+    accountCache(forgotten => {
+      for (const map of [this.reads, this.listed] as Map<string, unknown>[])
+        for (const key of [...map.keys()]) if (isForgotten(forgotten, accountOf(key))) map.delete(key)
+    })
+  }
   /** A read of the item on its own found it. Answers whether that is news: not where a newer read — of it, or a list
    *  listing it — answered already. */
   found(key: string, at: number): boolean {

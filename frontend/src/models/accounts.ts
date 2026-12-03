@@ -327,7 +327,9 @@ export default createModel<RootModel>()({
         const overwrite = all.find(o => o.id === device.id)
         if (!overwrite) return device
         // Read whole on its own since the list was asked for: that read is newer, kept as it is.
-        if (since !== undefined && devicesReadAlone.since(`${accountId}/${device.id}`, since)) return overwrite
+        // Its visibility the list's: the list lists it.
+        if (since !== undefined && devicesReadAlone.since(`${accountId}/${device.id}`, since))
+          return { ...overwrite, hidden: device.hidden }
         return mergeDevice(overwrite, device)
       })
       // Devices held hidden (read on their own: a device's page, a network's) the list does not list stay: out of the

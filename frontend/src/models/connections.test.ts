@@ -391,4 +391,18 @@ describe('the devices of saved connections read again', () => {
     await effects.fetch(undefined, state)
     expect(clean).not.toHaveBeenCalled()
   })
+
+  it('prunes by an answer given after access was read: the first, under a lock since lifted, is read again', async () => {
+    const dispatch = {
+      accounts: { truncateMergeDevices: vi.fn(), fetchAccess: vi.fn(async () => true) },
+      connections: { set: vi.fn() },
+    }
+    const effects = (connectionsModel as any).effects(dispatch)
+    clean.mockReset()
+    fetchConnections.mockReset()
+    fetchConnections.mockResolvedValue(answered)
+    await effects.fetch(undefined, state)
+    expect(fetchConnections).toHaveBeenCalledTimes(2)
+    expect(clean).toHaveBeenCalledTimes(1)
+  })
 })

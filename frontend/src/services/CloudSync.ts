@@ -18,6 +18,8 @@ class CloudSync {
   reset() {
     this.initialized = false
     network.off('active', this.onNetworkActive)
+    // A refresh still out goes no further: its answers are the session's that ended.
+    this.stop()
   }
 
   // 'active' rather than 'connect' so a full re-sync waits until the window is in
