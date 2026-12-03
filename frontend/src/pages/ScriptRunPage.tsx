@@ -50,17 +50,23 @@ export const ScriptRunPage: React.FC<Props> = ({ isNew }) => {
   )
   // Its read let go of while the form is filled from it: read again, the form kept from use until it is, then filled
   // again from the run as read.
+  // Verified only by a read of it that answered since (its cache stamp moving on: models/itemCache) — this one, or a
+  // Refresh's; a failed one leaves the form held.
   const seenVoids = useRef(namedVoids)
-  const [verifying, setVerifying] = useState(false)
+  const heldAt = useSelector((state: State) => (jobID ? state.jobs.items?.[accountId]?.[jobID]?.at : undefined))
+  const [verifyAfter, setVerifyAfter] = useState<number>()
+  const verifying = verifyAfter !== undefined
   useEffect(() => {
     if (namedVoids === seenVoids.current || !jobID || jobID.length < VALID_JOB_ID_LENGTH) return
     seenVoids.current = namedVoids
-    setVerifying(true)
-    dispatch.jobs.fetchSingle({ jobId: jobID, accountId }).finally(() => {
-      setFormFor(undefined)
-      setVerifying(false)
-    })
+    setVerifyAfter(heldAt ?? -Infinity)
+    dispatch.jobs.fetchSingle({ jobId: jobID, accountId })
   }, [namedVoids])
+  useEffect(() => {
+    if (verifyAfter === undefined || heldAt === undefined || heldAt <= verifyAfter) return
+    setVerifyAfter(undefined)
+    setFormFor(undefined)
+  }, [heldAt, verifyAfter])
   // And only while it is still there: one gone since (deleted elsewhere) is not run again as a new one.
   const awaitingRun =
     !isNew &&

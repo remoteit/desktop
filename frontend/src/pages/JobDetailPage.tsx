@@ -102,14 +102,16 @@ export const JobDetailPage: React.FC<Props> = () => {
       const key = `file:${file.id}`
       if (fetching || jobsFetching) return
       attempted.current.add(key)
-      dispatch.jobs.fetchByFileIds({ fileIds: [file.id], accountId })
+      // The script's own runs list: its latest is the newest there (selectors/scripting selectScript).
+      dispatch.jobs.fetch({ fileID: file.id, accountId })
       return
     }
     // The file's runs read and the one named not among them (beyond their first page): read by its id.
 
     // Otherwise fetch the job directly. This handles guest/private scripts
     // (file never enters our cache) and direct /runs/job/:jobID links.
-    if (!jobID || jobsFetching) return
+    // A run named by its id only: `latest` is no id.
+    if (!jobID || jobID.length < VALID_JOB_ID_LENGTH || jobsFetching) return
     const key = `job:${jobID}`
     if (attempted.current.has(key)) return
     attempted.current.add(key)

@@ -6,7 +6,7 @@ import cloudSync from '../../services/CloudSync'
 import { emit } from '../../services/Controller'
 import { Dispatch, State, store } from '../../store'
 import { ListKey, detailKey, listState } from '../../models/lists'
-import { jobDetailKey } from '../../models/jobs'
+import { jobDetailKey, jobsKey } from '../../models/jobs'
 import { productKey } from '../../models/products'
 import { VALID_JOB_ID_LENGTH, GUIDE_START_DATE, ADMIN_ADDONS_ROUTE, REGEX_SERVICE_ID } from '../../constants'
 import { useParams, useRouteMatch } from 'react-router-dom'
@@ -267,6 +267,9 @@ export const RefreshButton: React.FC<ButtonProps> = props => {
       routeNetwork?.cloud && { list: 'detail', key: detailKey(routeNetwork.accountId, routeNetwork.id) },
       (pageJobID || jobID) && { list: 'jobs', key: jobDetailKey(accountId, (pageJobID || jobID)!) },
       fileID && { list: 'files', key: detailKey(accountId, `file:${fileID}`) },
+      // A script's own runs list, and the runs list a scripting page shows.
+      fileID && { list: 'jobs', key: jobsKey(accountId, fileID) },
+      scriptingPage && { list: 'jobs', key: jobsKey(accountId, runsPage?.params.fileID) },
       productPageId && { list: 'products', key: productKey(accountId, productPageId) },
     ].filter(Boolean) as ListKey[]
 

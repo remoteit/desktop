@@ -367,7 +367,11 @@ export default createModel<RootModel>()({
       if (gqlResponse !== 'ERROR' && !deviceNewer(store.getState(), accountId, id, startOf(gqlResponse))) {
         // A device being registered is still listed and counted, as the newer read holds it (accounts.setDevice).
         const held = newDevice ? cached(store.getState().devices[accountId]?.items, id) : undefined
-        if (held && deviceMatchesFilters(held, selectDeviceModelAttributes(state, accountId), accountId))
+        if (
+          held &&
+          !held.unverified &&
+          deviceMatchesFilters(held, selectDeviceModelAttributes(state, accountId), accountId)
+        )
           await dispatch.accounts.setDevice({ id, device: held, accountId, prepend: true, at: startOf(gqlResponse) })
         return true
       }
