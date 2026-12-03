@@ -182,15 +182,19 @@ export default createModel<RootModel>()({
       dispatch.accounts.set({ locks: next })
       if (letIn.length) await dispatch.accounts.letIn(letIn)
     },
-    /** Accounts let in — however: an upgrade made here, in another tab, or by the menu app on the same session. What was
-     *  read of each while it was locked is no answer: it goes from the store and every cache beside it, and each read
-     *  of it still out lands nowhere (forget). Then each is read again (reopen) — until then its details may never have
-     *  been read, and the switcher cannot open it — and every account's sessions, read at once. */
+    /** Accounts let in — however: an upgrade made here, in another tab, or by the menu app on the same session. What
+     *  was read of each while it was locked is no answer: it goes from every cache beside the store, and each read of it
+     *  still out lands nowhere (forgetAccounts: its generation changes, so what is shown of it reads again). The store
+     *  keeps no refusal — a refused read writes nothing — so its slices stay, settings and all, and are read again in
+     *  place: each account reopened (everything, where it is the one looked at; until then its details may never have
+     *  been read, and the switcher cannot open it), every account's sessions, and the devices of saved connections — of
+     *  which those it left out while locked come back; none is pruned for it, a lock elsewhere may still hide one. */
     async letIn(accountIds: string[]) {
-      await dispatch.accounts.forget(accountIds)
+      forgetAccounts(accountIds)
       dispatch.accounts.countLetIn()
       await Promise.all(accountIds.map(id => dispatch.accounts.reopen(id)))
       void dispatch.sessions.fetch()
+      void dispatch.connections.fetch({ prune: false })
     },
     /** An account opened: asked about where it is locked. */
     async open(accountId: string, state) {

@@ -17,7 +17,7 @@ vi.mock('../selectors/accounts', () => ({
 }))
 
 import accounts from './accounts'
-import { requestStarted, startedAt } from './accountScope'
+import { accountCache, requestStarted, startedAt } from './accountScope'
 
 const URL = 'https://login.test/upgrade?sid=s1&need=sso%3Aorg_1'
 const NEED = { code: 'SSO_REQUIRED', accountId: 'ACME', url: URL }
@@ -176,14 +176,27 @@ describe('lock', () => {
 })
 
 describe('letIn', () => {
-  it('forgets each account let in everywhere, counts it, reads it again, and every account’s sessions', async () => {
+  it('forgets each account let in in every cache, counts it, and reads again in place', async () => {
     const order: string[] = []
-    dispatch.accounts.forget.mockImplementation(async (ids: string[]) => order.push(`forget ${ids}`))
+    const off = accountCache(forgotten => order.push(`caches ${forgotten}`))
     dispatch.accounts.countLetIn.mockImplementation(() => order.push('count'))
     dispatch.accounts.reopen.mockImplementation(async (id: string) => order.push(`reopen ${id}`))
     dispatch.sessions.fetch.mockImplementation(async () => order.push('sessions'))
+    dispatch.connections = {
+      fetch: vi.fn(async (options: object) => order.push(`connections ${JSON.stringify(options)}`)),
+    }
     await effects().letIn(['ACME', 'BETA'])
-    expect(order).toEqual(['forget ACME,BETA', 'count', 'reopen ACME', 'reopen BETA', 'sessions'])
+    off()
+    expect(order).toEqual([
+      'caches ACME,BETA',
+      'count',
+      'reopen ACME',
+      'reopen BETA',
+      'sessions',
+      'connections {"prune":false}',
+    ])
+    // The store keeps its slices — settings, drafts shown — to be read again in place.
+    expect(dispatch.accounts.forget).not.toHaveBeenCalled()
   })
 })
 

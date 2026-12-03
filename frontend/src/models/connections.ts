@@ -87,7 +87,10 @@ export default createModel<RootModel>()({
       await dispatch.connections.setAll(connections)
     },
 
-    async fetch(_: void, state) {
+    /** The devices of saved connections read again; a connection no device answered for is dropped (`prune`, as
+     *  default), unless the read is to bring back what a lock left out. */
+    async fetch(options: { prune?: boolean } | void, state) {
+      const prune = options?.prune ?? true
       const accountId = state.auth.user?.id || state.user.id
       const serviceIds = getFetchConnectionIds(state)
       const current = readSince()
@@ -103,7 +106,7 @@ export default createModel<RootModel>()({
       const devices = graphQLDeviceAdaptor({ gqlDevices, accountId, hidden: true })
       await dispatch.accounts.truncateMergeDevices({ devices, accountId: 'connections' })
 
-      cleanOrphanConnections(serviceIds)
+      if (prune) cleanOrphanConnections(serviceIds)
       await dispatch.connections.set({ initialized: true })
     },
 
@@ -479,7 +482,8 @@ export default createModel<RootModel>()({
         const message = i18n.t('webAddress.unchecked', {
           defaultValue: 'Could not check how this service opens, so it was not connected. Try again.',
         })
-        if (connection.autoStart) setConnection({ ...connection, enabled: false, autoStart: undefined, error: { message } })
+        if (connection.autoStart)
+          setConnection({ ...connection, enabled: false, autoStart: undefined, error: { message } })
         else dispatch.ui.set({ errorMessage: message })
         return false
       }
@@ -487,9 +491,14 @@ export default createModel<RootModel>()({
         if (connection.autoStart) {
           const ready = await readyWebAddress(target.id)
           if (ready !== UNSUPPORTED) {
-            const error = ready === true ? undefined : { message: ready.reason || i18n.t('webAddress.failed', { defaultValue: 'Could not open it: try again' }) }
-            if (error || connection.error)
-              setConnection({ ...connection, enabled: false, autoStart: undefined, error })
+            const error =
+              ready === true
+                ? undefined
+                : {
+                    message:
+                      ready.reason || i18n.t('webAddress.failed', { defaultValue: 'Could not open it: try again' }),
+                  }
+            if (error || connection.error) setConnection({ ...connection, enabled: false, autoStart: undefined, error })
             return false
           }
         } else {

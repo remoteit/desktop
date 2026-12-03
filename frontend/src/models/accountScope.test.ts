@@ -483,8 +483,8 @@ describe('accounts.forget', () => {
 })
 
 /* An account let in — its lock cleared, here by an access read — is a reset of it, through the same forgetting: what was
-   read of it while it was locked goes from the store and every cache, a read of it still out lands nowhere, and what is
-   shown of it is read again. */
+   read of it while it was locked goes from every cache, a read of it still out lands nowhere, and what is shown of it
+   is read again. */
 describe('an account let in', () => {
   const NEED = { code: 'SSO_REQUIRED', accountId: 'A', url: 'https://login.test/upgrade' }
   const access = (...locked: string[]) => ({
@@ -495,7 +495,7 @@ describe('an account let in', () => {
     },
   })
 
-  it('is forgotten everywhere, and a read of it started while it was locked is void', async () => {
+  it('is forgotten in every cache, a read of it started while it was locked is void, and the store kept', async () => {
     const store = makeStore()
     const dispatch = store.dispatch as any
     dispatch.accounts.set({ locks: { A: NEED, B: { ...NEED, accountId: 'B' } } })
@@ -509,8 +509,8 @@ describe('an account let in', () => {
     const state = store.getState() as any
     expect(Object.keys(state.accounts.locks)).toEqual(['B'])
     expect(told).toEqual([['A']])
-    expect(state.devices.A).toBeUndefined()
-    expect(state.devices.B).toBeDefined()
+    // Its slices stay, settings and all: read again in place (reopen).
+    expect(state.devices.A.all.map((d: any) => d.id)).toEqual(['A-held'])
     expect(whileLocked()).toBe(false)
     expect(state.accounts.letIn).toBe(1)
     expect(api.sessions).toHaveBeenCalled()

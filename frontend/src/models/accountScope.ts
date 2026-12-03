@@ -22,9 +22,10 @@ export function accountReached(state: State, accountId: string | undefined): boo
    of the person's state (auth.resetAccountData: the store reset, forgetAccounts(EVERY_ACCOUNT)). A cache added is
    registered here or it keeps a forgotten account's data: none has a forgetting of its own anywhere else.
 
-   An account let in (accounts.letIn: its lock cleared, however) is forgotten the same way: what was read of it while it
-   was locked — refused, or what a refusal left — is no answer, and a view still shown reads it again. A refusal is never
-   kept as an answer anywhere besides.
+   An account let in (accounts.letIn: its lock cleared, however) is forgotten in every cache beside the store
+   (forgetAccounts): what was read of it while it was locked — refused, or what a refusal left — is no answer, a read
+   still out lands nowhere, and a view still shown reads it again. A refusal is never kept as an answer anywhere: no
+   store read writes one, so the store's slices stay and are read again in place.
 
    And a read made before lands nowhere. One of an account takes readFor(accountId) as it starts; one of what is not
    kept by account — a device's, a service's, read for whichever account lists it — takes readSince(), which any
