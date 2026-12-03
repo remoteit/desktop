@@ -157,13 +157,9 @@ export default createModel<RootModel>()({
       set({ fetching: true, accountId })
       const current = readFor(accountId)
       const result = await graphQLListProcessor(options)
-      // Read before the account was forgotten or let in: what it says is of a reach that ended (accountScope). The list
-      // is read again — from its first page — when it is next looked at, and is not left loading meanwhile; one read
-      // since then (reopen, a select) sets it again as it answers.
-      if (!current()) {
-        await dispatch.devices.unread(accountId)
-        return false
-      }
+      // Read before the account was forgotten or let in: what it says is of a reach that ended (accountScope). What it
+      // left loading was released as it was voided (accounts.letIn: devices.unread).
+      if (!current()) return false
 
       // A failed fetch must not mark the account initialized: DevicesPage reads an
       // initialized empty list as "no devices" and redirects to /add.
@@ -198,11 +194,18 @@ export default createModel<RootModel>()({
         await dispatch.devices.set({ from: previous, accountId })
     },
 
-    /** A list whose read was voided (accountScope): read again from its first page when next looked at, and not
-     *  loading meanwhile — where it is still kept (a forgotten account's went with it). */
-    async unread(accountId: string, state) {
+    /** An account's reads voided while its list is kept (accounts.letIn): none is loading now — a read voided never
+     *  says it is done. The list looked at (`shown`) is read again at once by whoever voided them, as far as it was
+     *  paged; another is read again from its first page when it is next looked at. */
+    async unread({ accountId, shown }: { accountId: string; shown: boolean }, state) {
       if (!state.devices[accountId]) return
-      await dispatch.devices.set({ fetching: false, append: false, from: 0, initialized: false, accountId })
+      await dispatch.devices.set({
+        fetching: false,
+        fetchingMore: false,
+        append: false,
+        ...(shown ? {} : { from: 0, initialized: false }),
+        accountId,
+      })
     },
 
     async fetchIfEmpty(accountId: string, state) {

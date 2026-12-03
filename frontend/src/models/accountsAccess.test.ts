@@ -46,7 +46,7 @@ beforeEach(() => {
     },
     organization: { fetch: vi.fn() },
     sessions: { fetch: vi.fn() },
-    devices: { set: vi.fn() },
+    devices: { set: vi.fn(), unread: vi.fn() },
   }
   request.mockReset()
   cloudSync.all.mockReset()
@@ -191,7 +191,7 @@ describe('letIn', () => {
     dispatch.connections = {
       fetch: vi.fn(async (options: object) => order.push(`connections ${JSON.stringify(options)}`)),
     }
-    await effects().letIn(['ACME', 'BETA'])
+    await effects().letIn(['ACME', 'BETA'], state)
     off()
     expect(order).toEqual([
       'caches ACME,BETA',
@@ -201,8 +201,22 @@ describe('letIn', () => {
       'sessions',
       'connections {"prune":false}',
     ])
-    // The store keeps its slices — settings, drafts shown — to be read again in place.
+    // The store keeps its slices — settings, drafts shown — to be read again in place; no read voided stays loading.
     expect(dispatch.accounts.forget).not.toHaveBeenCalled()
+    expect(dispatch.devices.unread.mock.calls).toEqual([
+      [{ accountId: 'ACME', shown: false }],
+      [{ accountId: 'BETA', shown: false }],
+    ])
+  })
+
+  it('the account looked at is read again whole by its reopen: sessions and connections are not read twice', async () => {
+    state.accounts.activeId = 'ACME'
+    dispatch.connections = { fetch: vi.fn() }
+    await effects().letIn(['ACME'], state)
+    expect(dispatch.devices.unread).toHaveBeenCalledWith({ accountId: 'ACME', shown: true })
+    expect(dispatch.accounts.reopen).toHaveBeenCalledWith('ACME')
+    expect(dispatch.sessions.fetch).not.toHaveBeenCalled()
+    expect(dispatch.connections.fetch).not.toHaveBeenCalled()
   })
 })
 

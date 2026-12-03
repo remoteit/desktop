@@ -513,7 +513,6 @@ describe('an account let in', () => {
     expect(state.devices.A.all.map((d: any) => d.id)).toEqual(['A-held'])
     expect(whileLocked()).toBe(false)
     expect(state.accounts.letIn).toBe(1)
-    expect(api.sessions).toHaveBeenCalled()
   })
 
   it('a device list read out as it is let in is read again from its first page when next looked at, not left loading', async () => {
@@ -536,6 +535,28 @@ describe('an account let in', () => {
       from: 0,
     })
     expect(b.all.map((d: any) => d.id)).toEqual(['B-held'])
+  })
+
+  it('a read voided as it is let in never undoes one made since', async () => {
+    const store = makeStore()
+    const dispatch = store.dispatch as any
+    dispatch.accounts.set({ locks: { B: { ...NEED, accountId: 'B' } } })
+    api.list = later('list')
+    const before = dispatch.devices.fetchList({ accountId: 'B' })
+    await new Promise(resolve => setTimeout(resolve, 0))
+    api.basic = vi.fn(async () => access())
+    api.sessions = vi.fn(async () => 'ERROR')
+    await dispatch.accounts.fetchAccess()
+    const since = dispatch.devices.fetchList({ accountId: 'B' })
+    await new Promise(resolve => setTimeout(resolve, 0))
+    const [first, second] = pending.filter(request => request.key === 'list')
+    second.resolve(login({ devices: { items: [{ id: 'new' }], total: 1 } }))
+    await since
+    first.resolve(login({ devices: { items: [{ id: 'old' }], total: 1 } }))
+    await before
+    const b = (store.getState() as any).devices.B
+    expect({ initialized: b.initialized, fetching: b.fetching }).toEqual({ initialized: true, fetching: false })
+    expect(b.all.map((d: any) => d.id)).toEqual(['new'])
   })
 
   it('is read again where it is shown: what was read of it while locked is not kept', async () => {
