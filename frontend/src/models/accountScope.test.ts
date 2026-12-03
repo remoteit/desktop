@@ -683,6 +683,8 @@ describe('an account let in', () => {
     const store = makeStore()
     const dispatch = store.dispatch as any
     dispatch.accounts.set({ locks: { B: { ...NEED, accountId: 'B' } } })
+    // Access, read again before anything is forgotten, says B is locked.
+    api.basic = vi.fn(async () => access('B'))
     const forget = vi.fn()
     dispatch.connections.forget = forget
     api.full = vi.fn(async () => ({ data: { data: { login: { device: [] } } } }))
@@ -848,6 +850,8 @@ describe('an account let in', () => {
   it('a saved service not found is kept where an account was locked while it was read', async () => {
     const store = makeStore()
     const dispatch = store.dispatch as any
+    // Access, read again before anything is forgotten, says B is locked.
+    api.basic = vi.fn(async () => access('B'))
     const forget = vi.fn()
     dispatch.connections.forget = forget
     api.full = later('full')
@@ -1320,6 +1324,25 @@ describe('an account let in', () => {
     forLookup.resolve(login({ jobs: { items: [], total: 0 } }))
     await lookup
     expect(((store.getState() as any).jobs.all.A || []).map((j: any) => j.id)).toContain('alive')
+  })
+
+  it('a device read whole on its own after its list was asked for is kept as read when the list lands', async () => {
+    const store = makeStore()
+    const dispatch = store.dispatch as any
+    const sentList = later('list')
+    api.list = (...args: any[]) => {
+      const at = requestStarted()
+      return (sentList as any)(...args).then((answer: any) => startedAt(answer, at))
+    }
+    const list = dispatch.devices.fetchList({ accountId: 'A' })
+    await new Promise(resolve => setTimeout(resolve, 0))
+    api.full = vi.fn(async () =>
+      startedAt({ data: { data: { login: { device: [{ id: 'A-held', answer: 'detail' }] } } } }, requestStarted())
+    )
+    await dispatch.devices.fetchSingleFull({ id: 'A-held', accountId: 'A' })
+    pending.find(request => request.key === 'list')!.resolve(items('A-held'))
+    await list
+    expect((store.getState() as any).devices.A.all.find((d: any) => d.id === 'A-held').answer).toBe('detail')
   })
 
   it('partner stats, whose rows are not stored, keep their state to the run', async () => {

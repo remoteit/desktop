@@ -147,8 +147,8 @@ export default createModel<RootModel>()({
           console.log('LOADED JOB', accountId, jobs)
           // Found: fresh as answered. Asked for by its id and not found: it is gone (deleted) — out of the list as held.
           if (jobs.some(job => job.id === jobId)) {
-            readAlone.found(`${accountId}/${jobId}`, started)
-            await dispatch.jobs.setJobs({ accountId, jobs })
+            // Written only where newer than what a list read since says of it.
+            if (readAlone.found(`${accountId}/${jobId}`, started)) await dispatch.jobs.setJobs({ accountId, jobs })
           } else {
             if (readAlone.missing(`${accountId}/${jobId}`, started)) await dispatch.jobs.dropJob({ accountId, jobId })
           }

@@ -359,8 +359,12 @@ export default createModel<RootModel>()({
  *  never undoes it — a copy of an item found since is not taken over it, and one found gone since is not put back. */
 export class ReadAlone {
   private reads = new Map<string, { at: number; gone: boolean }>()
-  found(key: string, at: number) {
-    if (at >= (this.reads.get(key)?.at ?? -Infinity)) this.reads.set(key, { at, gone: false })
+  /** A read of the item on its own found it. Answers whether that is news: not where a newer read — of it, or a list
+   *  listing it — answered already. */
+  found(key: string, at: number): boolean {
+    if (at < (this.reads.get(key)?.at ?? -Infinity) || at < (this.listed.get(key) ?? -Infinity)) return false
+    this.reads.set(key, { at, gone: false })
+    return true
   }
   // When a list read last listed each item: a read of it on its own started before, finding it gone, is outdated.
   private listed = new Map<string, number>()

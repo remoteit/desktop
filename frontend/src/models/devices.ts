@@ -61,8 +61,8 @@ import { createModel } from '@rematch/core'
 import { RootModel } from '.'
 import { State, store } from '../store'
 import { inOrder } from '../helpers/inOrder'
-import { accountGeneration, accountReached, forgetsAccounts, readFor, readSince } from './accountScope'
-import { detailKey, listState, needsRead, readList } from './lists'
+import { accountGeneration, accountReached, forgetsAccounts, readFor, readSince, startOf } from './accountScope'
+import { ReadAlone, detailKey, listState, needsRead, readList } from './lists'
 
 export type IDeviceState = {
   all: IDevice[]
@@ -125,6 +125,9 @@ export const defaultState: IDeviceState = {
 type IDeviceAccountState = {
   [accountId: string]: IDeviceState
 }
+
+/** The devices read whole on their own, by account and id, and when: a list read asked for before keeps them as read. */
+export const devicesReadAlone = new ReadAlone()
 
 // The devices being registered, by detail key: until a read of one lands, any read of it registers it.
 // Kept by the account's generation as it began: one forgotten or let in meanwhile ends it (models/accountScope).
@@ -189,10 +192,12 @@ export default createModel<RootModel>()({
         async current => {
           // Every page read before any is written: a read failing part way leaves the list as it was, rows and offset.
           let total = 0
+          let since: number | undefined
           const raw: any[] = []
           for (const [from, rows] of pages) {
             const gqlResponse = await graphQLFetchDeviceList(options(from, rows))
             if (!gqlResponse || gqlResponse === 'ERROR' || !current()) return undefined
+            since ??= startOf(gqlResponse)
             const [gqlDevices, count] = graphQLMetadata(gqlResponse)
             total = count
             raw.push(...(gqlDevices || []))
@@ -204,7 +209,7 @@ export default createModel<RootModel>()({
           const read = await graphQLListProcessor({ ...options(0, once.length), current, gqlDevices: once })
           if (!read || !current()) return undefined
           if (more) await appendUniqueDevices({ devices: read.devices, accountId })
-          else await truncateMergeDevices({ devices: read.devices, accountId })
+          else await truncateMergeDevices({ devices: read.devices, accountId, since })
           return current() ? total : undefined
         },
         { more, from: reached, replaces: !more }
@@ -357,6 +362,7 @@ export default createModel<RootModel>()({
           if (matchesFilter) result.newDevice = true
         }
 
+        devicesReadAlone.found(`${accountId}/${result.id}`, startOf(gqlResponse))
         console.log('FETCHED FULL DEVICE', { id, device: result, accountId, matchesFilter })
         await dispatch.connections.updateConnectionState({ devices: [result], accountId })
         // Asked again where it is written: an account may have been forgotten while connections were updated.
@@ -383,9 +389,11 @@ export default createModel<RootModel>()({
           })
         if (redirect) dispatch.ui.set({ redirect })
         // Not in this account: out of its list alone — another account here that has it keeps it, and its connections.
-        // Not while any account is locked — as the locks are now, when it answers: what only a locked account reaches is
-        // left out of every answer (services/accessNeeds), so not finding it is no sign it is gone.
-        if (gqlResponse !== 'ERROR' && !Object.keys(store.getState().accounts?.locks || {}).length) {
+        // Only on access read again since, and no account locked: what only a locked account reaches is left out of
+        // every answer (services/accessNeeds) — one newly locked before any lock says so — so not finding it is no sign
+        // it is gone.
+        const confirmed = gqlResponse !== 'ERROR' && (await dispatch.accounts.fetchAccess()) && current()
+        if (confirmed && !Object.keys(store.getState().accounts?.locks || {}).length) {
           if (isService) dispatch.connections.forget(id)
           else dispatch.devices.cleanupFor({ ids: [id], accountIds: [accountId] })
         }

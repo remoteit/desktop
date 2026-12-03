@@ -208,10 +208,9 @@ export default createModel<RootModel>()({
           const product =
             response !== 'ERROR' ? response?.data?.data?.login?.account?.deviceProducts?.items?.[0] : undefined
           const started = startOf(response)
-          if (product && current()) {
-            readAlone.found(`${accountId}/${product.id}`, started)
+          // Written only where newer than what a list read since says of it.
+          if (product && current() && readAlone.found(`${accountId}/${product.id}`, started))
             dispatch.products.storeProduct({ accountId, product })
-          }
           // Asked for by its id and not found: it is gone (deleted, moved) — out of the list as held.
           if (response !== 'ERROR' && !product && current()) {
             if (readAlone.missing(`${accountId}/${id}`, started)) dispatch.products.dropProduct({ accountId, id })

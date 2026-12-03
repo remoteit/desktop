@@ -95,7 +95,9 @@ describe('a failed device list fetch keeps the held list', () => {
     graphQLFetchDeviceList.mockResolvedValue({ data: { data: { login: { account: { devices: { total: 1 } } } } } })
     graphQLDeviceAdaptor.mockReturnValue([fetched])
     expect(await effects().fetchList({ accountId: 'acct' }, stateWith({ query: 'new', from: 100 }))).toBe(true)
-    expect(dispatch.accounts.truncateMergeDevices).toHaveBeenCalledWith({ devices: [fetched], accountId: 'acct' })
+    expect(dispatch.accounts.truncateMergeDevices).toHaveBeenCalledWith(
+      expect.objectContaining({ devices: [fetched], accountId: 'acct' })
+    )
     expect(dispatch.devices.set.mock.calls).toEqual([
       [{ total: 1, accountId: 'acct' }],
       [{ appliedName: 'new', accountId: 'acct' }],

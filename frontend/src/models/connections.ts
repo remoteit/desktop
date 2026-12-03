@@ -115,8 +115,8 @@ export default createModel<RootModel>()({
       // Asked again just before: a forgetting or a let-in while the devices were written makes what was left out no sign.
       // Pruned only on access confirmed since: an organization newly requiring more of this sign-in leaves its devices
       // out of the answer before any lock says so (accounts.fetchAccess) — then nothing is pruned.
-      if (prune && current()) await dispatch.accounts.fetchAccess()
-      if (prune && current())
+      const confirmed = prune && current() && (await dispatch.accounts.fetchAccess())
+      if (confirmed && current())
         cleanOrphanConnections(
           serviceIds,
           devices.flatMap(device => device.services.map(service => service.id))

@@ -6,7 +6,7 @@ import { selectActiveAccountId } from '../selectors/accounts'
 import { graphQLCreateOrganization, graphQLLeaveMembership } from '../services/graphQLMutation'
 import { graphQLBasicRequest, refusalOf } from '../services/graphQL'
 import { AxiosResponse } from 'axios'
-import { mergeDevice } from './devices'
+import { devicesReadAlone, mergeDevice } from './devices'
 import type { AccessCode, AccessNeed } from '../services/accessNeeds'
 import { RootModel } from '.'
 import {
@@ -138,16 +138,16 @@ export default createModel<RootModel>()({
       return changed
     },
     /** Every org's state for this sign-in (graphql `login { access }`): the locks, said again. Nothing from an API
-     *  without it. */
-    async fetchAccess() {
+     *  without it. Answers whether it was read: a caller acting on what no lock says (pruning) acts only on one. */
+    async fetchAccess(): Promise<boolean> {
       const result = await graphQLBasicRequest(
         '{ login { access { organizationId status via as proofUntil url } } }',
         {},
         true
       )
-      if (result === 'ERROR') return
+      if (result === 'ERROR') return false
       const access = result.data?.data?.login?.access
-      if (!Array.isArray(access)) return
+      if (!Array.isArray(access)) return false
       // Loaded when used: the sign-in's module is no part of the store's.
       const { oidcUpgradeURL } = await import('../services/oidc')
       const locks: ILookup<AccessNeed> = {}
@@ -159,6 +159,7 @@ export default createModel<RootModel>()({
       }
       // Placed by the attempt that answered (a dropped read is sent again: post).
       await dispatch.accounts.settleLocks({ locks, at: startOf(result), whole: true })
+      return true
     },
     /** Refusals that said an account needs more of this sign-in: locked, beside those known. `at`: when the refused
      *  request started (accountScope startOf). */
@@ -316,12 +317,17 @@ export default createModel<RootModel>()({
        -- forgets any existing devices that are not in the new devices
        -- used when new device list query is made
     */
-    async truncateMergeDevices({ devices, accountId }: { devices?: IDevice[]; accountId: string }, state) {
+    async truncateMergeDevices(
+      { devices, accountId, since }: { devices?: IDevice[]; accountId: string; since?: number },
+      state
+    ) {
       if (!devices) return
       const all = getDevices(state, accountId)
       const mergedDevices = devices.map(device => {
         const overwrite = all.find(o => o.id === device.id)
         if (!overwrite) return device
+        // Read whole on its own since the list was asked for: that read is newer, kept as it is.
+        if (since !== undefined && devicesReadAlone.since(`${accountId}/${device.id}`, since)) return overwrite
         return mergeDevice(overwrite, device)
       })
       // Devices held hidden (read on their own: a device's page, a network's) the list does not list stay: out of the
