@@ -55,6 +55,9 @@ export const DeviceContextWrapper: React.FC<{ children: React.ReactNode }> = ({ 
   )
 
   const waiting = fetching || !initialized || !!own?.loading || !!ofNetwork?.loading
+  // Ready as what this route reads is: a device route never waits on a network it does not read, nor a service route on
+  // one that is no cloud network (the built-in one a link to a network gone falls back to).
+  const ready = readsDevice ? device?.loaded : readsNetwork ? instance?.loaded && device?.loaded : device?.loaded
   // Each read let go of is read again once: one failing stays stale, read again when next let go of — never in a loop.
   const tried = useRef(new Set<string>())
   // Let go of: stale — or, never read fresh this run (shown from storage), a read of it voided while out.
@@ -65,12 +68,10 @@ export const DeviceContextWrapper: React.FC<{ children: React.ReactNode }> = ({ 
   const networkStale = !!networkTry && !tried.current.has(networkTry)
 
   useEffect(() => {
-    // Ready as what it reads is: a device route never waits on a network it does not read.
-    const ready = readsDevice ? device?.loaded : instance?.loaded && device?.loaded
     if ((ready && !ownStale && !networkStale) || waiting) return
 
     // Away from the page only where nothing of it could be shown: one read again in the background stays.
-    const initial = !(instance?.loaded && device?.loaded)
+    const initial = !ready
     if (readsDevice && deviceID) {
       console.log('LOADING DEVICE DATA', deviceID)
       const redirect = initial ? '/devices' : undefined
@@ -88,7 +89,7 @@ export const DeviceContextWrapper: React.FC<{ children: React.ReactNode }> = ({ 
         dispatch.devices.fetchSingleFull({ id: serviceID, hidden: true, redirect, isService: true, accountId })
       }
     }
-  }, [deviceID, serviceID, waiting, thisId, instance?.loaded, device?.loaded, ownStale, networkStale])
+  }, [deviceID, serviceID, waiting, thisId, instance?.loaded, device?.loaded, ready, ownStale, networkStale])
 
   return (
     <DeviceContext.Provider value={{ user, service, device, network, instance, connection, connections, waiting }}>

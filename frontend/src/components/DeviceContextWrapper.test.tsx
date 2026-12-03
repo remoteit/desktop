@@ -132,4 +132,15 @@ describe('a device page of another account’s device', () => {
     expect(fetchSingleFull).not.toHaveBeenCalled()
     expect(fetchNetwork).not.toHaveBeenCalled()
   })
+
+  it('a service route whose network fell back to the built-in one is ready once its service is', async () => {
+    route.deviceID = undefined
+    route.serviceID = 'S'
+    shown.network = { id: 'default', accountId: 'ORG', cloud: false, loaded: false }
+    fetchSingleFull.mockClear()
+    state.lists = { ...state.lists, run: {}, reading: {}, voids: {} }
+    const root = createRoot(document.createElement('div'))
+    for (let i = 0; i < 3; i++) await act(async () => root.render(<DeviceContextWrapper>{null}</DeviceContextWrapper>))
+    expect(fetchSingleFull).not.toHaveBeenCalled()
+  })
 })

@@ -40,6 +40,7 @@ export const RefreshButton: React.FC<ButtonProps> = props => {
   const serviceID = routeServiceID && REGEX_SERVICE_ID.test(routeServiceID) ? routeServiceID : undefined
   const device = useSelector((state: State) => selectDevice(state, undefined, deviceID))
   const listRead = useSelector((state: State) => selectDeviceModelAttributes(state).initialized)
+  const listFetching = useSelector((state: State) => selectDeviceModelAttributes(state).fetching)
   // A service route's own read, as the page makes it (DeviceContextWrapper): its cloud network's, or its device's under
   // the account that lists it.
   const routeDevice = useSelector((state: State) => selectDeviceService(state, undefined, deviceID, serviceID)[1])
@@ -153,9 +154,10 @@ export const RefreshButton: React.FC<ButtonProps> = props => {
     methods.push(async () => {
       // The device of the route, read before its row is: the same detail read the page waits on, replaced.
       if (device || deviceID) {
-        // The list too where it was never read: the page waits on it, and a device not found resolves only by it.
+        // The list too where it was never read, or is being read (stalled, perhaps): the page waits on it, and a device
+        // not found resolves only by it — its read out replaced.
         const own = owner.current
-        if (!listRead) await dispatch.devices.fetchList({ accountId })
+        if (!listRead || listFetching) await dispatch.devices.fetchList({ accountId })
         // Replaced meanwhile: the newer refresh reads the device.
         if (!own()) return
         await dispatch.devices.fetchSingleFull({

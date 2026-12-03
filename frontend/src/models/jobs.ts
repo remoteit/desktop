@@ -31,7 +31,8 @@ const defaultState: ScriptsState = {
 }
 
 const REFRESH_MS = 2000
-// When each job read on its own last started (readSingle): a list page read before it never undoes it.
+// When each job read on its own last started (readSingle), by account and job: a list page of that account read before
+// it never undoes it.
 const readAlone = new Map<string, number>()
 // The jobs read on their own now (fetchSingle), each asked for again meanwhile or not.
 const singles = new Map<string, { gen: string; again?: Promise<void>; done: Promise<void> }>()
@@ -142,7 +143,7 @@ export default createModel<RootModel>()({
           const jobs = await dispatch.jobs.parse(result)
           if (!current()) return undefined
           console.log('LOADED JOB', accountId, jobs)
-          readAlone.set(jobId, started)
+          readAlone.set(`${accountId}/${jobId}`, started)
           await dispatch.jobs.setJobs({ accountId, jobs })
           return true
         },
@@ -304,7 +305,7 @@ export default createModel<RootModel>()({
     /** The account's first page, read as it was when `since` started: a job read on its own since (jobs.readSingle)
      *  is newer — kept, where the page has it and where it does not. */
     async replaceAccount({ accountId, jobs, since }: { accountId: string; jobs: IJob[]; since: number }, state) {
-      const newer = (state.jobs.all[accountId] || []).filter(job => (readAlone.get(job.id) || 0) > since)
+      const newer = (state.jobs.all[accountId] || []).filter(job => (readAlone.get(`${accountId}/${job.id}`) || 0) > since)
       const kept = jobs.map(job => newer.find(read => read.id === job.id) || job)
       const extra = newer.filter(read => !kept.some(job => job.id === read.id))
       dispatch.jobs.setAccount({ accountId, jobs: [...extra, ...kept] })
@@ -316,7 +317,7 @@ export default createModel<RootModel>()({
     async appendJobs({ accountId, jobs, since }: { accountId: string; jobs: IJob[]; since?: number }, state) {
       // Appends new entries — preserves server order for paginated and filtered fetches. A job read on its own since
       // the page was asked for (readSingle) is newer: kept as it is.
-      const fresh = since === undefined ? jobs : jobs.filter(job => (readAlone.get(job.id) || 0) <= since)
+      const fresh = since === undefined ? jobs : jobs.filter(job => (readAlone.get(`${accountId}/${job.id}`) || 0) <= since)
       dispatch.jobs.setAccount({ accountId, jobs: upsertJobs(state.jobs.all[accountId], fresh, 'end') })
     },
     // An account's jobs: to that account, while it is reached (accountScope).

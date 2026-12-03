@@ -1127,6 +1127,23 @@ describe('an account let in', () => {
     expect((store.getState() as any).networks.all.A.find((n: any) => n.id === 'N2').loaded).toBe(true)
   })
 
+  it('a run read on its own in one account never keeps it out of another account’s page', async () => {
+    const store = makeStore()
+    const dispatch = store.dispatch as any
+    loaded(dispatch, 'jobs', 'B', 0)
+    api.jobs = later('jobs')
+    const page = dispatch.jobs.fetch({ accountId: 'B', more: true })
+    await new Promise(resolve => setTimeout(resolve, 0))
+    const single = dispatch.jobs.fetchSingle({ accountId: 'A', jobId: 'both', replace: true })
+    await new Promise(resolve => setTimeout(resolve, 0))
+    const [forPage, forSingle] = pending.filter(request => request.key === 'jobs')
+    forSingle.resolve(login({ jobs: { items: [{ id: 'both', jobDevices: [] }], total: 1 } }))
+    await single
+    forPage.resolve(login({ jobs: { items: [{ id: 'both', jobDevices: [] }], total: 51 } }))
+    await page
+    expect(((store.getState() as any).jobs.all.B || []).map((j: any) => j.id)).toContain('both')
+  })
+
   it('partner stats, whose rows are not stored, keep their state to the run', async () => {
     const store = makeStore()
     const dispatch = store.dispatch as any
