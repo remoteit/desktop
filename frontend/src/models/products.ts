@@ -29,11 +29,11 @@ import {
   Cache,
   cacheComplete,
   cacheDrop,
-  cacheNewer,
   cacheOf,
   cacheRows,
   cacheWrite,
   cached,
+  cacheListed,
   listAsRead,
   writtenNow,
 } from './itemCache'
@@ -96,6 +96,9 @@ export interface IDeviceProduct {
 // What only the single-product read carries: the product's credentials, and its lifecycle — whether its devices register
 // again with a join key at every boot. Every credential change reads them again, together, so the command, the codes,
 // the keys and the warning never disagree.
+const pickCredentials = (product: IDeviceProduct) =>
+  Object.fromEntries(CREDENTIAL_FIELDS.map(field => [field, product[field]])) as IProductCredentials
+
 const CREDENTIAL_FIELDS = [
   'registrationCode',
   'registrationCommand',
@@ -124,6 +127,9 @@ export type ProductsState = {
   ids: string[]
   /** The account's products as read, by id, each with the stamp of the read that wrote it (models/itemCache). */
   items: Cache<IDeviceProduct>
+  /** When each product's credentials were last read (a credential refresh, a read of it whole): their own freshness,
+   *  apart from the rest of the product — a summary or a change carrying none of them never makes them older. */
+  credentialsAt?: ILookup<number>
   selected: string[]
 }
 
@@ -539,9 +545,21 @@ export default createModel<RootModel>()({
     ) {
       const model = state[accountId] || defaultState
       const read = products.map(p => p.id)
+      const credentialsAt = { ...model.credentialsAt }
       let items = cacheDrop(cacheWrite(model.items, products, at, mergeProduct), drop, at)
+      // Credentials newer than this read stay as they were read; one carrying them all is their newest read.
+      for (const product of products) {
+        const entry = items[product.id]
+        if (entry?.at !== at || !entry.item) continue
+        const held = cached(model.items, product.id)
+        if ((credentialsAt[product.id] ?? -Infinity) > at && held)
+          items = { ...items, [product.id]: { ...entry, item: { ...entry.item, ...pickCredentials(held) } } }
+        else if (CREDENTIAL_FIELDS.every(field => field in product)) credentialsAt[product.id] = at
+      }
       // Every product there is: those it leaves out gone (models/itemCache).
       if (complete) items = cacheComplete(items, read, at)
+      // Read or made on its own: a member of the list till a list read since leaves it out.
+      if (list === 'add') items = cacheListed(items, read, at)
       const ids =
         list === 'replace'
           ? listAsRead(items, model.ids, read, at)
@@ -552,7 +570,13 @@ export default createModel<RootModel>()({
       const shown = ids.filter(id => items[id]?.item)
       return {
         ...state,
-        [accountId]: { ...model, items, ids: shown, selected: model.selected.filter(id => shown.includes(id)) },
+        [accountId]: {
+          ...model,
+          items,
+          ids: shown,
+          credentialsAt,
+          selected: model.selected.filter(id => shown.includes(id)),
+        },
       }
     },
     // Deleted or moved here: gone as of now.
@@ -607,12 +631,21 @@ export default createModel<RootModel>()({
     ) {
       const model = state[accountId]
       const product = cached(model?.items, productId)
+      // Their own freshness (credentialsAt): a newer read of them stands — whatever else was written of the product since.
+      if (!product || at < (model.credentialsAt?.[productId] ?? -Infinity)) return state
+      const credentialsAt = { ...model.credentialsAt, [productId]: at }
       // Nothing to change keeps every object as it is, so nothing that watches the product runs again.
-      if (!product || CREDENTIAL_FIELDS.every(field => product[field] === credentials[field])) return state
-      if (!cacheNewer(model.items, productId, at)) return state
+      if (CREDENTIAL_FIELDS.every(field => product[field] === credentials[field]))
+        return model.credentialsAt?.[productId] === at ? state : { ...state, [accountId]: { ...model, credentialsAt } }
+      // The product keeps its own stamp: no read of the rest of it is refused for these.
+      const entry = model.items[productId]
       return {
         ...state,
-        [accountId]: { ...model, items: cacheWrite(model.items, [{ ...product, ...credentials }], at) },
+        [accountId]: {
+          ...model,
+          credentialsAt,
+          items: { ...model.items, [productId]: { ...entry, item: { ...product, ...credentials } } },
+        },
       }
     },
   },

@@ -12,7 +12,9 @@ import { requestStarted } from './accountScope'
    gone when it was sent — a read sent before, answering after, never puts it in. An account forgotten takes its caches
    with it (each model's forgetting of its slice). */
 
-export type Entry<T> = { item?: T; at: number; ids?: string[] }
+/** `listedAt`: when it was put in its list on its own (a run started, a device registered) — the list's membership,
+ *  apart from how fresh the item is. */
+export type Entry<T> = { item?: T; at: number; ids?: string[]; listedAt?: number }
 export type Cache<T> = ILookup<Entry<T>>
 
 // The latest complete list's mark: when it was sent, and what it listed. No item's id (ids are never empty).
@@ -72,10 +74,19 @@ export function cacheComplete<T extends { id: string }>(
 export const cacheNewer = <T>(cache: Cache<T> | undefined, id: string, at: number) =>
   at >= (cache?.[id]?.at ?? -Infinity)
 
-/** A list as a read stamped `at` lists it: what it read, after those the list held that a newer read wrote since (a
- *  run started, a device registered, while it was out) — they stay listed until a read newer than them leaves them out. */
+/** These items put in their list on their own, by a read or change stamped `at` (a run started, a device registered). */
+export function cacheListed<T>(cache: Cache<T>, ids: string[], at: number): Cache<T> {
+  const next = { ...cache }
+  for (const id of ids)
+    if (next[id]?.item && at > (next[id].listedAt ?? -Infinity)) next[id] = { ...next[id], listedAt: at }
+  return next
+}
+
+/** A list as a read stamped `at` lists it: what it read, after those put in the list on their own since it was sent
+ *  (cacheListed) — they stay listed until a read newer than them leaves them out. An item merely written since (a
+ *  change, an event) is no member of a list that does not list it. */
 export function listAsRead<T>(cache: Cache<T> | undefined, held: string[] = [], read: string[], at: number): string[] {
-  const since = held.filter(id => !read.includes(id) && cache?.[id]?.item && cache[id].at > at)
+  const since = held.filter(id => !read.includes(id) && cache?.[id]?.item && (cache[id].listedAt ?? -Infinity) > at)
   return [...since, ...read]
 }
 
@@ -91,6 +102,10 @@ export const cacheItems = <T>(cache: Cache<T> | undefined): T[] =>
   Object.values(cache || {})
     .map(entry => entry.item)
     .filter((item): item is T => !!item)
+
+/** The newest stamp a cache holds. */
+export const newestStamp = (cache: Cache<unknown> | undefined): number =>
+  Math.max(-Infinity, ...Object.values(cache || {}).map(entry => entry?.at ?? -Infinity))
 
 /** A cache built from rows an older build stored as a plain list: stamped 0, older than any read of this run. */
 export const cacheOf = <T extends { id: string }>(rows: T[] = []): Cache<T> => cacheWrite({}, rows, 0)

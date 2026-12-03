@@ -252,7 +252,10 @@ describe('mergeCredentials', () => {
 
   it('leaves the state as it is when nothing changes', () => {
     const merged = reducers.mergeCredentials(store, { accountId: 'org', productId: 'p1', credentials, at: 1 })
-    expect(reducers.mergeCredentials(merged, { accountId: 'org', productId: 'p1', credentials, at: 2 })).toBe(merged)
+    // The products as they were: only when their credentials were read moves on.
+    expect(reducers.mergeCredentials(merged, { accountId: 'org', productId: 'p1', credentials, at: 2 }).org.items).toBe(
+      merged.org.items
+    )
   })
 })
 

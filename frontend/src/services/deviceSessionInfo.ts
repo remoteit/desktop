@@ -4,6 +4,7 @@ import { graphQLBasicRequest, graphQLGetErrors } from './graphQL'
 import { Upkeep, withoutDeviceSessions } from './graphQLDaemon'
 import { accessNeedsOf, onlyAccessNeeds } from './accessNeeds'
 import { CONNECTIONS_ACCOUNT, EVERY_ACCOUNT, accountCache, readSince } from '../models/accountScope'
+import { deviceRows } from '../models/deviceCache'
 
 /* What the device-session API says of each device, for the device list and a device's pages: its name in device
    subnets (Device.subnetName, <name>-<owner slug>.on.remote.it), who it acts for in user mode (Device.actsFor), and
@@ -241,7 +242,7 @@ function lockedDevices(): (deviceId: string) => boolean {
   for (const [accountId, slice] of Object.entries(devices || {}) as [string, any][]) {
     // The devices of saved connections are kept by no account: being there is no sign one reaches it.
     if (accountId === CONNECTIONS_ACCOUNT) continue
-    for (const device of slice?.all || []) {
+    for (const device of deviceRows(slice, accountId)) {
       listed.add(device.id)
       if (!locks[accountId]) open.add(device.id)
     }

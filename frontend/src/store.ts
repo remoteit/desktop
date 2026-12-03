@@ -11,7 +11,8 @@ import DateTransform from './helpers/DateTransform'
 import { PERSISTED_MODELS } from './models/persistedModels'
 import { ROW_KEYED_MODELS, withoutSecondaryRows } from './helpers/secondaryRows'
 import immerPlugin from '@rematch/immer'
-import { PER_RUN_MODELS, withoutPerRun } from './models/accountScope'
+import { PER_RUN_MODELS, requestsAfter, withoutPerRun } from './models/accountScope'
+import { newestStamp } from './models/itemCache'
 import { listsReadFrom } from './models/lists'
 import localForage from 'localforage'
 
@@ -104,6 +105,18 @@ const stopMigrating = persistor.subscribe(() => {
   // And the lists themselves, kept as plain rows by an older build: into the per-item caches (models/itemCache).
   for (const model of ['devices', 'jobs', 'products', 'files', 'networks'] as const)
     void (store.dispatch as any)[model]?.migrate?.()
+  // Stamps a run before stored stay older than every request of this one, the clock set back meanwhile or not.
+  const state = store.getState() as any
+  const caches = [
+    // Kept by account, each with its cache: devices, products.
+    ...[state.devices, state.products].flatMap(slice => Object.values(slice || {}).map((model: any) => model?.items)),
+    // Kept as caches by account: jobs, files, networks.
+    ...[state.jobs, state.files, state.networks].flatMap(slice => Object.values(slice?.items || {})),
+  ]
+  const credentials = Object.values(state.products || {}).flatMap((model: any) =>
+    Object.values(model?.credentialsAt || {})
+  ) as number[]
+  requestsAfter(Math.max(-Infinity, ...caches.map(cache => newestStamp(cache as any)), ...credentials))
 })
 
 export type Store = typeof store

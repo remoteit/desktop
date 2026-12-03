@@ -67,6 +67,7 @@ import { detailKey, listState, needsRead, readList } from './lists'
 import {
   Cache,
   cacheComplete,
+  cacheListed,
   cacheDrop,
   cacheOf,
   cacheRows,
@@ -1336,7 +1337,15 @@ export default createModel<RootModel>()({
      *  what is held — and its list as the read says (`list`): replaced by what it lists, added to at its end or top. To
      *  the account named, while it is reached (accountScope). */
     async write(
-      params: { accountId: string; devices: IDevice[]; at: number; list?: 'replace' | 'append' | 'prepend' },
+      params: {
+        accountId: string
+        devices: IDevice[]
+        at: number
+        list?: 'replace' | 'append' | 'prepend'
+        /** A partial read (a list's page, a network's devices): the services it carries merged into those held. A
+         *  device read whole, or changed here, is as it says. */
+        merge?: boolean
+      },
       state
     ) {
       if (!accountReached(state, params.accountId)) return
@@ -1392,10 +1401,17 @@ export default createModel<RootModel>()({
         devices,
         at,
         list,
-      }: { accountId: string; devices: IDevice[]; at: number; list?: 'replace' | 'append' | 'prepend' }
+        merge,
+      }: {
+        accountId: string
+        devices: IDevice[]
+        at: number
+        list?: 'replace' | 'append' | 'prepend'
+        merge?: boolean
+      }
     ) {
       const model = state[accountId] || { ...defaultState, accountId }
-      let items = cacheWrite(model.items, devices, at, mergeDevice)
+      let items = cacheWrite(model.items, devices, at, merge ? mergeDevice : undefined)
       let ids = model.ids || []
       const read = devices.map(d => d.id)
       if (list === 'replace') {
@@ -1412,7 +1428,11 @@ export default createModel<RootModel>()({
         }
         ids = listAsRead(items, ids, read, at)
       } else if (list === 'append') ids = [...ids, ...read.filter(id => !ids.includes(id))]
-      else if (list === 'prepend') ids = [...read.filter(id => !ids.includes(id)), ...ids]
+      else if (list === 'prepend') {
+        ids = [...read.filter(id => !ids.includes(id)), ...ids]
+        // Registered: a member of the list on its own, till a list read since leaves it out.
+        items = cacheListed(items, read, at)
+      }
       state[accountId] = { ...model, items, ids }
       return state
     },

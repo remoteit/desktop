@@ -7,7 +7,7 @@ import { emit } from '../../services/Controller'
 import { Dispatch, State } from '../../store'
 import { VALID_JOB_ID_LENGTH, GUIDE_START_DATE, ADMIN_ADDONS_ROUTE, REGEX_SERVICE_ID } from '../../constants'
 import { useParams, useRouteMatch } from 'react-router-dom'
-import { selectDevice, selectDeviceService } from '../../selectors/devices'
+import { selectDevice, selectDeviceModelAttributes, selectDeviceService } from '../../selectors/devices'
 import { useDispatch, useSelector } from 'react-redux'
 import { IconButton, ButtonProps } from '../IconButton'
 import { GuideBubble } from '../../components/GuideBubble'
@@ -43,6 +43,8 @@ export const RefreshButton: React.FC<ButtonProps> = props => {
   )
   // A refresh running: a click stops waiting on it. A list read stalled is no refresh — a click reads it again, and that
   // read replaces it (models/lists).
+  // The device list a device page waits on (DeviceContextWrapper): read too where it was never read.
+  const listRead = useSelector((state: State) => selectDeviceModelAttributes(state).initialized)
   const fetching = useSelector((state: State) => (deviceID && state.logs.fetching) || state.ui.fetching)
   const connectionPage = useRouteMatch('/connections')
   const networkPage = useRouteMatch('/networks')
@@ -144,15 +146,19 @@ export const RefreshButton: React.FC<ButtonProps> = props => {
       ? t('refreshButton.device', { name: device.name, defaultValue: 'Refresh {{name}}' })
       : t('refreshButton.devices', 'Refresh devices')
     methods.push(async () => {
+      const list = deviceID && !listRead ? dispatch.devices.fetchList({ accountId, whole: true }) : undefined
       if (serviceID && deviceID) {
-        await serviceRead()
+        await Promise.all([serviceRead(), list])
       } else if (device || deviceID) {
         // The route's device, held or not yet: its page reads it by its id (models/itemCache).
-        await dispatch.devices.fetchSingleFull({
-          id: device?.id || deviceID!,
-          accountId: device?.accountId || accountId,
-          hidden: true,
-        })
+        await Promise.all([
+          dispatch.devices.fetchSingleFull({
+            id: device?.id || deviceID!,
+            accountId: device?.accountId || accountId,
+            hidden: true,
+          }),
+          list,
+        ])
       } else {
         await dispatch.devices.fetchList({ accountId })
       }

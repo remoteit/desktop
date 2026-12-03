@@ -12,7 +12,7 @@ import { jobRunsComplete } from '../helpers/jobHelper'
 import { RootModel } from '.'
 import { accountReached, forgetsAccounts, startOf } from './accountScope'
 import { detailKey, listGeneration, listState, needsRead, readList } from './lists'
-import { Cache, cacheComplete, cacheDrop, cacheWrite, listAsRead, writtenNow } from './itemCache'
+import { Cache, cacheComplete, cacheDrop, cacheListed, cacheWrite, listAsRead, writtenNow } from './itemCache'
 import i18n from '../i18n'
 
 type ScriptsState = {
@@ -142,7 +142,7 @@ export default createModel<RootModel>()({
           // Found: into the cache and the list. Asked for by its id and not found: gone. Either only where this read is
           // newer than what the cache holds of it.
           const found = jobs.some(job => job.id === jobId)
-          await dispatch.jobs.write({ accountId, jobs, at, list: 'add', drop: found ? [] : [jobId] })
+          await dispatch.jobs.write({ accountId, jobs, at, list: 'add', drop: found ? [] : [jobId], listed: true })
           return true
         },
         { part: true }
@@ -318,6 +318,7 @@ export default createModel<RootModel>()({
         list?: 'replace' | 'add'
         drop?: string[]
         complete?: { file?: string }
+        listed?: boolean
       },
       state
     ) {
@@ -356,6 +357,7 @@ export default createModel<RootModel>()({
         list,
         drop = [],
         complete,
+        listed,
       }: {
         accountId: string
         jobs: IJob[]
@@ -363,6 +365,8 @@ export default createModel<RootModel>()({
         list?: 'replace' | 'add'
         drop?: string[]
         complete?: { file?: string }
+        /** Read on its own (a run started, its page): a member of the list till a list read since leaves it out. */
+        listed?: boolean
       }
     ) {
       const read = jobs.map(job => job.id)
@@ -370,6 +374,7 @@ export default createModel<RootModel>()({
       // A complete first page: the runs it leaves out are gone — the file's, or any of the account's (models/itemCache).
       if (complete)
         items = cacheComplete(items, read, at, complete.file ? job => job.file?.id === complete.file : undefined)
+      if (listed) items = cacheListed(items, read, at)
       const held = state.ids?.[accountId] || []
       const ids =
         list === 'replace'

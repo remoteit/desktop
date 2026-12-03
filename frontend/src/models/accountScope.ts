@@ -99,6 +99,11 @@ const started = new WeakMap<object, number>()
 /** A request starting now: its place in the order. */
 export const requestStarted = () => ++requests
 
+/** Every request from now on placed after this stamp: one a run before stored (the clock since set back). */
+export const requestsAfter = (stamp: number) => {
+  if (stamp > requests) requests = stamp
+}
+
 /** An answer stamped with when its request started. */
 export function startedAt<T>(answer: T, at: number): T {
   if (answer && typeof answer === 'object') started.set(answer as object, at)

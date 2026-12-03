@@ -312,12 +312,12 @@ export default createModel<RootModel>()({
      *  list replaced by what the read lists (devices.write). */
     async truncateMergeDevices({ devices, accountId, at }: { devices?: IDevice[]; accountId: string; at: number }) {
       if (!devices) return
-      await dispatch.devices.write({ accountId, devices, at, list: 'replace' })
+      await dispatch.devices.write({ accountId, devices, at, list: 'replace', merge: true })
     },
     /** Devices read beside the list (a network's, by id): into the account's cache alone. */
     async mergeDevices({ devices, accountId, at }: { devices?: IDevice[]; accountId: string; at: number }) {
       if (!devices?.length) return
-      await dispatch.devices.write({ accountId, devices, at })
+      await dispatch.devices.write({ accountId, devices, at, merge: true })
     },
     /** A next page's devices: into the cache, and the list after what it holds. */
     async appendUniqueDevices({ devices, accountId, at }: { devices?: IDevice[]; accountId: string; at: number }) {
@@ -389,8 +389,13 @@ export default createModel<RootModel>()({
           kept ||= accounts.includes(accountId) && !!device
           continue
         }
-        // Removed only where this read is newer than what the cache holds of it (models/itemCache).
-        if (!device || !deviceNewer(state, accountId, id, at)) continue
+        if (!device) continue
+        // Removed only where this read is newer than what the cache holds of it (models/itemCache): a newer read that
+        // found it keeps it — here still, as another account's copy would be.
+        if (!deviceNewer(state, accountId, id, at)) {
+          kept ||= accounts.includes(accountId)
+          continue
+        }
         const counted = model.ids?.includes(id) && !device.disabled
         await dispatch.devices.remove({ accountId, ids: [id], at })
         if (counted) await dispatch.devices.set({ total: Math.max(0, model.total - 1), accountId })

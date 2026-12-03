@@ -6,7 +6,7 @@ import { graphQLDeleteFile, graphQLModifyFile } from '../services/graphQLMutatio
 import { RootModel } from '.'
 import { accountReached, forgetsAccounts, readFor, startOf } from './accountScope'
 import { detailKey, needsRead, readList } from './lists'
-import { Cache, cacheComplete, cacheDrop, cacheItems, cacheOf, cacheWrite, listAsRead, writtenNow } from './itemCache'
+import { Cache, cacheComplete, cacheDrop, cacheListed, cacheItems, cacheOf, cacheWrite, listAsRead } from './itemCache'
 import { postFile } from '../services/post'
 import { get } from '../services/get'
 import { fetchFileSizes } from '../services/fileStorage'
@@ -258,6 +258,8 @@ export default createModel<RootModel>()({
       let items = cacheDrop(cacheWrite(state.items?.[accountId], files, at), drop, at)
       // The account's whole list: those it leaves out are gone (models/itemCache).
       if (list === 'replace') items = cacheComplete(items, read, at)
+      // Read on its own (one just uploaded): a member of the list till a list read since leaves it out.
+      else items = cacheListed(items, read, at)
       const held = state.ids?.[accountId] || []
       // A file read on its own and new to the list goes first, as one just made does.
       const ids =
@@ -270,14 +272,10 @@ export default createModel<RootModel>()({
     setSizes(state, { accountId, sizes }: { accountId: string; sizes: ILookup<number> }) {
       const files = cacheItems(state.items?.[accountId]).filter(file => file.id in sizes)
       if (!files.length) return state
-      state.items = {
-        ...state.items,
-        [accountId]: cacheWrite(
-          state.items[accountId],
-          files.map(file => ({ ...file, storedSize: sizes[file.id] })),
-          writtenNow()
-        ),
-      }
+      // Its size alone: each file keeps the stamp of the read that wrote it, so no read of its details is refused for it.
+      const items = { ...state.items[accountId] }
+      for (const file of files) items[file.id] = { ...items[file.id], item: { ...file, storedSize: sizes[file.id] } }
+      state.items = { ...state.items, [accountId]: items }
       return state
     },
     reset(state) {

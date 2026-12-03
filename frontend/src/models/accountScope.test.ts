@@ -82,7 +82,15 @@ import applicationTypes from './applicationTypes'
 import organization from './organization'
 import search from './search'
 import sessions from './sessions'
-import { ACCOUNT_STATE, accountCache, readFor, requestStarted, sentInOrder, startedAt } from './accountScope'
+import {
+  ACCOUNT_STATE,
+  accountCache,
+  readFor,
+  requestStarted,
+  requestsAfter,
+  sentInOrder,
+  startedAt,
+} from './accountScope'
 import lists, { listGeneration, listState, listsReadFrom, needsRead } from './lists'
 import { createElement, act } from 'react'
 import { createRoot } from 'react-dom/client'
@@ -1839,5 +1847,55 @@ describe('per-item cache: overlapping reads in any order', () => {
       expect(listedOf(state().devices.A).filter((d: any) => d.id === 'new')).toHaveLength(1)
       expect(state().devices.A.total).toBe(total + 1)
     }
+  })
+
+  it('a device read whole is as it says: a service removed goes; a list page merges into what is held (c1)', () => {
+    const { dispatch, state } = store()
+    const dev = (services: string[]) => ({ id: 'D', accountId: 'A', services: services.map(id => ({ id })) })
+    dispatch.devices.cache({ accountId: 'A', devices: [dev(['s1', 's2'])], at: at(1), list: 'replace', merge: true })
+    dispatch.devices.cache({ accountId: 'A', devices: [dev(['s1'])], at: at(2) })
+    expect(cached<any>(state().devices.A.items, 'D').services.map((x: any) => x.id)).toEqual(['s1'])
+  })
+
+  it('an older miss of a device a newer read found keeps it: no cleanup everywhere (c1)', async () => {
+    const { dispatch } = store()
+    dispatch.devices.cache({ accountId: 'A', devices: [{ id: 'D', accountId: 'A', services: [] }], at: at(2) })
+    expect(await dispatch.accounts.removeDeviceFrom({ id: 'D', accountIds: ['A'], at: at(1) })).toBe(true)
+  })
+
+  it('a file’s size leaves its stamp alone: its details read since still land (c1)', () => {
+    const { dispatch, state } = store()
+    dispatch.files.cache({ accountId: 'A', files: [{ id: 'F', name: 'old' }], at: at(1), list: 'replace', drop: [] })
+    dispatch.files.setSizes({ accountId: 'A', sizes: { F: 5 } })
+    dispatch.files.cache({ accountId: 'A', files: [{ id: 'F', name: 'new' }], at: at(2), list: 'add', drop: [] })
+    expect(cached<any>(state().files.items.A, 'F').name).toBe('new')
+  })
+
+  it('credentials are as their newest read says, whatever else of the product was written since (c1)', () => {
+    const { dispatch, state } = store()
+    dispatch.products.cache({ accountId: 'A', products: [{ id: 'P', name: 'p' }], at: at(1), list: 'add' })
+    // A summary sent after the credential refresh, carrying none of them, answers first.
+    dispatch.products.cache({ accountId: 'A', products: [{ id: 'P', name: 'renamed' }], at: at(3), list: 'replace' })
+    const fresh = { registrationCode: 'NEW' } as any
+    dispatch.products.mergeCredentials({ accountId: 'A', productId: 'P', credentials: fresh, at: at(2) })
+    expect(cached<any>(state().products.A.items, 'P')).toMatchObject({ name: 'renamed', registrationCode: 'NEW' })
+    // An older summary, answering last, leaves them as read.
+    dispatch.products.cache({ accountId: 'A', products: [{ id: 'P', registrationCode: 'OLD' }], at: at(4) })
+    expect(cached<any>(state().products.A.items, 'P').registrationCode).toBe('OLD')
+  })
+
+  it('a device changed since a filtered list was sent is no member of it; one registered since is (c1)', () => {
+    const { dispatch, state } = store()
+    const dev = (id: string) => ({ id, accountId: 'A', services: [] })
+    dispatch.devices.cache({ accountId: 'A', devices: [dev('changed')], at: at(1), list: 'replace' })
+    dispatch.devices.cache({ accountId: 'A', devices: [dev('changed')], at: at(3) })
+    dispatch.devices.cache({ accountId: 'A', devices: [dev('new')], at: at(3), list: 'prepend' })
+    dispatch.devices.cache({ accountId: 'A', devices: [dev('match')], at: at(2), list: 'replace' })
+    expect(listedOf(state().devices.A).map((d: any) => d.id)).toEqual(['new', 'match'])
+  })
+
+  it('requests after a stamp a run before stored are newer than it (c1)', () => {
+    requestsAfter(base + 1e9)
+    expect(requestStarted()).toBeGreaterThan(base + 1e9)
   })
 })
