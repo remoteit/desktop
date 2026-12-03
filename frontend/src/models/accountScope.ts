@@ -128,7 +128,14 @@ type AccountKeyed = {
   lookups: string[]
   perRun?: string[]
   forget?: (slice: any, forgotten: Forgotten) => any
+  // An account's entry once its reads were voided while it is kept (UNREAD_ACCOUNTS): none loading — a read voided never
+  // says it is done — and read again when it is next looked at.
+  unread?: (entry: any) => any
 }
+
+// What a read voided left of an account's list: not loading, and not read — so it is read again (fetchIfEmpty), from its
+// first page.
+const unreadList = (entry: any) => ({ ...entry, fetching: false, initialized: false })
 
 export const ACCOUNT_STATE: Record<string, AccountKeyed> = {
   accounts: { lookups: ['locks'] },
@@ -138,13 +145,14 @@ export const ACCOUNT_STATE: Record<string, AccountKeyed> = {
   devices: {
     lookups: [''],
     forget: slice => Object.fromEntries(Object.entries(slice).filter(([id]) => id !== CONNECTIONS_ACCOUNT)),
+    unread: entry => ({ ...unreadList(entry), fetchingMore: false, append: false, from: 0 }),
   },
   files: { lookups: ['all'], perRun: ['reading'] },
   jobs: { lookups: ['all'], perRun: ['reading'] },
   networks: { lookups: ['all'], perRun: ['reading'] },
   organization: { lookups: ['accounts'] },
-  partnerStats: { lookups: [''] },
-  products: { lookups: [''] },
+  partnerStats: { lookups: [''], unread: unreadList },
+  products: { lookups: [''], unread: unreadList },
   search: { lookups: ['results'], perRun: ['reading'] },
   sessions: {
     lookups: [],
@@ -175,9 +183,29 @@ export function forgetSlice<S>(model: string, slice: S, forgotten: Forgotten): S
   return keyed.forget ? keyed.forget(next, forgotten) : next
 }
 
-/** The reducer each model ACCOUNT_STATE names spreads into its own: so any store made of the models forgets. */
+/** The action every slice ACCOUNT_STATE names listens to as an account is let in (accounts.letIn): its reads still out
+ *  are voided (forgetAccounts), and what they left loading is let go (ACCOUNT_STATE unread). */
+export const UNREAD_ACCOUNTS = 'accountScope/unread'
+
+/** A model's state with these accounts' entries as a voided read leaves them (ACCOUNT_STATE unread). */
+export function unreadSlice<S>(model: string, slice: S, accountIds: string[]): S {
+  const keyed = ACCOUNT_STATE[model]
+  if (!keyed?.unread || !isLookup(slice)) return slice
+  const unread = (lookup: unknown) =>
+    isLookup(lookup)
+      ? Object.fromEntries(
+          Object.entries(lookup).map(([id, entry]) => [id, accountIds.includes(id) ? keyed.unread!(entry) : entry])
+        )
+      : lookup
+  let next: any = slice
+  for (const path of keyed.lookups) next = path ? { ...next, [path]: unread(next[path]) } : unread(next)
+  return next
+}
+
+/** The reducers each model ACCOUNT_STATE names spreads into its own: so any store made of the models forgets. */
 export const forgetsAccounts = (model: string) => ({
   [FORGET_ACCOUNTS]: (slice: any, forgotten: Forgotten) => forgetSlice(model, slice, forgotten),
+  [UNREAD_ACCOUNTS]: (slice: any, accountIds: string[]) => unreadSlice(model, slice, accountIds),
 })
 
 /** The models with state of this run alone (ACCOUNT_STATE's perRun): none of it is stored. */

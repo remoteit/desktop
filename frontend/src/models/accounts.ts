@@ -9,7 +9,7 @@ import { AxiosResponse } from 'axios'
 import { mergeDevice } from './devices'
 import type { AccessCode, AccessNeed } from '../services/accessNeeds'
 import { RootModel } from '.'
-import { FORGET_ACCOUNTS, forgetAccounts, forgetsAccounts, startOf } from './accountScope'
+import { FORGET_ACCOUNTS, UNREAD_ACCOUNTS, forgetAccounts, forgetsAccounts, startOf } from './accountScope'
 
 export type IAccountsState = {
   membership: IMembership[]
@@ -191,8 +191,10 @@ export default createModel<RootModel>()({
      *  which those it left out while locked come back; none is pruned for it, a lock elsewhere may still hide one. */
     async letIn(accountIds: string[], state) {
       forgetAccounts(accountIds)
+      // What the reads voided left loading is let go, and each list is read again when next looked at: the one looked
+      // at now by its reopen — another, should the person switch first, by its select.
+      dispatch({ type: UNREAD_ACCOUNTS, payload: accountIds })
       const active = selectActiveAccountId(state)
-      await Promise.all(accountIds.map(id => dispatch.devices.unread({ accountId: id, shown: id === active })))
       dispatch.accounts.countLetIn()
       await Promise.all(accountIds.map(id => dispatch.accounts.reopen(id)))
       // The one looked at was read again whole (reopen: sessions and connections with it).

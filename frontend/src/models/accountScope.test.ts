@@ -537,6 +537,31 @@ describe('an account let in', () => {
     expect(b.all.map((d: any) => d.id)).toEqual(['B-held'])
   })
 
+  it('no list of it is left loading by a read voided — devices, products, partner stats — and each is read again', async () => {
+    const store = makeStore()
+    const dispatch = store.dispatch as any
+    dispatch.accounts.set({ locks: { B: { ...NEED, accountId: 'B' } } })
+    dispatch.products.set({ initialized: true, fetching: true, accountId: 'B' })
+    dispatch.partnerStats.set({ initialized: true, fetching: true, accountId: 'B' })
+    dispatch.devices.set({ fetching: true, fetchingMore: true, from: 100, accountId: 'B' })
+    api.basic = vi.fn(async () => access())
+    api.sessions = vi.fn(async () => 'ERROR')
+    await dispatch.accounts.fetchAccess()
+    const state = store.getState() as any
+    const flags = ({ fetching, initialized }: any) => ({ fetching, initialized })
+    expect(flags(state.products.B)).toEqual({ fetching: false, initialized: false })
+    expect(flags(state.partnerStats.B)).toEqual({ fetching: false, initialized: false })
+    expect({ ...flags(state.devices.B), more: state.devices.B.fetchingMore, from: state.devices.B.from }).toEqual({
+      fetching: false,
+      initialized: false,
+      more: false,
+      from: 0,
+    })
+    // Kept as they were: what they hold, and the other account's.
+    expect(state.devices.B.all.map((d: any) => d.id)).toEqual(['B-held'])
+    expect(state.devices.A.initialized).toBe(true)
+  })
+
   it('a read voided as it is let in never undoes one made since', async () => {
     const store = makeStore()
     const dispatch = store.dispatch as any

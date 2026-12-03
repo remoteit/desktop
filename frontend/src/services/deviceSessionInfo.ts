@@ -3,7 +3,7 @@ import { store } from '../store'
 import { graphQLBasicRequest, graphQLGetErrors } from './graphQL'
 import { Upkeep, withoutDeviceSessions } from './graphQLDaemon'
 import { accessNeedsOf, onlyAccessNeeds } from './accessNeeds'
-import { EVERY_ACCOUNT, accountCache, readSince } from '../models/accountScope'
+import { CONNECTIONS_ACCOUNT, EVERY_ACCOUNT, accountCache, readSince } from '../models/accountScope'
 
 /* What the device-session API says of each device, for the device list and a device's pages: its name in device
    subnets (Device.subnetName, <name>-<owner slug>.on.remote.it), who it acts for in user mode (Device.actsFor), and
@@ -230,8 +230,10 @@ async function flush() {
 // Whether a device is listed only under accounts locked now (models/accounts `locks`).
 function lockedDevice(deviceId: string): boolean {
   const { devices, accounts } = store.getState() as any
-  const lists = Object.entries(devices || {}).filter(([, slice]: [string, any]) =>
-    slice?.all?.some((device: IDevice) => device.id === deviceId)
+  // The devices of saved connections are kept by no account: being there is no sign one reaches it.
+  const lists = Object.entries(devices || {}).filter(
+    ([accountId, slice]: [string, any]) =>
+      accountId !== CONNECTIONS_ACCOUNT && slice?.all?.some((device: IDevice) => device.id === deviceId)
   )
   return lists.length > 0 && lists.every(([accountId]) => !!accounts?.locks?.[accountId])
 }

@@ -462,7 +462,12 @@ describe('a read refused for an org’s sign-in rule', () => {
   })
 
   it('keeps nothing of a device left out of the answer as its org is locked, and reads it once let in', async () => {
-    storeState.devices = { ORG: { all: [{ id: 'LOCKED' }] }, ME: { all: [{ id: 'OPEN' }] } }
+    // Saved as a connection too: the devices of saved connections are kept by no account.
+    storeState.devices = {
+      ORG: { all: [{ id: 'LOCKED' }] },
+      ME: { all: [{ id: 'OPEN' }] },
+      connections: { all: [{ id: 'LOCKED' }] },
+    }
     storeState.accounts = { locks: { ORG: { code: 'SSO_REQUIRED', accountId: 'ORG' } } }
     try {
       request.mockResolvedValueOnce({

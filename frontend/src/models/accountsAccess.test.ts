@@ -17,7 +17,7 @@ vi.mock('../selectors/accounts', () => ({
 }))
 
 import accounts from './accounts'
-import { accountCache, requestStarted, startedAt } from './accountScope'
+import { UNREAD_ACCOUNTS, accountCache, requestStarted, startedAt } from './accountScope'
 
 const URL = 'https://login.test/upgrade?sid=s1&need=sso%3Aorg_1'
 const NEED = { code: 'SSO_REQUIRED', accountId: 'ACME', url: URL }
@@ -34,7 +34,7 @@ beforeEach(() => {
     devices: {},
   }
   // The locks as the store keeps them: settled by the effect itself, against the state as it is when each answer lands.
-  dispatch = {
+  dispatch = Object.assign(vi.fn(), {
     accounts: {
       set: vi.fn((params: object) => Object.assign(state.accounts, params)),
       select: vi.fn(),
@@ -46,8 +46,8 @@ beforeEach(() => {
     },
     organization: { fetch: vi.fn() },
     sessions: { fetch: vi.fn() },
-    devices: { set: vi.fn(), unread: vi.fn() },
-  }
+    devices: { set: vi.fn() },
+  })
   request.mockReset()
   cloudSync.all.mockReset()
 })
@@ -203,17 +203,13 @@ describe('letIn', () => {
     ])
     // The store keeps its slices — settings, drafts shown — to be read again in place; no read voided stays loading.
     expect(dispatch.accounts.forget).not.toHaveBeenCalled()
-    expect(dispatch.devices.unread.mock.calls).toEqual([
-      [{ accountId: 'ACME', shown: false }],
-      [{ accountId: 'BETA', shown: false }],
-    ])
+    expect(dispatch).toHaveBeenCalledWith({ type: UNREAD_ACCOUNTS, payload: ['ACME', 'BETA'] })
   })
 
   it('the account looked at is read again whole by its reopen: sessions and connections are not read twice', async () => {
     state.accounts.activeId = 'ACME'
     dispatch.connections = { fetch: vi.fn() }
     await effects().letIn(['ACME'], state)
-    expect(dispatch.devices.unread).toHaveBeenCalledWith({ accountId: 'ACME', shown: true })
     expect(dispatch.accounts.reopen).toHaveBeenCalledWith('ACME')
     expect(dispatch.sessions.fetch).not.toHaveBeenCalled()
     expect(dispatch.connections.fetch).not.toHaveBeenCalled()
