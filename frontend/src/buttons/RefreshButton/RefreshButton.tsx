@@ -105,7 +105,7 @@ export const RefreshButton: React.FC<ButtonProps> = props => {
         scriptFileID
           ? dispatch.files.fetchSingle({ fileId: scriptFileID, accountId })
           : dispatch.files.fetch(accountId),
-        dispatch.jobs.fetchSingle({ jobId: pageJobID, accountId }),
+        dispatch.jobs.fetchSingle({ jobId: pageJobID, accountId, fresh: true }),
         dispatch.jobs.fetch({ fileID: fileID || undefined, accountId }),
       ])
     )
@@ -122,7 +122,7 @@ export const RefreshButton: React.FC<ButtonProps> = props => {
     title = t('refreshButton.script', 'Refresh script')
     if (fileID) methods.push(async () => await dispatch.files.fetchSingle({ fileId: fileID, accountId }))
     if (jobID && jobID.length >= VALID_JOB_ID_LENGTH)
-      methods.push(async () => await dispatch.jobs.fetchSingle({ jobId: jobID, accountId }))
+      methods.push(async () => await dispatch.jobs.fetchSingle({ jobId: jobID, accountId, fresh: true }))
     else if (fileID) methods.push(async () => await dispatch.jobs.fetchByFileIds({ fileIds: [fileID], accountId }))
 
     // log pages
@@ -171,7 +171,7 @@ export const RefreshButton: React.FC<ButtonProps> = props => {
     methods.push(() =>
       Promise.all([
         dispatch.products.fetch(accountId),
-        productPageId ? dispatch.products.fetchSingle({ id: productPageId, accountId }) : undefined,
+        productPageId ? dispatch.products.fetchSingle({ id: productPageId, accountId, fresh: true }) : undefined,
       ])
     )
 

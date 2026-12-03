@@ -1898,4 +1898,40 @@ describe('per-item cache: overlapping reads in any order', () => {
     requestsAfter(base + 1e9)
     expect(requestStarted()).toBeGreaterThan(base + 1e9)
   })
+
+  it('Refresh reads a job at once though a read of it is stalled; the newer answer stands (c2)', async () => {
+    pending.length = 0
+    const { dispatch, state } = store()
+    api.jobs = later('jobs')
+    void dispatch.jobs.fetchSingle({ accountId: 'A', jobId: 'R' })
+    await new Promise(resolve => setTimeout(resolve, 0))
+    const refresh = dispatch.jobs.fetchSingle({ accountId: 'A', jobId: 'R', fresh: true })
+    await new Promise(resolve => setTimeout(resolve, 0))
+    const [stalled, fresh] = pending.filter(request => request.key === 'jobs')
+    fresh.resolve(login({ jobs: { items: [{ id: 'R', status: 'FINISHED', jobDevices: [] }], total: 1 } }))
+    await refresh
+    expect(cached<any>(state().jobs.items.A, 'R').status).toBe('FINISHED')
+    expect(listState(state(), 'jobs', 'A/jobs:R').loading).toBe(false)
+    // The stalled read answering at last changes nothing.
+    stalled.resolve(login({ jobs: { items: [{ id: 'R', status: 'RUNNING', jobDevices: [] }], total: 1 } }))
+    await new Promise(resolve => setTimeout(resolve, 0))
+    expect(cached<any>(state().jobs.items.A, 'R').status).toBe('FINISHED')
+  })
+
+  it('Refresh reads a product at once though a read of it is stalled; pages mounting after share it (c2)', async () => {
+    pending.length = 0
+    const { dispatch, state } = store()
+    api.product = later('product')
+    void dispatch.products.fetchSingle({ id: 'P', accountId: 'A' })
+    await new Promise(resolve => setTimeout(resolve, 0))
+    const refresh = dispatch.products.fetchSingle({ id: 'P', accountId: 'A', fresh: true })
+    const mounted = dispatch.products.fetchSingle({ id: 'P', accountId: 'A' })
+    await new Promise(resolve => setTimeout(resolve, 0))
+    const reads = pending.filter(request => request.key === 'product')
+    expect(reads).toHaveLength(2)
+    reads[1].resolve(login({ deviceProducts: { items: [{ id: 'P', name: 'fresh' }] } }))
+    expect(await refresh).toMatchObject({ name: 'fresh' })
+    expect(await mounted).toMatchObject({ name: 'fresh' })
+    expect(cached<any>(state().products.A.items, 'P').name).toBe('fresh')
+  })
 })

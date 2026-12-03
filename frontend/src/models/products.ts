@@ -198,14 +198,15 @@ export default createModel<RootModel>()({
 
     /** A product read on its own. A page mounting shares a read of it out. Reads of it overlapping need no ordering:
      *  each writes through the cache, the newest winning (models/itemCache). */
-    async fetchSingle({ id, accountId }: { id: string; accountId: string }) {
+    async fetchSingle({ id, accountId, fresh }: { id: string; accountId: string; fresh?: boolean }) {
       const key = productKey(accountId, id)
-      // Shared only within its generation: one voided (its account forgotten or let in) is never waited on.
-      const gen = listGeneration({ list: 'products', key })
+      // Shared only within its generation: one voided (its account forgotten or let in) is never waited on. An explicit
+      // Refresh (`fresh`) reads at once, never behind a read out (stalled, perhaps): the one out is let go of, and the
+      // cache keeps whichever answer is newer (models/itemCache). The pages mounting after share the fresh one.
       const out = singleReads.get(key)
-      if (out && out.gen === gen) return out.read
-      const read = dispatch.products.readSingle({ id, accountId })
-      singleReads.set(key, { gen, read })
+      if (out && out.gen === listGeneration({ list: 'products', key }) && !fresh) return out.read
+      const read = dispatch.products.readSingle({ id, accountId, fresh })
+      singleReads.set(key, { gen: listGeneration({ list: 'products', key }), read })
       try {
         return await read
       } finally {
@@ -213,7 +214,7 @@ export default createModel<RootModel>()({
       }
     },
 
-    async readSingle({ id, accountId }: { id: string; accountId: string }) {
+    async readSingle({ id, accountId, fresh }: { id: string; accountId: string; fresh?: boolean }) {
       // A read of its own, apart from the list — reading the list again never voids it — and of its account: only that
       // account forgotten or let in voids it (models/lists).
       const product = await readList(
@@ -233,7 +234,7 @@ export default createModel<RootModel>()({
           })
           return product ?? null
         },
-        { part: true }
+        { part: true, replaces: fresh }
       )
       return product || null
     },

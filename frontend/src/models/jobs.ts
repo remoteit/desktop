@@ -104,12 +104,14 @@ export default createModel<RootModel>()({
     /** One job read on its own. Asked for again while it is read (a run's burst of events), it is read once more
      *  after, not once each time: one read out at a time a job. Answers once the read asked for is done. Reads of it
      *  overlapping need no ordering here: each writes through the cache, the newest winning (models/itemCache). */
-    fetchSingle({ accountId, jobId }: { accountId: string; jobId: string }): Promise<void> {
+    fetchSingle({ accountId, jobId, fresh }: { accountId: string; jobId: string; fresh?: boolean }): Promise<void> {
       const key = jobDetailKey(accountId, jobId)
+      // An explicit Refresh (`fresh`) reads at once, never behind a read out (stalled, perhaps): the one out is let go
+      // of, and the cache keeps whichever answer is newer (models/itemCache).
       // Shared only within its generation: one voided (its account forgotten or let in) is never waited on.
       const gen = listGeneration({ list: 'jobs', key })
       const out = singles.get(key)
-      if (out?.gen === gen) {
+      if (out?.gen === gen && !fresh) {
         out.again ||= (async () => {
           await out.done
           // Voided meanwhile: the read of the generation since is its caller's.
@@ -120,15 +122,17 @@ export default createModel<RootModel>()({
       const read = { gen, again: undefined as Promise<void> | undefined, done: Promise.resolve() }
       read.done = (async () => {
         try {
-          await dispatch.jobs.readSingle({ accountId, jobId })
+          await dispatch.jobs.readSingle({ accountId, jobId, fresh })
         } finally {
           if (singles.get(key) === read) singles.delete(key)
         }
       })()
+      // Of the generation it started in: a fresh read lets go of the one out as it starts.
+      read.gen = listGeneration({ list: 'jobs', key })
       singles.set(key, read)
       return read.done
     },
-    async readSingle({ accountId, jobId }: { accountId: string; jobId: string }) {
+    async readSingle({ accountId, jobId, fresh }: { accountId: string; jobId: string; fresh?: boolean }) {
       await readList(
         dispatch,
         { list: 'jobs', key: jobDetailKey(accountId, jobId) },
@@ -145,7 +149,7 @@ export default createModel<RootModel>()({
           await dispatch.jobs.write({ accountId, jobs, at, list: 'add', drop: found ? [] : [jobId], listed: true })
           return true
         },
-        { part: true }
+        { part: true, replaces: fresh }
       )
     },
     async fetchByFileIds({ accountId, fileIds }: { accountId: string; fileIds: string[] }) {
