@@ -1,18 +1,29 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { DEFAULT_CONNECTION } from '@common/constants'
 
-const { setConnection, setSession, selectById, fetchSingleFull, fetchDevices, setDevice, sortByState, cleanupFor, state } =
-  vi.hoisted(() => ({
-    cleanupFor: vi.fn(),
-    setConnection: vi.fn(),
-    setSession: vi.fn(),
-    selectById: vi.fn(),
-    fetchSingleFull: vi.fn(),
-    fetchDevices: vi.fn(),
-    setDevice: vi.fn(),
-    sortByState: vi.fn(),
-    state: { current: {} as any },
-  }))
+const {
+  setConnection,
+  setSession,
+  selectById,
+  fetchSingleFull,
+  fetchDevices,
+  setDevice,
+  patch,
+  sortByState,
+  cleanupFor,
+  state,
+} = vi.hoisted(() => ({
+  cleanupFor: vi.fn(),
+  setConnection: vi.fn(),
+  setSession: vi.fn(),
+  selectById: vi.fn(),
+  fetchSingleFull: vi.fn(),
+  fetchDevices: vi.fn(),
+  setDevice: vi.fn(),
+  patch: vi.fn(),
+  sortByState: vi.fn(),
+  state: { current: {} as any },
+}))
 
 vi.mock('./Network', () => ({ default: {} }))
 vi.mock('../selectors/scripting', () => ({}))
@@ -25,7 +36,7 @@ vi.mock('../store', () => ({
     getState: () => state.current,
     dispatch: {
       sessions: { setSession, removeSession: vi.fn() },
-      devices: { fetchSingleFull, fetchDevices, sortByState, cleanupFor },
+      devices: { fetchSingleFull, fetchDevices, sortByState, cleanupFor, patch },
       accounts: { setDevice },
     },
   },
@@ -147,13 +158,12 @@ describe('cloudController — every account copy of a device', () => {
       target: [{ id: 'MAC', deviceId: 'MAC', accountId: 'me', device: device('me') }],
     } as unknown as ICloudEvent)
 
-    expect(setDevice).toHaveBeenCalledTimes(2)
-    expect(setDevice).toHaveBeenCalledWith(
-      expect.objectContaining({ accountId: 'me', device: expect.objectContaining({ state: 'active' }) })
-    )
-    expect(setDevice).toHaveBeenCalledWith(
-      expect.objectContaining({ accountId: 'org', device: expect.objectContaining({ state: 'active' }) })
-    )
+    // Its presence alone, in each copy: a read of the whole device out now still lands (models/itemCache).
+    expect(patch).toHaveBeenCalledTimes(2)
+    for (const accountId of ['me', 'org'])
+      expect(patch).toHaveBeenCalledWith(
+        expect.objectContaining({ accountId, id: 'MAC', paths: { state: 'active', onlineSince: 10 } })
+      )
     expect(sortByState).toHaveBeenCalledWith('org')
   })
 

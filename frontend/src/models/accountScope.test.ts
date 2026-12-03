@@ -1934,4 +1934,68 @@ describe('per-item cache: overlapping reads in any order', () => {
     expect(await mounted).toMatchObject({ name: 'fresh' })
     expect(cached<any>(state().products.A.items, 'P').name).toBe('fresh')
   })
+
+  it('a presence event leaves a full read sent before it to land, its presence kept over it (r2)', () => {
+    const { dispatch, state } = store()
+    const dev = (over: object) => ({ id: 'D', accountId: 'A', services: [{ id: 'S', state: 'inactive' }], ...over })
+    dispatch.devices.cache({ accountId: 'A', devices: [dev({ state: 'inactive' })], at: at(1), list: 'replace' })
+    dispatch.devices.patchItem({
+      accountId: 'A',
+      id: 'D',
+      paths: { state: 'active', 'services.S.state': 'active' },
+      at: at(3),
+    })
+    dispatch.devices.cache({ accountId: 'A', devices: [dev({ state: 'inactive', loaded: true })], at: at(2) })
+    const held = cached<any>(state().devices.A.items, 'D')
+    expect(held).toMatchObject({ loaded: true, state: 'active' })
+    expect(held.services[0].state).toBe('active')
+    // A read sent after the event is news over it.
+    dispatch.devices.cache({ accountId: 'A', devices: [dev({ state: 'inactive' })], at: at(4) })
+    expect(cached<any>(state().devices.A.items, 'D').state).toBe('inactive')
+  })
+
+  it('a device registered keeps its list membership through a change of its fields (r2)', () => {
+    const { dispatch, state } = store()
+    const dev = { id: 'new', accountId: 'A', services: [] }
+    dispatch.devices.cache({ accountId: 'A', devices: [dev], at: at(2), list: 'prepend' })
+    dispatch.devices.cache({ accountId: 'A', devices: [{ ...dev, name: 'n' }], at: at(3) })
+    dispatch.devices.cache({ accountId: 'A', devices: [], at: at(1), list: 'replace' })
+    expect(listedOf(state().devices.A).map((d: any) => d.id)).toEqual(['new'])
+  })
+
+  it('a run a complete page of its file left out is not put back by an older lookup (r2)', () => {
+    const { dispatch, state } = store()
+    dispatch.jobs.cache({ accountId: 'A', jobs: [], at: at(2), list: 'add', complete: { file: 'F' } })
+    dispatch.jobs.cache({ accountId: 'A', jobs: [{ id: 'deleted', file: { id: 'F' } }], at: at(1), list: 'add' })
+    dispatch.jobs.cache({ accountId: 'A', jobs: [{ id: 'other', file: { id: 'G' } }], at: at(1), list: 'add' })
+    expect(cached(state().jobs.items.A, 'deleted')).toBeUndefined()
+    expect(cached(state().jobs.items.A, 'other')).toBeDefined()
+  })
+
+  it('a confirmed miss older than a read finding the device says nothing (r2)', async () => {
+    pending.length = 0
+    const { dispatch, state } = store()
+    api.basic = vi.fn(async () => ({ data: { data: { login: { access: [] } } } }))
+    const redirected = vi.fn()
+    const set = dispatch.ui.set
+    dispatch.ui.set = (params: any) => (params?.redirect && redirected(params.redirect), set(params))
+    let n = 0
+    api.full = vi.fn(() =>
+      sentInOrder(async () => {
+        n++
+        if (n === 2) {
+          // While the confirming read is out, a newer one finds the device.
+          dispatch.devices.cache({
+            accountId: 'A',
+            devices: [{ id: 'A-held', accountId: 'A', services: [] }],
+            at: requestStarted(),
+          })
+        }
+        return { data: { data: { login: { device: [] } } } }
+      })
+    )
+    await dispatch.devices.fetchSingleFull({ id: 'A-held', accountId: 'A', redirect: '/devices' })
+    expect(redirected).not.toHaveBeenCalled()
+    expect(cached(state().devices.A.items, 'A-held')).toBeDefined()
+  })
 })

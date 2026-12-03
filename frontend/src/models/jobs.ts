@@ -374,10 +374,21 @@ export default createModel<RootModel>()({
       }
     ) {
       const read = jobs.map(job => job.id)
-      let items = cacheDrop(cacheWrite(state.items?.[accountId], jobs, at), drop, at)
+      // A run a complete page of its file left out, sent after this read, stays out (models/itemCache).
+      let items = cacheDrop(
+        cacheWrite(state.items?.[accountId], jobs, at, undefined, job => job.file?.id),
+        drop,
+        at
+      )
       // A complete first page: the runs it leaves out are gone — the file's, or any of the account's (models/itemCache).
       if (complete)
-        items = cacheComplete(items, read, at, complete.file ? job => job.file?.id === complete.file : undefined)
+        items = cacheComplete(
+          items,
+          read,
+          at,
+          complete.file ? job => job.file?.id === complete.file : undefined,
+          complete.file
+        )
       if (listed) items = cacheListed(items, read, at)
       const held = state.ids?.[accountId] || []
       const ids =

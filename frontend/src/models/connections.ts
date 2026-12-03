@@ -140,9 +140,11 @@ export default createModel<RootModel>()({
     /** A service read by its id and found gone (a read stamped `at`): its saved connection forgotten — unless a read of
      *  its device newer than that one holds it (models/itemCache). */
     async forgetIfGone({ id, at }: { id: string; at: number }, state) {
-      const held = state.devices[CONNECTIONS_ACCOUNT]?.items || {}
-      const holder = Object.entries(held).find(([, entry]) => entry.item?.services?.some(s => s.id === id))
-      if (holder && holder[1].at > at) return
+      // Held by a newer read in any cache — the saved connections' devices, or an account's — it stands.
+      const newer = Object.values(state.devices || {}).some(model =>
+        Object.values(model?.items || {}).some(entry => entry.at > at && entry.item?.services?.some(s => s.id === id))
+      )
+      if (newer) return
       dispatch.connections.forget(id)
     },
 

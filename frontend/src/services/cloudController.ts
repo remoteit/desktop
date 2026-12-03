@@ -471,9 +471,19 @@ ${await productFullEventFields()}
             setConnection(target.connection)
           }
 
-          // if device exists
+          // if device exists: its presence alone, kept over a read of the whole device out now, which still lands
+          // (models/itemCache cachePatch). One no account holds yet goes in as the event found it.
+          const at = writtenNow()
           copies.forEach(([accountId, device]) => {
-            dispatch.accounts.setDevice({ id: device.id, device, accountId })
+            // As above: the device where it is the target, else its service that is.
+            const paths: ILookup<unknown> =
+              device.id === target.id
+                ? { state: onlineState, [onlineState === 'active' ? 'onlineSince' : 'offlineSince']: event.timestamp }
+                : target.service?.id
+                ? { [`services.${target.service.id}.state`]: onlineState }
+                : {}
+            if (held.length) dispatch.devices.patch({ accountId, id: device.id, paths, at })
+            else dispatch.accounts.setDevice({ id: device.id, device, accountId })
             dispatch.devices.sortByState(accountId)
           })
 

@@ -14,6 +14,7 @@ import { GuideBubble } from '../../components/GuideBubble'
 import { Typography } from '@mui/material'
 import { selectActiveAccountId } from '../../selectors/accounts'
 import { selectJob } from '../../selectors/scripting'
+import { isRemoteUI } from '../../helpers/uiHelper'
 
 export const RefreshButton: React.FC<ButtonProps> = props => {
   const { t } = useTranslation()
@@ -44,6 +45,8 @@ export const RefreshButton: React.FC<ButtonProps> = props => {
   // A refresh running: a click stops waiting on it. A list read stalled is no refresh — a click reads it again, and that
   // read replaces it (models/lists).
   // The device list a device page waits on (DeviceContextWrapper): read too where it was never read.
+  const remoteUI = useSelector(isRemoteUI)
+  const thisId = useSelector((state: State) => state.backend.thisId)
   const listRead = useSelector((state: State) => selectDeviceModelAttributes(state).initialized)
   const fetching = useSelector((state: State) => (deviceID && state.logs.fetching) || state.ui.fetching)
   const connectionPage = useRouteMatch('/connections')
@@ -77,8 +80,21 @@ export const RefreshButton: React.FC<ButtonProps> = props => {
           accountId: serviceAccountId || accountId,
           isService: true,
           hidden: true,
+          fresh: true,
         })
       : undefined
+  // The route's own read, as its page makes it (DeviceContextWrapper): the device's — not in Remote UI on this device —
+  // else the service's; read afresh, the one out let go of.
+  const readsDevice = !!deviceID && !(remoteUI && thisId)
+  const routeRead = () =>
+    readsDevice
+      ? dispatch.devices.fetchSingleFull({
+          id: deviceID!,
+          accountId: device?.accountId || accountId,
+          hidden: true,
+          fresh: true,
+        })
+      : serviceRead()
 
   // The /admin section is deliberately English-only, so its titles below stay
   // untranslated - see the admin pages, none of which use useTranslation.
@@ -133,7 +149,13 @@ export const RefreshButton: React.FC<ButtonProps> = props => {
     methods.push(async () => {
       // The route's device, held or not yet: its page reads it by its id (models/itemCache).
       const id = device?.id || deviceID
-      if (id) await dispatch.devices.fetchSingleFull({ id, accountId: device?.accountId || accountId, hidden: true })
+      if (id)
+        await dispatch.devices.fetchSingleFull({
+          id,
+          accountId: device?.accountId || accountId,
+          hidden: true,
+          fresh: true,
+        })
       await dispatch.logs.set({ after: undefined, maxDate: undefined })
       await dispatch.logs.fetch({ deviceId: id, accountId })
     })
@@ -146,19 +168,10 @@ export const RefreshButton: React.FC<ButtonProps> = props => {
       ? t('refreshButton.device', { name: device.name, defaultValue: 'Refresh {{name}}' })
       : t('refreshButton.devices', 'Refresh devices')
     methods.push(async () => {
-      const list = deviceID && !listRead ? dispatch.devices.fetchList({ accountId, whole: true }) : undefined
-      if (serviceID && deviceID) {
-        await Promise.all([serviceRead(), list])
-      } else if (device || deviceID) {
-        // The route's device, held or not yet: its page reads it by its id (models/itemCache).
-        await Promise.all([
-          dispatch.devices.fetchSingleFull({
-            id: device?.id || deviceID!,
-            accountId: device?.accountId || accountId,
-            hidden: true,
-          }),
-          list,
-        ])
+      if (deviceID || serviceID) {
+        // The list too where never read: the page waits on it.
+        const list = !listRead ? dispatch.devices.fetchList({ accountId, whole: true }) : undefined
+        await Promise.all([routeRead(), list])
       } else {
         await dispatch.devices.fetchList({ accountId })
       }

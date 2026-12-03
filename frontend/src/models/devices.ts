@@ -68,6 +68,7 @@ import {
   Cache,
   cacheComplete,
   cacheListed,
+  cachePatch,
   cacheDrop,
   cacheOf,
   cacheRows,
@@ -290,6 +291,7 @@ export default createModel<RootModel>()({
       isService,
       accountId,
       silent,
+      fresh,
     }: {
       id: string // service or device id
       hidden?: boolean
@@ -299,6 +301,8 @@ export default createModel<RootModel>()({
       isService?: boolean
       accountId: string
       silent?: boolean
+      /** An explicit Refresh: the read of it out now (stalled, perhaps) let go of, and this one counted instead. */
+      fresh?: boolean
     }) {
       if (!id) return
       // The device as this sign-in reaches it, through whichever account: a detail read (models/lists), which any
@@ -307,7 +311,7 @@ export default createModel<RootModel>()({
       const read = (current: () => boolean) =>
         dispatch.devices.readFull({ id, hidden, redirect, thisDevice, newDevice, isService, accountId, current })
       if (silent) await read(readSince())
-      else await readList(dispatch, { list: 'detail', key: detailKey(accountId, id) }, read)
+      else await readList(dispatch, { list: 'detail', key: detailKey(accountId, id) }, read, { replaces: fresh })
     },
 
     async readFull(
@@ -368,6 +372,8 @@ export default createModel<RootModel>()({
         if (confirmed && !Object.keys(store.getState().accounts?.locks || {}).length) {
           const again = await read()
           if (!current()) return undefined
+          // A newer read of it answered meanwhile: it stands — this one says nothing (no notice, no redirect, no removal).
+          if (again !== 'ERROR' && !deviceNewer(store.getState(), accountId, id, startOf(again))) return true
           if (again !== 'ERROR') {
             gqlResponse = again
             result = adapt(again)
@@ -1352,6 +1358,13 @@ export default createModel<RootModel>()({
       dispatch.devices.cache(params)
     },
 
+    /** Fields of a device changed on their own (its presence, an event), stamped `at`: kept over a read of the whole
+     *  device sent before, which still lands (models/itemCache cachePatch). */
+    async patch(params: { accountId: string; id: string; paths: ILookup<unknown>; at: number }, state) {
+      if (!accountReached(state, params.accountId)) return
+      dispatch.devices.patchItem(params)
+    },
+
     /** These devices gone from the account, as a read stamped `at` says: out of its list, and of its cache where the read
      *  is no older than what is held. */
     async remove(params: { accountId: string; ids: string[]; at: number }, state) {
@@ -1434,6 +1447,15 @@ export default createModel<RootModel>()({
         items = cacheListed(items, read, at)
       }
       state[accountId] = { ...model, items, ids }
+      return state
+    },
+    patchItem(
+      state: IDeviceAccountState,
+      { accountId, id, paths, at }: { accountId: string; id: string; paths: ILookup<unknown>; at: number }
+    ) {
+      const model = state[accountId]
+      if (!model?.items?.[id]) return state
+      state[accountId] = { ...model, items: cachePatch(model.items, id, paths, at) }
       return state
     },
     uncache(state: IDeviceAccountState, { accountId, ids, at }: { accountId: string; ids: string[]; at: number }) {

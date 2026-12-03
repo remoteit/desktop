@@ -14,11 +14,40 @@ import { requestStarted } from './accountScope'
 
 /** `listedAt`: when it was put in its list on its own (a run started, a device registered) — the list's membership,
  *  apart from how fresh the item is. */
-export type Entry<T> = { item?: T; at: number; ids?: string[]; listedAt?: number }
+/** `patched`: fields changed on their own since the item was read (a device's presence), each with its value and stamp —
+ *  kept over an older read of the whole item answering after. Paths are `field`, or `field.<id>.field` within an array
+ *  of items by id. */
+export type Entry<T> = {
+  item?: T
+  at: number
+  ids?: string[]
+  listedAt?: number
+  patched?: ILookup<{ value: unknown; at: number }>
+}
 export type Cache<T> = ILookup<Entry<T>>
 
-// The latest complete list's mark: when it was sent, and what it listed. No item's id (ids are never empty).
+// The latest complete list's mark: when it was sent, and what it listed — the whole list's, or a scope's within it (a
+// file's runs). No item's id (ids are never empty, nor begin with a NUL).
 const COMPLETE = ''
+const scopeKey = (scope: string) => `\u0000${scope}`
+
+// A value set at a path in an item (`field`, or `field.<id>.field` within an array of items by id): a copy.
+function setAt(target: any, path: string[], value: unknown): any {
+  const [head, ...rest] = path
+  if (!rest.length) return { ...target, [head]: value }
+  const within = target?.[head]
+  if (!Array.isArray(within)) return target
+  const [id, ...field] = rest
+  return { ...target, [head]: within.map(each => (each?.id === id ? setAt(each, field, value) : each)) }
+}
+
+// An item written, with the fields patched since the read that wrote it put back over it.
+function withPatches<T>(item: T, patched: Entry<T>['patched'], at: number) {
+  const kept = Object.entries(patched || {}).filter(([, patch]) => patch.at > at)
+  let next: any = item
+  for (const [path, patch] of kept) next = setAt(next, path.split('.'), patch.value)
+  return { item: next as T, patched: kept.length ? Object.fromEntries(kept) : undefined }
+}
 
 /** A stamp for a write made here and now (a change made, an event): newer than every read sent before it. */
 export const writtenNow = () => requestStarted()
@@ -29,17 +58,38 @@ export function cacheWrite<T extends { id: string }>(
   cache: Cache<T> | undefined,
   items: T[],
   at: number,
-  merge?: (held: T, item: T) => T
+  merge?: (held: T, item: T) => T,
+  scopeOf?: (item: T) => string | undefined
 ): Cache<T> {
   const next = { ...cache }
   for (const item of items) {
     const held = next[item.id]
     if (held && at < held.at) continue
-    const complete = next[COMPLETE]
-    if (complete && at < complete.at && !complete.ids?.includes(item.id)) continue
-    next[item.id] = { item: merge && held?.item ? merge(held.item, item) : item, at }
+    // Left out by a complete list sent after this read — the whole list, or its scope's — it was gone by then.
+    const scope = scopeOf?.(item)
+    const marks = [next[COMPLETE], scope !== undefined ? next[scopeKey(scope)] : undefined]
+    if (marks.some(mark => mark && at < mark.at && !mark.ids?.includes(item.id))) continue
+    const written = withPatches(merge && held?.item ? merge(held.item, item) : item, held?.patched, at)
+    // Its list membership is its own (cacheListed): a write of its fields leaves it as it was.
+    next[item.id] = { ...written, at, ...(held?.listedAt !== undefined ? { listedAt: held.listedAt } : {}) }
   }
   return next
+}
+
+/** Fields of an item changed on their own (an event), stamped `at`: set where no older than the read of the item, or a
+ *  patch of the same field, held — the item keeping its stamp, so a read of the whole of it sent before still lands,
+ *  these fields kept over it. `paths`: `field`, or `field.<id>.field` within an array of items by id. */
+export function cachePatch<T>(cache: Cache<T> | undefined, id: string, paths: ILookup<unknown>, at: number): Cache<T> {
+  const held = cache?.[id]
+  if (!held?.item || at < held.at) return cache || {}
+  let item: any = held.item
+  const patched = { ...held.patched }
+  for (const [path, value] of Object.entries(paths)) {
+    if (at < (patched[path]?.at ?? -Infinity)) continue
+    item = setAt(item, path.split('.'), value)
+    patched[path] = { value, at }
+  }
+  return { ...cache, [id]: { ...held, item, patched } }
 }
 
 /** These items gone, as a read stamped `at` says: each removed where that read is no older than what is held of it. */
@@ -60,14 +110,17 @@ export function cacheComplete<T extends { id: string }>(
   cache: Cache<T> | undefined,
   ids: string[],
   at: number,
-  within?: (item: T) => boolean
+  within?: (item: T) => boolean,
+  scope?: string
 ): Cache<T> {
   const omitted = Object.entries(cache || {})
-    .filter(([id, entry]) => id !== COMPLETE && entry.item && !ids.includes(id) && (!within || within(entry.item)))
+    .filter(([id, entry]) => entry.item && !ids.includes(id) && (!within || within(entry.item)))
     .map(([id]) => id)
   const next = cacheDrop(cache, omitted, at)
-  if (within || at < (next[COMPLETE]?.at ?? -Infinity)) return next
-  return { ...next, [COMPLETE]: { at, ids } }
+  // Its mark: the whole list's, or its scope's (a file's runs, by its id).
+  const key = within ? (scope !== undefined ? scopeKey(scope) : undefined) : COMPLETE
+  if (key === undefined || at < (next[key]?.at ?? -Infinity)) return next
+  return { ...next, [key]: { at, ids } }
 }
 
 /** Whether a read stamped `at` is no older than what is held of this item (so may write or remove it). */
