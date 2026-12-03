@@ -94,7 +94,8 @@ export default createModel<RootModel>()({
       if (out?.gen === gen) {
         out.again ||= (async () => {
           await out.done
-          await dispatch.jobs.fetchSingle({ accountId, jobId })
+          // Voided meanwhile: the read of the generation since is its caller's.
+          if (listGeneration({ list: 'detail', key }) === gen) await dispatch.jobs.fetchSingle({ accountId, jobId })
         })()
         return out.again
       }

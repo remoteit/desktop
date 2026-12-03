@@ -271,7 +271,8 @@ export default createModel<RootModel>()({
       const read = (current: () => boolean) =>
         dispatch.devices.readFull({ id, hidden, redirect, thisDevice, newDevice, isService, accountId, current })
       if (silent) await read(readSince())
-      else await readList(dispatch, { list: 'detail', key: detailKey(accountId, id) }, read)
+      // Read again (a refresh), it replaces the read of it still out: the older never lands over the newer.
+      else await readList(dispatch, { list: 'detail', key: detailKey(accountId, id) }, read, { replaces: true })
     },
 
     async readFull(

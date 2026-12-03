@@ -17,7 +17,15 @@ vi.mock('../services/graphQLDevice', () => ({
   graphQLFetchDeviceCount: vi.fn(),
   graphQLFetchConnections: vi.fn(),
   graphQLDeviceAdaptor: ({ gqlDevices, accountId }: any) =>
-    (gqlDevices || []).map((d: any) => ({ id: d.id, name: d.id, accountId, services: [], tags: [], permissions: [] })),
+    (gqlDevices || []).map((d: any) => ({
+      id: d.id,
+      name: d.id,
+      answer: d.answer,
+      accountId,
+      services: [],
+      tags: [],
+      permissions: [],
+    })),
 }))
 vi.mock('../services/graphQLVirtualDevices', () => ({
   addVirtualDevice: (...a: any[]) => api.addVirtual(...a),
@@ -71,7 +79,7 @@ import organization from './organization'
 import search from './search'
 import sessions from './sessions'
 import { ACCOUNT_STATE, accountCache, readFor } from './accountScope'
-import lists, { listGeneration, listState, needsRead } from './lists'
+import lists, { listGeneration, listState, listsReadFrom, needsRead } from './lists'
 import { createElement, act } from 'react'
 import { createRoot } from 'react-dom/client'
 import { Provider } from 'react-redux'
@@ -130,6 +138,7 @@ function makeStore() {
     dispatch.organization.putAccount({ id, organization: { id, name: `${id} held` } })
   }
   live.store = store
+  listsReadFrom(() => store.getState())
   return store
 }
 
@@ -855,6 +864,62 @@ describe('an account let in', () => {
     api.jobs = vi.fn(async (args: any) => (asked.push(args.from), login({ jobs: { items: [], total: 0 } })))
     await dispatch.jobs.loadMore({ accountId: 'A' })
     expect(asked).toEqual([0])
+  })
+
+  it('a list read for an account no longer reached as it answers is not said to be read', async () => {
+    const store = makeStore()
+    const dispatch = store.dispatch as any
+    const members = (store.getState() as any).accounts.membership
+    dispatch.accounts.set({ membership: members.filter((m: any) => m.account.id !== 'B') })
+    api.networks = vi.fn(async () => login({ networks: [] }))
+    await dispatch.networks.fetch({ accountId: 'B' })
+    expect(listState(store.getState() as any, 'networks', 'B').loaded).toBe(false)
+  })
+
+  it('a device read again replaces the read of it still out: the older never lands over the newer', async () => {
+    const store = makeStore()
+    const dispatch = store.dispatch as any
+    api.full = later('full')
+    const written: string[] = []
+    const setDevice = dispatch.accounts.setDevice
+    dispatch.accounts.setDevice = (params: any) => (written.push(params.device.answer), setDevice(params))
+    const older = dispatch.devices.fetchSingleFull({ id: 'A-held', accountId: 'A' })
+    await new Promise(resolve => setTimeout(resolve, 0))
+    const newer = dispatch.devices.fetchSingleFull({ id: 'A-held', accountId: 'A' })
+    await new Promise(resolve => setTimeout(resolve, 0))
+    const [first, second] = pending.filter(request => request.key === 'full')
+    second.resolve({ data: { data: { login: { device: [{ id: 'A-held', answer: 'newer' }] } } } })
+    await newer
+    first.resolve({ data: { data: { login: { device: [{ id: 'A-held', answer: 'older' }] } } } })
+    await older
+    expect(listState(store.getState() as any, 'detail', 'A/A-held')).toMatchObject({ loaded: true, loading: false })
+    // Only the newer was written: the older, superseded, wrote nothing.
+    expect(written).toEqual(['newer'])
+  })
+
+  it('a detail read of an account forgotten while out is counted: the view showing it reads again', async () => {
+    const store = makeStore()
+    const dispatch = store.dispatch as any
+    api.product = later('product')
+    void dispatch.products.fetchSingle({ id: 'P', accountId: 'B' })
+    await new Promise(resolve => setTimeout(resolve, 0))
+    await dispatch.accounts.forget(['B'])
+    expect(listState(store.getState() as any, 'detail', 'B/product:P').voids).toBe(1)
+  })
+
+  it('a job read queued behind one voided is not read again for it: the generation since reads its own', async () => {
+    const store = makeStore()
+    const dispatch = store.dispatch as any
+    api.jobs = later('jobs')
+    void dispatch.jobs.fetchSingle({ accountId: 'B', jobId: 'Q' })
+    await new Promise(resolve => setTimeout(resolve, 0))
+    const queued = dispatch.jobs.fetchSingle({ accountId: 'B', jobId: 'Q' })
+    await letInB(dispatch)
+    pending
+      .filter(request => request.key === 'jobs')
+      .forEach(request => request.resolve(login({ jobs: { items: [], total: 0 } })))
+    await queued
+    expect(pending.filter(request => request.key === 'jobs')).toHaveLength(1)
   })
 
   it('partner stats, whose rows are not stored, keep their state to the run', async () => {

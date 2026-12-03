@@ -12,6 +12,7 @@ import { PERSISTED_MODELS } from './models/persistedModels'
 import { ROW_KEYED_MODELS, withoutSecondaryRows } from './helpers/secondaryRows'
 import immerPlugin from '@rematch/immer'
 import { PER_RUN_MODELS, withoutPerRun } from './models/accountScope'
+import { listsReadFrom } from './models/lists'
 import localForage from 'localforage'
 
 const loggerConfig: ReduxLoggerOptions = {
@@ -89,6 +90,9 @@ export const store = init<RootModel>({
 })
 
 export const { dispatch } = store
+// The lists' loader asks the store as it is when a read answers (models/lists).
+listsReadFrom(() => store.getState())
+
 export const persistor = getPersistor()
 
 export type Store = typeof store

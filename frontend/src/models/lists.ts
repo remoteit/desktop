@@ -2,6 +2,7 @@ import { createModel } from '@rematch/core'
 import type { RootModel } from '.'
 import type { State } from '../store'
 import {
+  accountReached,
   CONNECTIONS_ACCOUNT,
   FORGET_ACCOUNTS,
   Forgotten,
@@ -123,6 +124,18 @@ type Options<T> = {
 
 type Dispatch = { lists: { started: (p: any) => unknown; ended: (p: any) => unknown; replaced: (p: any) => unknown } }
 
+// The store as it is now, once one is made (store.ts): what a read asks as it answers.
+let liveState: (() => any) | undefined
+export const listsReadFrom = (getState: () => any) => {
+  liveState = getState
+}
+
+// Whether the account a list is of is reached now — asked of the store as it is (the models' writes ask the same).
+function reached({ key }: ListKey) {
+  const state = liveState?.()
+  return !state?.auth || accountReached(state, accountOf(key))
+}
+
 // Every read of a list still out voided: one replacing it is starting. What it holds stays.
 function supersede(dispatch: Dispatch, target: ListKey) {
   const id = readingKey(target)
@@ -149,7 +162,9 @@ export async function readList<T>(
   try {
     result = await read(current)
   } finally {
-    const ok = !part && result !== undefined && current()
+    // Read only where its rows could land: its account still reached as it answers (accountScope) — one left meanwhile
+    // takes no rows, and its list must not say it was read.
+    const ok = !part && result !== undefined && current() && reached(target)
     const offset = ok ? (typeof from === 'function' ? from(result as T) : from) : undefined
     const failed = !ok && result === undefined && current()
     dispatch.lists.ended({ ...target, gen, more, ok, from: offset, failedStale: replaces && failed })
@@ -294,7 +309,12 @@ export default createModel<RootModel>()({
         Object.fromEntries(Object.entries(entries).filter(([key]) => !gone(key)))
       for (const place of ['entries', 'run'] as const)
         for (const list of Object.keys(state[place] || {})) state[place][list] = kept(state[place][list])
-      for (const id of Object.keys(state.reading)) if (gone(id.slice(id.indexOf(' ') + 1))) delete state.reading[id]
+      // Its reads out voided, and counted: a view showing one reads it again as it is reached again.
+      for (const id of Object.keys(state.reading))
+        if (gone(id.slice(id.indexOf(' ') + 1))) {
+          delete state.reading[id]
+          letGoOf(state, id)
+        }
       return letGo(state, list => ANY_FORGETTING.includes(list))
     },
     // Accounts let in: their lists need reading again, and every detail read was voided.
