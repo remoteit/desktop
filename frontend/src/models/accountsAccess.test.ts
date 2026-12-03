@@ -17,6 +17,7 @@ vi.mock('../selectors/accounts', () => ({
 }))
 
 import accounts from './accounts'
+import { requestStarted } from './accountScope'
 
 const URL = 'https://login.test/upgrade?sid=s1&need=sso%3Aorg_1'
 const NEED = { code: 'SSO_REQUIRED', accountId: 'ACME', url: URL }
@@ -27,13 +28,35 @@ const effects = () => (accounts as any).effects(dispatch)
 
 beforeEach(() => {
   state = { accounts: { activeId: 'USER', membership: [] }, auth: { user: { id: 'USER' } }, user: { id: 'USER' } }
+  // The locks as the store keeps them: settled by the effect itself, against the state as it is when each answer lands.
   dispatch = {
-    accounts: { set: vi.fn(), select: vi.fn(), reopen: vi.fn(), countLetIn: vi.fn() },
+    accounts: {
+      set: vi.fn((params: object) => Object.assign(state.accounts, params)),
+      select: vi.fn(),
+      reopen: vi.fn(),
+      countLetIn: vi.fn(),
+      forget: vi.fn(),
+      letIn: vi.fn(),
+      settleLocks: vi.fn((payload: object) => effects().settleLocks(payload, state)),
+    },
     organization: { fetch: vi.fn() },
+    sessions: { fetch: vi.fn() },
   }
   request.mockReset()
   cloudSync.all.mockReset()
 })
+
+const answer = (...locked: string[]) => ({
+  data: { data: { login: { access: locked.map(id => ({ organizationId: id, status: 'sso_required', url: URL })) } } },
+})
+
+// An access read whose answer comes when told.
+function accessRead() {
+  let answerWith: (value: unknown) => void = () => {}
+  request.mockImplementationOnce(() => new Promise(resolve => (answerWith = resolve)))
+  const done = effects().fetchAccess(undefined, state)
+  return { done, answer: (value: unknown) => (answerWith(value), done) }
+}
 
 describe('fetchAccess', () => {
   it('locks each org graphql says needs more, and only those', async () => {
@@ -53,11 +76,9 @@ describe('fetchAccess', () => {
     })
     await effects().fetchAccess(undefined, state)
     expect(request.mock.calls[0][0]).toContain('access { organizationId status via as proofUntil url }')
-    expect(dispatch.accounts.set).toHaveBeenCalledWith({
-      locks: {
-        ACME: { code: 'SSO_REQUIRED', accountId: 'ACME', account: 'evan@acme.test', url: URL },
-        BETA: { code: 'STEP_UP_REQUIRED', accountId: 'BETA', account: 'e@p.test', url: URL },
-      },
+    expect(state.accounts.locks).toEqual({
+      ACME: { code: 'SSO_REQUIRED', accountId: 'ACME', account: 'evan@acme.test', url: URL },
+      BETA: { code: 'STEP_UP_REQUIRED', accountId: 'BETA', account: 'e@p.test', url: URL },
     })
   })
 
@@ -68,24 +89,88 @@ describe('fetchAccess', () => {
     expect(dispatch.accounts.set).not.toHaveBeenCalled()
   })
 
-  it('reads again each account let in since, however it was let in', async () => {
+  it('lets in each account no longer locked, however it was let in', async () => {
     state.accounts.locks = { ACME: NEED, BETA: { ...NEED, accountId: 'BETA' } }
-    request.mockResolvedValue({
-      data: { data: { login: { access: [{ organizationId: 'BETA', status: 'sso_required', url: URL }] } } },
-    })
+    request.mockResolvedValue(answer('BETA'))
     await effects().fetchAccess(undefined, state)
-    expect(dispatch.accounts.reopen).toHaveBeenCalledTimes(1)
-    expect(dispatch.accounts.reopen).toHaveBeenCalledWith('ACME')
-    // A read made before is not one made since.
-    expect(dispatch.accounts.countLetIn).toHaveBeenCalledTimes(1)
+    expect(dispatch.accounts.letIn).toHaveBeenCalledTimes(1)
+    expect(dispatch.accounts.letIn).toHaveBeenCalledWith(['ACME'])
+  })
+
+  it('lets in an account locked while it was read, by the locks as they are when it answers', async () => {
+    // Refused for a request made just before this read: it answers after the read started.
+    const refusedAt = requestStarted()
+    const read = accessRead()
+    await effects().lock({ needs: [NEED], at: refusedAt }, state)
+    expect(Object.keys(state.accounts.locks)).toEqual(['ACME'])
+    await read.answer(answer())
+    expect(state.accounts.locks).toEqual({})
+    expect(dispatch.accounts.letIn).toHaveBeenCalledWith(['ACME'])
+  })
+})
+
+/* The locks are said by answers that cross: each is placed by when its request started, so an older one never undoes
+   what a newer one said. */
+describe('the order of the locks', () => {
+  it('an older access read answering last neither locks again nor lets in', async () => {
+    state.accounts.locks = { BETA: { ...NEED, accountId: 'BETA' } }
+    const older = accessRead()
+    const newer = accessRead()
+    await newer.answer(answer('BETA'))
+    await older.answer(answer('ACME'))
+    expect(Object.keys(state.accounts.locks)).toEqual(['BETA'])
+
+    // Let in by a newer read: an older one saying it is locked still answers too late.
+    const before = accessRead()
+    const after = accessRead()
+    await after.answer(answer())
+    expect(state.accounts.locks).toEqual({})
+    await before.answer(answer('BETA'))
+    expect(state.accounts.locks).toEqual({})
+    expect(dispatch.accounts.letIn).toHaveBeenCalledTimes(1)
+  })
+
+  it('a refusal older than the newest access read locks nothing it cleared', async () => {
+    state.accounts.locks = { ACME: NEED }
+    const refusedAt = requestStarted()
+    request.mockResolvedValueOnce(answer())
+    await effects().fetchAccess(undefined, state)
+    expect(state.accounts.locks).toEqual({})
+    await effects().lock({ needs: [NEED], at: refusedAt }, state)
+    expect(state.accounts.locks).toEqual({})
+  })
+
+  it('a refusal newer than an access read still out stands over its answer', async () => {
+    const read = accessRead()
+    await effects().lock({ needs: [NEED], at: requestStarted() }, state)
+    await read.answer(answer())
+    expect(Object.keys(state.accounts.locks)).toEqual(['ACME'])
+    expect(dispatch.accounts.letIn).not.toHaveBeenCalled()
+    // A newer read still lets it in.
+    request.mockResolvedValueOnce(answer())
+    await effects().fetchAccess(undefined, state)
+    expect(state.accounts.locks).toEqual({})
+    expect(dispatch.accounts.letIn).toHaveBeenCalledWith(['ACME'])
   })
 })
 
 describe('lock', () => {
   it('adds to the locks known', async () => {
     state.accounts.locks = { BETA: { ...NEED, accountId: 'BETA' } }
-    await effects().lock([NEED], state)
-    expect(dispatch.accounts.set).toHaveBeenCalledWith({ locks: { BETA: { ...NEED, accountId: 'BETA' }, ACME: NEED } })
+    await effects().lock({ needs: [NEED], at: requestStarted() }, state)
+    expect(state.accounts.locks).toEqual({ BETA: { ...NEED, accountId: 'BETA' }, ACME: NEED })
+  })
+})
+
+describe('letIn', () => {
+  it('forgets each account let in everywhere, counts it, reads it again, and every account’s sessions', async () => {
+    const order: string[] = []
+    dispatch.accounts.forget.mockImplementation(async (ids: string[]) => order.push(`forget ${ids}`))
+    dispatch.accounts.countLetIn.mockImplementation(() => order.push('count'))
+    dispatch.accounts.reopen.mockImplementation(async (id: string) => order.push(`reopen ${id}`))
+    dispatch.sessions.fetch.mockImplementation(async () => order.push('sessions'))
+    await effects().letIn(['ACME', 'BETA'])
+    expect(order).toEqual(['forget ACME,BETA', 'count', 'reopen ACME', 'reopen BETA', 'sessions'])
   })
 })
 

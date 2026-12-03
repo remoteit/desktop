@@ -41,7 +41,7 @@ export function useProductPolicyServed(): ProductPolicyServed | undefined {
 
 // A shared read: each key (`account:id`) its answer, its listeners told when it changes. The latest read of a key wins:
 // one started before a change cannot land after the read that follows it. A failed read is shown (null) but not kept:
-// it is read again when next asked for, and when the account is let in (hooks/useAccountLocked). An account no longer
+// it is read again when next asked for, and when the account is let in (accounts.letIn forgets it). An account no longer
 // reached (models/accountScope) takes its keys with it, and a read of them still out then lands nowhere.
 function shared<T>(load: (...args: string[]) => Promise<T | 'ERROR'>) {
   const answers = new Map<string, T | null>()

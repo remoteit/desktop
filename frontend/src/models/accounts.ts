@@ -9,7 +9,7 @@ import { AxiosResponse } from 'axios'
 import { mergeDevice } from './devices'
 import type { AccessCode, AccessNeed } from '../services/accessNeeds'
 import { RootModel } from '.'
-import { FORGET_ACCOUNTS, forgetAccounts, forgetsAccounts } from './accountScope'
+import { FORGET_ACCOUNTS, forgetAccounts, forgetsAccounts, requestStarted } from './accountScope'
 
 export type IAccountsState = {
   membership: IMembership[]
@@ -20,7 +20,7 @@ export type IAccountsState = {
   locks?: ILookup<AccessNeed>
   /** A locked account the person opened: asked about it (AccessUpgradeDialog). */
   prompt?: string
-  /** How many times an account was let in (fetchAccess): a read made before one is not one made since
+  /** How many times an account was let in (letIn): a read made before one is not one made since
    *  (hooks/useAccountLocked useLetIn). */
   letIn?: number
 }
@@ -46,6 +46,11 @@ function membershipFrom(data): IMembership {
 
 // Membership reads made: only the latest one's answer is taken.
 let membershipReads = 0
+
+// Where the locks stand (settleLocks): when the newest access read applied started, and each account's newest refusal
+// since.
+let accessAt = 0
+const refusedAt = new Map<string, number>()
 
 const accountsState: IAccountsState = {
   membership: [],
@@ -119,11 +124,9 @@ export default createModel<RootModel>()({
       return changed
     },
     /** Every org's state for this sign-in (graphql `login { access }`): the locks, said again. Nothing from an API
-     *  without it. An account no longer locked is read again (reopen), however it was let in — an upgrade made here,
-     *  in another tab, or by the menu app on the same session: until then its details may never have been read, and
-     *  the switcher cannot open it. */
-    async fetchAccess(_: void, state) {
-      const before = Object.keys(state.accounts.locks || {})
+     *  without it. */
+    async fetchAccess() {
+      const at = requestStarted()
       const result = await graphQLBasicRequest(
         '{ login { access { organizationId status via as proofUntil url } } }',
         {},
@@ -141,16 +144,51 @@ export default createModel<RootModel>()({
         if (code && url && typeof each.organizationId === 'string')
           locks[each.organizationId] = { code, accountId: each.organizationId, account: each.as || undefined, url }
       }
-      const letIn = before.filter(id => !locks[id])
-      dispatch.accounts.set({ locks })
-      if (letIn.length) dispatch.accounts.countLetIn()
-      await Promise.all(letIn.map(id => dispatch.accounts.reopen(id)))
+      await dispatch.accounts.settleLocks({ locks, at, whole: true })
     },
-    /** Refusals that said an account needs more of this sign-in: locked, beside those known. */
-    async lock(needs: AccessNeed[], state) {
-      const locks = { ...state.accounts.locks }
+    /** Refusals that said an account needs more of this sign-in: locked, beside those known. `at`: when the refused
+     *  request started (accountScope startOf). */
+    async lock({ needs, at }: { needs: AccessNeed[]; at: number }) {
+      const locks: ILookup<AccessNeed> = {}
       needs.forEach(need => (locks[need.accountId] = { ...locks[need.accountId], ...need }))
-      dispatch.accounts.set({ locks })
+      await dispatch.accounts.settleLocks({ locks, at, whole: false })
+    },
+    /** The one way the locks change: an answer placed by when its request started — the whole of them (`whole`:
+     *  fetchAccess), or some locked (a refusal). One older than what is known already changes nothing: an access read
+     *  out while a newer one cleared a lock never puts it back, nor clears one a newer refusal set; a refusal older than
+     *  the newest access read never locks again what it cleared. Each account no longer locked is let in. */
+    async settleLocks({ locks, at, whole }: { locks: ILookup<AccessNeed>; at: number; whole: boolean }, state) {
+      if (at < accessAt) return
+      const known = state.accounts.locks || {}
+      let next: ILookup<AccessNeed>
+      if (whole) {
+        accessAt = at
+        next = { ...locks }
+        // A refusal newer than this read still stands; one older is what this read says now.
+        for (const [id, refused] of [...refusedAt]) {
+          if (refused <= at) refusedAt.delete(id)
+          else if (known[id]) next[id] = known[id]
+        }
+      } else {
+        next = { ...known }
+        for (const id of Object.keys(locks)) {
+          next[id] = { ...known[id], ...locks[id] }
+          refusedAt.set(id, Math.max(refusedAt.get(id) || 0, at))
+        }
+      }
+      const letIn = Object.keys(known).filter(id => !next[id])
+      dispatch.accounts.set({ locks: next })
+      if (letIn.length) await dispatch.accounts.letIn(letIn)
+    },
+    /** Accounts let in — however: an upgrade made here, in another tab, or by the menu app on the same session. What was
+     *  read of each while it was locked is no answer: it goes from the store and every cache beside it, and each read
+     *  of it still out lands nowhere (forget). Then each is read again (reopen) — until then its details may never have
+     *  been read, and the switcher cannot open it — and every account's sessions, read at once. */
+    async letIn(accountIds: string[]) {
+      await dispatch.accounts.forget(accountIds)
+      dispatch.accounts.countLetIn()
+      await Promise.all(accountIds.map(id => dispatch.accounts.reopen(id)))
+      void dispatch.sessions.fetch()
     },
     /** An account opened: asked about where it is locked. */
     async open(accountId: string, state) {

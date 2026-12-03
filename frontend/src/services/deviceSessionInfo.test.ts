@@ -2,7 +2,10 @@ import { describe, it, expect, vi, beforeEach } from 'vitest'
 
 const { request } = vi.hoisted(() => ({ request: vi.fn() }))
 vi.mock('../store', () => ({
-  store: { getState: () => ({ ui: {} }), dispatch: { ui: { set: vi.fn(), deprecated: vi.fn() } } },
+  store: {
+    getState: () => ({ ui: {} }),
+    dispatch: { ui: { set: vi.fn(), deprecated: vi.fn() }, accounts: { lock: vi.fn() } },
+  },
 }))
 vi.mock('./remoteit', () => ({ apiRequest: vi.fn((_method, _url, send) => send({ authorization: 'token' })) }))
 vi.mock('../helpers/apiHelper', () => ({ getApiURL: () => 'https://api.test/graphql' }))
@@ -19,6 +22,7 @@ import {
   subscribeDeviceSessionInfo,
 } from './deviceSessionInfo'
 import { EVERY_ACCOUNT, forgetAccounts } from '../models/accountScope'
+import { OAUTH_ISSUER } from '../constants'
 
 const settled = () =>
   new Promise<void>(resolve => {
@@ -430,5 +434,43 @@ describe('an account forgotten (models/accountScope)', () => {
     expect(request).toHaveBeenCalledTimes(1)
     expect(deviceSessionInfo('A')).toBeUndefined()
     expect(deviceSessionInfo('QUEUED')).toBeUndefined()
+  })
+})
+
+/* A device of an org whose sign-in rule this sign-in does not meet (services/accessNeeds): its read is refused. A
+   refusal is no answer — nothing is kept of it — and once the org is let in (accounts.letIn forgets it), the device is
+   read again, for whoever still shows it. */
+describe('a read refused for an org’s sign-in rule', () => {
+  const sso = {
+    message: 'Acme requires its sign-in',
+    path: ['login', 'device', 1],
+    extensions: { code: 'SSO_REQUIRED', accountId: 'ORG', url: `${OAUTH_ISSUER}/upgrade?sid=s1` },
+  }
+  const refused = {
+    data: { data: { login: { device: [{ id: 'OPEN', subnetName: 'open', services: [] }, null] } }, errors: [sso] },
+  }
+  const answer = { data: { data: { login: { device: [{ id: 'LOCKED', subnetName: 'locked', services: [] }] } } } }
+
+  it('keeps nothing of the device refused, the rest of its batch answered', async () => {
+    request.mockResolvedValueOnce(refused)
+    requestDeviceSessionInfo('OPEN')
+    requestDeviceSessionInfo('LOCKED')
+    await settled()
+    expect(deviceSessionInfo('OPEN')?.subnetName).toBe('open')
+    expect(deviceSessionInfo('LOCKED')).toBeUndefined()
+    expect(deviceSessionName('LOCKED', 'S')).toBeUndefined()
+  })
+
+  it('reads the device again once the org is let in', async () => {
+    request.mockResolvedValueOnce(refused)
+    requestDeviceSessionInfo('OPEN')
+    requestDeviceSessionInfo('LOCKED')
+    await settled()
+    request.mockResolvedValueOnce(answer)
+    forgetAccounts(['ORG'])
+    await settled()
+    expect(request).toHaveBeenCalledTimes(2)
+    expect(request.mock.calls[1][0].data.query).toContain('"LOCKED"')
+    expect(deviceSessionInfo('LOCKED')?.subnetName).toBe('locked')
   })
 })

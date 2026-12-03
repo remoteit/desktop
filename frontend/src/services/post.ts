@@ -5,7 +5,7 @@ import { store } from '../store'
 import network from './Network'
 import sleep from '../helpers/sleep'
 import { noteAccessNeeds, restAccessNeed } from './accessNeeds'
-import { readFor } from '../models/accountScope'
+import { readFor, requestStarted, startOf, startedAt } from '../models/accountScope'
 
 let errorCount = 0
 
@@ -24,6 +24,8 @@ export async function post(
   // graphql at its URL; a REST route (a path) under the API's REST root (getApiRestURL: on the unified front, /api).
   const url = (path ? getApiRestURL() : getApiURL()) + path
   const current = path ? undefined : readOf(data)
+  // When it started: what its answer says of an account's lock is placed by it (models/accountScope).
+  const at = requestStarted()
   try {
     const response = await apiRequest('POST', url, async headers =>
       headers ? axios.request({ url, method: 'post', headers, data }) : undefined
@@ -35,8 +37,9 @@ export async function post(
     // A read of an account forgotten while it was out (models/accountScope): no answer, whoever reads it — what it says
     // is of a reach that ended, and its readers (adaptors writing connections included) never see it.
     if (current && !current()) return 'ERROR'
-    return response
+    return startedAt(response, at)
   } catch (error) {
+    startedAt(error, at)
     if (retry && droppedInFlight(error) && (!current || current())) {
       console.warn('POST DROPPED, RETRYING', { data, path })
       await sleep(1000)
@@ -101,7 +104,7 @@ export async function apiError(error: unknown, silent = false) {
     // An org whose sign-in rule this sign-in does not meet: its account is locked, and nothing else is said
     // (services/accessNeeds). The session is fine: no check of it.
     const need = restAccessNeed(error.response?.status, error.response?.data)
-    if (need) return noteAccessNeeds([need])
+    if (need) return noteAccessNeeds([need], startOf(error))
 
     if (error.response?.status === 401 || error.response?.status === 403) {
       // Migration reality: legacy endpoints and edge path-allowlists answer 401/403 with

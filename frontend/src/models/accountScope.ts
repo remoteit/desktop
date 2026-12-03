@@ -22,6 +22,10 @@ export function accountReached(state: State, accountId: string | undefined): boo
    of the person's state (auth.resetAccountData: the store reset, forgetAccounts(EVERY_ACCOUNT)). A cache added is
    registered here or it keeps a forgotten account's data: none has a forgetting of its own anywhere else.
 
+   An account let in (accounts.letIn: its lock cleared, however) is forgotten the same way: what was read of it while it
+   was locked — refused, or what a refusal left — is no answer, and a view still shown reads it again. A refusal is never
+   kept as an answer anywhere besides.
+
    And a read made before lands nowhere. One of an account takes readFor(accountId) as it starts; one of what is not
    kept by account — a device's, a service's, read for whichever account lists it — takes readSince(), which any
    forgetting voids. Each keeps its answer only while that says it is still current — the store's reads too, and
@@ -60,8 +64,7 @@ export function forgetAccounts(forgotten: Forgotten) {
 }
 
 /** An account's generation: changed by each forgetting of it. Part of a key, it keeps a read from before apart. */
-export const accountGeneration = (accountId: string): string =>
-  `${everyGeneration}.${generations.get(accountId) || 0}`
+export const accountGeneration = (accountId: string): string => `${everyGeneration}.${generations.get(accountId) || 0}`
 
 /** Whether a read for this account, started now, is still current when asked: not if the account was forgotten since. */
 export function readFor(accountId: string): () => boolean {
@@ -83,6 +86,25 @@ export function subscribeForgettings(listener: () => void): () => void {
     listeners.delete(listener)
   }
 }
+
+/* The order requests are made in: each answer — a response, or the error a request failed with — is stamped with when
+   its request started (post, get), so what it says of an account's lock is placed against what is known already
+   (accounts.settleLocks): an answer to an older request never undoes what a newer one said. */
+let requests = 0
+const started = new WeakMap<object, number>()
+
+/** A request starting now: its place in the order. */
+export const requestStarted = () => ++requests
+
+/** An answer stamped with when its request started. */
+export function startedAt<T>(answer: T, at: number): T {
+  if (answer && typeof answer === 'object') started.set(answer as object, at)
+  return answer
+}
+
+/** When an answer's request started: one not made by post or get is placed as made now. */
+export const startOf = (answer: unknown): number =>
+  (answer && typeof answer === 'object' ? started.get(answer) : undefined) ?? requestStarted()
 
 /* The store's slices kept by account: each model's lookups by account id (a path in its state, '' for the state itself),
    or how it drops an account kept otherwise. Apart from those, what is this run's alone (`perRun`): the counts of reads

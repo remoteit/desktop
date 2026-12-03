@@ -2,18 +2,12 @@ import { useCallback, useEffect, useSyncExternalStore } from 'react'
 import { useSelector } from 'react-redux'
 import { selectActiveAccountId } from '../selectors/accounts'
 import { useAccountLocked } from './useAccountLocked'
-import {
-  accountCache,
-  accountGeneration,
-  isForgotten,
-  readFor,
-  subscribeForgettings,
-} from '../models/accountScope'
+import { accountCache, accountGeneration, isForgotten, readFor, subscribeForgettings } from '../models/accountScope'
 
 /* Something of the active account read once and shared — by a list and the page beside it, where a change made on the
    page is read again for the list (reload). undefined while it is first read. A reload asked for during a read reads
    again once that read is done, so the last change is never missed. A failed read ('ERROR') is shown, not kept: it is
-   read again when next asked for, and when the account is let in (hooks/useAccountLocked). An account no longer
+   read again when next asked for, and when the account is let in (accounts.letIn forgets it). An account no longer
    reached (models/accountScope) is dropped, and an answer to a read made before is not kept. */
 export function accountStore<T>(read: (accountId: string) => Promise<T>) {
   const byAccount = new Map<string, T>()

@@ -52,9 +52,10 @@ export function restAccessNeed(status: number | undefined, body: unknown): Acces
   return needOf(code, b, b.account_id)
 }
 
-/** The needs noted: their accounts locked. */
-export function noteAccessNeeds(needs: AccessNeed[]) {
-  if (needs.length) void store.dispatch.accounts.lock(needs)
+/** The needs noted: their accounts locked — unless an answer to a request started after this one's (`at`, its place in
+ *  the order: models/accountScope startOf) said otherwise. */
+export function noteAccessNeeds(needs: AccessNeed[], at: number) {
+  if (needs.length) void store.dispatch.accounts.lock({ needs, at })
 }
 
 /* Back from an upgrade — the shell says so, or the page is looked at again: the account read again once graphql says it

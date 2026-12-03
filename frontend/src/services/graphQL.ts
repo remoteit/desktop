@@ -3,6 +3,7 @@ import { post, resetErrorCount } from './post'
 import { rememberPictures } from './userPictures'
 import { store } from '../store'
 import { accessNeedsOf, noteAccessNeeds, onlyAccessNeeds } from './accessNeeds'
+import { startOf } from '../models/accountScope'
 
 const CLIENT_DEPRECATED = '121'
 
@@ -81,7 +82,7 @@ export function graphQLGetErrors(
     })
     // An org whose sign-in rule this sign-in does not meet: its account is locked in the switcher, and opening it asks
     // the person (services/accessNeeds). Said nowhere else: a background read must never pop up.
-    if (noteNeeds) noteAccessNeeds(accessNeedsOf(errors))
+    if (noteNeeds) noteAccessNeeds(accessNeedsOf(errors), startOf(response))
     if (!silent && !onlyAccessNeeds(errors))
       store.dispatch.ui.set({
         errorMessage:

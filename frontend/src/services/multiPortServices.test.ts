@@ -2,7 +2,10 @@ import { describe, it, expect, vi, beforeEach } from 'vitest'
 
 const { request } = vi.hoisted(() => ({ request: vi.fn() }))
 vi.mock('../store', () => ({
-  store: { getState: () => ({ ui: {} }), dispatch: { ui: { set: vi.fn(), deprecated: vi.fn() } } },
+  store: {
+    getState: () => ({ ui: {} }),
+    dispatch: { ui: { set: vi.fn(), deprecated: vi.fn() }, accounts: { lock: vi.fn() } },
+  },
 }))
 vi.mock('./remoteit', () => ({ apiRequest: vi.fn((_method, _url, send) => send({ authorization: 'token' })) }))
 vi.mock('../helpers/apiHelper', () => ({ getApiURL: () => 'https://api.test/graphql' }))
@@ -17,6 +20,7 @@ import {
   resetMultiPortServices,
 } from './multiPortServices'
 import { graphQLAddService, graphQLUpdateService } from './graphQLMutation'
+import { OAUTH_ISSUER } from '../constants'
 
 const t = ((_key: string, text: string, values?: any) => text.replace(/{{(\w+)}}/g, (_, k) => values?.[k] ?? '')) as any
 
@@ -111,5 +115,21 @@ describe('multi-port services: the list', () => {
     expect(sent(2).query).toMatch(/\$ports: \[String!\]/)
     expect(sent(2).query).toMatch(/ports: \$ports/)
     expect(sent(2).variables.ports).toEqual(['5900', '5901-5910'])
+  })
+})
+
+describe('multi-port services: an account whose read is refused for its sign-in rule', () => {
+  it('is off for now, and asked again: a refusal is no answer', async () => {
+    const sso = {
+      message: 'refused',
+      extensions: { code: 'SSO_REQUIRED', accountId: 'A', url: `${OAUTH_ISSUER}/upgrade` },
+    }
+    request
+      .mockResolvedValueOnce(schema(['ports'], ['multiPortServices']))
+      .mockResolvedValueOnce({ data: { data: { login: { id: 'U', account: null } }, errors: [sso] } })
+      .mockResolvedValueOnce({ data: { data: { login: { id: 'U', account: { id: 'A', multiPortServices: true } } } } })
+    expect(await multiPortServicesOn('A')).toBe(false)
+    expect(await multiPortServicesOn('A')).toBe(true)
+    expect(request).toHaveBeenCalledTimes(3)
   })
 })

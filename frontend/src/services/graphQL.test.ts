@@ -257,10 +257,25 @@ describe('a refusal for an org’s sign-in rule', () => {
   it('locks the account it names, quietly', async () => {
     request.mockResolvedValue({ data: { errors: [sso] }, headers: {} })
     expect(await graphQLBasicRequest('{ login { id } }')).toBe('ERROR')
-    expect(lock).toHaveBeenCalledWith([
-      { code: 'SSO_REQUIRED', accountId: 'ACME', need: 'sso:org_1', account: 'evan@acme.test', url: UPGRADE },
-    ])
+    expect(lock).toHaveBeenCalledWith({
+      needs: [{ code: 'SSO_REQUIRED', accountId: 'ACME', need: 'sso:org_1', account: 'evan@acme.test', url: UPGRADE }],
+      at: expect.any(Number),
+    })
     expect(uiSet).not.toHaveBeenCalled()
+  })
+
+  it('places each refusal by when its request started, not when it answered', async () => {
+    let answerFirst: (value: unknown) => void = () => {}
+    request
+      .mockImplementationOnce(() => new Promise(resolve => (answerFirst = resolve)))
+      .mockResolvedValueOnce({ data: { errors: [sso] }, headers: {} })
+    const first = graphQLBasicRequest('{ login { id } }')
+    await vi.waitFor(() => expect(request).toHaveBeenCalledOnce())
+    await graphQLBasicRequest('{ login { id } }')
+    answerFirst({ data: { errors: [sso] }, headers: {} })
+    await first
+    const [later, earlier] = lock.mock.calls.map(([{ at }]) => at)
+    expect(earlier).toBeLessThan(later)
   })
 
   it('still shows any other error beside it', async () => {
@@ -294,9 +309,10 @@ describe('a refusal for an org’s sign-in rule', () => {
     const body = { error: 'step_up_required', account_id: 'BETA', need: 'acr:mfa', account: 'a@x.test', url: UPGRADE }
     request.mockRejectedValue({ isAxiosError: true, message: 'Forbidden', response: { status: 403, data: body } })
     expect(await get('/file')).toBe('ERROR')
-    expect(lock).toHaveBeenCalledWith([
-      { code: 'STEP_UP_REQUIRED', accountId: 'BETA', need: 'acr:mfa', account: 'a@x.test', url: UPGRADE },
-    ])
+    expect(lock).toHaveBeenCalledWith({
+      needs: [{ code: 'STEP_UP_REQUIRED', accountId: 'BETA', need: 'acr:mfa', account: 'a@x.test', url: UPGRADE }],
+      at: expect.any(Number),
+    })
     expect(uiSet).not.toHaveBeenCalled()
   })
 })

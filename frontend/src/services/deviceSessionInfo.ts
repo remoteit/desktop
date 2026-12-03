@@ -1,6 +1,7 @@
 import { post } from './post'
 import { graphQLBasicRequest, graphQLGetErrors } from './graphQL'
 import { Upkeep, withoutDeviceSessions } from './graphQLDaemon'
+import { accessNeedsOf, onlyAccessNeeds } from './accessNeeds'
 import { EVERY_ACCOUNT, accountCache, readSince } from '../models/accountScope'
 
 /* What the device-session API says of each device, for the device list and a device's pages: its name in device
@@ -144,6 +145,10 @@ async function flush() {
   // Read before an account was forgotten: it lands nowhere. Those it was for are read again (forgetting, below).
   if (!current()) return
   let answered = false
+  // Refused for an account's sign-in rule (services/accessNeeds): no answer, so none is kept — the device is not known,
+  // and is read when next asked for; every device is read again once the account is let in (accounts.letIn).
+  let refused = false
+  const got = new Set<string>()
   if (response !== 'ERROR') {
     if (withUpkeep && withoutDeviceSessions(response.data?.errors, 'howToUpdate')) {
       withUpkeep = false
@@ -173,8 +178,12 @@ async function flush() {
     const errors = graphQLGetErrors(response, true, { query, variables: {} })
     if (withoutDeviceSessions(errors, 'subnetName')) unsupported = true
     answered = unsupported || !errors
-    if (!errors)
-      for (const device of response.data?.data?.login?.device || [])
+    refused = !unsupported && accessNeedsOf(errors).length > 0
+    // Refused alone: the devices of the accounts not refused are answered still.
+    if (!errors || onlyAccessNeeds(errors))
+      for (const device of response.data?.data?.login?.device || []) {
+        if (!device?.id) continue
+        got.add(device.id)
         info.set(device.id, {
           subnetName: device.subnetName ?? null,
           actsFor: device.actsFor?.email ?? null,
@@ -193,12 +202,13 @@ async function flush() {
             ),
           }),
         })
+      }
   }
   // Asked and not answered (unsupported, an error, not visible): none, so the row stops asking.
   for (const id of ids) {
-    if (!info.has(id)) info.set(id, NONE)
+    if (!info.has(id) && !refused) info.set(id, NONE)
     asking.delete(id)
-    if (answered) failed.delete(id)
+    if (answered || got.has(id)) failed.delete(id)
     else {
       failed.add(id)
       // Its services asked about for want of a name are asked about again.
@@ -214,11 +224,11 @@ async function flush() {
 }
 
 /* An account forgotten (models/accountScope): what was read of a device is not kept by the account it was read for, so
-   every device's goes — a device only that account reached is none of this sign-in's now —, and those read so far, and
-   being read, are read anew: answered for what this sign-in reaches now, the rest none. With every account forgotten
+   every device's goes — a device only that account reached is none of this sign-in's now —, and those read so far,
+   refused or failed, and being read, are read anew (an account let in among them): answered for what this sign-in reaches now, the rest none. With every account forgotten
    (signed out, another person's state) there is nothing to read them for. */
 accountCache(forgotten => {
-  const ids = forgotten === EVERY_ACCOUNT ? [] : [...info.keys(), ...asking.keys()]
+  const ids = forgotten === EVERY_ACCOUNT ? [] : [...new Set([...info.keys(), ...asking.keys(), ...failed])]
   info.clear()
   failed.clear()
   missingAsked.clear()

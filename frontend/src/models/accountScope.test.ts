@@ -53,6 +53,8 @@ vi.mock('../services/graphQLMutation', () => ({}))
 vi.mock('../services/Controller', () => ({ emit: vi.fn() }))
 vi.mock('../i18n', () => ({ default: { t: (k: string) => k } }))
 vi.mock('../store', () => ({ store: { getState: () => ({ auth: {} }) } }))
+vi.mock('../services/oidc', () => ({ oidcUpgradeURL: (url?: string) => url }))
+vi.mock('../services/CloudSync', () => ({ default: { all: async () => undefined } }))
 
 import accounts from './accounts'
 import devices from './devices'
@@ -66,7 +68,11 @@ import applicationTypes from './applicationTypes'
 import organization from './organization'
 import search from './search'
 import sessions from './sessions'
-import { ACCOUNT_STATE, accountCache, isReading } from './accountScope'
+import { ACCOUNT_STATE, accountCache, isReading, readFor } from './accountScope'
+import { createElement, act } from 'react'
+import { createRoot } from 'react-dom/client'
+import { Provider } from 'react-redux'
+import { accountStore } from '../hooks/useAccountStore'
 
 const stub = (state: object = {}, effects: string[] = []) => ({
   state,
@@ -473,5 +479,76 @@ describe('accounts.forget', () => {
     await older
     const ids = (store.getState() as any).sessions.all.map((x: any) => x.id).sort()
     expect(ids).toEqual(['sA-new', 'sB-old'])
+  })
+})
+
+/* An account let in — its lock cleared, here by an access read — is a reset of it, through the same forgetting: what was
+   read of it while it was locked goes from the store and every cache, a read of it still out lands nowhere, and what is
+   shown of it is read again. */
+describe('an account let in', () => {
+  const NEED = { code: 'SSO_REQUIRED', accountId: 'A', url: 'https://login.test/upgrade' }
+  const access = (...locked: string[]) => ({
+    data: {
+      data: {
+        login: { access: locked.map(id => ({ organizationId: id, status: 'sso_required', url: NEED.url })) },
+      },
+    },
+  })
+
+  it('is forgotten everywhere, and a read of it started while it was locked is void', async () => {
+    const store = makeStore()
+    const dispatch = store.dispatch as any
+    dispatch.accounts.set({ locks: { A: NEED, B: { ...NEED, accountId: 'B' } } })
+    api.basic = vi.fn(async () => access('B'))
+    api.sessions = vi.fn(async () => 'ERROR')
+    const told: unknown[] = []
+    const off = accountCache(forgotten => told.push(forgotten))
+    const whileLocked = readFor('A')
+    await dispatch.accounts.fetchAccess()
+    off()
+    const state = store.getState() as any
+    expect(Object.keys(state.accounts.locks)).toEqual(['B'])
+    expect(told).toEqual([['A']])
+    expect(state.devices.A).toBeUndefined()
+    expect(state.devices.B).toBeDefined()
+    expect(whileLocked()).toBe(false)
+    expect(state.accounts.letIn).toBe(1)
+    expect(api.sessions).toHaveBeenCalled()
+  })
+
+  it('is read again where it is shown: what was read of it while locked is not kept', async () => {
+    ;(globalThis as any).IS_REACT_ACT_ENVIRONMENT = true
+    const store = makeStore()
+    const dispatch = store.dispatch as any
+    dispatch.accounts.set({ locks: { A: NEED } })
+    api.sessions = vi.fn(async () => 'ERROR')
+    // Read while locked: what a refusal left (here, nothing listed).
+    const read = vi.fn(async () => ((store.getState() as any).accounts.locks?.A ? 'nothing (locked)' : 'all of it'))
+    const useStore = accountStore(read)
+    const Show = () => createElement('div', null, useStore().value ?? 'reading')
+    const container = document.createElement('div')
+    await act(async () => createRoot(container).render(createElement(Provider, { store } as any, createElement(Show))))
+    expect(container.textContent).toBe('nothing (locked)')
+
+    api.basic = vi.fn(async () => access())
+    await act(async () => dispatch.accounts.fetchAccess())
+    expect(container.textContent).toBe('all of it')
+    expect(read).toHaveBeenCalledTimes(2)
+  })
+})
+
+describe('a read refused for an account (locked)', () => {
+  it('is no answer of its sessions: what was read of them stays, the others are read', async () => {
+    const store = makeStore()
+    const dispatch = store.dispatch as any
+    const held = (id: string, accountId: string) => ({ id, target: { id: 's', accountId, deviceId: 'd' } })
+    dispatch.sessions.set({ all: [held('sA', 'A'), held('sB', 'B')] })
+    // getAccountIds: the person's own first, then A and B. A is refused: its alias is null.
+    api.sessions = vi.fn(async () => ({
+      data: { data: { login: { _0: { sessions: [] }, _1: null, _2: { sessions: [session('sB-new')] } } } },
+    }))
+    await dispatch.sessions.fetch()
+    const ids = (store.getState() as any).sessions.all.map((x: any) => x.id).sort()
+    expect(ids).toEqual(['sA', 'sB-new'])
   })
 })

@@ -50,8 +50,10 @@ export function multiPortServicesOn(accountId?: string): Promise<boolean> {
         query: `query MultiPortServices($accountId: String) { login { id account(id: $accountId) { id multiPortServices } } }`,
         variables: { accountId },
       })
-      if (response === 'ERROR' && accounts.get(accountId) === on) accounts.delete(accountId)
-      return response !== 'ERROR' && !!response.data?.data?.login?.account?.multiPortServices
+      // A failed or refused read (the account locked: services/accessNeeds) is no answer: not kept, asked again.
+      const failed = response === 'ERROR' || !!response.data?.errors?.length
+      if (failed && accounts.get(accountId) === on) accounts.delete(accountId)
+      return !failed && !!response.data?.data?.login?.account?.multiPortServices
     })
     accounts.set(accountId, on)
   }
