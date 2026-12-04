@@ -32,7 +32,7 @@ function offered(t: TFunction): Offered[] {
       icon: 'network-wired',
       choices: onOff,
     },
-    { name: 'subnet', label: t('productSettings.subnet', 'Access'), icon: 'chart-network', choices: onOff },
+    { name: 'subnet', label: t('productSettings.subnet', 'Reach devices by name'), icon: 'chart-network', choices: onOff },
     { name: 'scripts', label: t('productSettings.scripts', 'Allow scripts'), icon: 'scroll', choices: onOff },
     {
       name: 'websocket',

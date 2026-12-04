@@ -93,7 +93,7 @@ export const Connect: React.FC<{ variant?: 'connection' | 'session' }> = ({ vari
           <Notice severity="info">
             {t('multiPort.firstPortOnly', 'This connection reaches port {{port}} only.', { port: service.port })}
             <em>
-              {t('multiPort.accessReachesAll', 'With Access, every port ({{ports}}) is reached by address.', {
+              {t('multiPort.accessReachesAll', 'When this computer reaches devices by name, every port ({{ports}}) is reached by address.', {
                 ports: formatPorts(service.ports),
               })}
             </em>

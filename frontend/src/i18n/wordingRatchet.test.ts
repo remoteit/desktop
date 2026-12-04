@@ -6,7 +6,6 @@ import { join } from 'node:path'
 const TERMS: Record<string, RegExp> = {
   'remote.it (brand in prose)': /(?<![\w.@/-])(?!Remote\.It)[Rr]emote\.[Ii]t(?![\w/-])/,
   'Device subnet': /\bdevice subnets?\b/i,
-  'Reach devices by name': /\breach devices by name\b/i,
   Protect: /\bProtect(ing)?\b(?! your)/,
   'exit node': /\bexit nodes?\b/i,
   'Runs on': /\bRuns on\b/,

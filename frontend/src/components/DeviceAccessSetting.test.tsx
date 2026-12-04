@@ -124,7 +124,7 @@ describe('DeviceAccessSetting', () => {
     const el = await render()
     expect(select(el).getAttribute('data-value')).toBe('off')
     expect(el.querySelector('[data-help]')!.textContent).toBe(
-      'Full access for me@example.com is waiting. It starts when Access is on.'
+      'Full access for me@example.com is waiting. It starts when reaching devices by name is on.'
     )
   })
 

@@ -55,6 +55,17 @@ describe('the words people read', () => {
     expect(found).toEqual([])
   })
 
+  // The feature that reaches devices by name was called "Access" (docs/ux/glossary.md). The word stays for sharing,
+  // access keys and full access, so only the old name's shapes are caught, and three sharing panels keep the title.
+  it('the English catalog no longer calls reaching devices by name "Access"', () => {
+    const SHARING_TITLES = ['accessAccordion.subtitle', 'tagFilter.accessLabel', 'usersTab.access']
+    const OLD_NAME = /^Access$|^Access (is|was|on|off|and)\b|(?<!^)(?<!Remote[\s\u00a0])\bAccess\b(?! [Kk]eys?\b)/
+    const found = flatten(JSON.parse(readFileSync(join(LOCALES, 'en', 'app.json'), 'utf8')), '')
+      .filter(([path, text]) => OLD_NAME.test(text) && !SHARING_TITLES.includes(path))
+      .map(([path, text]) => `${path}: ${text}`)
+    expect(found).toEqual([])
+  })
+
   it("a held device's words are in every catalog, English filled", () => {
     const en = JSON.parse(readFileSync(join(LOCALES, 'en', 'app.json'), 'utf8'))
     expect(en.deviceAgent.paused).toBe('Updates are paused on this device')

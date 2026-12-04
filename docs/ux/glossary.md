@@ -5,7 +5,7 @@ One name per concept. Every user-facing string in the portal and the tray menu u
 | Concept | Use | Do not use |
 | --- | --- | --- |
 | The brand | Remote.It | remote.it (in prose; addresses such as `x.on.remote.it` keep their spelling) |
-| Reaching your devices by name | Access | Device subnet, Reach devices by name, subnet |
+| This computer reaching your devices by name | Reach devices by name (as a label); "reaches devices by name" in a sentence; "Reach by name" only where two or three words fit | Access (as this feature's name), Device subnet, subnet |
 | Sending a device's traffic through another device | Route through | Protect, remote.it Protect, VPN |
 | The thing you route through | exit; the device behind it is an "exit device" | exit node, "Runs on" |
 | A device's or service's `.on.remote.it` name | address | DNS name, subnet name, Name on your network |
@@ -24,9 +24,9 @@ One name per concept. Every user-facing string in the portal and the tray menu u
 | What a device does for others | "Shares its connection", inside settings | the "Runs" tab |
 | Software added to a device | apps | |
 
-## Access levels
+## Reach devices by name: levels
 
-Access has three levels. They replace the separate "User mode" setting.
+Reach devices by name has three levels. They replace the separate "User mode" setting.
 
 - Off
 - Networks only
@@ -58,6 +58,7 @@ The update only lowers counts. Placeholders such as `{{target}}` are ignored. So
 - hosted by / hosts / Hosting: only "hosted by" (not "hosted by remote.it", which is file hosting), "hosts {{count}}" and the "Hosting" title; hosting a web app or game server is fine.
 - console: singular only; game "consoles" are fine.
 - Initiator: also counts "initiating".
+- Access: only as this feature's name ("Access" alone, "Access is on", "use Access"); "access" as a plain word, "Full access", access keys and sharing are fine. `userWording.test.ts` checks it.
 - Not counted: subnet on its own (a network subnet is a real thing; "device subnet" and "subnet name" are counted), VPN (app types and the system VPN prompt), Target (script and job targets), shell (shell scripts), restore (correct for disabled devices), Proxy as a page name and the "Runs" tab (script runs share the word).
 
 The test also counts strings longer than 25 words and strings with the internal words stage, daemon, connectd or sudo. See [voice.md](voice.md).

@@ -186,7 +186,7 @@ describe('ServiceConnectButton', () => {
     await render(webService)
     expect(primary().getAttribute('data-route')).toBe('address')
     expect(primaryLabel()).toBe('Open in browser')
-    expect(primary().textContent).toContain('Through Access on this computer')
+    expect(primary().textContent).toContain('This computer reaches it by name')
     expect(more()[0]).toContain('Connect through a public address')
   })
 
@@ -202,7 +202,7 @@ describe('ServiceConnectButton', () => {
     expect(primary().getAttribute('data-route')).toBe('public')
     expect(container.textContent).not.toContain(NAME)
     expect(container.querySelector('[data-testid="connect-no-agent"]')?.textContent).toBe(
-      'With the Remote.It app on this computer and Access on, you can open this service directly, with no public address.'
+      'If this computer has the Remote.It app and reaches devices by name, you can open this service directly, with no public address.'
     )
   })
 

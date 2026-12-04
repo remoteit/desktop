@@ -1128,8 +1128,8 @@
     "openTerminal": "Open terminal"
   },
   "containerAccess": {
-    "label": "Let this device be an exit and use Access",
-    "off": "This device will only share its services. It can't be an exit or use Access.",
+    "label": "Let this device be an exit and reach devices by name",
+    "off": "This device will only share its services. It can't be an exit or reach devices by name.",
     "on": "Lets other devices route through this device, and lets this device reach your devices by name."
   },
   "copyCodeBlock": {
@@ -1339,12 +1339,12 @@
     "virtual": "Virtual"
   },
   "deviceAccess": {
-    "dormant": "Full access for {{person}} is waiting. It starts when Access is on.",
-    "failed": "Couldn't change Access. Try again.",
+    "dormant": "Full access for {{person}} is waiting. It starts when reaching devices by name is on.",
+    "failed": "Couldn't change how this device reaches devices by name. Try again.",
     "full": "Full access as {{person}}",
     "fullHint": "This device reaches every device you can reach.",
     "fullOther": "Full access as {{person}}",
-    "label": "Access",
+    "label": "Reach devices by name",
     "networks": "Networks only",
     "networksHint": "This device reaches what its networks allow.",
     "off": "Off",
@@ -1986,7 +1986,7 @@
     "remoteUpdates": "Remote updates"
   },
   "deviceSettings": {
-    "accessTraffic": "Access and traffic",
+    "accessTraffic": "Reach by name and traffic",
     "advanced": "Advanced",
     "agent": "Agent",
     "notificationDefaults": "Notification defaults",
@@ -2903,7 +2903,7 @@
     "address": "resolves here to {{address}}",
     "allPorts": "Ports: {{ports}}",
     "certificateHint": "Works from any computer signed in to the Remote.It app.",
-    "how": "Through Access on this computer. No connection to start.",
+    "how": "This computer reaches it by name. No connection to start.",
     "launch": "Open in the browser",
     "loop": "This service redirects to HTTPS, so its page would loop. Switch it to port {{port}} (HTTPS) in its configuration to open it.",
     "loopTitle": "This page would loop",
@@ -3037,13 +3037,13 @@
     "verificationMethod": "Verification Method"
   },
   "multiPort": {
-    "accessReachesAll": "With Access, every port ({{ports}}) is reached by address.",
+    "accessReachesAll": "When this computer reaches devices by name, every port ({{ports}}) is reached by address.",
     "firstPortOnly": "This connection reaches port {{port}} only.",
     "invalid": "{{entry}}: a port 1 to 65535, or a range low to high like 5900-5910",
     "morePorts": "Other Ports",
-    "morePortsHelp": "Other ports and ranges the application uses, like 5004-5005. Access reaches them by address. Optional.",
+    "morePortsHelp": "Other ports and ranges the application uses, like 5004-5005. A computer that reaches devices by name reaches them by address. Optional.",
     "ports": "Service Ports",
-    "portsHelp": "Ports and ranges the application uses, like 5900, 5901-5910. Connections and launch use the first. Access reaches them all.",
+    "portsHelp": "Ports and ranges the application uses, like 5900, 5901-5910. Connections and launch use the first. A computer that reaches devices by name reaches them all.",
     "required": "At least one port",
     "tooMany": "At most {{max}} entries"
   },
@@ -4121,7 +4121,7 @@
     "on": "On",
     "scripts": "Allow scripts",
     "services": "Share this device",
-    "subnet": "Access",
+    "subnet": "Reach devices by name",
     "title": "Device Settings",
     "unset": "Each device’s own",
     "unsetButton": "Unset",
@@ -4915,7 +4915,7 @@
     "guideTitleBrowser": "Starting a connection",
     "guideTitleDesktop": "Connect on demand",
     "moreWays": "More ways to connect",
-    "noAgent": "With the Remote.It app on this computer and Access on, you can open this service directly, with no public address.",
+    "noAgent": "If this computer has the Remote.It app and reaches devices by name, you can open this service directly, with no public address.",
     "offline": "{{device}} is offline. Connecting works again once it is back online.",
     "useLocalPort": "Connect on a local port instead",
     "useProxy": "Connect through the proxy instead"
@@ -5310,8 +5310,8 @@
   },
   "thisDevice": {
     "absent": "This page shows the computer or phone running the Remote.It app. Open it in the app.",
-    "access": "Access",
-    "accessLine": "Reach your devices by name from this {{kind}}.",
+    "access": "Reach devices by name",
+    "accessLine": "Open your other devices from this {{kind}} at their addresses.",
     "addDevice": "Add device",
     "advanced": "Advanced",
     "advancedLine": "Relay, permissions, diagnostics and removal",
@@ -5392,12 +5392,12 @@
     "newExit": "New exit",
     "newExitName": "Exit name",
     "newExitPlaceholder": "{{device}} exit",
-    "noRange": "Access is off. No free address range on this computer.",
+    "noRange": "Reaching devices by name is off. No free address range on this computer.",
     "notifications": "Notifications",
     "notServed": "Not shared while sharing is off",
     "off": "Off",
     "offline": "Offline",
-    "offLine": "Turn on Access, Route through or Share to start Remote.It.",
+    "offLine": "Turn on Reach devices by name, Route through or Share to start Remote.It.",
     "offlineSignedIn": "You’re signed in, but this device is offline. The controls below still work.",
     "offlineSignIn": "This device is offline. The controls below still work. Sign in once it’s back online.",
     "offTitle": "Off",
@@ -5470,7 +5470,7 @@
     "start": "Start Remote.It",
     "starting": "Starting",
     "stopped": "Not running",
-    "stoppedLine": "No one can reach this {{kind}}, and Access and Route through are off.",
+    "stoppedLine": "No one can reach this {{kind}}. Reaching devices by name and Route through are off.",
     "throughNow": "Going out through {{device}} now",
     "throughOf": "one of {{counted}}",
     "title": "This device",

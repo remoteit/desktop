@@ -40,12 +40,12 @@ export const ThisDeviceDetails: React.FC<{ m: ThisDeviceModel }> = ({ m }) => {
               [status.subnet.ipv4, status.subnet.ipv6].filter(Boolean).join(' · '),
               true
             )}
-          {/* A shell before Access: the subnet as it was said then. */}
+          {/* A shell before Reach devices by name: the subnet as it was said then. */}
           {status.subnet &&
             !has('access') &&
             row(
               'subnet',
-              t('thisDevice.access', 'Access'),
+              t('thisDevice.access', 'Reach devices by name'),
               status.subnet.on
                 ? [status.subnet.domain, status.subnet.ipv4, status.subnet.ipv6].filter(Boolean).join(' · ') ||
                     t('thisDevice.on', 'On')

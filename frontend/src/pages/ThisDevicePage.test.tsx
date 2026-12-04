@@ -812,7 +812,7 @@ describe('This device stopped', () => {
     const engine = container.querySelector('[data-engine]')!
     expect(engine.getAttribute('data-engine')).toBe('stopped')
     expect(engine.textContent).toBe(
-      'Not runningNo one can reach this Mac, and Access and Route through are off.'
+      'Not runningNo one can reach this Mac. Reaching devices by name and Route through are off.'
     )
     const access = container.querySelector(
       '[data-control="access"] input, input[data-control="access"]'
@@ -838,7 +838,7 @@ describe('This device stopped', () => {
       status: { engine: 'stopped' },
     })
     expect(container.querySelector('[data-engine]')!.textContent).toBe(
-      'OffTurn on Access, Route through or Share to start Remote.It.'
+      'OffTurn on Reach devices by name, Route through or Share to start Remote.It.'
     )
     expect(container.querySelector('[data-control="start"]')).toBeNull()
     const access = container.querySelector(
