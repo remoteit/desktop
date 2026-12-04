@@ -70,7 +70,7 @@ describe('the settings a product sets', () => {
       { name: 'websocket', value: 'off' },
       { name: 'services', value: false },
     ])
-    expect(row(page, 'Access').dataset.value).toBe('on')
+    expect(row(page, 'Reach devices by name').dataset.value).toBe('on')
     expect(row(page, 'Share this device').dataset.value).toBe('off')
     expect(row(page, 'Relay').dataset.value).toBe('off')
     expect(row(page, 'Allow scripts').dataset.value).toBe('')
@@ -86,10 +86,10 @@ describe('the settings a product sets', () => {
     expect(setSetting).toHaveBeenLastCalledWith('P1', 'scripts', true)
     await pick(page, 'Relay', 'auto')
     expect(setSetting).toHaveBeenLastCalledWith('P1', 'websocket', 'auto')
-    await pick(page, 'Access', '')
+    await pick(page, 'Reach devices by name', '')
     expect(setSetting).toHaveBeenLastCalledWith('P1', 'subnet', null)
     expect(onChanged).toHaveBeenCalledTimes(3)
-    await pick(page, 'Access', 'on')
+    await pick(page, 'Reach devices by name', 'on')
     expect(setSetting).toHaveBeenCalledTimes(3)
   })
 
@@ -110,16 +110,16 @@ describe('the settings a product sets', () => {
   it('a refusal in graphql’s words, or that it was not changed', async () => {
     setSetting.mockResolvedValue({ reason: 'Subnet needs a newer daemon on 3 devices' })
     const page = await render([])
-    await pick(page, 'Access', 'on')
+    await pick(page, 'Reach devices by name', 'on')
     expect(page.querySelector('[data-notice]')?.textContent).toBe('Subnet needs a newer daemon on 3 devices')
     setSetting.mockResolvedValue('ERROR')
-    await pick(page, 'Access', 'off')
+    await pick(page, 'Reach devices by name', 'off')
     expect(page.querySelector('[data-notice]')?.textContent).toBe('The setting was not changed.')
   })
 
   it('only its managers may change them', async () => {
     const page = await render([{ name: 'any_port', value: null }], false)
-    expect(row(page, 'Access').dataset.disabled).toBe('true')
+    expect(row(page, 'Reach devices by name').dataset.disabled).toBe('true')
     expect(page.querySelector('[data-unset]')).toBeNull()
   })
 })

@@ -77,7 +77,7 @@ export const DeviceEditPage: React.FC = () => {
         {thisDevice}
         {manage && deviceSessions && (
           <>
-            <DeviceSection id="access" title={t('deviceSettings.accessTraffic', 'Access and traffic')}>
+            <DeviceSection id="access" title={t('deviceSettings.accessTraffic', 'Reach by name and traffic')}>
               <DeviceAccessSetting />
               <DeviceExitChoice device={device} />
               <DeviceAnyPortSetting />
@@ -109,7 +109,7 @@ export const DeviceEditPage: React.FC = () => {
           </>
         )}
         {!manage && deviceSessions && (
-          <DeviceSection id="access" title={t('deviceSettings.accessTraffic', 'Access and traffic')}>
+          <DeviceSection id="access" title={t('deviceSettings.accessTraffic', 'Reach by name and traffic')}>
             <DeviceAccessSetting />
           </DeviceSection>
         )}

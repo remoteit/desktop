@@ -80,7 +80,7 @@ export const DeviceAccessSetting: React.FC = () => {
   const help = locks.subnet
     ? lockedLine(t, subnet)
     : accessDormant(reading)
-    ? t('deviceAccess.dormant', 'Full access for {{person}} is waiting. It starts when Access is on.', {
+    ? t('deviceAccess.dormant', 'Full access for {{person}} is waiting. It starts when reaching devices by name is on.', {
         person: reading.actsFor,
       })
     : description(other && level === 'full' ? 'full' : level)
@@ -105,11 +105,11 @@ export const DeviceAccessSetting: React.FC = () => {
     <>
       <SelectSetting
         icon="chart-network"
-        label={t('deviceAccess.label', 'Access')}
+        label={t('deviceAccess.label', 'Reach devices by name')}
         value={other && level === 'full' ? 'other' : level}
         values={choices}
         disabled={saving || !manage || (locks.subnet && !userModeHere)}
-        helperText={failed ? t('deviceAccess.failed', "Couldn't change Access. Try again.") : help}
+        helperText={failed ? t('deviceAccess.failed', "Couldn't change how this device reaches devices by name. Try again.") : help}
         FormHelperTextProps={{ error: failed }}
         onChange={value => value !== 'other' && value !== level && choose(value as AccessLevel)}
         data-device-access

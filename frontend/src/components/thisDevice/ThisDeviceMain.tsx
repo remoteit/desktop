@@ -37,7 +37,8 @@ import {
 
 /* This device's home (pages/ThisDevicePage.tsx), top to bottom: the device's name and its state in a word or two; "Your
    devices", what this machine can reach (the page's, signed in) or the sign-in (signed out); the three controls, each
-   one row whose state is in words — Access, Route through, Share this <machine>; and Settings, the way to Details and
+   one row whose state is in words — Reach devices by name, Route through, Share this <machine>; and Settings, the way
+   to Details and
    Advanced. */
 
 export const ThisDeviceMain: React.FC<{
@@ -130,9 +131,9 @@ const DeviceHeader: React.FC<{ device: ThisDevice; m: ThisDeviceModel; nameEdito
     status.engine === 'online' && d?.since
       ? t('thisDevice.since', 'Since {{when}}', { when: when(d.since) })
       : m.off
-      ? t('thisDevice.offLine', 'Turn on Access, Route through or Share to start Remote.It.')
+      ? t('thisDevice.offLine', 'Turn on Reach devices by name, Route through or Share to start Remote.It.')
       : m.stopped
-      ? t('thisDevice.stoppedLine', 'No one can reach this {{kind}}, and Access and Route through are off.', { kind })
+      ? t('thisDevice.stoppedLine', 'No one can reach this {{kind}}. Reaching devices by name and Route through are off.', { kind })
       : undefined
   return (
     <Box component="section" data-section="device" marginBottom={3}>
@@ -280,7 +281,7 @@ const AccessRow: React.FC<{ device: ThisDevice; m: ThisDeviceModel }> = ({ devic
       id="access"
       icon="chart-network"
       on={on}
-      title={t('thisDevice.access', 'Access')}
+      title={t('thisDevice.access', 'Reach devices by name')}
       line={<span data-access={on ? 'on' : 'off'}>{accessLine(status, kind, t)}</span>}
       state={onOff(on, t)}
       control={
@@ -288,7 +289,7 @@ const AccessRow: React.FC<{ device: ThisDevice; m: ThisDeviceModel }> = ({ devic
           edge="end"
           checked={on}
           disabled={m.held || !access || access.changing || access.locked}
-          inputProps={{ 'aria-label': t('thisDevice.access', 'Access') }}
+          inputProps={{ 'aria-label': t('thisDevice.access', 'Reach devices by name') }}
           data-control="access"
           onChange={() => m.act(async () => m.setStatus(await device.call('access.set', { on: !on })))}
         />
@@ -298,7 +299,7 @@ const AccessRow: React.FC<{ device: ThisDevice; m: ThisDeviceModel }> = ({ devic
       {rangeLines(status, t).map(line => (
         <Note key={line.key} id={`range.${line.key}`} text={line.text} title={line.title} warn />
       ))}
-      {/* An option of Access's: the printers are announced at the subnet's names, so there is nothing to show while it is off. */}
+      {/* An option of Reach devices by name: the printers are announced at the subnet's names, so there is nothing to show while it is off. */}
       {m.printers && on && (
         <SettingRow
           setting={m.printers}

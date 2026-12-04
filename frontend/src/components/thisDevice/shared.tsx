@@ -12,7 +12,7 @@ export type T = (k: string, d: string, v?: any) => string
 
 // The device's own settings' titles. An app's are its own (appSettings).
 export const SETTING_TITLES: { [name: string]: string } = {
-  subnet: 'Access',
+  subnet: 'Reach devices by name',
   exit_node: 'Exit',
   printers: 'Show remote printers',
   services: 'Share this device',
@@ -153,7 +153,7 @@ export const rangeLines = (s: DeviceStatus | undefined, t: T) => {
   if (r.noRange)
     lines.push({
       key: 'norange',
-      text: t('thisDevice.noRange', 'Access is off. No free address range on this computer.'),
+      text: t('thisDevice.noRange', 'Reaching devices by name is off. No free address range on this computer.'),
       title: r.noRange,
     })
   else if (r.warning)
@@ -192,7 +192,7 @@ export const SettingRow: React.FC<{
   relayUsing?: boolean
   // Not served while the services are off (any port, an app that serves a service), whatever its own value says.
   notServed?: boolean
-  // An option of the switch above it (the printers, Access's): set in under it.
+  // An option of the switch above it (the printers, under Reach devices by name): set in under it.
   indent?: boolean
 }> = ({ setting, disabled, onSet, title: given, relayUsing, notServed, indent }) => {
   const { t } = useTranslation()
@@ -295,11 +295,11 @@ export const engineLine = (s: DeviceStatus, t: T) =>
 export const exitLabel = (x: ExitRef) =>
   x.kind === 'remoteit' && !/^remote\.it\b/i.test(x.name) ? `${x.name} (Remote.It)` : x.name
 
-// Access's line: what it gives, and this machine's own address while on.
+// Reach devices by name's line: what it gives, and this machine's own address while on.
 export const accessLine = (s: DeviceStatus | undefined, kind: string, t: T) => {
   if (!s?.access) return ''
   if (s.access.error) return s.access.error
-  const what = t('thisDevice.accessLine', 'Reach your devices by name from this {{kind}}.', { kind })
+  const what = t('thisDevice.accessLine', 'Open your other devices from this {{kind}} at their addresses.', { kind })
   if (!s.access.on) return what
   const name = s.device?.dnsName || s.subnet?.domain
   return name ? `${what} ${t('thisDevice.reachedAs', 'This {{kind}}’s address is {{name}}.', { kind, name })}` : what

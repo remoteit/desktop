@@ -242,7 +242,7 @@ export const ServiceConnectButton: React.FC = () => {
           >
             {t(
               'serviceConnectButton.noAgent',
-              'With the Remote.It app on this computer and Access on, you can open this service directly, with no public address.'
+              'If this computer has the Remote.It app and reaches devices by name, you can open this service directly, with no public address.'
             )}
           </Typography>
         )}

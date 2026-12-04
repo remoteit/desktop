@@ -35,11 +35,11 @@ export const ServicePortsField: React.FC<Props> = ({ value, error, more, disable
         {more
           ? t(
               'multiPort.morePortsHelp',
-              "Other ports and ranges the application uses, like 5004-5005. Access reaches them by address. Optional."
+              'Other ports and ranges the application uses, like 5004-5005. A computer that reaches devices by name reaches them by address. Optional.'
             )
           : t(
               'multiPort.portsHelp',
-              'Ports and ranges the application uses, like 5900, 5901-5910. Connections and launch use the first. Access reaches them all.'
+              'Ports and ranges the application uses, like 5900, 5901-5910. Connections and launch use the first. A computer that reaches devices by name reaches them all.'
             )}
       </Typography>
     </ListItem>
