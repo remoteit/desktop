@@ -30,7 +30,7 @@ const reachOf = (joins: Joins) =>
   JSON.stringify([
     joins.joinedTo?.id ?? null,
     joins.joined
-      .map(j => [j.id, j.status ?? '', j.suspended, j.organizations.map(o => o.id).sort()])
+      .map(j => [j.id, j.status ?? '', j.organizations.map(o => o.id).sort()])
       .sort((a, b) => String(a[0]).localeCompare(String(b[0]))),
   ])
 
@@ -253,11 +253,6 @@ function JoinedRow({
             <MenuItem value="JOINED">{t('joinedAccounts.notifyJoined', 'The joined account only')}</MenuItem>
             <MenuItem value="PRIMARY">{t('joinedAccounts.notifyPrimary', 'This account only')}</MenuItem>
           </TextField>
-          {account.suspended && (
-            <Button size="small" variant="contained" onClick={() => openJoinPage(account.email, account.id)}>
-              {t('joinedAccounts.proveAgain', 'Prove again')}
-            </Button>
-          )}
           <Button size="small" color="error" onClick={onUnjoin}>
             {t('joinedAccounts.unjoin', 'Unjoin')}
           </Button>
@@ -269,15 +264,6 @@ function JoinedRow({
 
 function JoinStatus({ account }: { account: JoinedAccount }) {
   const { t } = useTranslation()
-  if (account.suspended)
-    return (
-      <Chip
-        size="small"
-        color="warning"
-        icon={<Icon name="pause" size="xxs" />}
-        label={t('joinedAccounts.suspended', 'Suspended: prove it is yours again')}
-      />
-    )
   if (!account.status || account.status === 'active')
     return <Chip size="small" label={t('joinedAccounts.active', 'Active')} />
   return (

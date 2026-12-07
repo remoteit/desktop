@@ -16,7 +16,6 @@ export type JoinedAccount = {
   id: string
   email: string
   created?: string
-  suspended: boolean
   organizations: { id: string; name: string }[]
   /** graphql's word for it on this sign-in (`active`, or what it needs); none from an API without it. */
   status?: string
@@ -28,7 +27,7 @@ export type JoinedTo = { id: string; maskedEmail: string; created?: string }
 export type Joins = { joined: JoinedAccount[]; joinedTo: JoinedTo | null }
 
 type PermitteerJoins = {
-  primaryOf?: { id: string; email: string; created_at?: string; suspended?: boolean }[]
+  primaryOf?: { id: string; email: string; created_at?: string }[]
   joinedTo?: { id: string; masked_email: string; created_at?: string } | null
 }
 
@@ -47,7 +46,6 @@ export async function readJoins(): Promise<Joins | undefined> {
       id: join.id,
       email: join.email,
       created: join.created_at,
-      suspended: !!join.suspended,
       organizations: there?.organizations ?? [],
       status: there?.status,
       notifications: there?.notifications,
@@ -120,16 +118,14 @@ export async function setJoinNotifications(joinedEmail: string, mode: JoinNotifi
 /** This portal's Joined accounts page (Router.tsx). */
 export const JOINED_ROUTE = '/account/joined'
 
-/** Permitteer's page that joins an account to this one: a new one, or `email` proved again (`resume`, a suspended join's
- *  id). It names THIS portal's account (`primary`, its Permitteer subject): the join is that account's whichever account
+/** Permitteer's page that joins an account to this one (`email`, the address to join, if known). It names THIS portal's account (`primary`, its Permitteer subject): the join is that account's whichever account
  *  the browser has active, and a browser not signed in as it asks the person to sign in as it first. On the web it comes
  *  back to this Joined accounts page when it is over (`return`). */
-export function joinURL(email?: string, resume?: string): string {
+export function joinURL(email?: string): string {
   const url = new URL(`${OAUTH_ISSUER}/account/joins/new`)
   const primary = oidcClaims()?.sub
   if (primary) url.searchParams.set('primary', primary)
   if (email) url.searchParams.set('email', email)
-  if (resume) url.searchParams.set('resume', resume)
   const back = oidcReturnHere(JOINED_ROUTE)
   if (back) url.searchParams.set('return', back)
   return url.toString()
@@ -137,6 +133,6 @@ export function joinURL(email?: string, resume?: string): string {
 
 /** Opens one of Permitteer's own pages where this person signs in, so its session is the one there: a tab on the web,
  *  the system browser from an app (the desktop app's windows go there; a phone's sign-in shares the system browser's). */
-export async function openJoinPage(email?: string, resume?: string) {
-  await windowOpen(joinURL(email, resume), '_blank', oidcShell())
+export async function openJoinPage(email?: string) {
+  await windowOpen(joinURL(email), '_blank', oidcShell())
 }
