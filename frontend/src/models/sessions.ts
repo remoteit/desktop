@@ -57,6 +57,13 @@ export default createModel<RootModel>()({
       return sorted.reduce((sessions: ISession[], s: any) => {
         // if (!sessions.some(s => s.id === e.user?.id && s.platform === e.endpoint?.platform))
         if (!s.endpoint) return sessions
+        // graphql types target and target.device as nullable: a session can outlive its service or
+        // device (deleted while still connected) until it ends. Nothing here can point at a target
+        // that is gone, so leave it out rather than throw and take every later fetch down with it.
+        if (!s.target?.device) {
+          console.warn('SESSION WITHOUT TARGET DEVICE', s.id)
+          return sessions
+        }
         const reverseProxy = isReverseProxy(state, s.target.application)
         // const accountIdFromDevice = accountFromDevice(
         //   state,

@@ -29,13 +29,25 @@ class CloudSync {
     this.all()
   }
 
+  // Each fetch stands alone: one that throws is logged and the rest still run. Before, a single
+  // throw (sessions to a deleted device) rejected the whole sync, so files, devices and the rest
+  // never loaded and their pages spun forever.
   async call(methods: Methods, parallel?: boolean, spinner: boolean = true) {
     if (spinner) await dispatch.ui.set({ fetching: true })
+    try {
+      if (parallel) await Promise.all(methods.map(method => this.run(method)))
+      else for (const method of methods) await this.run(method)
+    } finally {
+      if (spinner) await dispatch.ui.set({ fetching: false })
+    }
+  }
 
-    if (parallel) await Promise.all(methods.map(method => method()))
-    else for (const method of methods) await method()
-
-    if (spinner) await dispatch.ui.set({ fetching: false })
+  private async run(method: Methods[number]) {
+    try {
+      await method()
+    } catch (error) {
+      console.error('CLOUD SYNC FETCH FAILED', method.name || method, error)
+    }
   }
 
   async cancel() {
