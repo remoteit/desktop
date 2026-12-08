@@ -31,6 +31,9 @@ export const ThisDeviceView: React.FC<{
   renderRegistration?: (status: DeviceStatus | undefined) => React.ReactNode
   exitRunsHref?: (uid: string) => string
   renderDevices?: (uid: string | undefined) => React.ReactNode
+  headerless?: boolean
+  before?: React.ReactNode
+  deviceHeadings?: boolean
 }> = ({
   device,
   signedIn = true,
@@ -41,6 +44,9 @@ export const ThisDeviceView: React.FC<{
   renderRegistration,
   exitRunsHref,
   renderDevices,
+  headerless,
+  before,
+  deviceHeadings,
 }) => {
   const m = useThisDeviceModel(device)
   const { t } = m
@@ -86,6 +92,9 @@ export const ThisDeviceView: React.FC<{
           renderExitUsage={renderExitUsage}
           readExits={readExits}
           devices={renderDevices?.(d?.uid)}
+          headerless={headerless}
+          before={before}
+          deviceHeadings={deviceHeadings}
         />
       )}
     </Box>

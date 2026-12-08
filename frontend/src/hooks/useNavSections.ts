@@ -12,6 +12,7 @@ import { useChatEnabled } from './useChatEnabled'
 import { useDeviceSessions } from './useDeviceSessions'
 import { useServiceShortcutsSupport } from './useServiceShortcutsSupport'
 import { useThisDevice, useThisDevicePage } from './useThisDevice'
+import { thisDeviceOption } from '../prototype/thisDeviceOption'
 import {
   NAV_PAGES,
   NavGates,
@@ -31,7 +32,7 @@ export function useNavGates(remoteUI: boolean): NavGates {
   const partner = useSelector(getHasPartner)
   const agent = useChatEnabled()
   return {
-    thisDevice: !!(thisDevicePage && thisDevice),
+    thisDevice: !!(thisDevicePage && thisDevice) && thisDeviceOption() === 'A',
     services: !!serviceShortcuts && serviceShortcuts !== 'ERROR' && serviceShortcuts.available,
     deviceSessions,
     publicAddresses: deviceSessions,

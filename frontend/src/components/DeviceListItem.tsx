@@ -17,6 +17,7 @@ type Props = {
   disabled?: boolean
   duplicateName?: boolean
   onClick?: () => void
+  pinnedLabel?: React.ReactNode
 }
 
 export const DeviceListItem: React.FC<Props> = ({
@@ -26,6 +27,7 @@ export const DeviceListItem: React.FC<Props> = ({
   disabled,
   duplicateName,
   onClick,
+  pinnedLabel,
 }) => {
   const [startRestore, setStartRestore] = useState<boolean>(false)
   const { connections, device, service, attributes, required } = useContext(DeviceListContext)
@@ -42,6 +44,7 @@ export const DeviceListItem: React.FC<Props> = ({
 
   const handleClick = (event: React.MouseEvent<HTMLDivElement>) => {
     onClick?.()
+    if (pinnedLabel) return
     if (select) handleSelect(event?.shiftKey)
     else if (restore) setStartRestore(true)
     else history.push(`/devices/${device.id}${service ? `/${service.id}/connect` : ''}`)
@@ -77,7 +80,12 @@ export const DeviceListItem: React.FC<Props> = ({
         required={
           mobile && service ? (
             <MobileServiceName {...{ mobile, device, service, connection, connections, duplicateName }} />
-          ) : duplicateName ? null : (
+          ) : duplicateName ? null : pinnedLabel ? (
+            <Box display="inline-flex" alignItems="center" minWidth={0} sx={{ verticalAlign: "middle", '& > :first-of-type': { width: 'auto !important', minWidth: 0 } }}>
+              <AttributeValueMemo {...{ mobile, device, service, connection, connections, attribute: required }} />
+              {pinnedLabel}
+            </Box>
+          ) : (
             <AttributeValueMemo {...{ mobile, device, service, connection, connections, attribute: required }} />
           )
         }

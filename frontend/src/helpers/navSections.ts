@@ -1,5 +1,6 @@
 import type { TFunction } from 'i18next'
 import { matchPath } from 'react-router-dom'
+import { thisDeviceOption } from '../prototype/thisDeviceOption'
 
 export type NavPageId =
   | 'thisDevice'
@@ -67,7 +68,7 @@ export const NAV_PAGES: Record<NavPageId, NavPage> = {
     navLabel: t => t('nav.devicesAll', 'All'),
     icon: 'list-ul',
     to: '/devices',
-    segments: ['devices', 'add'],
+    segments: ['devices', 'add', ...(thisDeviceOption() === 'A' ? [] : ['this-device'])],
     roots: ['/devices', '/devices/select'],
     detail: /^\/devices\/(?!transfer(\/|$))[^/]+/,
   },

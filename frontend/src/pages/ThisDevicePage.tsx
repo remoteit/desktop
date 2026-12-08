@@ -2,7 +2,7 @@ import React, { useContext } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Box, CircularProgress, ListItem, ListItemText, Typography } from '@mui/material'
 import { useSelector } from 'react-redux'
-import { useRouteMatch } from 'react-router-dom'
+import { Redirect, useRouteMatch } from 'react-router-dom'
 import { State } from '../store'
 import { Container } from '../components/Container'
 import { DeviceRegistration } from '../components/thisDevice/DeviceRegistration'
@@ -16,6 +16,9 @@ import { ThisDevicePart, ThisDeviceView } from '../components/thisDevice/ThisDev
 import { TransferUsageHint } from '../components/TransferUsage'
 import { readCloudExits } from '../components/thisDevice/readCloudExits'
 import { ThisDeviceDevices } from '../components/thisDevice/ThisDeviceDevices'
+import { Card } from '../components/thisDevice/shared'
+import { LinkRow } from '../components/thisDevice/ThisDeviceMain'
+import { useThisMachine } from '../prototype/thisDeviceOption'
 
 /* "This device" (device-package docs/one-app-plan.md): the machine this page runs on, and the app's home — the same
    page on every platform. What it shows comes from the shell's capabilities only (thisDevice.info().capabilities),
@@ -37,6 +40,7 @@ export const ThisDevicePage: React.FC = () => {
   const signedIn = useSelector((state: State) => state.auth.authenticated)
   const userId = useSelector((state: State) => state.auth.user?.id)
   const deviceSessions = useDeviceSessions()
+  const machine = useThisMachine()
   const match = useRouteMatch<{ part?: string }>('/this-device/:part')
   const named = match?.params.part
   const part: ThisDevicePart =
@@ -49,6 +53,38 @@ export const ThisDevicePage: React.FC = () => {
       : part === 'advanced'
       ? t('thisDevice.advanced', 'Advanced')
       : t('thisDevice.title', 'This device')
+  const option = machine.option
+  if (option === 'B' && part === 'main' && signedIn && machine.account)
+    return <Redirect to={{ pathname: `/devices/${machine.account.id}`, state: { isRedirect: true } }} />
+  const kind = machine.kind
+  const owner = machine.status?.device?.owner
+  const why = !machine.status?.device
+    ? `This ${kind} is not set up yet, so it is not in your devices. What is below works on this ${kind} alone.`
+    : owner
+    ? `This ${kind} belongs to ${owner}, so its services, sharing and activity are in their account, not yours. What is below works on this ${kind} alone.`
+    : `This ${kind} is not in this account's devices, so only what works on this ${kind} alone is here.`
+  const before =
+    option === 'A' || part !== 'main' ? undefined : option === 'C' && signedIn && machine.account ? (
+      <Card section="account">
+        <LinkRow
+          link="account"
+          href={`#/devices/${machine.account.id}`}
+          icon="router"
+          primary={`This ${kind} in your account`}
+          secondary="Services, sharing, activity and its settings in remote.it"
+        />
+      </Card>
+    ) : (
+      <Box paddingX={signedIn ? { xs: 2, sm: 3 } : undefined} marginBottom={3} data-why>
+        {signedIn ? (
+          <Typography variant="body2" color="textSecondary">
+            {why}
+          </Typography>
+        ) : (
+          <ThisDeviceSignIn />
+        )}
+      </Box>
+    )
   return (
     <Container
       gutterBottom
@@ -78,7 +114,10 @@ export const ThisDevicePage: React.FC = () => {
             }
             readExits={signedIn ? readCloudExits : undefined}
             exitRunsHref={signedIn && deviceSessions ? uid => `#/devices/${uid}/runs` : undefined}
-            renderDevices={uid => (signedIn ? <ThisDeviceDevices uid={uid} /> : <ThisDeviceSignIn />)}
+            renderDevices={
+              option === 'A' ? uid => (signedIn ? <ThisDeviceDevices uid={uid} /> : <ThisDeviceSignIn />) : undefined
+            }
+            before={before}
             renderRegistration={
               signedIn && device.has('registration')
                 ? status => <DeviceRegistration device={device} status={status} />

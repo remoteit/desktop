@@ -13,6 +13,7 @@ import {
 import { ExitRef, ThisDevice } from '../../services/thisDevice'
 import { servingLine } from '../../helpers/exitServingHelper'
 import { Icon } from '../Icon'
+import { Title } from '../Title'
 import { ThisDeviceModel } from './model'
 import { CloudExits, ReadCloudExits, useCloudExits } from './cloudExits'
 import {
@@ -55,14 +56,18 @@ export const ThisDeviceMain: React.FC<{
   readExits?: ReadCloudExits
   // "Your devices": the page's — the devices this machine reaches signed in, the sign-in signed out.
   devices?: React.ReactNode
-}> = ({ device, m, nameEditor, renderExitUsage, readExits, devices }) => {
+  headerless?: boolean
+  before?: React.ReactNode
+  deviceHeadings?: boolean
+}> = ({ device, m, nameEditor, renderExitUsage, readExits, devices, headerless, before, deviceHeadings }) => {
   const { t, has, status, kind } = m
   const route = has('protect') || has('exit') || has('vpn')
   const controls = has('access') || route || !!m.servicesVia
 
   return (
     <>
-      {has('status') && status && <DeviceHeader device={device} m={m} nameEditor={nameEditor} />}
+      {!headerless && has('status') && status && <DeviceHeader device={device} m={m} nameEditor={nameEditor} />}
+      {before}
 
       {devices && (
         <Section id="devices" title={t('thisDevice.yourDevices', 'Your devices')}>
@@ -71,7 +76,7 @@ export const ThisDeviceMain: React.FC<{
       )}
 
       {controls && (
-        <Section id="controls" title={t('thisDevice.onThis', 'On this {{kind}}', { kind })}>
+        <Section id="controls" title={t('thisDevice.onThis', 'On this {{kind}}', { kind })} deviceHeadings={deviceHeadings}>
           <Card section="controls">
             {has('access') && <AccessRow device={device} m={m} />}
             {route && <RouteRow device={device} m={m} renderExitUsage={renderExitUsage} readExits={readExits} />}
@@ -96,8 +101,18 @@ export const ThisDeviceMain: React.FC<{
 }
 
 // A part of the page under its heading.
-const Section: React.FC<{ id: string; title: string; children: React.ReactNode }> = ({ id, title, children }) => (
+const Section: React.FC<{ id: string; title: string; children: React.ReactNode; deviceHeadings?: boolean }> = ({
+  id,
+  title,
+  children,
+  deviceHeadings,
+}) => (
   <Box component="section" data-block={id} marginBottom={3}>
+    {deviceHeadings ? (
+      <Typography variant="subtitle1">
+        <Title>{title}</Title>
+      </Typography>
+    ) : (
     <Typography
       variant="body1"
       component="h2"
@@ -105,6 +120,7 @@ const Section: React.FC<{ id: string; title: string; children: React.ReactNode }
     >
       {title}
     </Typography>
+    )}
     {children}
   </Box>
 )

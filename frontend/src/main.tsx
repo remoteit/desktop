@@ -23,6 +23,8 @@ import { EMBEDDED } from './constants'
 import { registerHttpBridge } from './services/thisDeviceHttp'
 import { registerCapacitorBridge } from './services/thisDeviceCapacitor'
 import { startTitleBar } from './services/titleBar'
+import { registerBridgeTransport } from './services/thisDevice'
+import { createMockBridge } from './services/thisDeviceMock'
 
 // Every module has arrived: index.html's boot watchdog stands down.
 ;(window as Window & { __appBooted?: boolean }).__appBooted = true
@@ -30,7 +32,9 @@ import { startTitleBar } from './services/titleBar'
 // The bridge to the machine (services/thisDevice), before anything asks for it — the sign-in asks first (models/auth
 // init): a phone shell's ThisDevice plugin, or in the embedded build the menu app's, over its local server; none in a
 // browser or the prod mobile app.
-if (!registerCapacitorBridge() && EMBEDDED) registerHttpBridge(browser.isMobile)
+const prototypeMock = localStorage.getItem('prototype.thisDeviceMock')
+if (prototypeMock) registerBridgeTransport(async () => createMockBridge(JSON.parse(prototypeMock)).transport)
+else if (!registerCapacitorBridge() && EMBEDDED) registerHttpBridge(browser.isMobile)
 startTitleBar()
 
 declare const window: Window & { authCallback?: typeof liveAuthCallback; authFlowPending?: typeof oidcFlowPending }

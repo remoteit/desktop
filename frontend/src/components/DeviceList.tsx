@@ -19,6 +19,8 @@ import { GridList } from './GridList'
 import { DuplicateCopies } from './DuplicateCopies'
 import { useDuplicateCopies } from '../hooks/useDeviceIdentity'
 import { selectActiveAccountId } from '../selectors/accounts'
+import { ThisMachineRow } from '../prototype/ThisMachineRow'
+import { useThisMachine } from '../prototype/thisDeviceOption'
 
 export interface DeviceListProps {
   attributes: Attribute[]
@@ -131,6 +133,9 @@ export const DeviceList: React.FC<DeviceListProps> = ({
   // The copies split off each device's identity, under it; read again with the list. Not while choosing devices.
   const accountId = useSelector(selectActiveAccountId)
   const copies = useDuplicateCopies(restore || select ? undefined : accountId, fetching, devices)
+  const machine = useThisMachine()
+  const pin = machine.option !== 'A' && !restore && !select
+  if (pin && machine.account) devices = devices.filter(d => d.id !== machine.account!.id)
 
   /* Measured wrapper: `width: 100%` resolves against the scroll container, so it reports
      the space this list ACTUALLY has. The GridList inside is deliberately wider than the
@@ -144,6 +149,7 @@ export const DeviceList: React.FC<DeviceListProps> = ({
         headerContextData={{ device: devices[0] }}
         headerContextProvider={DeviceListContext.Provider}
       >
+        {pin && <ThisMachineRow {...{ attributes, required, connections, mobile }} />}
         {devices?.map((device, index) => {
           const canRestore = isOffline(device) && !device.shared
           if (restore && !canRestore) return null
