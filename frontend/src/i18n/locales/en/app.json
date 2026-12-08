@@ -1986,7 +1986,7 @@
     "remoteUpdates": "Remote updates"
   },
   "deviceSettings": {
-    "accessTraffic": "Reach by name and traffic",
+    "accessTraffic": "Reaching devices and traffic",
     "advanced": "Advanced",
     "agent": "Agent",
     "notificationDefaults": "Notification defaults",
