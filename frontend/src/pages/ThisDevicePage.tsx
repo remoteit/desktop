@@ -1,6 +1,6 @@
 import React, { useContext } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Box, CircularProgress, ListItem, ListItemText, Typography } from '@mui/material'
+import { Box, Button, CircularProgress, ListItem, ListItemText, Typography } from '@mui/material'
 import { useSelector } from 'react-redux'
 import { Redirect, useRouteMatch } from 'react-router-dom'
 import { State } from '../store'
@@ -52,17 +52,17 @@ export const ThisDevicePage: React.FC = () => {
       ? t('thisDevice.details', 'Details')
       : part === 'advanced'
       ? t('thisDevice.advanced', 'Advanced')
-      : t('thisDevice.title', 'This device')
+      : `This ${machine.kind}`
   const option = machine.option
   if (option === 'B' && part === 'main' && signedIn && machine.account)
     return <Redirect to={{ pathname: `/devices/${machine.account.id}`, state: { isRedirect: true } }} />
   const kind = machine.kind
   const owner = machine.status?.device?.owner
   const why = !machine.status?.device
-    ? `This ${kind} is not set up yet, so it is not in your devices. What is below works on this ${kind} alone.`
+    ? `This ${kind} is not set up yet. Set it up to add it to your devices and reach it from anywhere.`
     : owner
-    ? `This ${kind} belongs to ${owner}, so its services, sharing and activity are in their account, not yours. What is below works on this ${kind} alone.`
-    : `This ${kind} is not in this account's devices, so only what works on this ${kind} alone is here.`
+    ? `This ${kind} belongs to ${owner}. Its services, sharing and settings are in their account.`
+    : `This ${kind} is not in this account's devices.`
   const before =
     option === 'A' || part !== 'main' ? undefined : option === 'C' && signedIn && machine.account ? (
       <Card section="account">
@@ -77,9 +77,16 @@ export const ThisDevicePage: React.FC = () => {
     ) : (
       <Box paddingX={signedIn ? { xs: 2, sm: 3 } : undefined} marginBottom={3} data-why>
         {signedIn ? (
-          <Typography variant="body2" color="textSecondary">
-            {why}
-          </Typography>
+          <>
+            <Typography variant="body2" color="textSecondary">
+              {why}
+            </Typography>
+            {!machine.status?.device && (
+              <Button variant="contained" size="small" sx={{ marginTop: 1.5 }}>
+                Set up this {kind}
+              </Button>
+            )}
+          </>
         ) : (
           <ThisDeviceSignIn />
         )}
@@ -118,6 +125,7 @@ export const ThisDevicePage: React.FC = () => {
               option === 'A' ? uid => (signedIn ? <ThisDeviceDevices uid={uid} /> : <ThisDeviceSignIn />) : undefined
             }
             before={before}
+            plain
             renderRegistration={
               signedIn && device.has('registration')
                 ? status => <DeviceRegistration device={device} status={status} />

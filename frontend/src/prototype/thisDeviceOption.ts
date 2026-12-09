@@ -7,13 +7,17 @@ import { selectDevice } from '../selectors/devices'
 
 export type ThisDeviceOption = 'A' | 'B' | 'C'
 
-const KEY = 'prototype.thisDevice'
-
 export function thisDeviceOption(): ThisDeviceOption {
-  const asked = new URLSearchParams(window.location.search).get('thisDevice')?.toUpperCase()
-  if (asked === 'A' || asked === 'B' || asked === 'C') localStorage.setItem(KEY, asked)
-  const kept = localStorage.getItem(KEY)
-  return kept === 'B' || kept === 'C' ? kept : 'A'
+  return 'B'
+}
+
+export type ProtoFlags = { usesExit?: string; usingNow?: boolean; emptyExits?: boolean }
+export const protoFlags = (): ProtoFlags => {
+  try {
+    return JSON.parse(localStorage.getItem('prototype.flags') || '{}')
+  } catch {
+    return {}
+  }
 }
 
 export function useThisMachine() {

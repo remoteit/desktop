@@ -15,7 +15,8 @@ export const ThisDeviceAdvanced: React.FC<{
   device: ThisDevice
   m: ThisDeviceModel
   exitRunsHref?: (uid: string) => string
-}> = ({ device, m, exitRunsHref }) => {
+  system?: boolean
+}> = ({ device, m, exitRunsHref, system }) => {
   const { t, has, status, kind, permissions, logging, app } = m
   const ssh = status?.ssh
   const d = status?.device
@@ -33,7 +34,7 @@ export const ThisDeviceAdvanced: React.FC<{
 
   return (
     <>
-      {has('settings') && m.listed.length > 0 && (
+      {!system && has('settings') && m.listed.length > 0 && (
         <List data-section="settings">
           {heading(t('thisDevice.features', 'Features'))}
           {standing.map(s => (
@@ -61,7 +62,7 @@ export const ThisDeviceAdvanced: React.FC<{
         </List>
       )}
 
-      {has('exitNode') && status?.exitNode && (
+      {!system && has('exitNode') && status?.exitNode && (
         <ThisDeviceExitNode
           device={device}
           m={m}
@@ -149,7 +150,7 @@ export const ThisDeviceAdvanced: React.FC<{
 
       {has('app') && app?.openAtLogin && (
         <List data-section="app">
-          {heading(t('thisDevice.machine', 'This {{kind}}', { kind }))}
+          {heading(system ? 'Start up' : t('thisDevice.machine', 'This {{kind}}', { kind }))}
           <ListItem
             secondaryAction={
               <Switch

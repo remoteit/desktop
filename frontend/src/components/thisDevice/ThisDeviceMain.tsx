@@ -59,10 +59,11 @@ export const ThisDeviceMain: React.FC<{
   headerless?: boolean
   before?: React.ReactNode
   deviceHeadings?: boolean
-}> = ({ device, m, nameEditor, renderExitUsage, readExits, devices, headerless, before, deviceHeadings }) => {
+  plain?: boolean
+}> = ({ device, m, nameEditor, renderExitUsage, readExits, devices, headerless, before, deviceHeadings, plain }) => {
   const { t, has, status, kind } = m
   const route = has('protect') || has('exit') || has('vpn')
-  const controls = has('access') || route || !!m.servicesVia
+  const controls = !plain && (has('access') || route || !!m.servicesVia)
 
   return (
     <>
@@ -87,13 +88,23 @@ export const ThisDeviceMain: React.FC<{
 
       {has('status') && status && (
         <Card section="more">
-          <LinkRow
-            link="settings"
-            href="#/this-device/settings"
-            icon="sliders-h"
-            primary={t('thisDevice.settings', 'Settings')}
-            secondary={t('thisDevice.settingsLine', 'Details, relay, permissions and diagnostics')}
-          />
+          {plain ? (
+            <LinkRow
+              link="system"
+              href="#/settings/system"
+              icon="sliders-h"
+              primary={`Settings for this ${kind}`}
+              secondary="Sign-in, open at login, permissions and diagnostics"
+            />
+          ) : (
+            <LinkRow
+              link="settings"
+              href="#/this-device/settings"
+              icon="sliders-h"
+              primary={t('thisDevice.settings', 'Settings')}
+              secondary={t('thisDevice.settingsLine', 'Details, relay, permissions and diagnostics')}
+            />
+          )}
         </Card>
       )}
     </>

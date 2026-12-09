@@ -1,4 +1,5 @@
 import React, { useEffect } from 'react'
+import { SystemSettingsPage } from '../prototype/SystemSettingsPage'
 import { RolesRouter } from './RolesRouter'
 import { DeviceRouter } from './DeviceRouter'
 import { ServiceRouter } from './ServiceRouter'
@@ -442,6 +443,9 @@ export const Router: React.FC<{ layout: ILayout }> = ({ layout }) => {
               </Route>
               <Route path="/settings/tags">
                 <TagsPage />
+              </Route>
+              <Route path="/settings/system">
+                <SystemSettingsPage />
               </Route>
               <Route path="/settings/test">
                 <TestPage />

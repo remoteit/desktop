@@ -7,12 +7,10 @@ import { DevicePresenceSetting } from '../components/DevicePresenceSetting'
 import { DeviceAccessSetting } from '../components/DeviceAccessSetting'
 import { DeviceAnyPortSetting } from '../components/DeviceAnyPortSetting'
 import { DeviceWebsocketSetting } from '../components/DeviceWebsocketSetting'
-import { DeviceServicesSetting } from '../components/DeviceServicesSetting'
 import { DeviceScriptsSetting } from '../components/DeviceScriptsSetting'
 import { DeviceAiCommandsSetting } from '../components/DeviceAiCommandsSetting'
 import { DeviceSharesConnection } from '../components/DeviceSharesConnection'
 import { useDeviceSettings } from '../hooks/useDeviceSettings'
-import { DeviceExitChoice } from '../components/DeviceExitSection'
 import { DevicePolicyRow } from '../components/DeviceSettingRow'
 import { NotificationSettings } from '../components/NotificationSettings'
 import { DeviceNameSetting } from '../components/DeviceNameSetting'
@@ -77,17 +75,6 @@ export const DeviceEditPage: React.FC = () => {
         {thisDevice}
         {manage && deviceSessions && (
           <>
-            <DeviceSection id="access" title={t('deviceSettings.accessTraffic', 'Reaching devices and traffic')}>
-              <DeviceAccessSetting />
-              <DeviceExitChoice device={device} />
-              <DeviceAnyPortSetting />
-              <DeviceWebsocketSetting />
-            </DeviceSection>
-            <DeviceSection id="services" title={t('deviceSettings.servicesSharing', 'Services and sharing')}>
-              <DeviceServicesSetting settings={settings} canManage={manage} />
-              <DeviceScriptsSetting settings={settings} canManage={manage} platform={device.targetPlatform} />
-              <DeviceAiCommandsSetting device={device} />
-            </DeviceSection>
             <DeviceSection id="terminal" title={t('deviceSshAccess.terminalAccess', 'Terminal access')} list={false}>
               <DeviceSshAccess deviceId={device.id} untitled />
             </DeviceSection>
@@ -95,6 +82,11 @@ export const DeviceEditPage: React.FC = () => {
               <DeviceAgentSection />
             </DeviceSection>
             <DeviceSection id="advanced" title={t('deviceSettings.advanced', 'Advanced')}>
+              <DeviceAccessSetting />
+              <DeviceWebsocketSetting />
+              <DeviceAnyPortSetting />
+              <DeviceScriptsSetting settings={settings} canManage={manage} platform={device.targetPlatform} />
+              <DeviceAiCommandsSetting device={device} />
               <DeviceProductSetting device={device} />
               <DeviceSharesConnection device={device} />
               <DeviceSignIns deviceId={device.id} />

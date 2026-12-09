@@ -55,7 +55,7 @@ export const ThisMachineRow: React.FC<{
           <Typography variant="body2" noWrap>
             {status.device?.name || `This ${kind}`}
           </Typography>
-          <ThisMachineChip kind={kind} />
+          {status.device && <ThisMachineChip kind={kind} />}
         </Box>
       }
       disableGutters
@@ -70,7 +70,7 @@ export const ThisMachineRow: React.FC<{
           )}
           {index === attributes.length - 1 && (
             <Typography variant="caption" color="textSecondary" component="span" noWrap>
-              Not in this account
+              {status.device ? 'Not in this account' : 'Not set up'}
             </Typography>
           )}
         </Box>

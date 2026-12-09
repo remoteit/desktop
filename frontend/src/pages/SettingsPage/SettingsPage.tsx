@@ -9,11 +9,13 @@ import { OutOfBand } from '../../components/OutOfBand'
 import { Container } from '../../components/Container'
 import { TestUI } from '../../components/TestUI'
 import { Title } from '../../components/Title'
+import { useThisMachine } from '../../prototype/thisDeviceOption'
 
 export const SettingsPage: React.FC = () => {
   const preferences = useSelector((state: State) => state.backend)
   const feature = useSelector((state: State) => selectLimitsLookup(state))
   const { t } = useTranslation()
+  const machine = useThisMachine()
 
   if (!preferences) return null
 
@@ -30,6 +32,9 @@ export const SettingsPage: React.FC = () => {
       }
     >
       <List>
+        {machine.device && (
+          <ListItemLocation title={`This ${machine.kind}`} to="/settings/system" icon="laptop" dense />
+        )}
         <ListItemLocation
           title={t('settings.application', 'Application')}
           to="/settings/options"

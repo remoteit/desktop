@@ -1,4 +1,5 @@
 import React, { useRef, useState } from 'react'
+import { ExitIntro, ExitUsers } from '../prototype/SystemExits'
 import { useTranslation } from 'react-i18next'
 import { useSelector } from 'react-redux'
 import { useHistory, useParams } from 'react-router-dom'
@@ -201,6 +202,8 @@ const OneExit: React.FC<{ exitID: string }> = ({ exitID }) => {
       ].join(' · ')
     : [exitSummary(t, exit), routedLine(t, exit.users)].filter(Boolean).join(' · ')
 
+  void routeThis
+  void thisRoutes
   return (
     <Container
       gutterBottom
@@ -215,6 +218,7 @@ const OneExit: React.FC<{ exitID: string }> = ({ exitID }) => {
               {subtitle}
             </Typography>
           </Gutters>
+          <ExitIntro />
         </>
       }
     >
@@ -249,22 +253,6 @@ const OneExit: React.FC<{ exitID: string }> = ({ exitID }) => {
               )}
             </Notice>
           </Gutters>
-        )}
-        {thisId && exit.offered && thisRoutes !== undefined && (
-          <List>
-            <ListItemSetting
-              icon="arrow-right-from-bracket"
-              label={
-                thisRoutes
-                  ? t('exitPage.thisRoutes', 'This device routes through it')
-                  : t('exitPage.routeThis', 'Route this device through it')
-              }
-              button={thisRoutes ? undefined : t('exitPage.routeButton', 'Route through')}
-              secondaryContentWidth="100px"
-              buttonDisabled={busy}
-              onButtonClick={routeThis}
-            />
-          </List>
         )}
         {manage && (
           <List data-runs-on>
@@ -321,6 +309,7 @@ const OneExit: React.FC<{ exitID: string }> = ({ exitID }) => {
             )}
           </List>
         )}
+        <ExitUsers exitName={exit.name} manage={!!manage} />
         {manage && own && (
           <List data-who>
             <ListSubheader>{t('exitPage.who', 'Who can use it')}</ListSubheader>

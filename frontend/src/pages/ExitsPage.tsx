@@ -1,4 +1,6 @@
 import React, { useState } from 'react'
+import { ExitsEmpty } from '../prototype/SystemExits'
+import { protoFlags } from '../prototype/thisDeviceOption'
 import { useTranslation } from 'react-i18next'
 import type { TFunction } from 'i18next'
 import { Box, List, ListItem, ListItemText, ListSubheader, Typography } from '@mui/material'
@@ -33,7 +35,8 @@ export const ExitsPage: React.FC = () => {
     )
   }, [])
 
-  const own = exits && typeof exits === 'object' ? exits.own : []
+  const empty = protoFlags().emptyExits
+  const own = exits && typeof exits === 'object' && !empty ? exits.own : []
   const shown = tagFilter ? own.filter(exit => carries(exit, tagFilter)) : own
 
   return (
@@ -42,10 +45,7 @@ export const ExitsPage: React.FC = () => {
       bodyProps={{ verticalOverflow: true }}
       header={
         <NetworkSectionIntro
-          intro={t(
-            'exitsPage.intro',
-            'An exit sends a device’s internet traffic out through another device. Pick one under Route through.'
-          )}
+          intro="An exit sends a device’s internet traffic out through another device."
           action={manage ? t('exitsPage.create', 'Create exit') : undefined}
           to="/exits/new"
         />
@@ -91,7 +91,8 @@ export const ExitsPage: React.FC = () => {
                 )}
               </ListItemLocation>
             ))}
-            {!own.length && (
+            {!own.length && empty && <ExitsEmpty />}
+            {!own.length && !empty && (
               <Gutters top="xs" bottom="sm">
                 <Typography variant="body2" color="textSecondary" data-empty>
                   {t(
@@ -102,7 +103,7 @@ export const ExitsPage: React.FC = () => {
               </Gutters>
             )}
           </List>
-          {!!exits.shared.length && (
+          {!!exits.shared.length && !empty && (
             <List>
               <ListSubheader>{t('exitsPage.shared', 'Shared with you')}</ListSubheader>
               {exits.shared.map(exit => (
@@ -118,7 +119,7 @@ export const ExitsPage: React.FC = () => {
               ))}
             </List>
           )}
-          {!!remoteit.length && (
+          {!!remoteit.length && !empty && (
             <List>
               <ListSubheader>{t('exitsPage.remoteit', 'Remote.It exits')}</ListSubheader>
               {remoteit.map(exit => (

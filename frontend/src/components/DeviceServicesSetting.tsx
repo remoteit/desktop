@@ -9,9 +9,11 @@ import { DeviceSettingRow } from './DeviceSettingRow'
    it is on. One setting, the device's (connectd's): set here from anywhere, as the cloud's side of it, or on the
    machine — the This device page's switch (thisDevice 1.4.0 services), the menu's — either side sets, the newer
    stands. Absent where the API's device settings do not have it. */
-export const DeviceServicesSetting: React.FC<{ settings: DeviceSettings; canManage: boolean }> = ({
+export const DeviceServicesSetting: React.FC<{ settings: DeviceSettings; canManage: boolean; label?: string; subLabel?: string }> = ({
   settings,
   canManage,
+  label,
+  subLabel,
 }) => {
   const { t } = useTranslation()
   const [saving, setSaving] = useState(false)
@@ -23,8 +25,8 @@ export const DeviceServicesSetting: React.FC<{ settings: DeviceSettings; canMana
     <DeviceSettingRow
       setting={services}
       icon="network-wired"
-      label={t('deviceServices.share', 'Share this device')}
-      subLabel={t('deviceServices.shareNote', "People you share with can reach this device's services.")}
+      label={label ?? t('deviceServices.share', 'Share this device')}
+      subLabel={subLabel ?? t('deviceServices.shareNote', "People you share with can reach this device's services.")}
       explain
       stateText
       disabled={saving || !canManage}

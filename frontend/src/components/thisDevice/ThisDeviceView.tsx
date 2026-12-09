@@ -34,6 +34,7 @@ export const ThisDeviceView: React.FC<{
   headerless?: boolean
   before?: React.ReactNode
   deviceHeadings?: boolean
+  plain?: boolean
 }> = ({
   device,
   signedIn = true,
@@ -47,6 +48,7 @@ export const ThisDeviceView: React.FC<{
   headerless,
   before,
   deviceHeadings,
+  plain,
 }) => {
   const m = useThisDeviceModel(device)
   const { t } = m
@@ -95,6 +97,7 @@ export const ThisDeviceView: React.FC<{
           headerless={headerless}
           before={before}
           deviceHeadings={deviceHeadings}
+          plain={plain}
         />
       )}
     </Box>

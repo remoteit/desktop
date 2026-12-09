@@ -12,7 +12,7 @@ import { AppTerminalButton } from '../components/AppTerminal'
 import { useLocation, useHistory } from 'react-router-dom'
 import { useDispatch, useSelector } from 'react-redux'
 import { selectDeviceModelAttributes } from '../selectors/devices'
-import { Box, Typography, Stack, List, ListItemText, ListItemSecondaryAction, CircularProgress } from '@mui/material'
+import { Typography, Stack, List, ListItemText, ListItemSecondaryAction, CircularProgress } from '@mui/material'
 import { getSortOptions, SortServices } from '../components/SortServices'
 import { DeviceScriptingMenu } from '../components/DeviceScriptingMenu'
 import { DeviceNameLocation } from '../components/DeviceNameLocation'
@@ -42,13 +42,7 @@ import { DuplicateCopies } from '../components/DuplicateCopies'
 import { useDuplicateCopies } from '../hooks/useDeviceIdentity'
 import { DeviceProductNotice, ProductMark, useProductHold } from '../components/DeviceProductNotice'
 import { servicesConfigurable } from '../helpers/virtualDeviceHelper'
-import { ThisDeviceView } from '../components/thisDevice/ThisDeviceView'
-import { readCloudExits } from '../components/thisDevice/readCloudExits'
-import { useThisMachine } from '../prototype/thisDeviceOption'
-import { ThemeProvider, createTheme, Theme } from '@mui/material/styles'
-
-const narrowTheme = (outer: Theme) =>
-  createTheme({ ...outer, breakpoints: { values: { xs: 0, sm: 100000, md: 100000, lg: 100000, xl: 100000 } } })
+import { AllowConnectionsRow, UsesExitLine } from '../prototype/SystemExits'
 
 export const DevicePage: React.FC = () => {
   const { t } = useTranslation()
@@ -62,7 +56,6 @@ export const DevicePage: React.FC = () => {
   // A device-session device is asked what it sees: its daemon reports what it runs, as no legacy agent does. A virtual
   // device has no daemon to ask.
   const deviceSessions = useDeviceSessions()
-  const machine = useThisMachine()
   const sessionDevice = !!useDeviceSessionInfo(deviceSessions && !device?.virtual ? device?.id : undefined)?.agent
     ?.running
   // Its product's services are marked; under enforced the device is exactly the product, and adds none of its own.
@@ -158,13 +151,7 @@ export const DevicePage: React.FC = () => {
       {device.duplicate && <DuplicateKeyNotice device={device} />}
       {copies && <DuplicateCopies variant="notice" original={device} copies={copies} accountId={device.accountId} />}
       <DeviceProductNotice device={device} />
-      {machine.option === 'B' && machine.device && machine.uid === device.id && (
-        <ThemeProvider theme={narrowTheme}>
-          <Box marginX={-1} data-local>
-            <ThisDeviceView device={machine.device} part="main" headerless deviceHeadings readExits={readCloudExits} />
-          </Box>
-        </ThemeProvider>
-      )}
+      <UsesExitLine device={device} />
       <Typography variant="subtitle1">
         <Title>{t('devicePage.services', 'Services')}</Title>
         <SortServices />
@@ -182,14 +169,7 @@ export const DevicePage: React.FC = () => {
         />
       </Typography>
       <List sx={{ '& .MuiListItem-root': { paddingRight: spacing.sm } }}>
-        {editable && closed && (
-          <ListItemLocation to={`/devices/${device.id}/settings/services`} icon="network-wired" dense>
-            <ListItemText
-              primary={t('deviceServices.sharingOff', 'Sharing is off')}
-              secondary={t('deviceServices.sharingOffNote', 'Turn on Share this device to add services.')}
-            />
-          </ListItemLocation>
-        )}
+        {device && !device.virtual && <AllowConnectionsRow device={device} canManage={device.permissions.includes('MANAGE')} />}
         {editable && <LicensingNotice instance={device} />}
         {editable && setupAddingService && (
           <ListItemLocation to="" disableIcon disabled dense>
