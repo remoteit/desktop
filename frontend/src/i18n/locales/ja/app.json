@@ -2486,6 +2486,26 @@
     "title": "デバイスから退出",
     "warning": "再度アクセスする場合は、このデバイスを再共有してもらう必要があります。"
   },
+  "lentReach": {
+    "allow": "",
+    "allowed": "",
+    "allowedWhy": "",
+    "blocked": "",
+    "blockedWhy": "",
+    "never": "",
+    "nevered": "",
+    "neveredWhy": "",
+    "notNow": "",
+    "remove": "",
+    "share": "",
+    "shareWhy": "",
+    "target": "",
+    "whoAccount": "",
+    "whoAccountApp": "",
+    "whoNone": "",
+    "whoSystem": "",
+    "whoSystemApp": ""
+  },
   "licensingNoticeDisplay": {
     "canceledTitle": "{{productName}}の{{description}}プランはキャンセルされました。",
     "close": "閉じる",
