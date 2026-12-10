@@ -13,7 +13,6 @@ import { PersonRef, settingSignInFields } from './deviceSignIns'
 export type DeviceSettingName =
   | 'exit_node'
   | 'subnet'
-  | 'any_port'
   | 'proxy'
   | 'websocket' // the reflector: 'auto', 'on' or 'off'
   | 'services' // whether it serves its services (and its ports beyond them, and its apps): on but on a phone
@@ -47,7 +46,7 @@ export type SettingState = {
 
 export type DeviceSetting = SettingState & {
   name: DeviceSettingName
-  value: any // the setting's JSON: a boolean; exit_node {on, lan}; any_port {tcp, udp} or null; websocket a mode
+  value: any // the setting's JSON: a boolean; exit_node {on, lan}; websocket a mode
   control: DeviceSettingControl
   fromProduct?: boolean // its product sets it
 }
@@ -114,7 +113,7 @@ export const settingLocked = (setting?: SettingState) =>
 // then). An API without it is as before.
 export const servicesClosed = (services?: DeviceSetting) => !!services && !settingOn(services)
 
-// Whether a setting is on: what its control fixes, else its value (exit_node's `on`, any_port's lists).
+// Whether a setting is on: what its control fixes, else its value (exit_node's `on`; another object is on).
 export function settingOn(setting?: SettingState): boolean {
   if (!setting) return false
   if (setting.control === 'off') return false

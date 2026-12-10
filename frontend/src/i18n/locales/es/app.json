@@ -1255,13 +1255,6 @@
     "withPortal": "",
     "withPortalHint": ""
   },
-  "deviceAnyPort": {
-    "disabledByConfiguration": "",
-    "label": "",
-    "placeholder": "",
-    "tcp": "",
-    "udp": ""
-  },
   "deviceApps": {
     "addNeedsScripting": "Añadir una app ejecuta código en este dispositivo: necesita Scripting en él.",
     "asksAction": "Permitir y activar",
@@ -1505,9 +1498,6 @@
     "allTags": "",
     "alsoTarget": "",
     "and": "",
-    "anyPort": "",
-    "anyPortAddHint": "",
-    "anyPortHint": "",
     "anyTag": "",
     "chooseAccount": "",
     "chooseDevice": "",
@@ -1538,7 +1528,6 @@
     "fullAccess": "",
     "graph": "",
     "groupAllServices": "",
-    "groupAnyPort": "",
     "groupDevice": "",
     "groupDevices_one": "",
     "groupDevices_many": "",
@@ -1637,7 +1626,6 @@
     "taggedIn": "",
     "tagsHint": "",
     "targetAll": "",
-    "targetAllAny": "",
     "targetExposing": "",
     "targets": "",
     "thisNetworks": "",
@@ -1647,7 +1635,6 @@
   "deviceNetworkGraph": {
     "admin": "",
     "allServices": "",
-    "anyPort": "",
     "both": "",
     "byTag": "",
     "confirmRemove": "",

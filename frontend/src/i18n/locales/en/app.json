@@ -1240,13 +1240,6 @@
     "withPortal": "Updates with the portal",
     "withPortalHint": "This browser's remote.it client loads from the portal: each new client is published there, and nothing here upgrades it"
   },
-  "deviceAnyPort": {
-    "disabledByConfiguration": "Disabled in the device configuration",
-    "label": "Any port access (TCP and UDP)",
-    "placeholder": "* or 502,20000-20100 — empty for none",
-    "tcp": "Any port (TCP)",
-    "udp": "Any port (UDP)"
-  },
   "deviceApps": {
     "addNeedsScripting": "Adding an app runs code on this device: it needs Scripting there.",
     "asksAction": "Allow and turn on",
@@ -1486,9 +1479,6 @@
     "allTags": "All tags",
     "alsoTarget": "Also a target",
     "and": "and",
-    "anyPort": "Any port",
-    "anyPortAddHint": "Needs the device's Any port setting on first",
-    "anyPortHint": "Any port of the device itself, within its Any port setting (the device's Configure page)",
     "anyTag": "Any tag",
     "chooseAccount": "Account",
     "chooseDevice": "Device to add",
@@ -1515,7 +1505,6 @@
     "fullAccess": "User mode: full access",
     "graph": "Graph",
     "groupAllServices": "targets: all services",
-    "groupAnyPort": "targets: all services · any port",
     "groupDevice": "1 device",
     "groupDevices_one": "{{count}} devices",
     "groupDevices_other": "{{count}} devices",
@@ -1604,7 +1593,6 @@
     "taggedIn": "Its tags here",
     "tagsHint": "Roles with access by tag reach the networks carrying their tags",
     "targetAll": "Target: all services",
-    "targetAllAny": "Target: all services · any port",
     "targetExposing": "Target: {{what}}",
     "targets": "Target devices",
     "thisNetworks": "this network's",
@@ -1614,7 +1602,6 @@
   "deviceNetworkGraph": {
     "admin": "Admin",
     "allServices": "All services",
-    "anyPort": "Any port",
     "both": "also initiates",
     "byTag": "by tag",
     "confirmRemove": "Remove {{name}} from the network?",

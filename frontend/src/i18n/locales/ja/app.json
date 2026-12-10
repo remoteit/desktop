@@ -1225,13 +1225,6 @@
     "withPortal": "",
     "withPortalHint": ""
   },
-  "deviceAnyPort": {
-    "disabledByConfiguration": "",
-    "label": "",
-    "placeholder": "",
-    "tcp": "",
-    "udp": ""
-  },
   "deviceApps": {
     "addNeedsScripting": "アプリの追加はこのデバイスでコードを実行します: Scripting 権限が必要です。",
     "asksAction": "許可してオンにする",
@@ -1467,9 +1460,6 @@
     "allTags": "",
     "alsoTarget": "",
     "and": "",
-    "anyPort": "",
-    "anyPortAddHint": "",
-    "anyPortHint": "",
     "anyTag": "",
     "chooseAccount": "",
     "chooseDevice": "",
@@ -1492,7 +1482,6 @@
     "fullAccess": "",
     "graph": "",
     "groupAllServices": "",
-    "groupAnyPort": "",
     "groupDevice": "",
     "groupDevices_other": "",
     "groupInitiators": "",
@@ -1571,7 +1560,6 @@
     "taggedIn": "",
     "tagsHint": "",
     "targetAll": "",
-    "targetAllAny": "",
     "targetExposing": "",
     "targets": "",
     "thisNetworks": "",
@@ -1581,7 +1569,6 @@
   "deviceNetworkGraph": {
     "admin": "",
     "allServices": "",
-    "anyPort": "",
     "both": "",
     "byTag": "",
     "confirmRemove": "",
