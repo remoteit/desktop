@@ -95,16 +95,16 @@ describe('the settings a product sets', () => {
 
   it('one it sets that is not offered here: shown as it is, and may be unset; never the exit nor Protect', async () => {
     const page = await render([
-      { name: 'any_port', value: { tcp: '502', udp: '' } },
+      { name: 'printers', value: { shown: true } },
       { name: 'exit', value: { via: 'xoffice' } },
       { name: 'protect', value: true },
     ])
     // The exit and Protect are never a product's to set: not offered, nor shown.
     expect(page.textContent).not.toMatch(/protect/i)
-    expect(page.querySelector('[data-other="any_port"]')?.textContent).toBe('any_port — {"tcp":"502","udp":""}Unset')
+    expect(page.querySelector('[data-other="printers"]')?.textContent).toBe('printers — {"shown":true}Unset')
     expect(page.querySelector('[data-other="exit"]')).toBeNull()
     await act(async () => (page.querySelector('[data-unset]') as HTMLElement).click())
-    expect(setSetting).toHaveBeenCalledWith('P1', 'any_port', null)
+    expect(setSetting).toHaveBeenCalledWith('P1', 'printers', null)
   })
 
   it('a refusal in graphql’s words, or that it was not changed', async () => {
@@ -118,7 +118,7 @@ describe('the settings a product sets', () => {
   })
 
   it('only its managers may change them', async () => {
-    const page = await render([{ name: 'any_port', value: null }], false)
+    const page = await render([{ name: 'printers', value: null }], false)
     expect(row(page, 'Device subnet').dataset.disabled).toBe('true')
     expect(page.querySelector('[data-unset]')).toBeNull()
   })

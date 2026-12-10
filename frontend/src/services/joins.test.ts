@@ -26,8 +26,8 @@ import { joinURL, openJoinPage, readJoins, setJoinNotifications, unjoin } from '
 
 const PERMITTEER = {
   primaryOf: [
-    { id: 'j1', email: 'evan@acme.test', created_at: '2026-12-01T00:00:00Z', suspended: false },
-    { id: 'j2', email: 'evan@lab.test', suspended: true },
+    { id: 'j1', email: 'evan@acme.test', created_at: '2026-12-01T00:00:00Z' },
+    { id: 'j2', email: 'evan@lab.test' },
   ],
   joinedTo: null,
 }
@@ -54,12 +54,11 @@ describe('readJoins', () => {
           id: 'j1',
           email: 'evan@acme.test',
           created: '2026-12-01T00:00:00Z',
-          suspended: false,
           organizations: [{ id: 'ACME', name: 'Acme' }],
           status: 'active',
           notifications: 'JOINED',
         },
-        { id: 'j2', email: 'evan@lab.test', created: undefined, suspended: true, organizations: [] },
+        { id: 'j2', email: 'evan@lab.test', created: undefined, organizations: [] },
       ],
       joinedTo: null,
     })
@@ -124,14 +123,14 @@ describe('changes', () => {
     )
   })
 
-  it('names this portal’s own account (primary), and a suspended join’s id to prove again (resume)', async () => {
+  it('names this portal’s own account (primary)', async () => {
     shell.value = false
     claims.value = { sub: 'sub_primary' }
-    const url = new URL(joinURL('evan@lab.test', 'join_1'))
+    const url = new URL(joinURL('evan@lab.test'))
     expect(url.searchParams.get('primary')).toBe('sub_primary')
     expect(url.searchParams.get('email')).toBe('evan@lab.test')
-    expect(url.searchParams.get('resume')).toBe('join_1')
-    await openJoinPage('evan@lab.test', 'join_1')
+    expect(url.searchParams.get('resume')).toBeNull()
+    await openJoinPage('evan@lab.test')
     expect(new URL(windowOpen.mock.lastCall![0]).searchParams.get('primary')).toBe('sub_primary')
     claims.value = undefined
   })

@@ -37,7 +37,6 @@ import { JoinedAccountsPage } from './JoinedAccountsPage'
 const ACME = {
   id: 'j1',
   email: 'evan@acme.test',
-  suspended: false,
   organizations: [
     { id: 'ACME', name: 'Acme' },
     { id: 'KIDS', name: 'Acme Kids' },
@@ -69,19 +68,19 @@ afterEach(() => {
 describe('JoinedAccountsPage', () => {
   it('lists each joined account, what it reaches and its state, and offers to join another', async () => {
     joins.readJoins.mockResolvedValue({
-      joined: [ACME, { ...ACME, id: 'j2', email: 'evan@lab.test', organizations: [], suspended: true }],
+      joined: [ACME, { ...ACME, id: 'j2', email: 'evan@lab.test', organizations: [], status: 'needs-sign-in' }],
       joinedTo: null,
     })
     await render()
     expect(text()).toContain('evan@acme.test')
     expect(text()).toContain('Reaches Acme, Acme Kids')
     expect(text()).toContain('Active')
-    expect(text()).toContain('Suspended: prove it is yours again')
+    expect(text()).toContain('Needs its sign-in on this device')
+    expect(text()).not.toContain('Suspended')
     expect(text()).toContain('Reaches no organization')
     await act(async () => button('Join an account').click())
     expect(joins.openJoinPage).toHaveBeenCalledWith()
-    await act(async () => button('Prove again').click())
-    expect(joins.openJoinPage).toHaveBeenLastCalledWith('evan@lab.test', 'j2')
+    expect(button('Prove again')).toBeUndefined()
   })
 
   it('unjoins once confirmed, and reads the list and the switcher again', async () => {

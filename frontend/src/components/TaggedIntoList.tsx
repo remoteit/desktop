@@ -45,9 +45,7 @@ export const TaggedIntoList: React.FC<{ accountId?: string }> = ({ accountId }) 
   const what = (rule: TaggedInto) =>
     [
       rule.initiator && t('deviceNetwork.groupInitiators', 'initiators'),
-      rule.anyPort
-        ? t('deviceNetwork.groupAnyPort', 'targets: all services · any port')
-        : rule.allServices && t('deviceNetwork.groupAllServices', 'targets: all services'),
+      rule.allServices && t('deviceNetwork.groupAllServices', 'targets: all services'),
       rule.devices.length === 1
         ? t('deviceNetwork.groupDevice', '1 device')
         : t('deviceNetwork.groupDevices', '{{count}} devices', { count: rule.devices.length }),
