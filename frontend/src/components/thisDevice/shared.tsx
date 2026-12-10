@@ -17,7 +17,6 @@ export const SETTING_TITLES: { [name: string]: string } = {
   printers: 'Show remote printers',
   services: 'Allow remote access to services',
   websocket: 'Relay',
-  any_port: 'Connections to any port',
   proxy: 'Proxy',
   scripts: 'Scripts',
 }
@@ -44,10 +43,6 @@ export const relayChoices = (t: T): { value: string; title: string; line: string
   },
 ]
 
-// The device's own settings served only while the services are: not served while they are off, whatever their own
-// value says. An app's is too where it serves a service (appSettings).
-export const UNDER_SERVICES = ['any_port']
-
 /* An app's settings on this device, as on the device page's Apps: its on or off, named by its id — the daemon says it
    is an app's (setting.app), or the API names an app by it —, and its own settings (<app>.<name>) options of its row,
    set in under it. Their words are the API's (the device's apps, read by its UID): the app's name, and its release's
@@ -65,8 +60,7 @@ export function appSettings(listed: DeviceSetting[], apps?: DeviceApp[] | null) 
     const parent = of(setting)
     return parent ? app(parent)?.settings.find(s => `${parent}.${s.name}` === setting.name)?.label : undefined
   }
-  const underServices = (setting: DeviceSetting) =>
-    UNDER_SERVICES.includes(setting.name) || !!app(setting.name)?.protocol
+  const underServices = (setting: DeviceSetting) => !!app(setting.name)?.protocol
   return { of, title, underServices }
 }
 // A switch's words keep clear of the switch at the row's end, at a phone's width too.
@@ -186,7 +180,7 @@ export const SettingRow: React.FC<{
   title?: string
   // websocket's: whether the relay carries the device's traffic now.
   relayUsing?: boolean
-  // Not served while the services are off (any port, an app that serves a service), whatever its own value says.
+  // Not served while the services are off (an app that serves a service), whatever its own value says.
   notServed?: boolean
   // An option of the switch above it (the printers, Access's): set in under it.
   indent?: boolean
