@@ -270,12 +270,6 @@ export const NewAppForm: React.FC<Props> = ({ form, publisher, onChange }) => {
           label={t('newApp.personAccounts', 'People’s own accounts on the device (root apps only)')}
         />
         <FormControlLabel
-          control={
-            <Checkbox checked={form.personCertificates} onChange={e => set({ personCertificates: e.target.checked })} />
-          }
-          label={t('newApp.personCertificates', 'Certificates remote.it signs for people, for its ssh service')}
-        />
-        <FormControlLabel
           control={<Checkbox checked={form.sshExec} onChange={e => set({ sshExec: e.target.checked })} />}
           label={t('newApp.sshExec', 'AI commands through its ssh service, while a bool setting allows them')}
         />

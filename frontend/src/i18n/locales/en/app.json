@@ -2983,7 +2983,6 @@
     "packing": "Packing…",
     "perOs": "A different program on each operating system",
     "personAccounts": "People’s own accounts on the device (root apps only)",
-    "personCertificates": "Certificates remote.it signs for people, for its ssh service",
     "port": "Port",
     "portAuto": "A free one remote.it picks: ${remoteit.port}",
     "portFixed": "A fixed port the program always binds",
