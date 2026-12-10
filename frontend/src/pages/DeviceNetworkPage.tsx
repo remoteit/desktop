@@ -40,7 +40,6 @@ import { getAllDevices } from '../selectors/devices'
 import { selectTags } from '../selectors/tags'
 import { useLabel } from '../hooks/useLabel'
 import { useDeviceNetworks } from '../hooks/useDeviceNetworks'
-import { useDeviceNetworkElsewhere } from '../hooks/useNetworkElsewhere'
 import { graphQLRemoveNetworkShare } from '../services/graphQLMutation'
 import { Link } from '../components/Link'
 import { LoadingMessage } from '../components/LoadingMessage'
@@ -55,7 +54,7 @@ import { NetworkExits } from '../components/NetworkExits'
 import { selectActiveAccountId } from '../selectors/accounts'
 
 /* A network of devices (docs/superpowers/specs/2026-09-30-device-sessions-ui-design.md §3): its devices, each an
-   initiator (a switch) and a target as soon as it exposes something — all its services, any port of its own, or
+   initiator (a switch) and a target as soon as it exposes something — all its services, or
    services chosen one by one — the people who may connect to it (who reach what its targets expose, as initiators
    do) with their devices in user mode, and its devices by tag — the owner's, or another account's you administer. A device is added with + and set up in place; one joins only
    when you manage both it and the network. In place of the network page while the device-sessions flag is on. */
@@ -85,9 +84,7 @@ export const DeviceNetworkPage: React.FC = () => {
   const accountId = useSelector(selectActiveAccountId)
 
   const network = Array.isArray(networks) ? networks.find(n => n.id === networkID) : undefined
-  // Opened at its address, and not this row's: looked for in the other rows here, whose row is then selected.
-  const elsewhere = useDeviceNetworkElsewhere(networkID, networks)
-  if (networks === undefined || (!network && elsewhere)) return <LoadingMessage />
+  if (networks === undefined) return <LoadingMessage />
   if (!network)
     return (
       <Container gutterBottom header={<Typography variant="h1">{t('deviceNetwork.title', 'Network')}</Typography>}>
@@ -122,17 +119,13 @@ export const DeviceNetworkPage: React.FC = () => {
     network.connections.filter(connection => connection.service.device?.id === member.deviceId).length
 
   // A member's choices, saved with the role they make: an initiator when switched on, a target when it exposes
-  // something (all services, any port, or a listed service).
-  const change = (
-    member: NetworkMember,
-    set: { initiator?: boolean; scope?: NetworkMember['scope']; anyPort?: boolean }
-  ) => {
+  // something (all services, or a listed service).
+  const change = (member: NetworkMember, set: { initiator?: boolean; scope?: NetworkMember['scope'] }) => {
     const scope = set.scope ?? member.scope
-    const anyPort = set.anyPort ?? (targeted(member) && member.anyPort)
     const initiator = set.initiator ?? initiates(member)
-    const exposing = scope === 'ALL' || anyPort || (targeted(member) && listedOf(member) > 0)
+    const exposing = scope === 'ALL' || (targeted(member) && listedOf(member) > 0)
     return act(() =>
-      graphQLAddNetworkDevice(network.id, member.deviceId, { role: roleFor(initiator, exposing), scope, anyPort })
+      graphQLAddNetworkDevice(network.id, member.deviceId, { role: roleFor(initiator, exposing), scope })
     )
   }
   // A service listed or not; the member becomes a target with its first, and stops being one with its last — unless its
@@ -142,22 +135,21 @@ export const DeviceNetworkPage: React.FC = () => {
       const listing = !listed.has(serviceId)
       await graphQLListNetworkService(network.id, serviceId, listing)
       if (member.fromProduct) return
-      // What it exposes now, as a target: an initiator's stored scope and any port do not count.
+      // What it exposes now, as a target: an initiator's stored scope does not count.
       const all = targeted(member) && member.scope === 'ALL'
-      const anyPort = targeted(member) && member.anyPort
-      const exposing = all || anyPort || listedOf(member) + (listing ? 1 : -1) > 0
+      const exposing = all || listedOf(member) + (listing ? 1 : -1) > 0
       const role = roleFor(initiates(member), exposing)
       if (role !== member.role)
-        await graphQLAddNetworkDevice(network.id, member.deviceId, { role, scope: all ? 'ALL' : 'LISTED', anyPort })
+        await graphQLAddNetworkDevice(network.id, member.deviceId, { role, scope: all ? 'ALL' : 'LISTED' })
     })
 
-  // A target exposing all its services — All services, or Any port, which takes them all with it.
-  const allOn = (member: NetworkMember) => targeted(member) && (member.scope === 'ALL' || member.anyPort)
+  // A target exposing all its services.
+  const allOn = (member: NetworkMember) => targeted(member) && member.scope === 'ALL'
   // Another account's devices are not in your list: their services come with the network.
   const servicesOf = (member: NetworkMember): ServiceRef[] =>
     deviceById.get(member.deviceId)?.services || member.services || []
 
-  // All services off: every service unlisted, and any port off with it.
+  // All services off: every service unlisted.
   const setAll = (member: NetworkMember, on: boolean) =>
     on
       ? change(member, { scope: 'ALL' })
@@ -167,13 +159,9 @@ export const DeviceNetworkPage: React.FC = () => {
           await graphQLAddNetworkDevice(network.id, member.deviceId, {
             role: roleFor(initiates(member), false),
             scope: 'LISTED',
-            anyPort: false,
           })
         })
-  // Any port on takes all services with it; off leaves them.
-  const setAnyPort = (member: NetworkMember, on: boolean) =>
-    change(member, on ? { scope: 'ALL', anyPort: true } : { anyPort: false })
-  // A service on or off. Off while all are on: the rest are listed one by one, and All services and Any port go off.
+  // A service on or off. Off while all are on: the rest are listed one by one, and All services goes off.
   const setService = (member: NetworkMember, serviceId: string) => {
     if (!allOn(member)) return list(member, serviceId)
     return act(async () => {
@@ -184,7 +172,6 @@ export const DeviceNetworkPage: React.FC = () => {
       await graphQLAddNetworkDevice(network.id, member.deviceId, {
         role: roleFor(initiates(member), rest.length > 0),
         scope: 'LISTED',
-        anyPort: false,
       })
     })
   }
@@ -192,16 +179,12 @@ export const DeviceNetworkPage: React.FC = () => {
   // What a member is: an initiator, a target exposing what, or nothing chosen yet.
   const exposure = (member: NetworkMember) => {
     if (!exposes(network, member)) return t('deviceNetwork.exposesNothing', 'Exposes nothing')
-    const parts = [
-      allOn(member)
-        ? t('deviceNetwork.allServices', 'All services')
-        : t('deviceNetwork.listedServices', '{{count}} of {{total}} services', {
-            count: listedOf(member),
-            total: servicesOf(member).length,
-          }),
-    ]
-    if (member.anyPort) parts.push(t('deviceNetwork.anyPort', 'Any port'))
-    return parts.join(' · ')
+    return allOn(member)
+      ? t('deviceNetwork.allServices', 'All services')
+      : t('deviceNetwork.listedServices', '{{count}} of {{total}} services', {
+          count: listedOf(member),
+          total: servicesOf(member).length,
+        })
   }
   const summary = (member: NetworkMember) => {
     const parts: string[] = []
@@ -232,8 +215,7 @@ export const DeviceNetworkPage: React.FC = () => {
   ].filter((id, index, all) => all.indexOf(id) === index)
   const memberShown = (member: NetworkMember) =>
     show === 'ALL' || (show === 'INITIATORS' ? initiates(member) : exposes(network, member))
-  const ruleShown = (rule: NetworkRule) =>
-    show === 'ALL' || (show === 'INITIATORS' ? rule.initiator : rule.allServices || rule.anyPort)
+  const ruleShown = (rule: NetworkRule) => show === 'ALL' || (show === 'INITIATORS' ? rule.initiator : rule.allServices)
   const accounts = accountIds
     .map(id => {
       const members = network.devices
@@ -411,13 +393,7 @@ export const DeviceNetworkPage: React.FC = () => {
                         const deviceId = event.target.value
                         setAdding(false)
                         // Added exposing nothing and initiating nothing: its choices are made here, in place.
-                        act(() =>
-                          graphQLAddNetworkDevice(network.id, deviceId, {
-                            role: 'TARGET',
-                            scope: 'LISTED',
-                            anyPort: false,
-                          })
-                        )
+                        act(() => graphQLAddNetworkDevice(network.id, deviceId, { role: 'TARGET', scope: 'LISTED' }))
                       }}
                     >
                       {deviceChoices.map(device => (
@@ -438,8 +414,8 @@ export const DeviceNetworkPage: React.FC = () => {
                     deviceById={deviceById}
                     editable={rule.editable && !link && !busy}
                     removable={admin && !link && !busy}
-                    onChange={set => act(() => graphQLUpdateNetworkDeviceRule(rule.id, set, { about: [network.id] }))}
-                    onRemove={() => act(() => graphQLRemoveNetworkDeviceRule(rule.id, { about: [network.id] }))}
+                    onChange={set => act(() => graphQLUpdateNetworkDeviceRule(rule.id, set))}
+                    onRemove={() => act(() => graphQLRemoveNetworkDeviceRule(rule.id))}
                   />
                 ))}
                 {!!account.members.length && (
@@ -478,7 +454,6 @@ export const DeviceNetworkPage: React.FC = () => {
                     editable={manage && !link && !busy}
                     onInitiator={() => change(member, { initiator: !initiates(member) })}
                     onAll={() => setAll(member, !allOn(member))}
-                    onAnyPort={() => setAnyPort(member, !(targeted(member) && member.anyPort))}
                     onService={serviceId => setService(member, serviceId)}
                     onRemove={() => act(() => graphQLRemoveNetworkDevice(network.id, member.deviceId))}
                   />
@@ -618,8 +593,8 @@ const GROUP_INDENT = 4
 const ROW_INDENT = 6
 const HEADING_WIDTH = `calc(${NAME_WIDTH}px + 16px)` // NAME_WIDTH + the step from GROUP_INDENT to ROW_INDENT
 
-/* A device on the network, in two rows of chips: Initiator, All services and Any port, then its services in their own
-   order — highlighted when exposed, all of them when All services or Any port is on. A long list folds to its first
+/* A device on the network, in two rows of chips: Initiator and All services, then its services in their own
+   order — highlighted when exposed, all of them when All services is on. A long list folds to its first
    few and "+N more"; open, it can be filtered. */
 export const MemberRow: React.FC<{
   name: string
@@ -631,7 +606,6 @@ export const MemberRow: React.FC<{
   editable: boolean
   onInitiator: () => void
   onAll: () => void
-  onAnyPort: () => void
   onService: (serviceId: string) => void
   onRemove: () => void
 }> = ({ name, member, services, listed, allOn, summary, editable, ...on }) => {
@@ -694,13 +668,6 @@ export const MemberRow: React.FC<{
             ·
           </Typography>
           {toggle(t('deviceNetwork.allServices', 'All services'), allOn, on.onAll, false, membership)}
-          {toggle(
-            t('deviceNetwork.anyPort', 'Any port'),
-            targeted(member) && member.anyPort,
-            on.onAnyPort,
-            false,
-            membership
-          )}
           <Box sx={{ marginLeft: 'auto' }}>
             {membership && (
               <IconButton
@@ -1074,7 +1041,7 @@ const accountColor = (index: number, dark: boolean) => {
   return dark ? { background: color.deep, text: color.lightText } : { background: color.light, text: color.text }
 }
 
-/* Devices by tag: a heading — its tags (removable, and "+ tag" to add one), Initiator, All services, Any port, and Any
+/* Devices by tag: a heading — its tags (removable, and "+ tag" to add one), Initiator, All services, and Any
    tag / All tags when it has several — and a row for each device it makes a member, showing what the heading gives it
    (set on the heading, not per device). A device it matches but that is added on its own is a line saying so: its own
    row is what it is. Folds past GROUP_SHOWN devices. */
@@ -1098,7 +1065,7 @@ const TagGroup: React.FC<{
   const colorOf = (name: string) =>
     getColor(rule.tagColors?.find(tag => tag.name === name)?.color ?? tags.find(tag => tag.name === name)?.color ?? 0)
   const nameOf = (id: string) => deviceById.get(id)?.name || rule.named?.find(device => device.id === id)?.name || id
-  const target = rule.allServices || rule.anyPort
+  const target = rule.allServices
   const toggle = (label: React.ReactNode, active: boolean, onClick?: () => void) => (
     <Chip
       size="small"
@@ -1110,9 +1077,7 @@ const TagGroup: React.FC<{
   )
   const summary = [
     rule.initiator && t('deviceNetwork.groupInitiators', 'initiators'),
-    rule.anyPort
-      ? t('deviceNetwork.groupAnyPort', 'targets: all services · any port')
-      : rule.allServices && t('deviceNetwork.groupAllServices', 'targets: all services'),
+    rule.allServices && t('deviceNetwork.groupAllServices', 'targets: all services'),
     rule.overridden.length &&
       (rule.overridden.length === 1
         ? t('deviceNetwork.groupOverriddenOne', '1 set on its own')
@@ -1212,13 +1177,8 @@ const TagGroup: React.FC<{
             <Typography variant="caption" color="textSecondary">
               ·
             </Typography>
-            {toggle(t('deviceNetwork.allServices', 'All services'), rule.allServices || rule.anyPort, () =>
-              onChange(
-                rule.allServices || rule.anyPort ? { allServices: false, anyPort: false } : { allServices: true }
-              )
-            )}
-            {toggle(t('deviceNetwork.anyPort', 'Any port'), rule.anyPort, () =>
-              onChange(rule.anyPort ? { anyPort: false } : { anyPort: true, allServices: true })
+            {toggle(t('deviceNetwork.allServices', 'All services'), rule.allServices, () =>
+              onChange({ allServices: !rule.allServices })
             )}
             {rule.tags.length > 1 && (
               <>
@@ -1303,10 +1263,7 @@ const TagGroup: React.FC<{
             <Typography variant="caption" color="textSecondary" component="div">
               {[
                 rule.initiator && t('deviceNetwork.initiator', 'Initiator'),
-                target &&
-                  (rule.anyPort
-                    ? t('deviceNetwork.targetAllAny', 'Target: all services · any port')
-                    : t('deviceNetwork.targetAll', 'Target: all services')),
+                target && t('deviceNetwork.targetAll', 'Target: all services'),
               ]
                 .filter(Boolean)
                 .join(' · ') || t('deviceNetwork.nothingYet', 'Nothing yet')}

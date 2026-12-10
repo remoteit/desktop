@@ -22,6 +22,7 @@ import { useVirtualDevices } from '../hooks/useVirtualDevices'
 import { jumpHost } from '../helpers/virtualDeviceHelper'
 import { openVirtualDeviceAdd } from './HostedDevices'
 import { VirtualDevicePrefill } from './VirtualDeviceForm'
+import { selectActiveAccountId } from '../selectors/accounts'
 
 type Props = { device?: IDevice; service?: IService; user?: IUser }
 
@@ -32,6 +33,7 @@ export const DeviceOptionMenu: React.FC<Props> = ({ device, service }) => {
   const handleClick = event => setAnchorEl(event.currentTarget)
   const handleClose = () => setAnchorEl(null)
   const dispatch = useDispatch<Dispatch>()
+  const accountId = useSelector(selectActiveAccountId)
   const admin = useSelector(selectPermissions).includes('ADMIN')
   const { t } = useTranslation()
   const devicesSection = !!deviceID
@@ -48,6 +50,7 @@ export const DeviceOptionMenu: React.FC<Props> = ({ device, service }) => {
   const handleMakeProduct = async () => {
     handleClose()
     const product = await dispatch.products.createFromRegistration({
+      accountId,
       platform: device.targetPlatform,
       tags: device.tags?.map(t => t.name),
       services: device.services.map(s => ({

@@ -31,6 +31,7 @@ vi.mock('../services/deviceIdentity', () => ({
 }))
 
 import { useDuplicateCopies, useKnownCopies } from './useDeviceIdentity'
+import { forgetAccounts } from '../models/accountScope'
 ;(globalThis as any).IS_REACT_ACT_ENVIRONMENT = true
 
 let root: Root
@@ -122,6 +123,20 @@ describe('useDuplicateCopies', () => {
     await render({ accountId: 'A1', reading: false, listed: [{ id: 'X1', copyCount: 0 }] })
     expect(groups.size).toBe(0)
     expect(store.requestOf).toHaveBeenCalledTimes(2)
+  })
+
+  it('a list still shown reads its originals again when an account is forgotten, and not otherwise', async () => {
+    served.current = { duplicates: true, copyCount: true }
+    const listed = [{ id: 'X1', copyCount: 1 }]
+    await render({ accountId: 'A1', reading: false, listed })
+    store.byOriginal = new Map([['X1', [{ id: 'Y1', duplicateOf: { id: 'X1' } }]]])
+    await changed()
+    expect(store.requestOf.mock.calls).toEqual([[['X1'], false]])
+    // Every original's copies dropped as another account is forgotten (services/deviceIdentity).
+    store.byOriginal = new Map()
+    await act(async () => forgetAccounts(['OTHER']))
+    expect(groups.size).toBe(0)
+    expect(store.requestOf.mock.calls).toEqual([[['X1'], false], [['X1']]])
   })
 
   it("an API that does not count copies, or a caller that lists nothing: the account's, read once", async () => {

@@ -1,22 +1,19 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 
-const { state, uiSet, apiHeaders, request, sentAs } = vi.hoisted(() => ({
-  state: { ui: { offline: undefined as object | undefined } } as Record<string, any>,
-  // The sign-in each request was made as (apiRequest's `sub`; undefined is the page's own person).
-  sentAs: [] as (string | undefined)[],
+const { state, uiSet, lock, apiHeaders, request } = vi.hoisted(() => ({
+  state: { ui: { offline: undefined as object | undefined } },
   uiSet: vi.fn(),
+  lock: vi.fn(),
   apiHeaders: vi.fn(),
   request: vi.fn(),
 }))
 vi.mock('../store', () => ({
-  store: { getState: () => state, dispatch: { ui: { set: uiSet } } },
+  store: { getState: () => state, dispatch: { ui: { set: uiSet }, accounts: { lock } } },
 }))
 // apiHeaders stands for the headers apiRequest hands its sender (undefined when signed out).
 vi.mock('./remoteit', () => ({
-  apiRequest: (method: string, url: string, send: (headers?: object) => Promise<unknown>, sub?: string) => {
-    sentAs.push(sub)
-    return apiHeaders(method, url).then(send)
-  },
+  apiRequest: (method: string, url: string, send: (headers?: object) => Promise<unknown>) =>
+    apiHeaders(method, url).then(send),
 }))
 vi.mock('../helpers/apiHelper', () => ({ getApiURL: () => 'https://api.test/graphql', getApiRestURL: () => 'https://api.test/graphql' }))
 vi.mock('./Network', () => ({ default: { offline: vi.fn() } }))
@@ -28,9 +25,9 @@ vi.mock('../helpers/sleep', async importOriginal => ({
 
 import { post } from './post'
 import { get } from './get'
-import { graphQLBasicRequest, graphQLPartialRequest, graphQLRequestWithReason } from './graphQL'
+import { graphQLBasicRequest, graphQLPartialRequest, graphQLRequestWithErrors, graphQLRequestWithReason } from './graphQL'
 import { userPicture } from './userPictures'
-import { rowKey } from '../helpers/rowKey'
+import { OAUTH_ISSUER } from '../constants'
 
 const requests = [
   () => post({}),
@@ -41,12 +38,10 @@ const requests = [
 
 beforeEach(() => {
   state.ui.offline = undefined
-  delete state.accounts
-  delete state.auth
-  sentAs.length = 0
   apiHeaders.mockReset().mockResolvedValue({ authorization: 'token' })
   request.mockReset()
   uiSet.mockReset()
+  lock.mockReset()
 })
 
 afterEach(() => {
@@ -248,44 +243,89 @@ describe('graphQLRequestWithReason', () => {
   })
 })
 
-/* Personal is the page's own person; Work is signed in beside them, with its own account and the Labs organization. */
-describe('a request is made as the sign-in that serves the account it asks about', () => {
-  beforeEach(() => {
-    state.auth = { user: { id: 'personal' } }
-    state.accounts = {
-      membership: [],
-      signIns: {
-        'sub-work': { sub: 'sub-work', id: 'work', email: 'work@x.test', membership: [{ account: { id: 'labs' } }] },
-      },
-    }
-    state.devices = { [rowKey('labs', 'sub-work')]: { all: [{ id: 'd-labs', services: [] }] } }
-    request.mockResolvedValue({ data: { data: {} }, headers: {} })
+/* An org whose sign-in rule this sign-in does not meet (services/accessNeeds): its account is locked, and nothing pops
+   up — a background read must never. */
+describe('a refusal for an org’s sign-in rule', () => {
+  const UPGRADE = `${OAUTH_ISSUER}/upgrade?sid=s1&need=sso%3Aorg_1&account=evan%40acme.test&org=Acme`
+  const sso = {
+    message: 'Acme requires its sign-in',
+    extensions: { code: 'SSO_REQUIRED', accountId: 'ACME', need: 'sso:org_1', account: 'evan@acme.test', url: UPGRADE },
+  }
+
+  beforeEach(() => vi.spyOn(console, 'error').mockImplementation(() => {}))
+
+  it('locks the account it names, quietly', async () => {
+    request.mockResolvedValue({ data: { errors: [sso] }, headers: {} })
+    expect(await graphQLBasicRequest('{ login { id } }')).toBe('ERROR')
+    expect(lock).toHaveBeenCalledWith({
+      needs: [{ code: 'SSO_REQUIRED', accountId: 'ACME', need: 'sso:org_1', account: 'evan@acme.test', url: UPGRADE }],
+      at: expect.any(Number),
+    })
+    expect(uiSet).not.toHaveBeenCalled()
   })
 
-  it('by the account its variables name, the account that holds what they name, or what the caller says', async () => {
-    await graphQLBasicRequest('query($accountId: String) { login { id } }', { accountId: 'labs' })
-    await graphQLRequestWithReason('mutation($deviceId: String) { x }', { deviceId: 'd-labs' })
-    await graphQLPartialRequest('{ login { _0: account(id: "work") { id } } }', {}, { sub: 'sub-work' })
-    await graphQLBasicRequest('{ login { id } }', {}, true, { account: 'work' })
-    await post({ query: '{ x }', variables: { accountId: 'work' } })
-    await get('/file/download/f1', { account: 'labs' })
-    expect(sentAs).toEqual(Array(6).fill('sub-work'))
-  })
-
-  it('as the page’s own person when it is about them, or about an account of theirs', async () => {
-    await graphQLBasicRequest('{ login { email } }')
-    await graphQLBasicRequest('query($accountId: String) { login { id } }', { accountId: 'personal' })
-    await graphQLRequestWithReason('mutation($deviceId: String) { x }', { deviceId: 'd-elsewhere' })
-    await get('/file')
-    expect(sentAs).toEqual(Array(4).fill(undefined))
-  })
-
-  it('resends a dropped read as the same sign-in', async () => {
-    vi.spyOn(console, 'warn').mockImplementation(() => {})
+  it('places each refusal by when its request started, not when it answered', async () => {
+    let answerFirst: (value: unknown) => void = () => {}
     request
-      .mockRejectedValueOnce({ isAxiosError: true, code: 'ERR_NETWORK' })
-      .mockResolvedValue({ data: { data: {} }, headers: {} })
-    await graphQLBasicRequest('query($accountId: String) { login { id } }', { accountId: 'labs' })
-    expect(sentAs).toEqual(['sub-work', 'sub-work'])
+      .mockImplementationOnce(() => new Promise(resolve => (answerFirst = resolve)))
+      .mockResolvedValueOnce({ data: { errors: [sso] }, headers: {} })
+    const first = graphQLBasicRequest('{ login { id } }')
+    await vi.waitFor(() => expect(request).toHaveBeenCalledOnce())
+    await graphQLBasicRequest('{ login { id } }')
+    answerFirst({ data: { errors: [sso] }, headers: {} })
+    await first
+    const [later, earlier] = lock.mock.calls.map(([{ at }]) => at)
+    expect(earlier).toBeLessThan(later)
+  })
+
+  it('still shows any other error beside it', async () => {
+    request.mockResolvedValue({ data: { errors: [sso, { message: 'denied' }] }, headers: {} })
+    await graphQLBasicRequest('{ login { id } }')
+    expect(lock).toHaveBeenCalledOnce()
+    expect(uiSet).toHaveBeenCalledWith({ errorMessage: 'GraphQL: Acme requires its sign-in (+1 more errors)' })
+  })
+
+  it('a change refused for what it would make locks nothing: the need is the change’s, given to its caller', async () => {
+    request.mockResolvedValue({ data: { errors: [sso] }, headers: {} })
+    const refused = await graphQLRequestWithErrors('mutation { x }', {}, { changeNeeds: true })
+    expect(refused).toMatchObject({ reason: 'Acme requires its sign-in', errors: [sso] })
+    expect(lock).not.toHaveBeenCalled()
+    expect(uiSet).not.toHaveBeenCalled()
+    await graphQLRequestWithReason('mutation { x }')
+    expect(lock).toHaveBeenCalledOnce()
+  })
+
+  it('locks nothing for an upgrade URL that is not one', async () => {
+    const elsewhere = { ...sso, extensions: { ...sso.extensions, url: 'https://evil.test/upgrade' } }
+    request.mockResolvedValue({ data: { errors: [elsewhere] }, headers: {} })
+    await graphQLBasicRequest('{ login { id } }')
+    expect(lock).not.toHaveBeenCalled()
+    expect(uiSet).toHaveBeenCalled()
+  })
+
+  it('a REST 403 locks the account too, and checks nothing of the session', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {})
+    vi.spyOn(console, 'trace').mockImplementation(() => {})
+    const body = { error: 'step_up_required', account_id: 'BETA', need: 'acr:mfa', account: 'a@x.test', url: UPGRADE }
+    request.mockRejectedValue({ isAxiosError: true, message: 'Forbidden', response: { status: 403, data: body } })
+    expect(await get('/file')).toBe('ERROR')
+    expect(lock).toHaveBeenCalledWith({
+      needs: [{ code: 'STEP_UP_REQUIRED', accountId: 'BETA', need: 'acr:mfa', account: 'a@x.test', url: UPGRADE }],
+      at: expect.any(Number),
+    })
+    expect(uiSet).not.toHaveBeenCalled()
+  })
+})
+
+describe('each attempt is placed by when it was sent', () => {
+  it('one sent again after a newer request started is placed after it', async () => {
+    const { sentInOrder, startOf, requestStarted } = await import('../models/accountScope')
+    const first = await sentInOrder(async () => ({ attempt: 1 }))
+    const between = requestStarted()
+    const again = await sentInOrder(async () => ({ attempt: 2 }))
+    expect(startOf(first)).toBeLessThan(between)
+    expect(startOf(again)).toBeGreaterThan(between)
+    const failed = await sentInOrder(async () => Promise.reject({ isAxiosError: true })).catch(error => error)
+    expect(startOf(failed)).toBeGreaterThan(startOf(again))
   })
 })

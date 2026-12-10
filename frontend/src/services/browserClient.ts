@@ -6,7 +6,12 @@ import { graphQLDecommissionDevices, graphQLDisableDevices } from './deviceDisab
    person's own app, so its channel may reach any device they may — a terminal. A client not yet registered is given a
    one-time code the first time it says so. */
 
+// The browser client's origin: the build's (VITE_BROWSER_CLIENT) where it names one — a portal served under a name that
+// is not app[.<stage>].remote.it (a local stack exposed through remote.it Solo) cannot derive it —, else the client's
+// name for the portal's stage.
 export function clientOrigin(): string {
+  const built = import.meta.env.VITE_BROWSER_CLIENT?.replace(/\/+$/, '')
+  if (built) return built
   const stage = /^app(\.[a-z]+)?\.remote\.it$/.exec(location.hostname)
   return `https://client.on${stage ? stage[1] ?? '' : '.local'}.remote.it`
 }

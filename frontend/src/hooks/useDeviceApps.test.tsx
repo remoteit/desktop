@@ -2,16 +2,19 @@ import React, { act } from 'react'
 import { createRoot, Root } from 'react-dom/client'
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 
-const { read, setApp, addApp, setRelease, removeApp, setSetting, available, fetchSingleFull } = vi.hoisted(() => ({
-  fetchSingleFull: vi.fn(),
-  available: vi.fn(),
-  read: vi.fn(),
-  setApp: vi.fn(),
-  addApp: vi.fn(),
-  setRelease: vi.fn(),
-  removeApp: vi.fn(),
-  setSetting: vi.fn(),
-}))
+const { read, setApp, addApp, setRelease, removeApp, setSetting, available, fetchSingleFull, store } = vi.hoisted(
+  () => ({
+    store: { state: { accounts: { locks: {} as Record<string, unknown>, letIn: 0 } } },
+    fetchSingleFull: vi.fn(),
+    available: vi.fn(),
+    read: vi.fn(),
+    setApp: vi.fn(),
+    addApp: vi.fn(),
+    setRelease: vi.fn(),
+    removeApp: vi.fn(),
+    setSetting: vi.fn(),
+  })
+)
 vi.mock('../services/graphQLDeviceApps', () => ({
   graphQLDeviceApps: read,
   graphQLAvailableApps: available,
@@ -22,8 +25,11 @@ vi.mock('../services/graphQLDeviceApps', () => ({
   graphQLSetDeviceAppSetting: setSetting,
   refused: (r: any) => !!r && typeof r === 'object' && 'reason' in r,
 }))
-// The device in the store, read again where an app's services may have moved.
-vi.mock('react-redux', () => ({ useDispatch: () => ({ devices: { fetchSingleFull } }) }))
+// The device in the store, read again where an app's services may have moved; and the accounts locked.
+vi.mock('react-redux', () => ({
+  useDispatch: () => ({ devices: { fetchSingleFull } }),
+  useSelector: (select: any) => select(store.state),
+}))
 
 import { DeviceApps, ServiceApp, useDeviceApps, useServiceApp } from './useDeviceApps'
 import { withServices } from '../test/deviceApps'
@@ -79,6 +85,7 @@ async function render(children: React.ReactNode) {
 }
 
 beforeEach(() => {
+  store.state = { accounts: { locks: {}, letIn: 0 } }
   fetchSingleFull.mockReset().mockResolvedValue(undefined)
   read.mockReset().mockResolvedValue([app('disabled')])
   available.mockReset().mockResolvedValue([])
@@ -108,6 +115,48 @@ describe('useDeviceApps', () => {
     read.mockResolvedValue(null)
     await render(<Apps deviceId="D2" name="b" />)
     expect(available).not.toHaveBeenCalled()
+  })
+
+  it('reads its apps again once its account is let in: refused while it was locked, the read said none', async () => {
+    store.state = {
+      accounts: { locks: { A1: { code: 'SSO_REQUIRED', accountId: 'A1', url: 'https://x.test' } }, letIn: 0 },
+    }
+    read.mockResolvedValue(null)
+    await render(<Apps deviceId="D1" name="a" offers={false} />)
+    expect(seen.a.apps).toBeNull()
+    store.state = { accounts: { locks: {}, letIn: 1 } }
+    read.mockResolvedValue([app('running')])
+    await act(async () => root.render(<Apps deviceId="D1" name="a" offers={false} />))
+    expect(read).toHaveBeenCalledTimes(2)
+    expect(seen.a.apps?.[0].state).toBe('running')
+  })
+
+  it('reads anew once its account is let in, not the read still out from while it was locked', async () => {
+    store.state = {
+      accounts: { locks: { A1: { code: 'SSO_REQUIRED', accountId: 'A1', url: 'https://x.test' } }, letIn: 0 },
+    }
+    let refuse: (value: null) => void = () => {}
+    read.mockReturnValueOnce(new Promise(resolve => (refuse = resolve)))
+    await render(<Apps deviceId="D1" name="a" offers={false} />)
+    store.state = { accounts: { locks: {}, letIn: 1 } }
+    read.mockResolvedValue([app('running')])
+    await act(async () => root.render(<Apps deviceId="D1" name="a" offers={false} />))
+    await act(async () => refuse(null))
+    expect(read).toHaveBeenCalledTimes(2)
+    expect(seen.a.apps?.[0].state).toBe('running')
+  })
+
+  it('reads what the device may add again once its account is let in, its apps the same', async () => {
+    store.state = {
+      accounts: { locks: { A1: { code: 'SSO_REQUIRED', accountId: 'A1', url: 'https://x.test' } }, letIn: 0 },
+    }
+    available.mockResolvedValue([])
+    await render(<Apps deviceId="D1" name="a" />)
+    expect(seen.a.available).toEqual([])
+    store.state = { accounts: { locks: {}, letIn: 1 } }
+    available.mockResolvedValue([{ id: 'remoteit.files', name: 'Files' }])
+    await act(async () => root.render(<Apps deviceId="D1" name="a" />))
+    expect(seen.a.available).toEqual([{ id: 'remoteit.files', name: 'Files' }])
   })
 
   it('reads a device’s apps once for every part asking in the same moment, and none without a device', async () => {
@@ -245,8 +294,16 @@ describe('useDeviceApps', () => {
   })
 
   it('a port setting — a service’s or a listener’s — reads the device again: its service’s port moved with it', async () => {
-    const stream = { key: 'rtsp', name: 'Stream', protocol: 'udp', multiPort: true, port: null, portSetting: null, serviceId: 'S8',
-      listeners: [{ name: 'rtsp', type: 'udp', port: null, portSetting: 'rtsp_port', ports: null }] }
+    const stream = {
+      key: 'rtsp',
+      name: 'Stream',
+      protocol: 'udp',
+      multiPort: true,
+      port: null,
+      portSetting: null,
+      serviceId: 'S8',
+      listeners: [{ name: 'rtsp', type: 'udp', port: null, portSetting: 'rtsp_port', ports: null }],
+    }
     const camera = withServices({ ...rawApp('running'), portSetting: 'port', services: undefined } as any)
     const port = { ...aiCommands(true), name: 'rtsp_port', type: 'int', value: 8554 }
     read.mockResolvedValue([{ ...camera, services: [...camera.services, stream] }])

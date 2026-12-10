@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react'
+import React, { useEffect, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useSelector } from 'react-redux'
 import { Link, Prompt, useHistory } from 'react-router-dom'
@@ -24,7 +24,7 @@ import {
   manifestText,
   newAppForm,
 } from '../helpers/appManifest'
-import { useReadEffect } from '../hooks/useReadAgain'
+import { useAccountLocked } from '../hooks/useAccountLocked'
 
 /* New app (/apps/new; presence-server docs/device-apps-new-app.md): a publisher's brand-new app, described with a
    guided form — or, with Edit as JSON, any contract-1 manifest — and checked as it changes with the very schema and
@@ -60,15 +60,16 @@ const NewAppFlow: React.FC<{ account?: string }> = ({ account }) => {
   const [published, setPublished] = useState<{ manifest: string; devices: number }>()
   // A release being signed or published is held still: no going back to change it meanwhile.
   const [publishing, setPublishing] = useState(false)
+  const locked = useAccountLocked(account)
   const history = useHistory()
 
-  useReadEffect(() => {
+  useEffect(() => {
     let current = true
     graphQLAppPublisher(account).then(answer => current && setRead(answer ?? null))
     return () => {
       current = false
     }
-  }, [account])
+  }, [account, locked])
 
   const publisher = read?.publisher
   const standing = publisher?.keys.filter(key => !key.revoked) ?? []

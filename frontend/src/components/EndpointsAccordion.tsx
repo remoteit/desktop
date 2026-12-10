@@ -1,4 +1,5 @@
-import React, { useState } from 'react'
+import React, { useEffect, useState } from 'react'
+import { useReadOf } from '../hooks/useReadOf'
 import { useTranslation } from 'react-i18next'
 import { Box, Button, List, ListItem, ListItemIcon, ListItemText, TextField, Typography } from '@mui/material'
 import {
@@ -24,7 +25,6 @@ import { EndpointLocalAddresses } from './EndpointLocalAddresses'
 import { TransferUsageHintText, useTransferUsageHint } from './TransferUsage'
 import { Timestamp } from './Timestamp'
 import { Icon } from './Icon'
-import { useReadCallback, useReadEffect } from '../hooks/useReadAgain'
 
 const KIND_ICON: Record<EndpointKind, string> = { https: 'globe', tcp: 'arrow-right-arrow-left', udp: 'wave-pulse' }
 
@@ -39,7 +39,9 @@ type Props = { device: IDevice; service: IService }
    Device-session API only: on an API without it, nothing shows. */
 export const EndpointsAccordion: React.FC<Props> = ({ device, service }) => {
   const { t } = useTranslation()
-  const [endpoints, setEndpoints] = useState<Endpoint[] | 'ERROR' | typeof UNSUPPORTED>()
+  const [endpoints, load] = useReadOf(`${device.id} ${service.id}`, () =>
+    graphQLServiceEndpoints(device.id, service.id)
+  )
   const [proxies, setProxies] = useState<ProxyChoice[]>([])
   const [adding, setAdding] = useState(false)
   const [busy, setBusy] = useState(false)
@@ -51,32 +53,18 @@ export const EndpointsAccordion: React.FC<Props> = ({ device, service }) => {
     Array.isArray(endpoints) && endpoints.some(endpoint => endpoint.proxy.remoteit)
   )
 
-  const load = useReadCallback(async () => {
-    setEndpoints(await graphQLServiceEndpoints(device.id, service.id))
-  }, [device.id, service.id])
-
-  useReadEffect(
-    again => {
-      if (!again) setEndpoints(undefined)
-      load()
-    },
-    [load]
-  )
-
-  // Read once the form is opened; and again when another sign-in comes to serve the service, whose choices they are.
-  useReadEffect(
-    again => {
-      if (adding && (again || !proxies.length))
-        graphQLProxies({ about: [service.id] }).then(list => setProxies(Array.isArray(list) ? list : []))
-    },
-    [adding]
-  )
+  useEffect(() => {
+    if (adding && !proxies.length)
+      graphQLProxies().then(list => {
+        if (Array.isArray(list)) setProxies(list)
+      })
+  }, [adding])
 
   if (endpoints === UNSUPPORTED || endpoints === undefined) return null
 
   const remove = async (id: string) => {
     setBusy(true)
-    if ((await graphQLRemoveEndpoint(id, { about: [service.id] })) !== 'ERROR') await load()
+    if ((await graphQLRemoveEndpoint(id)) !== 'ERROR') await load()
     setBusy(false)
   }
 

@@ -10,6 +10,7 @@ import { useGuests } from '../../hooks/useGuests'
 import { Redirect, useHistory } from 'react-router-dom'
 import { Notice } from '../../components/Notice'
 import { Icon } from '../../components/Icon'
+import { selectActiveAccountId } from '../../selectors/accounts'
 
 export const DeviceBulkTransferPage: React.FC = () => {
   const { t } = useTranslation()
@@ -21,6 +22,7 @@ export const DeviceBulkTransferPage: React.FC = () => {
   const allDevices = useSelector(getAllDevices)
   const history = useHistory()
   const { devices } = useDispatch<Dispatch>()
+  const accountId = useSelector(selectActiveAccountId)
 
   const deviceLookup = useMemo(() => new Map(allDevices.map(d => [d.id, d])), [allDevices])
   const selectedDevices = selected.map(id => deviceLookup.get(id)).filter((d): d is IDevice => !!d)
@@ -29,7 +31,7 @@ export const DeviceBulkTransferPage: React.FC = () => {
   const canTransfer = !blocked.length
 
   const onTransfer = async (email: string) => {
-    const ok = await devices.transferSelected({ deviceIds: selected, email })
+    const ok = await devices.transferSelected({ deviceIds: selected, email, accountId })
     if (ok) history.push('/devices')
   }
 

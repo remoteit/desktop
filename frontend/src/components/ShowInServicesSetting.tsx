@@ -1,10 +1,10 @@
-import React, { useState } from 'react'
+import React, { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { graphQLSetShowInServices, graphQLShowInServices } from '../services/graphQLServiceShortcuts'
 import { useServiceShortcutsSupport } from '../hooks/useServiceShortcutsSupport'
 import { ListItemCheckbox } from './ListItemCheckbox'
 import { Notice } from './Notice'
-import { useReadEffect } from '../hooks/useReadAgain'
+import { useLetIn } from '../hooks/useAccountLocked'
 
 export function ShowInServicesSetting({ serviceId }: { serviceId: string }) {
   const { t } = useTranslation()
@@ -13,20 +13,23 @@ export function ShowInServicesSetting({ serviceId }: { serviceId: string }) {
   const [busy, setBusy] = useState(false)
   const [failed, setFailed] = useState(false)
   const supported = !!support && support !== 'ERROR' && support.available
+  const letIn = useLetIn()
 
-  useReadEffect(() => {
+  useEffect(() => {
     if (!supported) return
     let current = true
     graphQLShowInServices(serviceId).then(result => {
       if (!current) return
-      // Not read: its box is left unticked and unusable, rather than as it was read before (as another sign-in).
-      setFailed(result === 'ERROR')
-      setVisible(result === 'ERROR' ? undefined : result)
+      if (result === 'ERROR') setFailed(true)
+      else {
+        setFailed(false)
+        setVisible(result)
+      }
     })
     return () => {
       current = false
     }
-  }, [supported, serviceId])
+  }, [supported, serviceId, letIn])
 
   if (!supported) return null
 

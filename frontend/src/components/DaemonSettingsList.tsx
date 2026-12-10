@@ -1,4 +1,4 @@
-import React, { useState } from 'react'
+import React, { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { List, ListSubheader } from '@mui/material'
 import {
@@ -11,7 +11,7 @@ import {
 import { useDeviceSessions } from '../hooks/useDeviceSessions'
 import { ListItemSetting } from './ListItemSetting'
 import { SelectSetting } from './SelectSetting'
-import { useReadEffect } from '../hooks/useReadAgain'
+import { useAccountLocked } from '../hooks/useAccountLocked'
 
 /* An account's device-agent updates: automatic unless turned off, and the channel its devices follow. On the
    account's own settings (Profile) and an organization's (Settings). Hidden without the device-sessions flag, and
@@ -21,18 +21,18 @@ export const DaemonSettingsList: React.FC<{ accountId?: string }> = ({ accountId
   const enabled = useDeviceSessions()
   const [settings, setSettings] = useState<DaemonSettings>()
   const [saving, setSaving] = useState(false)
+  const locked = useAccountLocked(accountId)
 
-  useReadEffect(() => {
+  useEffect(() => {
     if (!enabled) return
     let current = true
     graphQLDaemonSettings(accountId).then(result => {
-      // Not read: nothing shown, rather than what was read before (as another sign-in, or of another account).
-      if (current) setSettings(result && result !== 'ERROR' && result !== UNSUPPORTED ? result : undefined)
+      if (current && result && result !== 'ERROR' && result !== UNSUPPORTED) setSettings(result)
     })
     return () => {
       current = false
     }
-  }, [enabled, accountId])
+  }, [enabled, accountId, locked])
 
   if (!enabled || !settings) return null
 

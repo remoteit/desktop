@@ -1,9 +1,9 @@
-import { useEffect, useState, useSyncExternalStore } from 'react'
+import { useCallback, useEffect, useState, useSyncExternalStore } from 'react'
 import { useSelector } from 'react-redux'
-import { selectActiveAccountId, selectRow } from '../selectors/accounts'
-import { RowKey } from '../helpers/rowKey'
-import { State } from '../store'
+import { selectActiveAccountId } from '../selectors/accounts'
 import { useDeviceSessions } from './useDeviceSessions'
+import { useAccountLocked } from './useAccountLocked'
+import { accountCache, accountGeneration, isForgotten, subscribeForgettings } from '../models/accountScope'
 import {
   DeviceProductState,
   NOTHING_SERVED,
@@ -13,9 +13,6 @@ import {
   graphQLProductPolicy,
   productPolicyServed,
 } from '../services/productPolicy'
-import { useReadCallback, useReadEffect } from './useReadAgain'
-import { accountCache, forgotten } from '../services/accountCaches'
-import { RequestFor, asRow } from '../selectors/signIns'
 
 /* Product policy's reads (services/productPolicy), behind the device-sessions gate as the rest of Control Link is: what
    the API serves of it, a product's policy, and a device's product. A product's and a device's are shared by every part
@@ -42,33 +39,41 @@ export function useProductPolicyServed(): ProductPolicyServed | undefined {
   return enabled ? served : NOTHING_SERVED
 }
 
-// A shared read: each key's answer, its listeners told when it changes. The latest read of a key wins: one started
-// before a change cannot land after the read that follows it. Kept by ROW (services/accountCaches): a key is the row
-// of the account it was read under and an id. A read is made for a row — asked as its sign-in — and kept under it
-// whichever row is looked at by the time it answers.
-function shared<T>(load: (id: string, accountId: string, requestFor: RequestFor) => Promise<T | 'ERROR'>) {
+// A shared read: each key (`account:id`) its answer, its listeners told when it changes. The latest read of a key wins:
+// one started before a change cannot land after the read that follows it. A failed read is shown (null) but not kept:
+// it is read again when next asked for, and when the account is let in (accounts.letIn forgets it). An account no longer
+// reached (models/accountScope) takes its keys with it, and a read of them still out then lands nowhere.
+function shared<T>(load: (...args: string[]) => Promise<T | 'ERROR'>) {
   const answers = new Map<string, T | null>()
   const latest = new Map<string, number>()
-  const rowOf = new Map<string, RowKey>()
+  const failed = new Set<string>()
   const listeners = new Set<() => void>()
   let count = 0
 
-  const keyOf = (row: RowKey, id?: string) => `${row}:${id}`
+  accountCache(forgotten => {
+    const gone = (key: string) => isForgotten(forgotten, key.slice(0, key.indexOf(':')))
+    for (const key of [...latest.keys(), ...answers.keys()].filter(gone)) {
+      latest.delete(key)
+      answers.delete(key)
+      failed.delete(key)
+    }
+    listeners.forEach(listener => listener())
+  })
 
-  const read = async (row: RowKey, id: string, accountId: string) => {
-    const key = keyOf(row, id)
+  const read = async (key: string, ...args: string[]) => {
     const request = ++count
     latest.set(key, request)
-    rowOf.set(key, row)
-    const answer = await load(id, accountId, asRow(row))
+    failed.delete(key)
+    const answer = await load(...args)
     if (latest.get(key) !== request) return
+    if (answer === 'ERROR') failed.add(key)
     answers.set(key, answer === 'ERROR' ? null : answer)
     listeners.forEach(listener => listener())
   }
 
-  // Read once, by whichever part of the page asks first.
-  const first = (row: RowKey, id: string, accountId: string) => {
-    if (!latest.has(keyOf(row, id))) read(row, id, accountId)
+  // Read once, by whichever part of the page asks first; again where that read failed.
+  const first = (key: string, ...args: string[]) => {
+    if (!latest.has(key) || failed.has(key)) read(key, ...args)
   }
 
   const subscribe = (listener: () => void) => {
@@ -81,26 +86,14 @@ function shared<T>(load: (id: string, accountId: string, requestFor: RequestFor)
   const clear = () => {
     answers.clear()
     latest.clear()
-    rowOf.clear()
+    failed.clear()
   }
 
-  // Dropped with its row (services/accountCaches): a read still out then is no longer the latest, and whoever shows
-  // it reads again (useReadEffect).
-  accountCache((accountIds, rows) => {
-    for (const [key, row] of [...rowOf]) {
-      if (!forgotten(row, accountIds, rows)) continue
-      latest.delete(key)
-      answers.delete(key)
-      rowOf.delete(key)
-    }
-    listeners.forEach(listener => listener())
-  })
-
-  return { answers, read, first, subscribe, clear, keyOf }
+  return { answers, read, first, subscribe, clear }
 }
 
-const products = shared<ProductPolicy>(graphQLProductPolicy)
-const devices = shared<DeviceProductState>(graphQLDeviceProduct)
+const products = shared<ProductPolicy>((productId, accountId) => graphQLProductPolicy(productId, accountId))
+const devices = shared<DeviceProductState>((deviceId, accountId) => graphQLDeviceProduct(deviceId, accountId))
 
 // For tests, and for a change of sign-in.
 export function resetProductPolicyReads() {
@@ -111,17 +104,20 @@ export function resetProductPolicyReads() {
 export function useProductPolicy(productId?: string) {
   const served = useProductPolicyServed()
   const accountId = useSelector(selectActiveAccountId)
-  const row = useSelector((state: State) => selectRow(state))
-  const key = products.keyOf(row, productId)
+  const key = `${accountId}:${productId}`
   const enabled = !!served?.product && !!productId
+  const locked = useAccountLocked(accountId)
   const policy = useSyncExternalStore(products.subscribe, () => (enabled ? products.answers.get(key) : null))
 
-  useReadEffect(() => {
-    if (enabled) products.first(row, productId!, accountId)
-  }, [enabled, key])
+  // Forgotten while shown (another role, say): read again.
+  const generation = useSyncExternalStore(subscribeForgettings, () => accountGeneration(accountId))
 
-  const reload = useReadCallback(
-    () => (enabled ? products.read(row, productId!, accountId) : Promise.resolve()),
+  useEffect(() => {
+    if (enabled) products.first(key, productId!, accountId)
+  }, [enabled, key, locked, generation])
+
+  const reload = useCallback(
+    () => (enabled ? products.read(key, productId!, accountId) : Promise.resolve()),
     [enabled, key]
   )
   // accountId: the account it was read under, whose catalogue names its apps' releases.
@@ -133,18 +129,21 @@ export function useDeviceProduct(device?: IDevice) {
   const served = useProductPolicyServed()
   const active = useSelector(selectActiveAccountId)
   const accountId = device?.accountId || active
-  const row = useSelector((state: State) => selectRow(state, accountId))
   const deviceId = device && !device.virtual ? device.id : undefined
-  const key = devices.keyOf(row, deviceId)
+  const key = `${accountId}:${deviceId}`
   const enabled = !!served?.device && !!deviceId
+  const locked = useAccountLocked(accountId)
   const state = useSyncExternalStore(devices.subscribe, () => (enabled ? devices.answers.get(key) : null))
 
-  useReadEffect(() => {
-    if (enabled) devices.first(row, deviceId!, accountId)
-  }, [enabled, key])
+  // Forgotten while shown (another role, say): read again.
+  const generation = useSyncExternalStore(subscribeForgettings, () => accountGeneration(accountId))
 
-  const reload = useReadCallback(
-    () => (enabled ? devices.read(row, deviceId!, accountId) : Promise.resolve()),
+  useEffect(() => {
+    if (enabled) devices.first(key, deviceId!, accountId)
+  }, [enabled, key, locked, generation])
+
+  const reload = useCallback(
+    () => (enabled ? devices.read(key, deviceId!, accountId) : Promise.resolve()),
     [enabled, key]
   )
   return { served, state, reload }

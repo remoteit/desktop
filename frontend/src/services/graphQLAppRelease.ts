@@ -9,8 +9,9 @@ import { ReleaseFile } from '../helpers/appRelease'
    private, and makes the release its stable one. What is sent: the manifest, its signature and the archives — all
    public once published —, never a key: the signature is made in the signer (components/SignerFrame).
 
-   `accountId`: the account whose publisher's app it is, where that is not the person's own. Both steps are asked as
-   the sign-in that serves it: the uploads name it (graphql takes it there), the release cannot, so is said apart. */
+   `accountId`: the account whose publisher's app it is, where that is not the person's own (an organization's). The
+   uploads name it: graphql authorizes them by that account's publisher, so without it they are refused as the person's
+   own publisher's. setAppRelease needs none — graphql finds the publisher's account from the app's id. */
 
 export type Upload = { name: string; url: string; served: string }
 
@@ -33,16 +34,10 @@ export async function graphQLReleaseUploads(
   return Array.isArray(uploads) ? { ok: uploads } : { reason: '' }
 }
 
-export async function graphQLSetAppRelease(
-  app: string,
-  version: string,
-  manifest: string,
-  accountId?: string
-): Promise<Step<number>> {
+export async function graphQLSetAppRelease(app: string, version: string, manifest: string): Promise<Step<number>> {
   const result = await graphQLRequestWithReason(
     'mutation SetAppRelease($app: String!, $version: String!, $manifest: String!) { setAppRelease(app: $app, version: $version, manifest: $manifest) }',
-    { app, version, manifest },
-    accountId ? { account: accountId } : undefined
+    { app, version, manifest }
   )
   const reason = refusalOf(result)
   if (reason !== undefined) return { reason }
@@ -81,7 +76,7 @@ export async function putFile(url: string, file: ReleaseFile, fetchImpl: typeof 
 export type Progress = (name: string) => void
 
 // The whole publish: every file uploaded (those already up skipped, so a retry resumes), then the release set.
-// done: the files uploaded before, by name. The hosted manifest URL, and the devices it was given to.
+// done: the files uploaded before, by name. accountId: as for the uploads, above. The hosted manifest URL, and the devices it was given to.
 export async function publishRelease(
   app: string,
   version: string,
@@ -110,6 +105,6 @@ export async function publishRelease(
   }
   const manifest = byName.get('manifest.json')?.served
   if (!manifest) return { reason: 'manifest.json: graphql gave no hosted URL for it' }
-  const set = await graphQLSetAppRelease(app, version, manifest, accountId)
+  const set = await graphQLSetAppRelease(app, version, manifest)
   return 'reason' in set ? set : { ok: { manifest, devices: set.ok } }
 }

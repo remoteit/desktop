@@ -158,7 +158,7 @@ describe('device networks', () => {
       id: 'N',
       name: 'factory',
       kind: 'NETWORK',
-      devices: [{ deviceId: 'A', role: 'BOTH', scope: 'ALL', anyPort: true }],
+      devices: [{ deviceId: 'A', role: 'BOTH', scope: 'ALL' }],
     }
     request.mockResolvedValue({ data: { data: { login: { account: { networks: [network] } } } }, headers: {} })
     expect(await graphQLDeviceNetworks('ACCOUNT')).toEqual([network])
@@ -203,15 +203,13 @@ describe('device networks', () => {
 })
 
 describe("a network member's choices", () => {
-  const member = (fields: object) =>
-    ({ deviceId: 'A', role: 'TARGET', scope: 'LISTED', anyPort: false, ...fields } as any)
+  const member = (fields: object) => ({ deviceId: 'A', role: 'TARGET', scope: 'LISTED', ...fields } as any)
   const network = (listed: string[] = []) =>
     ({ connections: listed.map(id => ({ service: { id: `${id}-S`, device: { id } } })) } as any)
 
-  it('is a target once it exposes something: all its services, any port, or a service the network lists', () => {
+  it('is a target once it exposes something: all its services, or a service the network lists', () => {
     expect(exposes(network(), member({}))).toBe(false) // just added: nothing chosen
     expect(exposes(network(), member({ scope: 'ALL' }))).toBe(true)
-    expect(exposes(network(), member({ anyPort: true }))).toBe(true)
     expect(exposes(network(['A']), member({}))).toBe(true)
     expect(exposes(network(['B']), member({}))).toBe(false)
     expect(exposes(network(), member({ role: 'INITIATOR', scope: 'ALL' }))).toBe(false) // an initiator's stored scope

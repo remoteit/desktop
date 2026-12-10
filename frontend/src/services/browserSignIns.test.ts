@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
-/* The portal's sign-ins on this browser's client (services/browserSignIns), with the client's channel played here as
+/* The portal's sign-in on this browser's client (services/browserSignIns), with the client's channel played here as
    connectd web/client-worker.js answers it, and graphql's signInOnDevice as the request it is. */
 const { client, used, graphql } = vi.hoisted(() => {
   const client = {
@@ -44,11 +44,10 @@ vi.mock('./browserClient', () => {
 })
 vi.mock('./graphQL', () => ({ graphQLBasicRequest: graphql }))
 
-import { browserSignIn, syncBrowserSignIns } from './browserSignIns'
+import { browserSignIn, syncBrowserSignIn } from './browserSignIns'
 
-const WORK = { sub: 'sub-work', id: 'aaaaaaaa-0000-4000-8000-0000000000a1' }
-const LABS = { sub: 'sub-labs', id: 'aaaaaaaa-0000-4000-8000-0000000000b2' }
-const ME = 'AAAAAAAA-0000-4000-8000-0000000000C3'
+const ME = 'aaaaaaaa-0000-4000-8000-0000000000c3'
+const WORK = 'aaaaaaaa-0000-4000-8000-0000000000a1'
 const confirm = (person: string, email: string) => {
   const pending = client.signIns.find(s => s.state === 'pending')!
   Object.assign(pending, { person: person.toUpperCase(), email, state: 'active' })
@@ -59,69 +58,79 @@ beforeEach(() => {
   client.begun = 0
   client.ended = []
   used.value = true
-  graphql.mockReset().mockResolvedValue({ data: { data: { signInOnDevice: true } } })
+  // graphql's answer to a key the client has not said in a report yet: taken, and not active until it does.
+  graphql.mockReset().mockResolvedValue({ data: { data: { signInOnDevice: false } } })
 })
 
-describe('syncBrowserSignIns', () => {
-  it('signs each further account in with its own token, on the client’s device', async () => {
-    await syncBrowserSignIns([WORK], ME)
+describe('syncBrowserSignIn', () => {
+  it('signs the page’s own person in with the page’s own token, on the client’s device', async () => {
+    await syncBrowserSignIn(ME)
     expect(graphql).toHaveBeenCalledExactlyOnceWith(
       expect.stringContaining('signInOnDevice'),
       { deviceId: client.uid, key: 'key-1' },
-      true,
-      { sub: 'sub-work' }
+      true
     )
   })
 
-  it('does not sign an account in again, pending or confirmed', async () => {
-    await syncBrowserSignIns([WORK], ME)
-    // Not confirmed yet by graphql's document: this page made it, so it is Work's.
-    await syncBrowserSignIns([WORK], ME)
+  it('does not sign them in again, pending or confirmed', async () => {
+    await syncBrowserSignIn(ME)
+    // Not confirmed yet by graphql's document: this page made it, so it is theirs.
+    await syncBrowserSignIn(ME)
     expect(client.begun).toBe(1)
-    confirm(WORK.id, 'work@x.test')
-    await syncBrowserSignIns([WORK], ME)
+    confirm(ME, 'me@x.test')
+    await syncBrowserSignIn(ME)
     expect(client.begun).toBe(1)
   })
 
-  it('signs out an account the portal signed out of, and leaves the page’s own person and the rest', async () => {
-    await syncBrowserSignIns([WORK, LABS], ME)
-    confirm(WORK.id, 'work@x.test')
-    confirm(LABS.id, 'labs@x.test')
-    client.signIns.push({ key: 'own', email: 'me@x.test', person: ME, state: 'active' })
-    await syncBrowserSignIns([LABS], ME)
-    expect(client.signIns.map(s => s.person)).toEqual([LABS.id.toUpperCase(), ME])
-  })
-
-  it('ends a pending sign-in of an account signed out before the client confirmed it', async () => {
-    await syncBrowserSignIns([WORK, LABS], ME)
-    Object.assign(client.signIns[1], { person: LABS.id.toUpperCase(), email: 'labs@x.test', state: 'active' })
-    // Work's still pending: graphql has its key, and would confirm it after Work left.
-    await syncBrowserSignIns([LABS], ME)
-    expect(client.signIns.map(s => s.person)).toEqual([LABS.id.toUpperCase()])
+  it('a switch of account ends the old one’s sign-in and signs the new one in', async () => {
+    await syncBrowserSignIn(ME)
+    confirm(ME, 'me@x.test')
+    await syncBrowserSignIn(WORK)
     expect(client.ended).toEqual([await hex('key-1')])
+    confirm(WORK, 'work@x.test')
+    expect(client.signIns.map(s => s.person)).toEqual([WORK.toUpperCase()])
+  })
+
+  it('ends a pending sign-in of an account switched away from before the client confirmed it', async () => {
+    await syncBrowserSignIn(ME)
+    // Still pending: graphql has its key, and would confirm it after the switch.
+    await syncBrowserSignIn(WORK)
+    expect(client.ended).toEqual([await hex('key-1')])
+    expect(client.signIns).toHaveLength(1)
+    expect(client.begun).toBe(2)
+  })
+
+  it('ends anyone else’s sign-in it finds there: one person at a time', async () => {
+    client.signIns.push({ key: 'f'.repeat(64), email: 'other@x.test', person: 'OTHER', state: 'active' })
+    await syncBrowserSignIn(ME)
+    expect(client.ended).toEqual(['f'.repeat(64)])
   })
 
   it('ends a key graphql did not take, so none is left waiting', async () => {
     graphql.mockResolvedValue('ERROR')
-    await syncBrowserSignIns([WORK], ME)
+    await syncBrowserSignIn(ME)
     expect(client.signIns).toEqual([])
     expect(client.ended).toEqual([await hex('key-1')])
+    // Refused with a GraphQL error: no answer, the same.
+    graphql.mockResolvedValue({ data: { data: null, errors: [{ message: 'NO_ACCESS' }] } })
+    await syncBrowserSignIn(ME)
+    expect(client.ended).toEqual([await hex('key-1'), await hex('key-2')])
   })
 
   it('does nothing where this browser has never run a client', async () => {
     used.value = false
-    await syncBrowserSignIns([WORK], ME)
+    await syncBrowserSignIn(ME)
     expect(client.begun).toBe(0)
   })
 })
 
 describe('browserSignIn', () => {
-  it('signs a terminal’s account in when it is not, and answers whether it is', async () => {
-    expect(await browserSignIn(WORK.sub, WORK.id)).toBe(true)
-    confirm(WORK.id, 'work@x.test')
-    expect(await browserSignIn(WORK.sub, WORK.id)).toBe(true)
+  it('signs a terminal’s person in when they are not, and answers whether they are', async () => {
+    expect(await browserSignIn(ME)).toBe(true)
+    confirm(ME, 'me@x.test')
+    expect(await browserSignIn(ME)).toBe(true)
     expect(client.begun).toBe(1)
     graphql.mockResolvedValue('ERROR')
-    expect(await browserSignIn(LABS.sub, LABS.id)).toBe(false)
+    expect(await browserSignIn(WORK)).toBe(false)
   })
 })

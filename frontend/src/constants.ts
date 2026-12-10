@@ -82,7 +82,10 @@ export const OAUTH_GRAPHQL_RESOURCE = env.VITE_OAUTH_GRAPHQL_RESOURCE || stage.a
 // front's TREE identifier, with graphql and the socket as paths inside it, and the legacy per-stage
 // hosts, one each for graphql and events. Group 1 is the stage, absent on prod.
 export const CLOUD_TREE_RE = /^https:\/\/cloud(?:\.([a-z0-9-]+))?\.remote\.it\/api$/
-export const CLOUD_GRAPHQL_RE = /^(https:\/\/cloud(?:\.[a-z0-9-]+)?\.remote\.it\/api)\/graphql$/
+// A unified front's graphql URL is known by its PATH, whatever its host: a front can be served under a name of its own
+// (a stack exposed through remote.it Solo answers at <label>-<owner>.on.solo.remote.it), and a miss here asks the AS for
+// the leaf, which it refuses as outside the grant. The legacy hosts' graphql is at /graphql, never /api/graphql.
+export const CLOUD_GRAPHQL_RE = /^(https:\/\/[a-z0-9.-]+(?::\d+)?\/api)\/graphql$/
 export const LEGACY_GRAPHQL_RE = /^https:\/\/graphql(?:\.([a-z0-9-]+))?\.remote\.it\/graphql$/
 export const LEGACY_EVENTS_RE = /^wss:\/\/ws(?:\.([a-z0-9-]+))?\.remote\.it\/v1$/
 // The pre-OIDC shared-domain API: no registered resource, so the AS refuses any token for it.

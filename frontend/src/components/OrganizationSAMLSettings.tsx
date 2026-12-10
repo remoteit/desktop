@@ -18,7 +18,6 @@ import { useTranslation } from 'react-i18next'
 import { selectPermissions, selectOrganization, selectLimitsLookup } from '../selectors/organizations'
 import { InlineTextFieldSetting } from './InlineTextFieldSetting'
 import { OrganizationSAMLUpload } from './OrganizationSAMLUpload'
-import { ListItemSetting } from './ListItemSetting'
 import { SelectSetting } from './SelectSetting'
 import { ListItemCopy } from './ListItemCopy'
 import { FormDisplay } from './FormDisplay'
@@ -26,6 +25,7 @@ import { ColorChip } from './ColorChip'
 import { Notice } from './Notice'
 import { Icon } from './Icon'
 import { Link } from './Link'
+import { selectActiveAccountId } from '../selectors/accounts'
 
 export const OrganizationSAMLSettings: React.FC = () => {
   const organization = useSelector(selectOrganization)
@@ -34,6 +34,7 @@ export const OrganizationSAMLSettings: React.FC = () => {
   const limits = useSelector(selectLimitsLookup)
   const permissions = useSelector(selectPermissions)
   const dispatch = useDispatch<Dispatch>()
+  const accountId = useSelector(selectActiveAccountId)
   const { t } = useTranslation()
   const [checking, setChecking] = useState<boolean>(false)
   const [form, setForm] = useState<IIdentityProviderSettings>({
@@ -42,17 +43,16 @@ export const OrganizationSAMLSettings: React.FC = () => {
   })
 
   const domain = organization.domain || ''
-  const required = !!organization.providers?.includes(form.type)
 
   const incomplete =
     (form.type === 'SAML' && !form.metadata) ||
     (form.type === 'OIDC' && !(form.clientId && form.clientSecret && form.issuer))
 
-  const disable = () => dispatch.organization.setIdentityProvider({ type: form.type, enabled: false })
+  const disable = () => dispatch.organization.setIdentityProvider({ type: form.type, enabled: false, accountId })
 
   const enable = () => {
     if (incomplete) return
-    dispatch.organization.setIdentityProvider({ ...form, enabled: true })
+    dispatch.organization.setIdentityProvider({ ...form, enabled: true, accountId })
   }
 
   React.useEffect(() => {
@@ -75,7 +75,7 @@ export const OrganizationSAMLSettings: React.FC = () => {
           resetValue={defaultDomain}
           filter={REGEX_DOMAIN_SAFE}
           onSave={async value => {
-            await dispatch.organization.setOrganization({ domain: value.toString() })
+            await dispatch.organization.setOrganization({ domain: value.toString(), accountId })
             setTimeout(() => dispatch.organization.fetch(), 1000)
           }}
         />
@@ -178,20 +178,7 @@ export const OrganizationSAMLSettings: React.FC = () => {
                   </Button>
                 </ListItemSecondaryAction>
               </ListItem>
-              <ListItemSetting
-                toggle={required}
-                label={t('organizationSAMLSettings.requireLogin', {
-                  type: organization.identityProvider.type,
-                  defaultValue: 'Require login with {{type}}',
-                })}
-                subLabel={t(
-                  'organizationSAMLSettings.requireLoginSubLabel',
-                  'All organization members will not be able to login with email/password or Google.'
-                )}
-                disabled={!organization.verified}
-                onClick={() => dispatch.organization.setOrganization({ providers: required ? null : [form.type] })}
-                icon="shield-alt"
-              />
+              {/* Requiring it is the sign-in rule's SSO level (OrganizationAccessSettings). */}
               <FormDisplay label={t('organizationSAMLSettings.issuerLabel', 'issuer')} value={organization.identityProvider.issuer} displayOnly hideEmpty />
               <FormDisplay label={t('organizationSAMLSettings.clientIdLabel', 'Client ID')} value={organization.identityProvider.clientId} displayOnly hideEmpty />
             </>

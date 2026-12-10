@@ -1,4 +1,4 @@
-import React from 'react'
+import React, { useEffect, useRef } from 'react'
 import { selectFile, selectJobs } from '../selectors/scripting'
 import { State, Dispatch } from '../store'
 import { Redirect, useParams, useHistory } from 'react-router-dom'
@@ -17,23 +17,37 @@ import { Notice } from '../components/Notice'
 import { Title } from '../components/Title'
 import { Icon } from '../components/Icon'
 import { jobRunTotal } from '../helpers/jobHelper'
-import { useReadEffect } from '../hooks/useReadAgain'
+import { selectActiveAccountId } from '../selectors/accounts'
+import { listState, loadsNow } from '../models/lists'
+import { jobsKey } from '../models/jobs'
 
 const MAX_RUNS = 12
 
 export const ScriptPage: React.FC = () => {
   const { t } = useTranslation()
   const dispatch = useDispatch<Dispatch>()
+  const accountId = useSelector(selectActiveAccountId)
   const history = useHistory()
   const { fileID } = useParams<{ fileID?: string }>()
   const file = useSelector((state: State) => selectFile(state, undefined, fileID))
-  const jobs = useSelector(selectJobs).filter(j => j.file?.id === fileID)
-  const fetching = useSelector((state: State) => state.files.fetching)
+  // The script's own runs list, where it was read (selectors/scripting selectJobs): one history with its latest.
+  const jobs = useSelector((state: State) => selectJobs(state, undefined, fileID)).filter(j => j.file?.id === fileID)
+  const fetching = useSelector((state: State) => listState(state, 'files', accountId).loading)
 
-  // Load jobs if not already loaded
-  useReadEffect(() => {
-    if (!jobs.length && !fetching && file) dispatch.jobs.fetchByFileIds({ fileIds: [file.id] })
-  }, [file])
+  // Load jobs if not already loaded — and again where that read was voided while out (models/lists: a forgetting or a
+  // let-in).
+  // The script's own runs list (jobsKey), the one its history shows (selectors/scripting selectJobs): read where it needs
+  // reading — never read, or let go of — and no read of it is out.
+  // Once each time it is let go of: one failing is read again by Refresh, never in a loop.
+  const loads = useSelector((state: State) => !!fileID && loadsNow(state, 'jobs', jobsKey(accountId, fileID)))
+  const voids = useSelector((state: State) => (fileID ? listState(state, 'jobs', jobsKey(accountId, fileID)).voids : 0))
+  const tried = useRef(new Set<string>())
+  useEffect(() => {
+    const attempt = `${accountId}/${fileID}/${voids}`
+    if (!loads || fetching || !file || tried.current.has(attempt)) return
+    tried.current.add(attempt)
+    dispatch.jobs.fetch({ fileID: file.id, accountId })
+  }, [file, loads, fetching, voids])
 
   if (!file) return <Redirect to={{ pathname: '/scripts', state: { isRedirect: true } }} />
 

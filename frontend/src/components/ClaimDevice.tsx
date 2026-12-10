@@ -6,6 +6,7 @@ import { selectOrganization } from '../selectors/organizations'
 import { ConfirmButton } from '../buttons/ConfirmButton'
 import { List, ListSubheader, ListItem, TextField } from '@mui/material'
 import { Icon } from '../components/Icon'
+import { selectActiveAccountId } from '../selectors/accounts'
 
 const CLAIM_CODE_LENGTH = 8
 type Props = { className?: string }
@@ -14,6 +15,7 @@ export const ClaimDevice: React.FC<Props> = ({ className }) => {
   const { t } = useTranslation()
   const buttonRef = useRef<HTMLButtonElement>(null)
   const { devices } = useDispatch<Dispatch>()
+  const accountId = useSelector(selectActiveAccountId)
   const [code, setCode] = useState<string>('')
   const [valid, setValid] = useState<boolean>(false)
   const organization = useSelector((state: State) => selectOrganization(state))
@@ -90,7 +92,7 @@ export const ClaimDevice: React.FC<Props> = ({ className }) => {
             title={claiming ? t('claimDevice.claiming', 'Claiming') : t('claimDevice.claim', 'Claim')}
             confirm={organization.id !== user.id}
             disabled={claiming || !valid}
-            onClick={() => devices.claimDevice({ code, redirect: true })}
+            onClick={() => devices.claimDevice({ code, redirect: true, accountId })}
             confirmProps={{
               title: t('claimDevice.claimingForOrg', {
                 name: organization.name,

@@ -11,6 +11,7 @@ import { PromptModal } from '../../components/PromptModal'
 import { openServiceURL } from '../../services/browser'
 import { Icon } from '../../components/Icon'
 import { emit } from '../../services/Controller'
+import { selectActiveAccountId } from '../../selectors/accounts'
 
 type Props = {
   menuItem?: boolean
@@ -36,6 +37,7 @@ export const LaunchButton: React.FC<Props> = ({
   ...props
 }) => {
   const dispatch = useDispatch<Dispatch>()
+  const accountId = useSelector(selectActiveAccountId)
   const [prompt, setPrompt] = useState<boolean>(false)
   const ready = connection?.connectLink || connection?.ready
   const connected = connection?.connectLink || connection?.connected
@@ -55,7 +57,7 @@ export const LaunchButton: React.FC<Props> = ({
 
   const clickHandler = async () => {
     if (app.service && !app.service.loaded) {
-      await dispatch.devices.fetchSingleFull({ id: app.service.deviceID, hidden: true })
+      await dispatch.devices.fetchSingleFull({ id: app.service.deviceID, hidden: true, accountId })
       dispatch.ui.set({ autoLaunch: connection?.id })
       return
     }

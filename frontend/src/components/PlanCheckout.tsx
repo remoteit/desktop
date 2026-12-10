@@ -8,6 +8,7 @@ import { currencyFormatter } from '../helpers/utilHelper'
 import { QuantitySelector } from './QuantitySelector'
 import { spacing } from '../styling'
 import { Icon } from './Icon'
+import { selectActiveAccountId } from '../selectors/accounts'
 
 const listSx = {
   width: '50%',
@@ -28,6 +29,7 @@ type Props = {
 export const PlanCheckout: React.FC<Props> = ({ plans, form, license, onChange, onCancel, onSuccess }) => {
   const { t } = useTranslation()
   const dispatch = useDispatch<Dispatch>()
+  const accountId = useSelector(selectActiveAccountId)
   const purchasing = useSelector((state: State) => state.plans.purchasing === form.planId)
   const selectedPlan = plans.find(plan => plan.id === form.planId)
   const selectedPrice = selectedPlan?.prices?.find(price => price.id === form.priceId)
@@ -78,7 +80,7 @@ export const PlanCheckout: React.FC<Props> = ({ plans, form, license, onChange, 
           <ListItem>
             <Button
               onClick={async () => {
-                await dispatch.plans.unsubscribe(form)
+                await dispatch.plans.unsubscribe({ ...form, accountId })
                 onSuccess()
               }}
               color="primary"

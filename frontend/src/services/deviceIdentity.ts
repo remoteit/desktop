@@ -2,8 +2,7 @@ import { post } from './post'
 import { graphQLBasicRequest, graphQLRequestWithReason } from './graphQL'
 import { SchemaField, TypeRef, buildCall, named } from './graphQLSchema'
 import { deviceDisableFields, disabledAdaptor } from './deviceDisable'
-import { accountCache, forgotten, rowNow } from './accountCaches'
-import { RequestFor, asRow, noteAccountOf } from '../selectors/signIns'
+import { accountCache, isForgotten, readFor, readSince } from '../models/accountScope'
 
 /* A device's identity (graphql-api docs/PROXY-GROUPS.md §11, "Wave 3: device identity"): the join keys that bring a
    device that starts fresh at every boot back as itself, a device added ahead of its first boot, and duplicates — two
@@ -238,6 +237,8 @@ export function resetDeviceIdentity() {
   reading.clear()
   byOriginal = new Map()
   readingOf.clear()
+  out.clear()
+  epoch = 0
 }
 
 // The fields a device query adds: none where the API has no duplicates.
@@ -280,17 +281,12 @@ type Outcome<T = unknown> = { ok: true; data: T } | { ok: false; reason: string 
 
 // One of the identity mutations, as the API declares it. A refusal comes back in graphql's words, for the page to show;
 // '' where none was said.
-// `orAccount`: the account to ask as where no stored list holds the device named — a copy, which is disabled.
-async function identityMutation(name: Mutation, variables: ILookup<any>, orAccount?: string): Promise<Outcome<any>> {
+async function identityMutation(name: Mutation, variables: ILookup<any>): Promise<Outcome<any>> {
   const served = await deviceIdentity()
   const field = served.mutations[name]
   if (!field) return { ok: false, reason: '' }
   const request = buildCall('mutation', field, variables, served.selections[name] || '__typename')
-  const response = await graphQLRequestWithReason(
-    request.query,
-    request.variables,
-    orAccount ? { orAccount } : undefined
-  )
+  const response = await graphQLRequestWithReason(request.query, request.variables)
   if (response === 'ERROR') return { ok: false, reason: '' }
   if ('reason' in response) return { ok: false, reason: response.reason }
   return { ok: true, data: response.data?.data?.[name] }
@@ -378,17 +374,17 @@ export async function graphQLAddDevice(input: {
 
 // A copy kept as a new device: enabled, starting from its original's setup (services, tags, product) unless
 // fromOriginal is false.
-export async function graphQLKeepDuplicate(deviceId: string, fromOriginal: boolean, accountId?: string) {
-  return failed(await identityMutation('keepDuplicate', { deviceId, fromOriginal }, accountId))
+export async function graphQLKeepDuplicate(deviceId: string, fromOriginal: boolean) {
+  return failed(await identityMutation('keepDuplicate', { deviceId, fromOriginal }))
 }
 
-export async function graphQLKeepDuplicates(deviceIds: string[], accountId?: string) {
-  return failed(await identityMutation('keepDuplicates', { deviceIds }, accountId))
+export async function graphQLKeepDuplicates(deviceIds: string[]) {
+  return failed(await identityMutation('keepDuplicates', { deviceIds }))
 }
 
 // The copy's machine becomes the original and the original's the copy, disabled.
-export async function graphQLMakeOriginal(deviceId: string, accountId?: string) {
-  return failed(await identityMutation('makeOriginal', { deviceId }, accountId))
+export async function graphQLMakeOriginal(deviceId: string) {
+  return failed(await identityMutation('makeOriginal', { deviceId }))
 }
 
 // For a device whose join key is on two machines: a new device with its setup and a fresh device join key, shown once,
@@ -414,28 +410,37 @@ const copies = new Map<string, DuplicateCopy[]>()
 const reading = new Map<string, Promise<void>>()
 const listeners = new Set<Listener>()
 
-// Kept by ROW (services/accountCaches): those the reader may manage, as the sign-in whose row of the account is
-// looked at — each row of an organization keeps its own.
-export const duplicateCopies = (accountId: string): DuplicateCopy[] | undefined => copies.get(rowNow(accountId))
-
-accountCache((accountIds, rows) => {
-  // A read still out was asked as the sign-in of the row looked at then: whoever asks after is given one of their
-  // own, and what the old one brings is not kept.
-  reading.clear()
-  readingOf.clear()
-  const dropped = [...copies.keys()].filter(row => forgotten(row, accountIds, rows) && copies.delete(row))
-  // By the device they copy, whoever read them: let go with any change of who reads, as what is kept by a device's id
-  // is (services/accountCaches rowChanged) — the copies and what may be done with them are the reader's.
-  const had = byOriginal.size
-  byOriginal = new Map()
-  if (dropped.length || had) notify()
-})
+export const duplicateCopies = (accountId: string): DuplicateCopy[] | undefined => copies.get(accountId)
 
 // Each original's copies as read by it (Device.copies), a new map each time one is read.
 let byOriginal = new Map<string, DuplicateCopy[]>()
 const readingOf = new Map<string, Promise<void>>()
+// How many reads of each are out since the last forgetting — not only the latest: a decision re-reads every original
+// whose answer it voids, and none read before a forgetting (models/accountScope).
+const out = new Map<string, number>()
+const count = (ids: string[], step: 1 | -1) =>
+  ids.forEach(id => {
+    const n = (out.get(id) || 0) + step
+    if (n > 0) out.set(id, n)
+    else out.delete(id)
+  })
 export const copiesByOriginal = () => byOriginal
 const notify = () => listeners.forEach(listener => listener())
+
+/* An account forgotten (models/accountScope): its copies go, and a read of them made before keeps nothing — its list's,
+   and every original's: which accounts' lists an original is in is not kept, and kept, its copies would be what a list
+   shows when the account is reached again, as they were before (kept, removed or replaced meanwhile not read, and Keep
+   all sending ids that are no copies any more). A list still shown reads its own again (hooks/useDeviceIdentity). */
+accountCache(forgotten => {
+  readingOf.clear()
+  out.clear()
+  for (const id of [...copies.keys()]) if (isForgotten(forgotten, id)) copies.delete(id)
+  for (const id of [...reading.keys()]) if (isForgotten(forgotten, id)) reading.delete(id)
+  byOriginal = new Map()
+  notify()
+})
+// Decisions so far: an original's read made before one answers what is no longer so.
+let epoch = 0
 
 export function subscribeDuplicateCopies(listener: Listener) {
   listeners.add(listener)
@@ -461,10 +466,7 @@ const copyOf = (d: any): DuplicateCopy | undefined => {
   }
 }
 
-export async function graphQLFetchDuplicateCopies(
-  accountId: string,
-  requestFor?: RequestFor
-): Promise<DuplicateCopy[] | 'ERROR'> {
+export async function graphQLFetchDuplicateCopies(accountId: string): Promise<DuplicateCopy[] | 'ERROR'> {
   const identity = await deviceIdentity()
   if (!identity.served.duplicates) return []
   const disabled = await deviceDisableFields()
@@ -489,9 +491,7 @@ export async function graphQLFetchDuplicateCopies(
             }
           }
         }`,
-      { accountId, size: COPIES_PAGE, from },
-      false,
-      requestFor
+      { accountId, size: COPIES_PAGE, from }
     )
     if (response === 'ERROR') return 'ERROR'
     const devices = response?.data?.data?.login?.account?.devices
@@ -502,12 +502,6 @@ export async function graphQLFetchDuplicateCopies(
     }
     if (from + items.length >= (devices?.total || 0) || !items.length) break
   }
-  // Copies are disabled, so in no stored list: kept, made the original or removed as the sign-in serving the account.
-  noteAccountOf(
-    accountId,
-    found.map(copy => copy.id),
-    requestFor?.sub
-  )
   return found
 }
 
@@ -545,47 +539,55 @@ export async function graphQLFetchCopiesOf(ids: string[]): Promise<Map<string, D
   return found
 }
 
-// Read these devices' copies: each once, unless `again`. A device the read does not answer has none.
+// Read these devices' copies: each once, unless `again`. A device the read does not answer has none. An answer to a
+// read made before an account was forgotten, or copies were decided on, lands nowhere.
 export function requestCopiesOf(ids: string[], again?: boolean): Promise<void> {
   const wanted = [...new Set(ids)].filter(id => again || (!byOriginal.has(id) && !readingOf.has(id)))
   if (!wanted.length) return Promise.all(ids.map(id => readingOf.get(id))).then(() => undefined)
+  const at = epoch
+  const current = readSince()
+  count(wanted, 1)
   const read: Promise<void> = graphQLFetchCopiesOf(wanted).then(result => {
-    const current = wanted.filter(id => readingOf.get(id) === read)
-    current.forEach(id => readingOf.delete(id))
-    if (result === 'ERROR' || !current.length) return
+    if (current()) count(wanted, -1)
+    // Only its own: one read after a forgetting is still out.
+    wanted.forEach(id => {
+      if (readingOf.get(id) === read) readingOf.delete(id)
+    })
+    if (result === 'ERROR' || epoch !== at || !current()) return
     byOriginal = new Map(byOriginal)
-    for (const id of current) byOriginal.set(id, result.get(id) || [])
+    for (const id of wanted) byOriginal.set(id, result.get(id) || [])
     notify()
   })
   wanted.forEach(id => readingOf.set(id, read))
   return read
 }
 
-// Read an account's copies: once, unless `again`. Where the API counts each device's copies, `again` reads those of
-// the devices read so far once more, as their copies were kept or removed. A read that fails leaves what was read
-// before.
+// Read an account's copies: once, unless `again`. Where the API counts each device's copies, `again` — copies kept or
+// removed — reads those of the devices read so far, and being read, once more: a read out before it lands nowhere. A
+// read that fails leaves what was read before.
 export async function requestDuplicateCopies(accountId: string, again?: boolean): Promise<void> {
   if ((await deviceIdentity()).served.copyCount) {
-    if (again && byOriginal.size) await requestCopiesOf([...byOriginal.keys()], true)
+    if (!again) return
+    const ids = [...new Set([...byOriginal.keys(), ...out.keys()])]
+    epoch++
+    if (ids.length) await requestCopiesOf(ids, true)
     return
   }
   return requestAccountCopies(accountId, again)
 }
 
 function requestAccountCopies(accountId: string, again?: boolean): Promise<void> {
-  const row = rowNow(accountId)
-  if (!again && copies.has(row)) return Promise.resolve()
-  const pending = reading.get(row)
+  if (!again && copies.has(accountId)) return Promise.resolve()
+  const pending = reading.get(accountId)
   if (pending) return pending
-  // Asked as the row's sign-in, and kept under the row whichever row is looked at by the time it answers.
-  const read: Promise<void> = graphQLFetchDuplicateCopies(accountId, asRow(row)).then(result => {
-    if (reading.get(row) !== read) return
-    reading.delete(row)
-    if (result === 'ERROR') return
-    copies.set(row, result)
+  const current = readFor(accountId)
+  const read: Promise<void> = graphQLFetchDuplicateCopies(accountId).then(result => {
+    if (reading.get(accountId) === read) reading.delete(accountId)
+    if (result === 'ERROR' || !current()) return
+    copies.set(accountId, result)
     notify()
   })
-  reading.set(row, read)
+  reading.set(accountId, read)
   return read
 }
 

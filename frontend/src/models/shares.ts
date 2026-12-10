@@ -55,13 +55,13 @@ export default createModel<RootModel>()({
       })
     },
 
-    async delete(userDevice: { deviceId: string; email: string }) {
-      const { deviceId, email } = userDevice
+    async delete(userDevice: { deviceId: string; email: string; accountId: string }) {
+      const { deviceId, email, accountId } = userDevice
       const { set } = dispatch.shares
       set({ deleting: true })
       const result = await graphQLUnShareDevice({ deviceId, email: [email] })
       if (result !== 'ERROR') {
-        await dispatch.devices.fetchSingleFull({ id: deviceId })
+        await dispatch.devices.fetchSingleFull({ id: deviceId, accountId })
         await dispatch.organization.fetch()
         dispatch.ui.set({
           successMessage: i18n.t('notices:share.removed', { email, defaultValue: '{{email}} successfully removed.' }),
@@ -70,13 +70,13 @@ export default createModel<RootModel>()({
       set({ deleting: false })
     },
 
-    async share(data: IShareProps, state) {
+    async share({ accountId, ...data }: IShareProps & { accountId: string }, state) {
       const { set } = dispatch.shares
       set({ sharing: true })
-      const device = getDevices(state).find((d: IDevice) => d.id === data.deviceId)
+      const device = getDevices(state, accountId).find((d: IDevice) => d.id === data.deviceId)
       const result = await graphQLShareDevice(data)
       if (result !== 'ERROR') {
-        await dispatch.devices.fetchSingleFull({ id: data.deviceId })
+        await dispatch.devices.fetchSingleFull({ id: data.deviceId, accountId })
         await dispatch.contacts.fetch()
         dispatch.ui.set({
           successMessage:

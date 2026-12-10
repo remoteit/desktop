@@ -2,6 +2,11 @@ import React, { act } from 'react'
 import { createRoot, Root } from 'react-dom/client'
 import { ThemeProvider, createTheme } from '@mui/material/styles'
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+// No store here: no account is locked (hooks/useAccountLocked).
+vi.mock('react-redux', async importOriginal => ({
+  ...(await importOriginal<typeof import('react-redux')>()),
+  useSelector: (select: any) => select({}),
+}))
 
 const { addNetwork, removeNetwork, proxies, setProxy, networks } = vi.hoisted(() => ({
   addNetwork: vi.fn(),

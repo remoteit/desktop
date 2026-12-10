@@ -5,7 +5,7 @@ import { useSelector, useDispatch } from 'react-redux'
 import { Box, Stack, List, ListItem, ListItemIcon, ListItemText, Typography, Button } from '@mui/material'
 import { State, Dispatch } from '../store'
 import { selectJob, selectScript } from '../selectors/scripting'
-import { selectActiveAccountId, selectRow } from '../selectors/accounts'
+import { selectActiveAccountId } from '../selectors/accounts'
 import { initialForm } from '../models/files'
 import { ScriptRunSummary } from '../components/ScriptRunSummary'
 import { JobStatusIcon } from '../components/JobStatusIcon'
@@ -28,7 +28,12 @@ import { DataDisplay } from '../components/DataDisplay'
 import { Gutters } from '../components/Gutters'
 import { JobRunPanel, JobRunStatus, useJobRuns, useJobWatch } from '../components/JobRunPanel'
 import { radius, spacing } from '../styling'
-import { useReadEffect } from '../hooks/useReadAgain'
+import { listState } from '../models/lists'
+import { jobDetailKey, jobsKey } from '../models/jobs'
+import { getFiles } from '../selectors/state'
+import { VALID_JOB_ID_LENGTH } from '../constants'
+
+const EMPTY_FILES: IFile[] = []
 
 type Props = {
   showBack?: boolean
@@ -43,15 +48,23 @@ export const JobDetailPage: React.FC<Props> = () => {
   const fallbackJob = useSelector((state: State) => selectJob(state, undefined, jobID))
   const accountId = useSelector(selectActiveAccountId)
   const scriptFileId = fileID || (fallbackJob?.file?.owner?.id === accountId ? fallbackJob.file.id : undefined)
-  const script = useSelector((state: State) => scriptFileId ? selectScript(state, undefined, scriptFileId, jobID) : undefined)
+  const script = useSelector((state: State) =>
+    scriptFileId ? selectScript(state, undefined, scriptFileId, jobID) : undefined
+  )
   const job = script?.job || fallbackJob
   const isPrivateScript = !!job?.file?.owner?.id && job.file.owner.id !== accountId
   const isFileMissing = !jobName(job)
   const file = isPrivateScript ? undefined : script
   const scriptFileRef = file || (!isPrivateScript ? job?.file : undefined)
-  const files = useSelector((state: State) => state.files.all[selectRow(state, accountId)] || [])
-  const fetching = useSelector((state: State) => state.files.fetching)
-  const jobsFetching = useSelector((state: State) => state.jobs.fetching)
+  const files = useSelector((state: State) => getFiles(state)[accountId] || EMPTY_FILES)
+  const fetching = useSelector((state: State) => listState(state, 'files', accountId).loading)
+  // The account's runs, and this page's own reads of them (models/jobs jobDetailKey): out, or voided while out.
+  // The job's own read, and its script's own runs list (jobsKey) — the read this page starts for it.
+  const own = [jobDetailKey(accountId, jobID || ''), ...(file ? [jobsKey(accountId, file.id)] : [])]
+  const jobsFetching = useSelector(
+    (state: State) =>
+      listState(state, 'jobs', accountId).loading || own.some(key => listState(state, 'jobs', key).loading)
+  )
   const scriptName = file?.name || jobName(job)
 
   // Track fetches we've already attempted so empty/missing results don't loop
@@ -61,36 +74,54 @@ export const JobDetailPage: React.FC<Props> = () => {
 
   // Reset tracked attempts when the active account changes so users who
   // switch orgs/accounts can re-attempt the same URL under the new context.
-  // And when another sign-in comes to serve the account: what it could not read, the one serving it now may.
-  useReadEffect(() => {
+  // So do reads of its jobs or files voided while out (models/lists: the account let in, or forgotten).
+  const voids = useSelector(
+    (state: State) =>
+      listState(state, 'jobs', accountId).voids +
+      listState(state, 'files', accountId).voids +
+      own.reduce((sum, key) => sum + listState(state, 'jobs', key).voids, 0)
+  )
+  useEffect(() => {
     attempted.current = new Set()
-  }, [accountId])
+  }, [accountId, voids])
 
-  // Load jobs if not already loaded
-  useReadEffect(() => {
-    if (job) return
-
-    // Prefer file-scoped fetch when the script is in our local cache.
-    if (fileID && file) {
-      const key = `file:${file.id}`
-      if (fetching || jobsFetching || attempted.current.has(key)) return
-      attempted.current.add(key)
-      dispatch.jobs.fetchByFileIds({ fileIds: [file.id] })
+  // Load jobs if not already loaded — and the run shown read again by its id once let go of (its account let in, or
+  // forgotten): the copy held is shown meanwhile.
+  const seenVoids = useRef(voids)
+  useEffect(() => {
+    if (job) {
+      if (voids === seenVoids.current || !jobID || jobsFetching) return
+      seenVoids.current = voids
+      // A run named by its id read by it; `latest`, the script's runs as a list (a run deleted since goes).
+      if (jobID.length >= VALID_JOB_ID_LENGTH) dispatch.jobs.fetchSingle({ jobId: jobID, accountId })
+      else if (job.file?.id) dispatch.jobs.fetch({ fileID: job.file.id, accountId })
       return
     }
 
+    // Prefer file-scoped fetch when the script is in our local cache.
+    if (fileID && file && !attempted.current.has(`file:${file.id}`)) {
+      const key = `file:${file.id}`
+      if (fetching || jobsFetching) return
+      attempted.current.add(key)
+      // The script's own runs list: its latest is the newest there (selectors/scripting selectScript).
+      dispatch.jobs.fetch({ fileID: file.id, accountId })
+      return
+    }
+    // The file's runs read and the one named not among them (beyond their first page): read by its id.
+
     // Otherwise fetch the job directly. This handles guest/private scripts
     // (file never enters our cache) and direct /runs/job/:jobID links.
-    if (!jobID || jobsFetching) return
+    // A run named by its id only: `latest` is no id.
+    if (!jobID || jobID.length < VALID_JOB_ID_LENGTH || jobsFetching) return
     const key = `job:${jobID}`
     if (attempted.current.has(key)) return
     attempted.current.add(key)
-    dispatch.jobs.fetchSingle({ jobId: jobID })
-  }, [file, job, fetching, fileID, jobID, jobsFetching])
+    dispatch.jobs.fetchSingle({ jobId: jobID, accountId })
+  }, [file, job, fetching, fileID, jobID, jobsFetching, voids])
 
   // Ensure files are loaded for file argument display
-  useReadEffect(() => {
-    dispatch.files.fetchIfEmpty()
+  useEffect(() => {
+    dispatch.files.fetchIfEmpty(accountId)
   }, [])
 
   const scriptArguments = script?.versions?.[0]?.arguments || []
@@ -134,12 +165,13 @@ export const JobDetailPage: React.FC<Props> = () => {
   const handleNewRun = async () => {
     if (!job || !scriptFileRef) return
 
-    const targets = await dispatch.jobs.fetchTargets(job)
+    const targets = await dispatch.jobs.fetchTargets({ job, accountId })
     if (!targets) return
     const deviceIds = targets.map(d => d.id)
     const tagValues = job.tag?.values || []
     const access: IRoleAccess = tagValues.length ? 'TAG' : deviceIds.length ? 'CUSTOM' : 'NONE'
-    const argumentValues: IArgumentValue[] = job.arguments?.map(arg => ({ name: arg.name, value: arg.value || '' })) || []
+    const argumentValues: IArgumentValue[] =
+      job.arguments?.map(arg => ({ name: arg.name, value: arg.value || '' })) || []
 
     dispatch.ui.set({
       scriptForm: {
@@ -224,7 +256,7 @@ export const JobDetailPage: React.FC<Props> = () => {
                 )}
                 disabled={isActive}
                 onDelete={async () => {
-                  await dispatch.jobs.delete({ jobId: job.id, fileId: scriptFileRef.id })
+                  await dispatch.jobs.delete({ jobId: job.id, fileId: scriptFileRef.id, accountId })
                 }}
               />
             )}
@@ -238,12 +270,7 @@ export const JobDetailPage: React.FC<Props> = () => {
           </Typography>
           {scriptFileRef && (
             <List disablePadding sx={{ mb: 1 }}>
-              <ListItemLocation
-                dense
-                to={`/script/${scriptFileRef.id}`}
-                icon="scroll"
-                title={scriptName}
-              />
+              <ListItemLocation dense to={`/script/${scriptFileRef.id}`} icon="scroll" title={scriptName} />
             </List>
           )}
           <Box sx={{ px: 4.5, pb: 2, maxHeight: 300, overflowY: 'auto' }}>
@@ -267,7 +294,12 @@ export const JobDetailPage: React.FC<Props> = () => {
               files={files}
               runConfigAction={
                 scriptFileRef ? (
-                  <IconButton icon="plus" title={t('jobDetailPage.newRun', 'New Run')} size="md" onClick={handleNewRun} />
+                  <IconButton
+                    icon="plus"
+                    title={t('jobDetailPage.newRun', 'New Run')}
+                    size="md"
+                    onClick={handleNewRun}
+                  />
                 ) : undefined
               }
             />
@@ -310,7 +342,13 @@ export const JobDetailPage: React.FC<Props> = () => {
             </Typography>
           )}
           {runDetails?.run && (
-            <JobRunPanel accountId={accountId} jobId={job.id} jobDeviceId={jobDevice.id} details={runDetails} live={live} />
+            <JobRunPanel
+              accountId={accountId}
+              jobId={job.id}
+              jobDeviceId={jobDevice.id}
+              details={runDetails}
+              live={live}
+            />
           )}
           {jobDeviceAttributes.length ? (
             <Box bgcolor="grayLightest.main" borderRadius={radius.lg + 'px'} paddingY={2} paddingX={4}>

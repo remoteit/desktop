@@ -12,6 +12,7 @@ vi.mock('react-redux', () => ({
   useSelector: (selector: (s: typeof state) => unknown) => selector(state),
   useDispatch: () => dispatch,
 }))
+vi.mock('../../selectors/accounts', () => ({ selectActiveAccountId: () => 'A1' }))
 vi.mock('../../services/Heartbeat', () => ({ default: { connect: vi.fn() } }))
 vi.mock('../../services/browser', () => ({ openServiceURL: (...args: unknown[]) => openServiceURL(...args) }))
 vi.mock('../../services/Controller', () => ({ emit: vi.fn() }))

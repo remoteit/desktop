@@ -10,11 +10,13 @@ import { Icon } from './Icon'
 import { DeleteButton } from '../buttons/DeleteButton'
 import { Notice } from './Notice'
 import { dispatch } from '../store'
+import { selectActiveAccountId } from '../selectors/accounts'
 
 type Props = { product?: IDeviceProduct }
 
 export const ProductOptionMenu: React.FC<Props> = ({ product }) => {
   const { t } = useTranslation()
+  const accountId = useSelector(selectActiveAccountId)
   const [anchorEl, setAnchorEl] = useState<HTMLButtonElement | null>(null)
   const history = useHistory()
   const admin = useSelector(selectPermissions).includes('ADMIN')
@@ -31,7 +33,7 @@ export const ProductOptionMenu: React.FC<Props> = ({ product }) => {
       onCancel={handleClose}
       onDelete={async () => {
         handleClose()
-        const success = await dispatch.products.delete(product.id)
+        const success = await dispatch.products.delete({ id: product.id, accountId })
         if (success) history.push('/products')
       }}
       warning={

@@ -5,10 +5,9 @@ import { BROWSER_PLATFORM } from './browserClients'
    docs/browser-client-plan.md §5a): a one-time code and where to sign in, given to the client when it asks for them
    (services/browserClient). A client already registered ignores any code handed to it after.
 
-   ONE CLIENT, EVERY ACCOUNT. The browser has one client, registered once as the page's own person, its maker: its code
-   is always asked as them. Every further account the portal signs in is signed in on the client too
-   (services/browserSignIns), so it reaches what any of them reaches, as a machine reaches what its signed-in people do
-   (graphql-api docs/ACCOUNT-LINKS.md, "Phones and the browser client"). */
+   ONE CLIENT, ONE PERSON AT A TIME. The browser has one client, registered once as the page's own person, its maker:
+   its code is always asked as them. The portal's current account is signed in on it (services/browserSignIns), and
+   only that one: what other accounts reach comes through joining them to it, never through several sign-ins at once. */
 
 export type Handoff = { code: string; presence: string[]; reflector: string }
 
@@ -17,15 +16,10 @@ export type Handoff = { code: string; presence: string[]; reflector: string }
 export const BROWSER_CLIENT_TIMEOUT_SECONDS = 30 * 24 * 60 * 60
 
 export async function handoff(): Promise<Handoff | null> {
-  const response = await graphQLBasicRequest(
-    `query BrowserClientHandoff {
+  const response = await graphQLBasicRequest(`query BrowserClientHandoff {
     deviceSessionServers { presence reflector }
     login { registrationCode(name: "browser", clientOnly: true, userMode: true, oneTimeUse: true, timeout: ${BROWSER_CLIENT_TIMEOUT_SECONDS}, platform: ${BROWSER_PLATFORM}) }
-  }`,
-    {},
-    false,
-    { sub: '' }
-  )
+  }`)
   if (response === 'ERROR') return null
   const data = response.data?.data
   const servers = data?.deviceSessionServers

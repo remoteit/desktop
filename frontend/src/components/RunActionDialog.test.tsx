@@ -1,6 +1,11 @@
 import React, { act } from 'react'
 import { createRoot } from 'react-dom/client'
 import { describe, it, expect, vi, beforeEach } from 'vitest'
+// No store here: no account is locked (hooks/useAccountLocked).
+vi.mock('react-redux', async importOriginal => ({
+  ...(await importOriginal<typeof import('react-redux')>()),
+  useSelector: (select: any) => select({}),
+}))
 
 const { effects, runAction, sessions } = vi.hoisted(() => ({
   effects: vi.fn(async (_deviceId: string, _action: string, _force?: boolean) => [] as any),
@@ -136,7 +141,8 @@ describe('an action on a device: what it does, said first', () => {
   })
 
   it('a retire with connections open is refused, unless the person chooses to end them', async () => {
-    const refusal = '2 connections are still open through it: wait for them to close (drain it), or retire it with force'
+    const refusal =
+      '2 connections are still open through it: wait for them to close (drain it), or retire it with force'
     effects.mockImplementation(async (_id, _action, force) =>
       force ? [effect({ sessions: 2 })] : [effect({ sessions: 2, refusal })]
     )
@@ -175,7 +181,10 @@ describe('an action on a device: what it does, said first', () => {
 
   it('any other refusal stands: said, and nothing can be done', async () => {
     effects.mockResolvedValue([
-      effect({ after: 'gone', refusal: 'it runs remote.it pdx1a, which serves others: drain it there first, then retire it' }),
+      effect({
+        after: 'gone',
+        refusal: 'it runs remote.it pdx1a, which serves others: drain it there first, then retire it',
+      }),
     ])
     await open({ action: 'REMOVE' })
     expect(find('[data-effect="proxy"]').textContent).toContain('drain it there first, then retire it')

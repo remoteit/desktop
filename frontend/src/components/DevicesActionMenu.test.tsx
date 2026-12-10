@@ -83,7 +83,7 @@ describe('the selected devices moved to a product', () => {
     expect(document.body.querySelector('[data-move-dialog]')).not.toBeNull()
     expect(dialog.props).toMatchObject({ accountId: 'A1', deviceIds: ['D1', 'D2'] })
     await act(async () => dialog.props.onDone())
-    expect(fetchDevices).toHaveBeenCalledWith({ ids: ['D1', 'D2'] })
+    expect(fetchDevices).toHaveBeenCalledWith({ ids: ['D1', 'D2'], accountId: 'A1' })
   })
 
   it('not offered where the API has no bulk move', async () => {

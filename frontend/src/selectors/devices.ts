@@ -1,7 +1,9 @@
 import { State } from '../store'
-import { defaultState, IDeviceState } from '../models/devices'
+import { defaultState, IDeviceModel, IDeviceState } from '../models/devices'
+import { deviceRows } from '../models/deviceCache'
+import { listState } from '../models/lists'
 import { createSelector } from 'reselect'
-import { selectRow } from './accounts'
+import { selectActiveAccountId } from './accounts'
 import { removeObject, removeObjectAttribute } from '../helpers/utilHelper'
 import { getUserId, getDevicesState, getColumns, optionalId, optionalSecondParam, optionalThirdParam } from './state'
 import { deviceAttributes, DeviceAttribute, deviceAttributesAll, serviceAttributesAll } from '../components/Attributes'
@@ -9,21 +11,10 @@ import { selectLimitsLookup } from './organizations'
 import { Attribute } from '../components/Attribute'
 import { selectVirtualDevices } from '../hooks/useVirtualDevices'
 import { selectDeviceSessions } from '../hooks/useDeviceSessions'
-import { RowKey, rowKey } from '../helpers/rowKey'
 
-// `row`: the key the store keeps a row's devices by (helpers/rowKey) — never an account's id from anywhere else.
-export function getDeviceModelFn(devices: State['devices'], row: RowKey) {
-  return devices[row] || devices.default
+export function getDeviceModelFn(devices: State['devices'], activeAccountId: string, accountId?: string) {
+  return devices[accountId || activeAccountId] || devices.default
 }
-
-export { BESIDE_ROWS } from './signIns'
-
-/** Every key the store keeps devices by: each row's, and the lists kept beside them. */
-export const deviceRows = (devices: State['devices']) => Object.keys(devices) as RowKey[]
-
-/** The row an account's devices are looked at through (selectors/signIns selectRowOf): the selected account's where
- *  none is named — the selected row. */
-export const selectDeviceRow = selectRow
 
 export function findById(devices: IDevice[], id?: string) {
   let service: IService | undefined
@@ -51,13 +42,13 @@ export function selectAllByIds(state: State, ids?: string[]) {
   )
 }
 
-export const getDeviceModel = createSelector([getDevicesState, selectDeviceRow], (devices, row) =>
-  getDeviceModelFn(devices, row)
+export const getDeviceModel = createSelector([getDevicesState, selectActiveAccountId], (devices, activeAccountId) =>
+  getDeviceModelFn(devices, activeAccountId)
 )
 
 export const getDevices = createSelector(
-  [getDevicesState, selectDeviceRow],
-  (devices, row): IDevice[] => getDeviceModelFn(devices, row).all || []
+  [getDevicesState, selectActiveAccountId],
+  (devices, activeAccountId): IDevice[] => deviceRows(getDeviceModelFn(devices, activeAccountId), activeAccountId)
 )
 
 // A disabled device is left out as graphql leaves it out of the list: one read by id (its page, an event's refresh)
@@ -66,19 +57,40 @@ export const selectVisibleDevices = createSelector([getDevices], devices =>
   devices.filter((d: IDevice) => !d.hidden && !d.disabled)
 )
 
-export const selectOwnDevices = createSelector(
-  [getDevicesState, getUserId],
-  // The page's own person's own account: their own row of it.
-  (devices, userId) => getDeviceModelFn(devices, rowKey(userId)).all || []
+export const selectOwnDevices = createSelector([getDevicesState, getUserId], (devices, userId) =>
+  deviceRows(getDeviceModelFn(devices, userId), userId)
 )
 
 export const getAllDevices = createSelector(
   [getDevicesState],
-  devices => Object.keys(devices).reduce((all: IDevice[], accountId) => all.concat(devices[accountId].all), []) || []
+  devices =>
+    Object.keys(devices).reduce(
+      (all: IDevice[], accountId) => all.concat(deviceRows(devices[accountId], accountId)),
+      []
+    ) || []
 )
 
-export const selectDeviceModelAttributes = createSelector([getDeviceModel], deviceModel =>
-  removeObjectAttribute(deviceModel, 'all')
+// The account's device list's state (models/lists), each value apart: a read of another list changes none of them.
+const listOf = (state: State, accountId?: string) =>
+  listState(state, 'devices', selectActiveAccountId(state, accountId))
+const getListLoading = (state: State, accountId?: string) => listOf(state, accountId).loading
+const getListLoadingMore = (state: State, accountId?: string) => listOf(state, accountId).loadingMore
+const getListLoaded = (state: State, accountId?: string) => listOf(state, accountId).loaded
+const getListFrom = (state: State, accountId?: string) => listOf(state, accountId).from
+const getListStale = (state: State, accountId?: string) => listOf(state, accountId).stale
+
+/** The account's device list as views see it: its settings, and its state as a list (models/lists) — the one source of
+ *  whether it is being read, was read, and how far it is paged. */
+export const selectDeviceModelAttributes = createSelector(
+  [getDeviceModel, getListLoading, getListLoadingMore, getListLoaded, getListFrom, getListStale],
+  (deviceModel, fetching, fetchingMore, initialized, from, stale): Omit<IDeviceModel, 'items'> => ({
+    ...removeObjectAttribute(deviceModel, 'items'),
+    fetching,
+    fetchingMore,
+    initialized,
+    from,
+    stale,
+  })
 )
 
 export const selectById = createSelector([getDevices, getAllDevices, optionalId], (devices, allDevices, id) => {
@@ -88,7 +100,8 @@ export const selectById = createSelector([getDevices, getAllDevices, optionalId]
 
 // The account's license features, and the test flags as more: what decides which attributes show.
 export const selectAttributeFeatures = createSelector(
-  [selectLimitsLookup, selectDeviceSessions, selectVirtualDevices],
+  // Each asked for as it is called: the organizations selectors may still be loading as this module is (an import cycle).
+  [(state: State) => selectLimitsLookup(state), selectDeviceSessions, selectVirtualDevices],
   (limits, deviceSessions, virtualDevices) => ({
     ...limits,
     deviceSessions,
@@ -156,7 +169,13 @@ export const selectDeviceService = createSelector(
       if (serviceId) service = device.services.find(s => s.id === serviceId)
     } else if (serviceId) {
       const result = findById(devices, serviceId)
-      return result[0] || result[1] ? result : findById(allDevices, serviceId)
+      if (result[0] || result[1]) return result
+      // Beyond the account's list: a copy read whole (loaded) before any other — a saved connection's copy is never so.
+      const loaded = findById(
+        allDevices.filter(d => d.loaded),
+        serviceId
+      )
+      return loaded[0] || loaded[1] ? loaded : findById(allDevices, serviceId)
     }
     return [service, device]
   }

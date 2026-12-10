@@ -15,7 +15,7 @@ import { FileUploadProgress } from '../components/FileUploadProgress'
 import { Container } from '../components/Container'
 import { Title } from '../components/Title'
 import { IconButton } from '../buttons/IconButton'
-import { useReadEffect } from '../hooks/useReadAgain'
+import { selectActiveAccountId } from '../selectors/accounts'
 
 type Props = {
   isNew?: boolean
@@ -24,6 +24,7 @@ type Props = {
 export const ScriptEditPage: React.FC<Props> = ({ isNew }) => {
   const { t } = useTranslation()
   const dispatch = useDispatch<Dispatch>()
+  const accountId = useSelector(selectActiveAccountId)
   const history = useHistory()
   const { fileID } = useParams<{ fileID?: string }>()
 
@@ -92,14 +93,14 @@ export const ScriptEditPage: React.FC<Props> = ({ isNew }) => {
   }, [script, editForm, defaultEditForm])
 
   // Ensure files are loaded (needed for FileSelect arguments)
-  useReadEffect(() => {
-    dispatch.files.fetchIfEmpty()
+  useEffect(() => {
+    dispatch.files.fetchIfEmpty(accountId)
   }, [])
 
   const uploadScript = async (): Promise<string | undefined> => {
     if (!editForm) return undefined
     editForm.file = new File([editForm.script ?? ''], editForm.name, { type: editForm.file?.type ?? 'text/plain' })
-    return await dispatch.files.upload(editForm)
+    return await dispatch.files.upload({ form: editForm, accountId })
   }
 
   const handleSave = async () => {
@@ -120,9 +121,10 @@ export const ScriptEditPage: React.FC<Props> = ({ isNew }) => {
       if (manager) {
         if (contentChanged) {
           editForm.file = new File([editForm.script ?? ''], editForm.name, { type: 'text/plain' })
-          await dispatch.files.upload(editForm)
+          await dispatch.files.upload({ form: editForm, accountId })
         } else if (metadataChanged) {
           await dispatch.files.updateMetadata({
+            accountId,
             fileId: script.id,
             name: editForm.name,
             shortDesc: editForm.description,

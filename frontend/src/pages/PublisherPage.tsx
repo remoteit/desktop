@@ -1,4 +1,4 @@
-import React, { useState } from 'react'
+import React, { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useSelector } from 'react-redux'
 import { useHistory } from 'react-router-dom'
@@ -38,7 +38,7 @@ import {
   PublisherChange,
   releasesSignedBy,
 } from '../services/graphQLAppPublishers'
-import { useReadEffect } from '../hooks/useReadAgain'
+import { useAccountLocked } from '../hooks/useAccountLocked'
 
 /* The account's app publisher (presence-server docs/device-apps-design.md, build step 7): claim a publisher id — the
    first part of every app id it publishes, first come, first served, remote.it's and well-known names reserved, and for
@@ -71,18 +71,16 @@ export const PublisherPage: React.FC = () => {
   const [kept, setKept] = useState<string>()
   const createLabels = useCreateLabels()
   const [createRequest, setCreateRequest] = useState<CreateRequest>()
+  const locked = useAccountLocked(account)
 
-  useReadEffect(
-    again => {
-      let current = true
-      if (!again) setRead(undefined)
-      graphQLAppPublisher(account).then(answer => current && setRead(answer ?? null))
-      return () => {
-        current = false
-      }
-    },
-    [account]
-  )
+  useEffect(() => {
+    let current = true
+    setRead(undefined)
+    graphQLAppPublisher(account).then(answer => current && setRead(answer ?? null))
+    return () => {
+      current = false
+    }
+  }, [account, locked])
 
   const apply = async (work: () => Promise<PublisherChange>) => {
     setBusy(true)
@@ -114,7 +112,8 @@ export const PublisherPage: React.FC = () => {
     setRegisterRefusal(undefined)
     const result = await graphQLAddAppPublisherKey(key.publicKey, account)
     setBusy(false)
-    if ('reason' in result) return setRegisterRefusal(result.reason || t('publisherPage.failed', 'That did not go through'))
+    if ('reason' in result)
+      return setRegisterRefusal(result.reason || t('publisherPage.failed', 'That did not go through'))
     setRead(read => read && { ...read, publisher: result.publisher })
     setCreating(false)
     setMade(undefined)
@@ -206,7 +205,9 @@ export const PublisherPage: React.FC = () => {
                 />
                 <Button
                   disabled={busy || !rename.trim()}
-                  onClick={async () => (await apply(() => graphQLRenameAppPublisher(rename, account))) && setRename(undefined)}
+                  onClick={async () =>
+                    (await apply(() => graphQLRenameAppPublisher(rename, account))) && setRename(undefined)
+                  }
                   data-rename-save
                 >
                   {t('publisherPage.save', 'Save')}
@@ -218,7 +219,10 @@ export const PublisherPage: React.FC = () => {
           <Typography variant="subtitle1">{t('publisherPage.keys', 'Signing keys')}</Typography>
           {!read?.publishing.certifies && (
             <Notice severity="warning" gutterBottom>
-              {t('publisherPage.noCatalogueKey', 'This stage cannot certify keys yet, so its devices take no published app.')}
+              {t(
+                'publisherPage.noCatalogueKey',
+                'This stage cannot certify keys yet, so its devices take no published app.'
+              )}
             </Notice>
           )}
           {kept && (
@@ -239,7 +243,13 @@ export const PublisherPage: React.FC = () => {
                 data-key={key.keyId}
                 secondaryAction={
                   !key.revoked && (
-                    <Button size="small" color="error" disabled={busy} onClick={() => setRevoking(key.keyId)} data-revoke={key.keyId}>
+                    <Button
+                      size="small"
+                      color="error"
+                      disabled={busy}
+                      onClick={() => setRevoking(key.keyId)}
+                      data-revoke={key.keyId}
+                    >
                       {t('publisherPage.revoke', 'Revoke')}
                     </Button>
                   )
@@ -266,7 +276,14 @@ export const PublisherPage: React.FC = () => {
                 'Create a key here: it is made in your browser and saved to a file encrypted with a passphrase you choose. Only its public half is sent to remote.it. The same file signs releases here and with the publishing tool.'
               )}
             </Typography>
-            <Button variant="contained" size="small" disabled={busy} onClick={openCreate} data-create-key sx={{ marginBottom: 2 }}>
+            <Button
+              variant="contained"
+              size="small"
+              disabled={busy}
+              onClick={openCreate}
+              data-create-key
+              sx={{ marginBottom: 2 }}
+            >
               {t('publisherPage.createKey', 'Create key')}
             </Button>
             <TextField
@@ -334,16 +351,26 @@ export const PublisherPage: React.FC = () => {
                   primary={domain.domain}
                   secondary={
                     domain.lapsed
-                      ? t('publisherPage.domainLapsed', 'Lapsed {{when}}: the record was gone for three days. Add it again and verify.', {
-                          when: day(domain.lapsed),
-                        })
+                      ? t(
+                          'publisherPage.domainLapsed',
+                          'Lapsed {{when}}: the record was gone for three days. Add it again and verify.',
+                          {
+                            when: day(domain.lapsed),
+                          }
+                        )
                       : domain.verified
-                      ? t('publisherPage.domainVerified', 'Verified {{when}} · checked daily', { when: day(domain.verified) })
+                      ? t('publisherPage.domainVerified', 'Verified {{when}} · checked daily', {
+                          when: day(domain.verified),
+                        })
                       : t('publisherPage.domainPending', 'Not verified yet: add this TXT record, then Verify')
                   }
                 />
                 {(!domain.verified || domain.lapsed) && (
-                  <Box component="code" sx={{ display: 'block', fontSize: 12, wordBreak: 'break-all' }} data-domain-record={domain.domain}>
+                  <Box
+                    component="code"
+                    sx={{ display: 'block', fontSize: 12, wordBreak: 'break-all' }}
+                    data-domain-record={domain.domain}
+                  >
                     {domain.record} TXT "{domain.value}"
                   </Box>
                 )}
@@ -361,7 +388,9 @@ export const PublisherPage: React.FC = () => {
             />
             <Button
               disabled={busy || !newDomain.includes('.')}
-              onClick={async () => (await apply(() => graphQLRequestAppPublisherDomain(newDomain, account))) && setNewDomain('')}
+              onClick={async () =>
+                (await apply(() => graphQLRequestAppPublisherDomain(newDomain, account))) && setNewDomain('')
+              }
               data-add-domain
             >
               {t('publisherPage.addDomainAction', 'Add domain')}
@@ -381,7 +410,12 @@ export const PublisherPage: React.FC = () => {
             <Button variant="contained" size="small" onClick={() => history.push('/apps/new')} data-publisher-new-app>
               {t('publisherPage.newApp', 'New app')}
             </Button>
-            <Button size="small" onClick={() => history.push('/apps/build')} sx={{ marginLeft: 1 }} data-publisher-build-app>
+            <Button
+              size="small"
+              onClick={() => history.push('/apps/build')}
+              sx={{ marginLeft: 1 }}
+              data-publisher-build-app
+            >
               {t('publisherPage.buildApp', 'Build it yourself')}
             </Button>
           </Gutters>
@@ -390,11 +424,13 @@ export const PublisherPage: React.FC = () => {
               <ListItem key={app.id} data-publisher-app={app.id} sx={{ display: 'block' }}>
                 <ListItemText
                   primary={`${app.name} (${app.id})`}
-                  secondary={
-                    [app.description, t('publisherPage.private', 'Private: this account’s devices'), channelLine(app.channels)]
-                      .filter(Boolean)
-                      .join(' · ')
-                  }
+                  secondary={[
+                    app.description,
+                    t('publisherPage.private', 'Private: this account’s devices'),
+                    channelLine(app.channels),
+                  ]
+                    .filter(Boolean)
+                    .join(' · ')}
                 />
                 {app.releases.map(release => (
                   <Typography
@@ -406,7 +442,9 @@ export const PublisherPage: React.FC = () => {
                   >
                     {[
                       release.version,
-                      release.root ? t('publisherPage.root', 'runs as root') : t('publisherPage.restricted', 'restricted'),
+                      release.root
+                        ? t('publisherPage.root', 'runs as root')
+                        : t('publisherPage.restricted', 'restricted'),
                       release.keyId && t('publisherPage.signedBy', 'signed by {{key}}', { key: release.keyId }),
                       release.withdrawn && t('publisherPage.withdrawn', 'withdrawn'),
                     ]
@@ -417,15 +455,25 @@ export const PublisherPage: React.FC = () => {
               </ListItem>
             ))}
           </List>
-          <Dialog open={creating} onClose={() => !busy && setCreating(false)} fullWidth maxWidth="sm" data-create-key-dialog>
+          <Dialog
+            open={creating}
+            onClose={() => !busy && setCreating(false)}
+            fullWidth
+            maxWidth="sm"
+            data-create-key-dialog
+          >
             <DialogTitle>{t('publisherPage.createKeyTitle', 'Create a signing key')}</DialogTitle>
             <DialogContent>
-              {createRequest && !made && <SignerFrame request={createRequest} onCreated={key => (setMade(key), register(key))} />}
+              {createRequest && !made && (
+                <SignerFrame request={createRequest} onCreated={key => (setMade(key), register(key))} />
+              )}
               {made && (
                 <Typography variant="body2" data-registering={made.keyId}>
                   {busy
                     ? t('publisherPage.registering', 'Registering key {{id}}…', { id: made.keyId })
-                    : t('publisherPage.notRegistered', 'Key {{id}} is saved in your file but not registered yet.', { id: made.keyId })}
+                    : t('publisherPage.notRegistered', 'Key {{id}} is saved in your file but not registered yet.', {
+                        id: made.keyId,
+                      })}
                 </Typography>
               )}
               {registerRefusal && (

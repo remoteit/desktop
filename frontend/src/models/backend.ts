@@ -114,7 +114,8 @@ export default createModel<RootModel>()({
 
           // restored
         } else if (state.ui.restoring) {
-          devices.fetchList()
+          // The account in use (selectActiveAccountId, which this model's selectors cannot import without a cycle).
+          devices.fetchList({ accountId: state.accounts.activeId || state.auth.user?.id || '' })
           ui.set({
             restoring: false,
             successMessage: i18n.t('notices:device.restored', {

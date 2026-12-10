@@ -65,7 +65,7 @@ export const DisabledDeviceNotice: React.FC<{ device: IDevice }> = ({ device }) 
                   variant="contained"
                   color="warning"
                   disabled={destroying}
-                  onClick={() => dispatch.devices.restore([device.id])}
+                  onClick={() => dispatch.devices.restore({ ids: [device.id], accountId: device.accountId })}
                 >
                   {t('disabledDevice.restore', 'Restore')}
                 </Button>

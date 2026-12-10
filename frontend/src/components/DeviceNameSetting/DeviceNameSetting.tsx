@@ -72,7 +72,11 @@ export const DeviceNameSetting: React.FC<InlineTextFieldSettingProps> = props =>
         const label = offer(value.toString())
         const also = label && alsoLabel === label ? label : undefined
         setAlsoLabel(undefined)
-        dispatch.accounts.setDevice({ id: device.id, device: { ...device, name: value.toString() } })
+        dispatch.accounts.setDevice({
+          id: device.id,
+          device: { ...device, name: value.toString() },
+          accountId: device.accountId,
+        })
         const renamed = await dispatch.devices.rename({ id: device.id, name: value.toString() })
         if (also && renamed !== 'ERROR') await setDeviceSubnetLabel(device.id, also)
       }}

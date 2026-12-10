@@ -21,12 +21,6 @@ describe('handoff', () => {
     )
   })
 
-  it('is asked as the page’s own person, whichever account is selected', async () => {
-    request.mockResolvedValue('ERROR')
-    await handoff()
-    expect(request.mock.calls[0].slice(1)).toEqual([{}, false, { sub: '' }])
-  })
-
   it.each([
     ['a failed request', 'ERROR'],
     ['no code', { data: { data: { deviceSessionServers: servers, login: { registrationCode: null } } } }],

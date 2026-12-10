@@ -13,6 +13,16 @@
     "doNotShare": "Do not share it with anyone.",
     "title": "Access Keys"
   },
+  "accessUpgrade": {
+    "continue": "Continue",
+    "failed": "Could not open the sign-in. Try again.",
+    "ssoBody": "{{org}} requires its own sign-in. Continue opens it; sign in there, then come back here.",
+    "ssoBodyAccount": "{{org}} requires its own sign-in for {{account}}. Continue opens it; sign in there, then come back here.",
+    "ssoLabel": "Sign in with {{org}} SSO",
+    "stepUpBody": "{{org}} requires a stronger sign-in: a second factor or a passkey. Continue opens it; confirm it is you there, then come back here.",
+    "stepUpLabel": "Needs a stronger sign-in",
+    "thisOrganization": "This organization"
+  },
   "accountAccessKey": {
     "created": "Created",
     "description": "Access keys are necessary for authenticating with our API. You have the option to create a new key, delete an existing one, or temporarily disable a key. It's advisable to download and save your keys in the .remoteit directory of your home folder:",
@@ -1005,7 +1015,6 @@
   "createOrganization": {
     "error": "Could not create the organization. Try again.",
     "name": "Organization name",
-    "owner": "Owner",
     "ownerIs": "Owner: {{email}}",
     "submit": "Create organization",
     "title": "Create organization"
@@ -1230,13 +1239,6 @@
     "withAppHint": "It has no package of its own: nothing here upgrades it",
     "withPortal": "Updates with the portal",
     "withPortalHint": "This browser's remote.it client loads from the portal: each new client is published there, and nothing here upgrades it"
-  },
-  "deviceAnyPort": {
-    "disabledByConfiguration": "Disabled in the device configuration",
-    "label": "Any port access (TCP and UDP)",
-    "placeholder": "* or 502,20000-20100 — empty for none",
-    "tcp": "Any port (TCP)",
-    "udp": "Any port (UDP)"
   },
   "deviceApps": {
     "addNeedsScripting": "Adding an app runs code on this device: it needs Scripting there.",
@@ -1477,9 +1479,6 @@
     "allTags": "All tags",
     "alsoTarget": "Also a target",
     "and": "and",
-    "anyPort": "Any port",
-    "anyPortAddHint": "Needs the device's Any port setting on first",
-    "anyPortHint": "Any port of the device itself, within its Any port setting (the device's Configure page)",
     "anyTag": "Any tag",
     "chooseAccount": "Account",
     "chooseDevice": "Device to add",
@@ -1506,7 +1505,6 @@
     "fullAccess": "User mode: full access",
     "graph": "Graph",
     "groupAllServices": "targets: all services",
-    "groupAnyPort": "targets: all services · any port",
     "groupDevice": "1 device",
     "groupDevices_one": "{{count}} devices",
     "groupDevices_other": "{{count}} devices",
@@ -1595,7 +1593,6 @@
     "taggedIn": "Its tags here",
     "tagsHint": "Roles with access by tag reach the networks carrying their tags",
     "targetAll": "Target: all services",
-    "targetAllAny": "Target: all services · any port",
     "targetExposing": "Target: {{what}}",
     "targets": "Target devices",
     "thisNetworks": "this network's",
@@ -1605,7 +1602,6 @@
   "deviceNetworkGraph": {
     "admin": "Admin",
     "allServices": "All services",
-    "anyPort": "Any port",
     "both": "also initiates",
     "byTag": "by tag",
     "confirmRemove": "Remove {{name}} from the network?",
@@ -2471,6 +2467,30 @@
     "SUCCESS": "Success",
     "WAITING": "Waiting"
   },
+  "joinedAccounts": {
+    "active": "Active",
+    "cannotJoin": "This account is joined to another, so no account can be joined to it.",
+    "description": "Other accounts you can sign in to, joined to this one: signed in here, you reach their organizations too. Each organization still asks for the sign-in it requires.",
+    "join": "Join an account",
+    "joined": "Joined to this account",
+    "joinedTo": "This account is joined to",
+    "joinedToNote": "Signed in there, that account reaches this one’s organizations.",
+    "loading": "Loading…",
+    "needsSignIn": "Needs its sign-in on this device",
+    "none": "No account is joined to this one.",
+    "notifications": "Notifications",
+    "notifyBoth": "Both accounts",
+    "notifyJoined": "The joined account only",
+    "notifyPrimary": "This account only",
+    "reaches": "Reaches {{orgs}}",
+    "reachesNone": "Reaches no organization",
+    "title": "Joined accounts",
+    "unavailable": "Joined accounts could not be read. Try again later.",
+    "unjoin": "Unjoin",
+    "unjoinBody": "Its organizations are no longer reached from this account, and connections made through it close. You can join it again.",
+    "unjoinFailed": "Could not unjoin the account. Try again.",
+    "unjoinTitle": "Unjoin {{email}}?"
+  },
   "joinKeyContainer": {
     "device": "Download the key, then run this beside {{file}}. The container reads it from the file named by {{env}} and comes back as this device at every start: it keeps its identity in memory, so it needs no volume.",
     "product": "Download the key, then run this beside {{file}}. The container reads it from the file named by {{env}} to register a new device, which keeps its own key in the volume from then on: one volume per device.",
@@ -2798,20 +2818,16 @@
     "services": "Services",
     "settings": "Settings",
     "signedInOnBrowser": "Signed in on this browser",
-    "signInOnDevice": "Sign in on this device",
     "signOut": "Sign out",
     "signOutConfirm": "Signing out will allow this device to be transferred or another user to sign in. It will stop all connections.",
     "support": "Support",
     "supportForum": "Support Forum",
+    "switchAccount": "Switch account",
     "testUI": "Test UI",
     "testUIConfirm": "Enabling alpha features may be unstable. It is only intended for testing and development.",
     "thisDevice": "This Device",
     "totalDevices": "Total Devices",
-    "totalNetworks": "Total Networks",
-    "useSeveral": "Use several at once",
-    "useSeveralOffAction": "Turn off",
-    "useSeveralOffConfirm": "This signs out {{accounts}} here. You stay signed in as {{keep}}, and the others stay saved so you can switch to them.",
-    "useSeveralOffTitle": "Use one account at a time?"
+    "totalNetworks": "Total Networks"
   },
   "network": {
     "active": "Active",
@@ -2967,7 +2983,6 @@
     "packing": "Packing…",
     "perOs": "A different program on each operating system",
     "personAccounts": "People’s own accounts on the device (root apps only)",
-    "personCertificates": "Certificates remote.it signs for people, for its ssh service",
     "port": "Port",
     "portAuto": "A free one remote.it picks: ${remoteit.port}",
     "portFixed": "A fixed port the program always binds",
@@ -3126,6 +3141,48 @@
       "subLabel": "De-register this device, completely remove all saved data, and uninstall the system agent and command line tools. Do this before removing the application from your system. Can only be done by the device owner."
     }
   },
+  "organizationAccess": {
+    "add": "Add",
+    "childActive": "Uses this organization’s sign-in",
+    "children": "Child organizations",
+    "external": "External members",
+    "externalEmail": "Email",
+    "externalHelp": "Members outside your domains with no account at your identity provider: they skip SSO, and need a passkey (or MFA) instead.",
+    "externalUntil": "{{level}}, until {{until}}",
+    "failed": "That could not be changed. Try again.",
+    "identity": "Company identity",
+    "identityAccepts": "Linked. Accepts sign-ins from {{orgs}}",
+    "identityLinked": "Linked to your domain and identity provider",
+    "identityNone": "Not linked: link your verified domain and identity provider to use SSO",
+    "level": "Needs",
+    "levelMfa": "MFA",
+    "levelPasskey": "Passkey",
+    "link": "Link",
+    "linkParentNote": "Only an admin of both organizations can link them.",
+    "noChildren": "No organization uses this one’s sign-in.",
+    "onlySetterBody": "No other owner or admin of {{org}} could meet this sign-in rule yet: only you, setting it. Everyone else who reaches {{org}} may be locked out until they can.",
+    "onlySetterConfirm": "Set it anyway",
+    "onlySetterTitle": "Only you could meet this rule",
+    "parentActive": "Its identity provider signs your members in; its minimum rule applies",
+    "remove": "Remove",
+    "rule": "Sign-in rule",
+    "ruleMfa": "MFA",
+    "ruleMfaHelp": "A second factor or a passkey on every sign-in that reaches it.",
+    "ruleNone": "None",
+    "ruleNoneHelp": "Membership only: members sign in any way.",
+    "rulePasskey": "Passkey",
+    "rulePasskeyHelp": "A passkey on every sign-in that reaches it.",
+    "ruleSso": "SSO",
+    "ruleSsoHelp": "Your identity provider on every sign-in that reaches it; your domain’s addresses sign in through it everywhere.",
+    "ruleSsoNeedsLink": "Link your company identity first.",
+    "ruleUpgradeSso": "Your own sign-in must meet this rule too: it needs {{org}}’s SSO. Continue opens it; sign in there, then come back here and the rule is set.",
+    "ruleUpgradeStepUp": "Your own sign-in must meet this rule too: it needs a stronger sign-in. Continue opens it; confirm it is you there, then come back here and the rule is set.",
+    "title": "Sign-in",
+    "unlink": "Unlink",
+    "until": "Until (optional)",
+    "useParent": "Use another organization’s sign-in",
+    "usesParent": "Uses {{parent}}’s sign-in"
+  },
   "organizationAddPage": {
     "add": "Add",
     "purchaseLicensesHint": "Purchase additional licenses to grant this user full access.",
@@ -3145,7 +3202,8 @@
     "create": "Create",
     "createOrgLine1": "Create an organization to",
     "createOrgLine2": "automatically share devices to your members.",
-    "name": "Name"
+    "name": "Name",
+    "unread": "This organization could not be read."
   },
   "organizationGuestDetails": {
     "devices": "Devices",
@@ -3237,8 +3295,6 @@
     "issuerLabel": "issuer",
     "providerEnabled": "{{type}} Enabled",
     "providerTypeLabel": "Provider type",
-    "requireLogin": "Require login with {{type}}",
-    "requireLoginSubLabel": "All organization members will not be able to login with email/password or Google.",
     "samlOidcSupported": "SAML and ODIC are both supported",
     "setup": "Setup",
     "updating": "Updating...",
@@ -3260,8 +3316,7 @@
     "memberLabel": "{{name}} - {{role}}",
     "organizations": "Organizations",
     "ownerLabel": "{{name}} - Owner",
-    "personalAccount": "Personal Account",
-    "via": "Via {{account}}"
+    "personalAccount": "Personal Account"
   },
   "organizationSelectList": {
     "membershipSettings": "Membership Settings",
@@ -4373,6 +4428,9 @@
     "saveHint": "Save creates a prepared run with the selected devices, tag, and argument values.",
     "targetDevices": "Target Devices"
   },
+  "scriptRunPage": {
+    "runGone": "This prepared run no longer exists, so it can’t be run or saved."
+  },
   "scriptRunSummary": {
     "all": "ALL",
     "arguments": "Arguments",
@@ -4581,6 +4639,7 @@
     "emailLanguage": "Email Language",
     "graphs": "Graphs",
     "invalidUrl": "Please provide a valid URL",
+    "joinedAccounts": "Joined accounts",
     "license": "License",
     "memberSince": "Member since",
     "notificationMethod": "Method",

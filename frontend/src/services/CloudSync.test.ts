@@ -1,10 +1,33 @@
 import { describe, it, expect, vi } from 'vitest'
 
-const { dispatch } = vi.hoisted(() => ({ dispatch: { ui: { set: vi.fn() } } }))
+const { dispatch, state } = vi.hoisted(() => {
+  const fetch = () => vi.fn(async () => {})
+  return {
+    state: { active: 'A' },
+    dispatch: {
+      ui: { set: vi.fn() },
+      accounts: { fetch: fetch() },
+      user: { fetch: fetch() },
+      organization: { fetch: fetch() },
+      sessions: { fetch: fetch() },
+      tags: { fetch: fetch() },
+      plans: { fetch: fetch() },
+      announcements: { fetch: fetch() },
+      applicationTypes: { fetch: fetch() },
+      files: { fetch: fetch() },
+      jobs: { fetch: fetch() },
+      devices: { set: vi.fn(), fetchList: fetch() },
+      networks: { fetch: fetch() },
+      connections: { fetch: fetch() },
+      products: { fetch: fetch() },
+      partnerStats: { fetch: fetch() },
+    },
+  }
+})
 
 vi.mock('./Network', () => ({ default: { on: vi.fn(), off: vi.fn() } }))
-vi.mock('../store', () => ({ store: { getState: vi.fn() }, dispatch }))
-vi.mock('../selectors/devices', () => ({ selectDeviceModelAttributes: vi.fn() }))
+vi.mock('../store', () => ({ store: { getState: () => state }, dispatch }))
+vi.mock('../selectors/accounts', () => ({ selectActiveAccountId: (s: any) => s.active }))
 
 import cloudSync from './CloudSync'
 
@@ -17,5 +40,21 @@ describe('CloudSync.call', () => {
 
     expect(after).toHaveBeenCalled()
     expect(dispatch.ui.set).toHaveBeenLastCalledWith({ fetching: false })
+  })
+})
+
+describe('CloudSync.all', () => {
+  it('reads every page loaded of the account it read again, in place, though another is chosen meanwhile', async () => {
+    vi.spyOn(console, 'log').mockImplementation(() => {})
+    state.active = 'A'
+    dispatch.jobs.fetch.mockImplementation(async () => {
+      state.active = 'B'
+    })
+
+    await cloudSync.all()
+
+    expect(dispatch.devices.fetchList).toHaveBeenCalledWith({ accountId: 'A', whole: true })
+    expect(dispatch.devices.set).not.toHaveBeenCalled()
+    expect(dispatch.connections.fetch).toHaveBeenCalledWith({ prune: true })
   })
 })

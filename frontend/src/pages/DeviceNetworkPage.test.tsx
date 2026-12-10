@@ -10,7 +10,6 @@ vi.mock('../services/graphQLDeviceNetworks', () => ({
 }))
 vi.mock('../services/graphQLMutation', () => ({}))
 vi.mock('../hooks/useDeviceNetworks', () => ({}))
-vi.mock('../hooks/useNetworkElsewhere', () => ({}))
 vi.mock('../hooks/useLabel', () => ({}))
 vi.mock('../selectors/devices', () => ({}))
 vi.mock('../selectors/tags', () => ({}))
@@ -44,7 +43,6 @@ const member = (extra: Partial<NetworkMember> = {}): NetworkMember => ({
   deviceId: 'D1',
   role: 'TARGET',
   scope: 'LISTED',
-  anyPort: false,
   ...extra,
 })
 
@@ -52,7 +50,6 @@ async function render(props: Partial<React.ComponentProps<typeof MemberRow>> = {
   const on = {
     onInitiator: vi.fn(),
     onAll: vi.fn(),
-    onAnyPort: vi.fn(),
     onService: vi.fn(),
     onRemove: vi.fn(),
   }
@@ -90,10 +87,9 @@ describe('a network member row', () => {
   it('one its product holds: not offered for removal, its role not changed here; what the network lists still is', async () => {
     const { container, on, chip } = await render({ member: member({ fromProduct: true }) })
     expect(container.querySelector('[data-remove]')).toBeNull()
-    for (const label of ['Initiator', 'All services', 'Any port']) await act(async () => chip(label).click())
+    for (const label of ['Initiator', 'All services']) await act(async () => chip(label).click())
     expect(on.onInitiator).not.toHaveBeenCalled()
     expect(on.onAll).not.toHaveBeenCalled()
-    expect(on.onAnyPort).not.toHaveBeenCalled()
     await act(async () => chip('ssh').click())
     expect(on.onService).toHaveBeenCalledWith('S1')
   })

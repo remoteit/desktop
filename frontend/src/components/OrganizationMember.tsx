@@ -1,7 +1,7 @@
 import React from 'react'
 import { useMobile } from '../hooks/useMobile'
 import { Dispatch } from '../store'
-import { useDispatch } from 'react-redux'
+import { useDispatch, useSelector } from 'react-redux'
 import { Box, ListItemSecondaryAction } from '@mui/material'
 import { ListItemLocation } from './ListItemLocation'
 import { LicenseSelect } from './LicenseSelect'
@@ -9,6 +9,7 @@ import { RoleSelect } from './RoleSelect'
 import { Duration } from './Duration'
 import { spacing } from '../styling'
 import { Avatar } from './Avatar'
+import { selectActiveAccountId } from '../selectors/accounts'
 
 type Props = {
   member: IOrganizationMember
@@ -21,6 +22,7 @@ type Props = {
 export const OrganizationMember: React.FC<Props> = ({ member, roles = [], disabled, enterprise, link = true }) => {
   const hideActions = useMobile()
   const dispatch = useDispatch<Dispatch>()
+  const accountId = useSelector(selectActiveAccountId)
   return (
     <ListItemLocation
       dense
@@ -40,7 +42,9 @@ export const OrganizationMember: React.FC<Props> = ({ member, roles = [], disabl
           <RoleSelect
             roles={roles}
             roleId={member.roleId}
-            onSelect={(roleId: string) => dispatch.organization.setMembers([{ ...member, roleId }])}
+            onSelect={(roleId: string) =>
+              dispatch.organization.setMembers({ members: [{ ...member, roleId }], accountId })
+            }
             onClick={event => event.stopPropagation()}
           />
           {!enterprise && (

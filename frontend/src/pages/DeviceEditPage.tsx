@@ -5,7 +5,6 @@ import { DeviceContext } from '../services/Context'
 import { DeviceDescriptionSetting } from '../components/DeviceDescriptionSetting'
 import { DevicePresenceSetting } from '../components/DevicePresenceSetting'
 import { DeviceUserModeSetting } from '../components/DeviceUserModeSetting'
-import { DeviceAnyPortSetting } from '../components/DeviceAnyPortSetting'
 import { DeviceSubnetSetting } from '../components/DeviceSubnetSetting'
 import { DeviceWebsocketSetting } from '../components/DeviceWebsocketSetting'
 import { DeviceServicesSetting } from '../components/DeviceServicesSetting'
@@ -63,7 +62,6 @@ export const DeviceEditPage: React.FC = () => {
             <DeviceUserModeSetting />
             <DeviceSubnetSetting />
             {deviceSessions && <DeviceExitChoice device={device} />}
-            <DeviceAnyPortSetting />
             <DeviceWebsocketSetting />
             <DeviceServicesSetting settings={settings} canManage={!!device?.permissions.includes('MANAGE')} />
             <DeviceScriptsSetting

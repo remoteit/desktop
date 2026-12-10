@@ -13,6 +13,16 @@
     "doNotShare": "誰にも共有しないでください。",
     "title": "アクセスキー"
   },
+  "accessUpgrade": {
+    "continue": "続行",
+    "failed": "サインインを開けませんでした。もう一度お試しください。",
+    "ssoBody": "{{org}} では専用のサインインが必要です。「続行」で開きます。そこでサインインしてから、ここに戻ってください。",
+    "ssoBodyAccount": "{{org}} では {{account}} の専用のサインインが必要です。「続行」で開きます。そこでサインインしてから、ここに戻ってください。",
+    "ssoLabel": "{{org}} の SSO でサインイン",
+    "stepUpBody": "{{org}} ではより強力なサインインが必要です（2 要素目またはパスキー）。「続行」で開きます。そこで本人確認をしてから、ここに戻ってください。",
+    "stepUpLabel": "より強力なサインインが必要",
+    "thisOrganization": "この組織"
+  },
   "accountAccessKey": {
     "created": "作成日",
     "description": "アクセスキーは、当社のAPIで認証するために必要です。新しいキーの作成、既存のキーの削除、キーの一時的な無効化を行うことができます。キーはホームフォルダの.remoteitディレクトリにダウンロードして保存することをお勧めします。",
@@ -995,7 +1005,6 @@
   "createOrganization": {
     "error": "",
     "name": "",
-    "owner": "",
     "ownerIs": "",
     "submit": "",
     "title": ""
@@ -1215,13 +1224,6 @@
     "withAppHint": "",
     "withPortal": "",
     "withPortalHint": ""
-  },
-  "deviceAnyPort": {
-    "disabledByConfiguration": "",
-    "label": "",
-    "placeholder": "",
-    "tcp": "",
-    "udp": ""
   },
   "deviceApps": {
     "addNeedsScripting": "アプリの追加はこのデバイスでコードを実行します: Scripting 権限が必要です。",
@@ -1458,9 +1460,6 @@
     "allTags": "",
     "alsoTarget": "",
     "and": "",
-    "anyPort": "",
-    "anyPortAddHint": "",
-    "anyPortHint": "",
     "anyTag": "",
     "chooseAccount": "",
     "chooseDevice": "",
@@ -1483,7 +1482,6 @@
     "fullAccess": "",
     "graph": "",
     "groupAllServices": "",
-    "groupAnyPort": "",
     "groupDevice": "",
     "groupDevices_other": "",
     "groupInitiators": "",
@@ -1562,7 +1560,6 @@
     "taggedIn": "",
     "tagsHint": "",
     "targetAll": "",
-    "targetAllAny": "",
     "targetExposing": "",
     "targets": "",
     "thisNetworks": "",
@@ -1572,7 +1569,6 @@
   "deviceNetworkGraph": {
     "admin": "",
     "allServices": "",
-    "anyPort": "",
     "both": "",
     "byTag": "",
     "confirmRemove": "",
@@ -2422,6 +2418,30 @@
     "SUCCESS": "成功",
     "WAITING": "待機中"
   },
+  "joinedAccounts": {
+    "active": "",
+    "cannotJoin": "",
+    "description": "",
+    "join": "",
+    "joined": "",
+    "joinedTo": "",
+    "joinedToNote": "",
+    "loading": "",
+    "needsSignIn": "",
+    "none": "",
+    "notifications": "",
+    "notifyBoth": "",
+    "notifyJoined": "",
+    "notifyPrimary": "",
+    "reaches": "",
+    "reachesNone": "",
+    "title": "",
+    "unavailable": "",
+    "unjoin": "",
+    "unjoinBody": "",
+    "unjoinFailed": "",
+    "unjoinTitle": ""
+  },
   "joinKeyContainer": {
     "device": "",
     "product": "",
@@ -2746,20 +2766,16 @@
     "services": "サービス",
     "settings": "設定",
     "signedInOnBrowser": "このブラウザでサインイン済み",
-    "signInOnDevice": "このデバイスでサインイン",
     "signOut": "サインアウト",
     "signOutConfirm": "サインアウトすると、このデバイスの譲渡や他のユーザーのサインインが可能になります。すべての接続が停止します。",
     "support": "サポート",
     "supportForum": "サポートフォーラム",
+    "switchAccount": "アカウントを切り替え",
     "testUI": "テストUI",
     "testUIConfirm": "アルファ機能を有効にすると、動作が不安定になることがあります。テストおよび開発目的のみを想定しています。",
     "thisDevice": "このデバイス",
     "totalDevices": "合計デバイス数",
-    "totalNetworks": "合計ネットワーク数",
-    "useSeveral": "複数を同時に使用",
-    "useSeveralOffAction": "オフにする",
-    "useSeveralOffConfirm": "ここで {{accounts}} がサインアウトされます。{{keep}} としてサインインしたままになり、他のアカウントは保存されたままなので切り替えられます。",
-    "useSeveralOffTitle": "一度に 1 つのアカウントだけを使用しますか?"
+    "totalNetworks": "合計ネットワーク数"
   },
   "network": {
     "active": "アクティブ",
@@ -2914,7 +2930,6 @@
     "packing": "",
     "perOs": "",
     "personAccounts": "",
-    "personCertificates": "",
     "port": "",
     "portAuto": "",
     "portFixed": "",
@@ -3073,6 +3088,48 @@
       "subLabel": "このデバイスの登録を解除し、保存されたすべてのデータを完全に削除して、システムエージェントとコマンドラインツールをアンインストールします。アプリケーションをシステムから削除する前に実行してください。デバイスの所有者のみが実行できます。"
     }
   },
+  "organizationAccess": {
+    "add": "",
+    "childActive": "",
+    "children": "",
+    "external": "",
+    "externalEmail": "",
+    "externalHelp": "",
+    "externalUntil": "",
+    "failed": "",
+    "identity": "",
+    "identityAccepts": "",
+    "identityLinked": "",
+    "identityNone": "",
+    "level": "",
+    "levelMfa": "",
+    "levelPasskey": "",
+    "link": "",
+    "linkParentNote": "",
+    "noChildren": "",
+    "onlySetterBody": "{{org}} の他のオーナーや管理者は、まだこのサインインルールを満たせません。満たせるのは設定するあなただけです。{{org}} にアクセスする他の全員は、満たせるようになるまで締め出される可能性があります。",
+    "onlySetterConfirm": "それでも設定する",
+    "onlySetterTitle": "このルールを満たせるのはあなただけです",
+    "parentActive": "",
+    "remove": "",
+    "rule": "",
+    "ruleMfa": "",
+    "ruleMfaHelp": "",
+    "ruleNone": "",
+    "ruleNoneHelp": "",
+    "rulePasskey": "",
+    "rulePasskeyHelp": "",
+    "ruleSso": "",
+    "ruleSsoHelp": "",
+    "ruleSsoNeedsLink": "",
+    "ruleUpgradeSso": "あなた自身のサインインもこのルールを満たす必要があります。{{org}} の SSO が必要です。「続行」で開きます。そこでサインインしてからここに戻ると、ルールが設定されます。",
+    "ruleUpgradeStepUp": "あなた自身のサインインもこのルールを満たす必要があります。より強力なサインインが必要です。「続行」で開きます。そこで本人確認をしてからここに戻ると、ルールが設定されます。",
+    "title": "",
+    "unlink": "",
+    "until": "",
+    "useParent": "",
+    "usesParent": ""
+  },
   "organizationAddPage": {
     "add": "追加",
     "purchaseLicensesHint": "このユーザーに完全なアクセス権を付与するには、追加のライセンスを購入してください。",
@@ -3092,7 +3149,8 @@
     "create": "作成",
     "createOrgLine1": "組織を作成して",
     "createOrgLine2": "メンバーにデバイスを自動的に共有しましょう。",
-    "name": "名前"
+    "name": "名前",
+    "unread": ""
   },
   "organizationGuestDetails": {
     "devices": "デバイス",
@@ -3183,8 +3241,6 @@
     "issuerLabel": "発行者",
     "providerEnabled": "{{type}} 有効",
     "providerTypeLabel": "プロバイダーの種類",
-    "requireLogin": "{{type}} でのログインを必須にする",
-    "requireLoginSubLabel": "すべての組織メンバーは、メール/パスワードまたはGoogleでのログインができなくなります。",
     "samlOidcSupported": "SAMLとODICの両方に対応しています",
     "setup": "セットアップ",
     "updating": "更新中...",
@@ -3205,8 +3261,7 @@
     "memberLabel": "{{name}} - {{role}}",
     "organizations": "組織",
     "ownerLabel": "{{name}} - オーナー",
-    "personalAccount": "個人アカウント",
-    "via": "{{account}} 経由"
+    "personalAccount": "個人アカウント"
   },
   "organizationSelectList": {
     "membershipSettings": "メンバーシップ設定",
@@ -4276,6 +4331,9 @@
     "saveHint": "「保存」を実行すると、選択したデバイス、タグ、引数の値を使用した準備済みの実行が作成されます。",
     "targetDevices": "対象デバイス"
   },
+  "scriptRunPage": {
+    "runGone": "この準備済みの実行は存在しないため、実行も保存もできません。"
+  },
   "scriptRunSummary": {
     "all": "すべて",
     "arguments": "引数",
@@ -4476,6 +4534,7 @@
     "emailLanguage": "メールの言語",
     "graphs": "グラフ",
     "invalidUrl": "有効なURLを入力してください",
+    "joinedAccounts": "",
     "license": "ライセンス",
     "memberSince": "登録日",
     "notificationMethod": "方法",

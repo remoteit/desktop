@@ -41,7 +41,8 @@ export const DeviceSetupItem: React.FC<Props> = ({ className, onClick }) => {
     (state: State) =>
       !state.backend.thisId &&
       (selectDeviceModelAttributes(state).total > selectDeviceModelAttributes(state).size ||
-        !!getAllDevices(state).find((d: IDevice) => d.state !== 'active' && !d.shared))
+        // As a list shows them, or read whole since: not one only held beside the lists (perhaps deleted).
+        !!getAllDevices(state).find((d: IDevice) => (!d.hidden || d.loaded) && d.state !== 'active' && !d.shared))
   )
 
   if (restoring)

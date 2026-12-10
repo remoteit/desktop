@@ -5,29 +5,62 @@ import cloudController from '../../services/cloudController'
 import cloudSync from '../../services/CloudSync'
 import { emit } from '../../services/Controller'
 import { Dispatch, State } from '../../store'
-import { VALID_JOB_ID_LENGTH, GUIDE_START_DATE, ADMIN_ADDONS_ROUTE } from '../../constants'
+import { StartedRead, cancelReads, collectReads } from '../../models/lists'
+import { VALID_JOB_ID_LENGTH, GUIDE_START_DATE, ADMIN_ADDONS_ROUTE, REGEX_SERVICE_ID } from '../../constants'
 import { useParams, useRouteMatch } from 'react-router-dom'
-import { selectDeviceModelAttributes, selectDevice } from '../../selectors/devices'
+import { selectDevice, selectDeviceModelAttributes, selectDeviceService } from '../../selectors/devices'
 import { useDispatch, useSelector } from 'react-redux'
 import { IconButton, ButtonProps } from '../IconButton'
 import { GuideBubble } from '../../components/GuideBubble'
 import { Typography } from '@mui/material'
+import { selectActiveAccountId } from '../../selectors/accounts'
+import { selectJob } from '../../selectors/scripting'
+import { isRemoteUI } from '../../helpers/uiHelper'
+import { selectNetwork, selectSharedNetwork } from '../../models/networks'
+
+// The reads the latest Refresh started, whichever button began it: what Stop cancels.
+let lastRefresh: { reads: StartedRead[] } = { reads: [] }
 
 export const RefreshButton: React.FC<ButtonProps> = props => {
   const { t } = useTranslation()
   const dispatch = useDispatch<Dispatch>()
-  const { deviceID, fileID, jobID, userId, partnerId } = useParams<{
+  const accountId = useSelector(selectActiveAccountId)
+  const {
+    deviceID,
+    serviceID: routeServiceID,
+    networkID,
+    fileID,
+    jobID,
+    userId,
+    partnerId,
+  } = useParams<{
     deviceID?: string
+    serviceID?: string
+    networkID?: string
     fileID?: string
     jobID?: string
     userId?: string
     partnerId?: string
   }>()
+  // A service id as the page takes one (DeviceContextWrapper): not a route's action segment (users, share).
+  const serviceID = routeServiceID && REGEX_SERVICE_ID.test(routeServiceID) ? routeServiceID : undefined
   const device = useSelector((state: State) => selectDevice(state, undefined, deviceID))
-  const fetching = useSelector(
-    (state: State) =>
-      selectDeviceModelAttributes(state).fetching || (deviceID && state.logs.fetching) || state.ui.fetching
+  // The route's service, under the account that lists it.
+  const serviceAccountId = useSelector(
+    (state: State) => selectDeviceService(state, undefined, deviceID, serviceID)[1]?.accountId
   )
+  // The route's network, as its page takes it (DeviceContextWrapper): named, or the shared one the service is in.
+  const routeNetwork = useSelector((state: State) =>
+    networkID ? selectNetwork(state, networkID) : selectSharedNetwork(state, serviceID)
+  )
+  // A refresh running: a click stops waiting on it. A list read stalled is no refresh — a click reads it again, and that
+  // read replaces it (models/lists).
+  // The device list a device page waits on (DeviceContextWrapper): read too where it was never read.
+  const remoteUI = useSelector(isRemoteUI)
+  const thisId = useSelector((state: State) => state.backend.thisId)
+  const listRead = useSelector((state: State) => selectDeviceModelAttributes(state).initialized)
+  const listFetching = useSelector((state: State) => selectDeviceModelAttributes(state).fetching)
+  const fetching = useSelector((state: State) => (deviceID && state.logs.fetching) || state.ui.fetching)
   const connectionPage = useRouteMatch('/connections')
   const networkPage = useRouteMatch('/networks')
   const logsPage = useRouteMatch(['/logs', '/devices/:deviceID/logs'])
@@ -44,6 +77,46 @@ export const RefreshButton: React.FC<ButtonProps> = props => {
   const scriptingPage = useRouteMatch(['/script', '/scripts', '/runs'])
   const runsPage = useRouteMatch<{ fileID?: string }>('/runs/:fileID?')
   const scriptPage = useRouteMatch('/script')
+  // A product's page — not the add and select pages, whose segment is no product id (as ProductsRouter routes them).
+  const productRoute = useRouteMatch<{ productId: string }>('/products/:productId')?.params.productId
+  const productPageId = productRoute && !['add', 'select'].includes(productRoute) ? productRoute : undefined
+  // A job's page: its job read too, beside the scripting pages' lists (whose routes match it too).
+  const jobPage = useRouteMatch<{ jobID: string }>(['/runs/job/:jobID', '/script/:fileID/:jobID'])
+  const pageJobID = jobPage?.params.jobID
+  const pageJob = useSelector((state: State) => (pageJobID ? selectJob(state, undefined, pageJobID) : undefined))
+  // The route's service read again, as the page reads it: into the cache like any read (models/itemCache).
+  const serviceRead = () =>
+    serviceID
+      ? dispatch.devices.fetchSingleFull({
+          id: serviceID,
+          accountId: serviceAccountId || accountId,
+          isService: true,
+          hidden: true,
+          fresh: true,
+        })
+      : undefined
+  // A service route's cloud network, read afresh: the page waits on that read (DeviceContextWrapper).
+  const networkRead = () =>
+    serviceID && routeNetwork?.cloud ? dispatch.networks.fetchSingle({ network: routeNetwork, fresh: true }) : undefined
+  // The route's own read, as its page makes it (DeviceContextWrapper): the device's — not in Remote UI on this device —
+  // else the service's; read afresh, the one out let go of.
+  // A Remote UI route with no service (its device's details) reads the device.
+  const readsDevice = !!deviceID && (!(remoteUI && thisId) || !serviceID)
+  const routeRead = () =>
+    readsDevice
+      ? dispatch.devices.fetchSingleFull({
+          id: deviceID!,
+          accountId: device?.accountId || accountId,
+          hidden: true,
+          fresh: true,
+        })
+      : serviceRead()
+  // The account's device list where it blocks a route's page (DeviceContextWrapper waits on it): never read, or a read
+  // of it out — read again whole, the one out let go of.
+  const blockingList = () =>
+    (deviceID || serviceID) && (!listRead || listFetching)
+      ? dispatch.devices.fetchList({ accountId, whole: true })
+      : undefined
 
   // The /admin section is deliberately English-only, so its titles below stay
   // untranslated - see the admin pages, none of which use useTranslation.
@@ -53,27 +126,47 @@ export const RefreshButton: React.FC<ButtonProps> = props => {
   // connection pages
   if (connectionPage) {
     title = t('refreshButton.connections', 'Refresh connections')
-    methods.push(dispatch.connections.fetch)
+    // The route's shared cloud network too, read afresh — a service's page under it waits on that read — and the service.
+    methods.push(() => Promise.all([dispatch.connections.fetch(), networkRead(), serviceRead(), blockingList()]))
 
     // network pages
   } else if (networkPage) {
     title = t('refreshButton.networks', 'Refresh networks')
-    methods.push(dispatch.networks.fetchAll)
+    // The route's cloud network too, read afresh — a service's page under it waits on that read — and the service.
+    methods.push(() =>
+      Promise.all([dispatch.networks.fetchAll(accountId), networkRead(), serviceRead(), blockingList()])
+    )
 
-    // scripting pages
-  } else if (scriptingPage) {
+    // a job's page
+  } else if (pageJobID && pageJobID.length >= VALID_JOB_ID_LENGTH) {
+    title = t('refreshButton.script', 'Refresh script')
+    // Its file named by the route, or by the job held; the account's files where neither names it.
+    const scriptFileID = fileID || pageJob?.file?.id
+    methods.push(() =>
+      Promise.all([
+        scriptFileID
+          ? dispatch.files.fetchSingle({ fileId: scriptFileID, accountId, fresh: true })
+          : dispatch.files.fetch(accountId),
+        dispatch.jobs.fetchSingle({ jobId: pageJobID, accountId, fresh: true }),
+        dispatch.jobs.fetch({ fileID: fileID || undefined, accountId }),
+      ])
+    )
+
+    // scripting pages — not a script's own page (below), which a script route matches too
+  } else if (scriptingPage && !(scriptPage && fileID)) {
     title = t('refreshButton.scripts', 'Refresh scripts')
-    methods.push(dispatch.files.fetch)
+    methods.push(() => dispatch.files.fetch(accountId))
     const runsFileID = runsPage?.params.fileID
-    methods.push(async () => await dispatch.jobs.fetch({ fileID: runsFileID }))
+    methods.push(async () => await dispatch.jobs.fetch({ fileID: runsFileID, accountId }))
 
     // script pages
   } else if (scriptPage) {
     title = t('refreshButton.script', 'Refresh script')
-    if (fileID) methods.push(async () => await dispatch.files.fetchSingle({ fileId: fileID }))
+    if (fileID) methods.push(async () => await dispatch.files.fetchSingle({ fileId: fileID, accountId, fresh: true }))
     if (jobID && jobID.length >= VALID_JOB_ID_LENGTH)
-      methods.push(async () => await dispatch.jobs.fetchSingle({ jobId: jobID }))
-    else if (fileID) methods.push(async () => await dispatch.jobs.fetchByFileIds({ fileIds: [fileID] }))
+      methods.push(async () => await dispatch.jobs.fetchSingle({ jobId: jobID, accountId, fresh: true }))
+    // Its latest run (no run named): the script's runs read again as a list — a run deleted since goes.
+    else if (fileID) methods.push(async () => await dispatch.jobs.fetch({ fileID, accountId }))
 
     // log pages
   } else if (logsPage) {
@@ -81,9 +174,17 @@ export const RefreshButton: React.FC<ButtonProps> = props => {
       ? t('refreshButton.deviceLogs', { name: device.name, defaultValue: 'Refresh {{name}} logs' })
       : t('refreshButton.logs', 'Refresh logs')
     methods.push(async () => {
-      if (device) await dispatch.devices.fetchSingleFull({ id: device.id })
+      // The route's device, held or not yet: its page reads it by its id (models/itemCache).
+      const id = device?.id || deviceID
+      if (id)
+        await dispatch.devices.fetchSingleFull({
+          id,
+          accountId: device?.accountId || accountId,
+          hidden: true,
+          fresh: true,
+        })
       await dispatch.logs.set({ after: undefined, maxDate: undefined })
-      await dispatch.logs.fetch({ deviceId: device?.id })
+      await dispatch.logs.fetch({ deviceId: id, accountId })
     })
 
     // device pages, and the add device pages and sub pages - those carry no
@@ -94,17 +195,23 @@ export const RefreshButton: React.FC<ButtonProps> = props => {
       ? t('refreshButton.device', { name: device.name, defaultValue: 'Refresh {{name}}' })
       : t('refreshButton.devices', 'Refresh devices')
     methods.push(async () => {
-      if (device) {
-        await dispatch.devices.fetchSingleFull({ id: device.id })
+      if (deviceID || serviceID) {
+        await Promise.all([routeRead(), blockingList()])
       } else {
-        await dispatch.devices.fetchPage({ from: 0 })
+        await dispatch.devices.fetchList({ accountId })
       }
     })
 
     // products pages
   } else if (productsPage) {
     title = t('refreshButton.products', 'Refresh products')
-    methods.push(dispatch.products.fetch)
+    // A product's page too: it may be beyond the list's first page.
+    methods.push(() =>
+      Promise.all([
+        dispatch.products.fetch(accountId),
+        productPageId ? dispatch.products.fetchSingle({ id: productPageId, accountId, fresh: true }) : undefined,
+      ])
+    )
 
     // account section (any /account/* page) — refresh the connected apps the section owns
   } else if (accountPage) {
@@ -114,7 +221,7 @@ export const RefreshButton: React.FC<ButtonProps> = props => {
     // partner stats pages
   } else if (partnerStatsPage) {
     title = t('refreshButton.partnerStats', 'Refresh partner stats')
-    methods.push(dispatch.partnerStats.fetch)
+    methods.push(() => dispatch.partnerStats.fetch(accountId))
 
     // admin users pages
   } else if (adminUsersPage) {
@@ -155,11 +262,21 @@ export const RefreshButton: React.FC<ButtonProps> = props => {
   const refresh = async () => {
     if (fetching) {
       await cloudSync.cancel()
-      await dispatch.devices.set({ fetching: false })
+      // Stopped: exactly the reads it started that are still out cancelled — the page stops waiting on them, and their
+      // late answers land nowhere (models/lists cancelReads).
+      cancelReads(dispatch as any, lastRefresh.reads)
       return
     }
-    await cloudSync.call(methods)
-    await cloudSync.core(!methods.length)
+    // At once, every one: a Refresh stopped has no read queued behind another to start later over a newer one's. The
+    // reads it starts collected, so Stop cancels exactly those.
+    const collected = collectReads()
+    lastRefresh = collected
+    try {
+      await cloudSync.call(methods, true)
+      await cloudSync.core(!methods.length)
+    } finally {
+      collected.stop()
+    }
     dispatch.devices.expire()
     cloudController.ping()
     network.connect()

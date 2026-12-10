@@ -13,6 +13,16 @@
     "doNotShare": "No la compartas con nadie.",
     "title": "Claves de acceso"
   },
+  "accessUpgrade": {
+    "continue": "Continuar",
+    "failed": "No se pudo abrir el inicio de sesión. Inténtelo de nuevo.",
+    "ssoBody": "{{org}} exige su propio inicio de sesión. Continuar lo abre; inicie sesión allí y vuelva aquí.",
+    "ssoBodyAccount": "{{org}} exige su propio inicio de sesión para {{account}}. Continuar lo abre; inicie sesión allí y vuelva aquí.",
+    "ssoLabel": "Iniciar sesión con el SSO de {{org}}",
+    "stepUpBody": "{{org}} exige un inicio de sesión más seguro: un segundo factor o una llave de acceso. Continuar lo abre; confirme allí que es usted y vuelva aquí.",
+    "stepUpLabel": "Necesita un inicio de sesión más seguro",
+    "thisOrganization": "Esta organización"
+  },
   "accountAccessKey": {
     "created": "Creado",
     "description": "Las claves de acceso son necesarias para autenticarte con nuestra API. Tienes la opción de crear una clave nueva, eliminar una existente o deshabilitar una clave temporalmente. Es recomendable descargar y guardar tus claves en el directorio .remoteit de tu carpeta personal:",
@@ -1015,7 +1025,6 @@
   "createOrganization": {
     "error": "",
     "name": "",
-    "owner": "",
     "ownerIs": "",
     "submit": "",
     "title": ""
@@ -1245,13 +1254,6 @@
     "withAppHint": "",
     "withPortal": "",
     "withPortalHint": ""
-  },
-  "deviceAnyPort": {
-    "disabledByConfiguration": "",
-    "label": "",
-    "placeholder": "",
-    "tcp": "",
-    "udp": ""
   },
   "deviceApps": {
     "addNeedsScripting": "Añadir una app ejecuta código en este dispositivo: necesita Scripting en él.",
@@ -1496,9 +1498,6 @@
     "allTags": "",
     "alsoTarget": "",
     "and": "",
-    "anyPort": "",
-    "anyPortAddHint": "",
-    "anyPortHint": "",
     "anyTag": "",
     "chooseAccount": "",
     "chooseDevice": "",
@@ -1529,7 +1528,6 @@
     "fullAccess": "",
     "graph": "",
     "groupAllServices": "",
-    "groupAnyPort": "",
     "groupDevice": "",
     "groupDevices_one": "",
     "groupDevices_many": "",
@@ -1628,7 +1626,6 @@
     "taggedIn": "",
     "tagsHint": "",
     "targetAll": "",
-    "targetAllAny": "",
     "targetExposing": "",
     "targets": "",
     "thisNetworks": "",
@@ -1638,7 +1635,6 @@
   "deviceNetworkGraph": {
     "admin": "",
     "allServices": "",
-    "anyPort": "",
     "both": "",
     "byTag": "",
     "confirmRemove": "",
@@ -2520,6 +2516,30 @@
     "SUCCESS": "Correcto",
     "WAITING": "En espera"
   },
+  "joinedAccounts": {
+    "active": "",
+    "cannotJoin": "",
+    "description": "",
+    "join": "",
+    "joined": "",
+    "joinedTo": "",
+    "joinedToNote": "",
+    "loading": "",
+    "needsSignIn": "",
+    "none": "",
+    "notifications": "",
+    "notifyBoth": "",
+    "notifyJoined": "",
+    "notifyPrimary": "",
+    "reaches": "",
+    "reachesNone": "",
+    "title": "",
+    "unavailable": "",
+    "unjoin": "",
+    "unjoinBody": "",
+    "unjoinFailed": "",
+    "unjoinTitle": ""
+  },
   "joinKeyContainer": {
     "device": "",
     "product": "",
@@ -2850,20 +2870,16 @@
     "services": "Servicios",
     "settings": "Configuración",
     "signedInOnBrowser": "Con sesión iniciada en este navegador",
-    "signInOnDevice": "Iniciar sesión en este dispositivo",
     "signOut": "Cerrar sesión",
     "signOutConfirm": "Al cerrar sesión, este dispositivo podrá transferirse o permitir que otro usuario inicie sesión. Esto detendrá todas las conexiones.",
     "support": "Soporte",
     "supportForum": "Foro de soporte",
+    "switchAccount": "Cambiar de cuenta",
     "testUI": "UI de prueba",
     "testUIConfirm": "Activar las funciones alfa puede provocar inestabilidad. Está pensado únicamente para pruebas y desarrollo.",
     "thisDevice": "Este dispositivo",
     "totalDevices": "Total de dispositivos",
-    "totalNetworks": "Total de redes",
-    "useSeveral": "Usar varias a la vez",
-    "useSeveralOffAction": "Desactivar",
-    "useSeveralOffConfirm": "Esto cierra aquí la sesión de {{accounts}}. Seguirás con la sesión iniciada como {{keep}}, y las demás quedan guardadas para que puedas cambiar a ellas.",
-    "useSeveralOffTitle": "¿Usar una sola cuenta a la vez?"
+    "totalNetworks": "Total de redes"
   },
   "network": {
     "active": "Activo",
@@ -3020,7 +3036,6 @@
     "packing": "",
     "perOs": "",
     "personAccounts": "",
-    "personCertificates": "",
     "port": "",
     "portAuto": "",
     "portFixed": "",
@@ -3179,6 +3194,48 @@
       "subLabel": "Da de baja este dispositivo, elimina por completo todos los datos guardados y desinstala el agente del sistema y las herramientas de línea de comandos. Haz esto antes de eliminar la aplicación de tu sistema. Solo puede hacerlo el propietario del dispositivo."
     }
   },
+  "organizationAccess": {
+    "add": "",
+    "childActive": "",
+    "children": "",
+    "external": "",
+    "externalEmail": "",
+    "externalHelp": "",
+    "externalUntil": "",
+    "failed": "",
+    "identity": "",
+    "identityAccepts": "",
+    "identityLinked": "",
+    "identityNone": "",
+    "level": "",
+    "levelMfa": "",
+    "levelPasskey": "",
+    "link": "",
+    "linkParentNote": "",
+    "noChildren": "",
+    "onlySetterBody": "Ningún otro propietario o administrador de {{org}} podría cumplir todavía esta regla de inicio de sesión: solo usted, que la establece. Todos los demás que acceden a {{org}} pueden quedar bloqueados hasta que puedan cumplirla.",
+    "onlySetterConfirm": "Establecerla de todos modos",
+    "onlySetterTitle": "Solo usted podría cumplir esta regla",
+    "parentActive": "",
+    "remove": "",
+    "rule": "",
+    "ruleMfa": "",
+    "ruleMfaHelp": "",
+    "ruleNone": "",
+    "ruleNoneHelp": "",
+    "rulePasskey": "",
+    "rulePasskeyHelp": "",
+    "ruleSso": "",
+    "ruleSsoHelp": "",
+    "ruleSsoNeedsLink": "",
+    "ruleUpgradeSso": "Su propio inicio de sesión también debe cumplir esta regla: necesita el SSO de {{org}}. Continuar lo abre; inicie sesión allí, vuelva aquí y la regla quedará establecida.",
+    "ruleUpgradeStepUp": "Su propio inicio de sesión también debe cumplir esta regla: necesita un inicio de sesión más seguro. Continuar lo abre; confirme allí que es usted, vuelva aquí y la regla quedará establecida.",
+    "title": "",
+    "unlink": "",
+    "until": "",
+    "useParent": "",
+    "usesParent": ""
+  },
   "organizationAddPage": {
     "add": "Agregar",
     "purchaseLicensesHint": "Compra licencias adicionales para otorgar a este usuario acceso completo.",
@@ -3198,7 +3255,8 @@
     "create": "Crear",
     "createOrgLine1": "Crea una organización para",
     "createOrgLine2": "compartir dispositivos automáticamente con tus miembros.",
-    "name": "Nombre"
+    "name": "Nombre",
+    "unread": ""
   },
   "organizationGuestDetails": {
     "devices": "Dispositivos",
@@ -3291,8 +3349,6 @@
     "issuerLabel": "emisor",
     "providerEnabled": "{{type}} habilitado",
     "providerTypeLabel": "Tipo de proveedor",
-    "requireLogin": "Requerir inicio de sesión con {{type}}",
-    "requireLoginSubLabel": "Todos los miembros de la organización no podrán iniciar sesión con correo electrónico/contraseña ni con Google.",
     "samlOidcSupported": "Se admiten tanto SAML como ODIC",
     "setup": "Configuración",
     "updating": "Actualizando...",
@@ -3315,8 +3371,7 @@
     "memberLabel": "{{name}} - {{role}}",
     "organizations": "Organizaciones",
     "ownerLabel": "{{name}} - Propietario",
-    "personalAccount": "Cuenta personal",
-    "via": "A través de {{account}}"
+    "personalAccount": "Cuenta personal"
   },
   "organizationSelectList": {
     "membershipSettings": "Configuración de membresía",
@@ -4470,6 +4525,9 @@
     "saveHint": "Guardar crea una ejecución preparada con los dispositivos, la etiqueta y los valores de argumento seleccionados.",
     "targetDevices": "Dispositivos de destino"
   },
+  "scriptRunPage": {
+    "runGone": "Esta ejecución preparada ya no existe, por lo que no se puede ejecutar ni guardar."
+  },
   "scriptRunSummary": {
     "all": "TODOS",
     "arguments": "Argumentos",
@@ -4686,6 +4744,7 @@
     "emailLanguage": "Idioma del correo electrónico",
     "graphs": "Gráficos",
     "invalidUrl": "Introduce una URL válida",
+    "joinedAccounts": "",
     "license": "Licencia",
     "memberSince": "Miembro desde",
     "notificationMethod": "Método",
