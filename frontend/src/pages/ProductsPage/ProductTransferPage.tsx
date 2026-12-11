@@ -12,18 +12,19 @@ import { Icon } from '../../components/Icon'
 import { Body } from '../../components/Body'
 import { ProductHeaderMenu } from '../../components/ProductHeaderMenu'
 import { dispatch, State } from '../../store'
-import { getProductModel } from '../../selectors/products'
+import { selectProductById } from '../../selectors/products'
+import { selectActiveAccountId } from '../../selectors/accounts'
 
 export const ProductTransferPage: React.FC = () => {
   const { t } = useTranslation()
+  const accountId = useSelector(selectActiveAccountId)
   const { productId } = useParams<{ productId: string }>()
   const history = useHistory()
   const { contacts = [], transferring } = useSelector((state: State) => ({
     contacts: state.contacts.all,
     transferring: state.ui.transferring,
   }))
-  const { all: products } = useSelector(getProductModel)
-  const product = products.find(p => p.id === productId)
+  const product = useSelector((state: State) => selectProductById(state, productId))
   
   const [open, setOpen] = useState<boolean>(false)
   const [selected, setSelected] = useState<string | undefined>()
@@ -39,7 +40,7 @@ export const ProductTransferPage: React.FC = () => {
   
   const onTransfer = async () => {
     if (productId && selected) {
-      const success = await dispatch.products.transferProduct({ productId, email: selected })
+      const success = await dispatch.products.transferProduct({ productId, email: selected, accountId })
       if (success) {
         history.push('/products')
       }

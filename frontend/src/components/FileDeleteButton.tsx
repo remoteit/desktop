@@ -6,11 +6,13 @@ import { useDispatch, useSelector } from 'react-redux'
 import { useTranslation } from 'react-i18next'
 import { DeleteButton } from '../buttons/DeleteButton'
 import { Notice } from './Notice'
+import { selectActiveAccountId } from '../selectors/accounts'
 
 export const FileDeleteButton: React.FC = () => {
   const { fileID } = useParams<{ fileID?: string }>()
   const permissions = useSelector(selectPermissions)
   const dispatch = useDispatch<Dispatch>()
+  const accountId = useSelector(selectActiveAccountId)
   const history = useHistory()
   const { t } = useTranslation()
 
@@ -25,7 +27,7 @@ export const FileDeleteButton: React.FC = () => {
         </Notice>
       }
       onDelete={async () => {
-        await dispatch.files.delete(fileID)
+        await dispatch.files.delete({ fileId: fileID, accountId })
         history.push('/files')
       }}
     />

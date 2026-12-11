@@ -30,7 +30,6 @@ vi.mock('../services/deviceSessionInfo', () => ({
   subscribeDeviceSessionInfo: () => () => {},
 }))
 vi.mock('./useDeviceSessions', () => ({ useDeviceSessions: () => true }))
-vi.mock('./useReadAgain', async () => ({ useReadAgain: () => 0, useReadEffect: (await import('react')).useEffect }))
 vi.mock('react-redux', () => ({
   useSelector: (select: any) => select(state),
   useDispatch: () => ({ ui: { set: uiSet } }),

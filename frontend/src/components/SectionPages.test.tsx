@@ -105,6 +105,9 @@ vi.mock('../hooks/useAccountExits', () => ({
 vi.mock('../models/partnerStats', () => ({ getHasPartner: () => false }))
 vi.mock('../selectors/products', () => ({ getProductModel: () => ({ all: [], initialized: false }) }))
 vi.mock('../selectors/ui', () => ({ selectDefaultSelectedPage: () => ({}) }))
+vi.mock('../selectors/accounts', () => ({ selectActiveAccountId: () => 'A1' }))
+// Whether a list was read, as the store stood in for above says it.
+vi.mock('../models/lists', () => ({ listState: (s: any, list: string) => ({ loaded: !!s[list]?.initialized }) }))
 vi.mock('../selectors/devices', () => ({
   selectDeviceModelAttributes: () => flags.devices,
   selectVisibleDevices: () => flags.visible,

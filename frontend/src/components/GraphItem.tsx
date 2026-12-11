@@ -8,6 +8,7 @@ import { TimeSeriesDetail } from './TimeSeries'
 import { IconButton } from '../buttons/IconButton'
 import { Gutters } from './Gutters'
 import { Title } from './Title'
+import { selectActiveAccountId } from '../selectors/accounts'
 
 interface Props {
   service?: IService
@@ -16,6 +17,7 @@ interface Props {
 
 export const GraphItem: React.FC<Props> = ({ service, device }) => {
   const dispatch = useDispatch<Dispatch>()
+  const accountId = useSelector(selectActiveAccountId)
   const variant = service ? 'service' : 'device'
   const instance = service || device
   const options = useSelector((state: State) => selectTimeSeries(state)[`${variant}TimeSeries`])
@@ -35,7 +37,7 @@ export const GraphItem: React.FC<Props> = ({ service, device }) => {
             name={next === 'heatmap' ? 'table-cells' : 'chart-column'}
             color="grayDarker"
             title={timeSeriesStyleLabel(next)}
-            onClick={() => dispatch.devices.setTimeSeriesStyle({ variant, style: next })}
+            onClick={() => dispatch.devices.setTimeSeriesStyle({ variant, style: next, accountId })}
           />
           <IconButton name="sliders" color="grayDarker" title="configure" to="/settings/graphs" />
         </Typography>

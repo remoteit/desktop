@@ -4,18 +4,10 @@ import { describe, it, expect, vi } from 'vitest'
 
 const { account } = vi.hoisted(() => ({ account: { id: 'A' } }))
 vi.mock('react-redux', () => ({ useSelector: (select: any) => select({}) }))
-vi.mock('../selectors/accounts', () => ({
-  selectActiveAccountId: () => account.id,
-  // One sign-in: a row is its account's own id.
-  selectRow: (_state: unknown, accountId?: string) => accountId || account.id,
-  rowSaid: (_state: unknown, of?: any) => {
-    const accountId = (typeof of === 'string' ? of : of?.accountId) || account.id
-    return { accountId, row: of?.row ?? accountId }
-  },
-}))
+vi.mock('../selectors/accounts', () => ({ selectActiveAccountId: () => account.id }))
 
 import { accountStore } from './useAccountStore'
-import { forgetAccountCaches } from '../services/accountCaches'
+import { forgetAccounts } from '../models/accountScope'
 ;(globalThis as any).IS_REACT_ACT_ENVIRONMENT = true
 
 describe('something of the active account, shared by a list and the page beside it', () => {
@@ -82,29 +74,31 @@ describe('something of the active account, shared by a list and the page beside 
     expect(container.querySelector('[data-peek]')?.textContent).toBe('held')
   })
 
-  it('is dropped with the account’s stored data, and read again for whoever shows it — a read still out then not kept', async () => {
+  it('drops an account forgotten, and an answer to a read made before; what is shown reads anew', async () => {
     const answers: ((value: string) => void)[] = []
     const read = vi.fn((accountId: string) => new Promise<string>(resolve => answers.push(value => resolve(`${accountId}:${value}`))))
     const useStore = accountStore(read)
-    const Show: React.FC = () => <div>{useStore().value ?? 'reading'}</div>
+    let reload: () => Promise<void> = async () => {}
+    const Show: React.FC = () => {
+      const store = useStore()
+      reload = store.reload
+      return <div>{store.value ?? 'none'}</div>
+    }
     const container = document.createElement('div')
     await act(async () => createRoot(container).render(<Show />))
-    await act(async () => answers[0]('as work'))
-    expect(container.textContent).toBe('A:as work')
+    await act(async () => answers[0]('first'))
+    expect(container.textContent).toBe('A:first')
 
-    // Another sign-in serves the account from now on: nothing of it is shown until it is read as them.
-    await act(async () => forgetAccountCaches(['B']))
-    expect(read).toHaveBeenCalledTimes(1)
-    await act(async () => forgetAccountCaches(['A']))
-    expect(container.textContent).toBe('reading')
-    expect(read).toHaveBeenCalledTimes(2)
-
-    // Dropped again while that read is out: its answer was asked as the sign-in before.
-    await act(async () => forgetAccountCaches(['A']))
-    await act(async () => answers[1]('stale'))
-    expect(container.textContent).toBe('reading')
+    act(() => {
+      reload()
+    })
+    await act(async () => forgetAccounts(['A']))
+    expect(container.textContent).toBe('none')
+    // Still shown: read anew, apart from the read still out.
     expect(read).toHaveBeenCalledTimes(3)
-    await act(async () => answers[2]('as personal'))
-    expect(container.textContent).toBe('A:as personal')
+    await act(async () => answers[1]('late'))
+    expect(container.textContent).toBe('none')
+    await act(async () => answers[2]('anew'))
+    expect(container.textContent).toBe('A:anew')
   })
 })

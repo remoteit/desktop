@@ -1,8 +1,17 @@
 import React, { act } from 'react'
 import { createRoot, Root } from 'react-dom/client'
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+// No store here: no account is locked (hooks/useAccountLocked).
+vi.mock('react-redux', async importOriginal => ({
+  ...(await importOriginal<typeof import('react-redux')>()),
+  useSelector: (select: any) => select({}),
+}))
 
-const { setApp, setAppSetting, catalog } = vi.hoisted(() => ({ setApp: vi.fn(), setAppSetting: vi.fn(), catalog: vi.fn() }))
+const { setApp, setAppSetting, catalog } = vi.hoisted(() => ({
+  setApp: vi.fn(),
+  setAppSetting: vi.fn(),
+  catalog: vi.fn(),
+}))
 // The release a consent names is read from its catalogue entry; unserved by default: the app's own.
 vi.mock('../services/graphQLAppCatalog', () => ({ graphQLCatalogApp: catalog }))
 vi.mock('../services/post', () => ({ post: vi.fn() }))
@@ -293,7 +302,10 @@ describe('a product’s Apps block', () => {
   it('a consent kept that covers the release it names: shown with who and when, and the app turned on without asking again', async () => {
     catalog.mockResolvedValue(consoleCatalog('1.4.0', [{ version: '1.4.0', root: true, capabilities: CONSOLE_ALL }]))
     const page = await render([
-      consoleApp({ state: 'disabled', rootConsent: { by: 'evan@example.com', at: '2026-11-12T18:00:00Z', version: '1.4.0' } }),
+      consoleApp({
+        state: 'disabled',
+        rootConsent: { by: 'evan@example.com', at: '2026-11-12T18:00:00Z', version: '1.4.0' },
+      }),
     ])
     expect(line(page, 'remoteit.console', 'consent')).toMatch(/^Given full control by evan@example.com, .*2026/)
     await pick(onOf(page, 'remoteit.console'), 'enabled')
@@ -311,7 +323,10 @@ describe('a product’s Apps block', () => {
       ])
     )
     const page = await render([
-      consoleApp({ state: 'disabled', rootConsent: { by: 'evan@example.com', at: '2026-11-12T18:00:00Z', version: '1.4.0' } }),
+      consoleApp({
+        state: 'disabled',
+        rootConsent: { by: 'evan@example.com', at: '2026-11-12T18:00:00Z', version: '1.4.0' },
+      }),
     ])
     await pick(onOf(page, 'remoteit.console'), 'enabled')
     expect(setApp).not.toHaveBeenCalled()
@@ -319,7 +334,11 @@ describe('a product’s Apps block', () => {
     expect(confirm.querySelector('[data-confirm-title]')!.textContent).toBe('Give Console full control of this product’s devices?')
     expect([...confirm.querySelectorAll('[data-app-capability]')].map(c => c.getAttribute('data-app-capability'))).toEqual(CONSOLE_ALL)
     await click(confirm.querySelector('[data-confirm-ok]'))
-    expect(setApp).toHaveBeenCalledWith('P1', 'remoteit.console', 'enabled', { channel: 'stable', version: null, consentRoot: true })
+    expect(setApp).toHaveBeenCalledWith('P1', 'remoteit.console', 'enabled', {
+      channel: 'stable',
+      version: null,
+      consentRoot: true,
+    })
   })
 
   it('a restricted app that declares capabilities asks as a root one does, in words for what it asks', async () => {
@@ -327,7 +346,9 @@ describe('a product’s Apps block', () => {
     await pick(onOf(page, 'acme.logs'), 'enabled')
     expect(setApp).not.toHaveBeenCalled()
     const confirm = page.querySelector('[data-confirm]')!
-    expect(confirm.querySelector('[data-confirm-title]')!.textContent).toBe('Allow Logs what it asks on this product’s devices?')
+    expect(confirm.querySelector('[data-confirm-title]')!.textContent).toBe(
+      'Allow Logs what it asks on this product’s devices?'
+    )
     expect(confirm.querySelector('[data-root-consent]')!.textContent).toBe(
       'Logs, published by Acme, runs restricted, with an account of its own on every device in this product, now and later.'
     )
@@ -337,7 +358,11 @@ describe('a product’s Apps block', () => {
     ])
     expect(confirm.querySelector('[data-confirm-ok]')!.textContent).toBe('Allow and turn on')
     await click(confirm.querySelector('[data-confirm-ok]'))
-    expect(setApp).toHaveBeenCalledWith('P1', 'acme.logs', 'enabled', { channel: null, version: null, consentRoot: true })
+    expect(setApp).toHaveBeenCalledWith('P1', 'acme.logs', 'enabled', {
+      channel: null,
+      version: null,
+      consentRoot: true,
+    })
   })
 
   it('a new release that needs root: said, and consented to from its row', async () => {
@@ -512,7 +537,14 @@ describe('root, and a release that newly asks for it', () => {
       ])
     )
     const page = await render([
-      consoleApp({ state: 'enabled', root: false, version: '1.4.0', needsConsent: true, awaitingRoot: '1.5.0', rootConsent: null }),
+      consoleApp({
+        state: 'enabled',
+        root: false,
+        version: '1.4.0',
+        needsConsent: true,
+        awaitingRoot: '1.5.0',
+        rootConsent: null,
+      }),
     ])
     expect(line(page, 'remoteit.console', 'root')).toBeUndefined()
     expect(line(page, 'remoteit.console', 'about')).toBe('By remote.it · 1.4.0 · Stable')

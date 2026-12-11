@@ -1,7 +1,5 @@
 import browser from './browser'
 import { graphQLBasicRequest } from './graphQL'
-import { requestSignInNow } from '../selectors/signIns'
-import { accountCache, followAccountsDropped } from './accountCaches'
 import { within } from '../helpers/within'
 
 /* Whether a name in device subnets works on this machine (presence-server docs/subnet-names-on-demand.md, "the
@@ -16,9 +14,8 @@ import { within } from '../helpers/within'
    answer: it is not known then, and may be asked again.
 
    (b) DOES IT REACH THIS SERVICE. Asked for each service: with the probe's token, which graphql answers for the device
-   that saw it — or of the name API, which says itself. Only the person who made a probe can read it — so with several
-   sign-ins in use there is a token for each that is asked about a service: made, and read, as the sign-in that serves
-   the service. What names no service (the machine's device, signing in on it) is the page's own person's.
+   that saw it — or of the name API, which says itself. Only the person who made a probe can read it: the page's own
+   person, whose token every request here carries.
 
    No daemon here, or one that cannot say: null, and Connect goes through the proxy as it always has. */
 
@@ -31,7 +28,7 @@ const QUIET_POLLS_MS = [600, 1500]
 const KEPT_MS = 15_000
 // A probe stays readable for two minutes (graphql subnet-probe.ts); it is used for one.
 const PROBE_KEPT_MS = 60_000
-// Asked again no more often, as each sign-in — and where no agent is found again and again, less and less.
+// Asked again no more often — and where no agent is found again and again, less and less.
 const RECHECK_MS = 60_000
 const QUIET_RECHECK_MS = [60_000, 120_000, 300_000]
 // What is asked for outright — a sign-in on this machine, which is asked after every few seconds — no more often either.
@@ -69,8 +66,8 @@ function found(here: boolean) {
     kept.clear()
     last.clear()
     signInKept = undefined
-    // Each sign-in's is made anew once one is here again.
-    attempted.forEach((_at, sub) => sub !== whoSays() && attempted.delete(sub))
+    // The probe is made anew once one is here again.
+    attempted.forEach((_at, who) => who !== whoSays() && attempted.delete(who))
   }
   if (!changed) return
   changes.forEach(listener => listener())
@@ -82,36 +79,36 @@ function found(here: boolean) {
 const LOOPBACK = 'loopback'
 const whoSays = () => (browser.isElectron ? LOOPBACK : '')
 
-// Asks now, one at a time for each — a sign-in's probe, or the name API: whether an agent here answered, undefined where
+// Asks now, one at a time for each — the page's probe, or the name API: whether an agent here answered, undefined where
 // that is not known.
-function probe(sub: string): Promise<boolean | undefined> {
+function probe(who: string): Promise<boolean | undefined> {
   const now = Date.now()
-  const under = probing.get(sub)
+  const under = probing.get(who)
   if (under && now - under.at < AGENT_WAIT_MS) return under.probe
   // A hidden page sends none, and that is no try of it: it is asked once the page is shown.
   if (document.hidden) return Promise.resolve(undefined)
-  attempted.set(sub, now)
+  attempted.set(who, now)
   const asked = {
     at: now,
-    probe: (sub === LOOPBACK ? askName('') : sendProbe(sub))
+    probe: (who === LOOPBACK ? askName('') : sendProbe())
       .catch(() => undefined)
       .then(answer => {
         const here = answer === undefined ? undefined : !!answer
         // One given up on — the person signed out, another made since — says nothing.
-        if (probing.get(sub) !== asked) return undefined
-        probing.delete(sub)
+        if (probing.get(who) !== asked) return undefined
+        probing.delete(who)
         // Given up as the page was hidden: no try of it either.
-        if (here === undefined && document.hidden) attempted.delete(sub)
-        if (typeof answer === 'object') tokens.set(sub, answer)
-        if (here !== undefined && (sub === LOOPBACK || !browser.isElectron)) found(here)
+        if (here === undefined && document.hidden) attempted.delete(who)
+        if (typeof answer === 'object') tokens.set(who, answer)
+        if (here !== undefined && (who === LOOPBACK || !browser.isElectron)) found(here)
         return here
       }),
   }
-  probing.set(sub, asked)
+  probing.set(who, asked)
   return asked.probe
 }
 
-const since = (sub: string) => Date.now() - (attempted.get(sub) ?? -Infinity)
+const since = (who: string) => Date.now() - (attempted.get(who) ?? -Infinity)
 
 /* Asks again behind what is shown. `why`: the page was looked at again, at the pace kept for it; a service was opened
    with an answer over a minute old; or it was asked for outright. */
@@ -128,48 +125,45 @@ function recheck(why: 'looked' | 'opened' | 'asked' | 'online') {
 }
 
 /** Follows whether an agent is here while the portal is used: asked now, and again — behind what is shown — when the page
- *  is looked at again, the network comes back, or the sign-ins change. Called once signed in, where device sessions are
+ *  is looked at again, or the network comes back. Called once signed in, where device sessions are
  *  on; what it gives ends it, and forgets. */
 export function followLocalAgent(): () => void {
   const looked = () => {
     if (!document.hidden) recheck('looked')
   }
   const online = () => recheck('online')
-  const changed = () => recheck('looked')
   window.addEventListener('focus', looked)
   document.addEventListener('visibilitychange', looked)
   window.addEventListener('online', online)
-  const off = followAccountsDropped(changed)
   recheck('looked')
   return () => {
     window.removeEventListener('focus', looked)
     document.removeEventListener('visibilitychange', looked)
     window.removeEventListener('online', online)
-    off()
     agent = { at: 0, misses: 0 }
     for (const map of [tokens, probing, attempted, kept, last]) map.clear()
     signInKept = undefined
   }
 }
 
-// A sign-in's token, to ask graphql what the device that saw its probe reaches: null where no agent is here, undefined
+// The probe's token, to ask graphql what the device that saw its probe reaches: null where no agent is here, undefined
 // where that is not known. Made anew once it has been used its minute — which is quick where an agent is here.
-async function tokenOf(sub: string): Promise<string | null | undefined> {
+async function tokenOf(who: string): Promise<string | null | undefined> {
   if (agent.here === false) {
     if (Date.now() - agent.at >= RECHECK_MS) recheck('opened')
     return null
   }
-  const held = tokens.get(sub)
+  const held = tokens.get(who)
   if (held && Date.now() - held.at < PROBE_KEPT_MS) return held.token
-  if (!probing.has(sub) && since(sub) < RECHECK_MS) return undefined
-  const here = await within(probe(sub), AGENT_WAIT_MS)
-  return here === undefined ? undefined : here ? tokens.get(sub)?.token : null
+  if (!probing.has(who) && since(who) < RECHECK_MS) return undefined
+  const here = await within(probe(who), AGENT_WAIT_MS)
+  return here === undefined ? undefined : here ? tokens.get(who)?.token : null
 }
 
 // Makes a probe, has this machine look it up, and waits for a device here to have seen it: its token then.
-async function sendProbe(sub: string): Promise<{ token: string; at: number } | false | undefined> {
+async function sendProbe(): Promise<{ token: string; at: number } | false | undefined> {
   const polls = agent.here === false ? QUIET_POLLS_MS : POLLS_MS
-  const made = await ask(sub, 'mutation CreateSubnetProbe { createSubnetProbe { token name } }')
+  const made = await ask('mutation CreateSubnetProbe { createSubnetProbe { token name } }')
   const { token, name } = made !== 'ERROR' ? made.data?.data?.createSubnetProbe || {} : {}
   if (!token || !name) return undefined
   const sent = Date.now()
@@ -179,7 +173,7 @@ async function sendProbe(sub: string): Promise<{ token: string; at: number } | f
   for (const at of polls) {
     await new Promise(resolve => setTimeout(resolve, Math.max(0, sent + at - Date.now())))
     if (document.hidden) return undefined
-    const answer = await ask(sub, 'query SubnetProbeSeen($token: String!) { subnetProbe(token: $token) { seen } }', {
+    const answer = await ask('query SubnetProbeSeen($token: String!) { subnetProbe(token: $token) { seen } }', {
       token,
     })
     failed = answer === 'ERROR'
@@ -195,19 +189,8 @@ const kept = new Map<string, { at: number; answer: Promise<Answer> }>()
 // The last answer for each, shown while it is asked again.
 const last = new Map<string, LocalSubnetName | null>()
 const forgotten = new Set<() => void>()
-// An answer is the sign-in's that served the service then: none is kept past a change of who serves an account, and
-// whoever shows one (hooks/useLocalSubnetName) is told to ask again — the name asked about may be the very same.
-accountCache(() => {
-  kept.clear()
-  last.clear()
-  forgotten.forEach(listener => listener())
-})
-
-// The sign-in that serves a service or device ('' the page's own person): whose probe says whether it is reached.
-const servedBy = (id: string) => requestSignInNow({ about: [id] }) || ''
-// A request made as it — the page's own person's as they always were, with nothing said.
-const ask = (sub: string, query: string, variables: ILookup<any> = {}) =>
-  sub ? graphQLBasicRequest(query, variables, true, { sub }) : graphQLBasicRequest(query, variables, true)
+// A request made as the page's own person.
+const ask = (query: string, variables: ILookup<any> = {}) => graphQLBasicRequest(query, variables, true)
 
 // Kept by the name asked as well: a service's name changes (its own turned on or off, a rename) and the answer for the
 // name it had is not the new one's.
@@ -234,7 +217,7 @@ export function localSubnetName(
   if (held && now - held.at < KEPT_MS && !again && agent.here !== false) return held.answer
   const asked: { at: number; answer: Promise<Answer> } = {
     at: now,
-    answer: (browser.isElectron ? askDaemon(name) : askBeacon(id, servedBy(id))).then(answer => {
+    answer: (browser.isElectron ? askDaemon(name) : askBeacon(id)).then(answer => {
       const current = kept.get(key) === asked
       if (!current) return answer
       if (answer === undefined || agent.here === false) kept.delete(key)
@@ -247,12 +230,11 @@ export function localSubnetName(
 }
 
 // The beacon's: the name, when the device that saw the probe reaches the service.
-async function askBeacon(id: string, sub: string): Promise<Answer> {
+async function askBeacon(id: string): Promise<Answer> {
   for (let tries = 0; tries < 2; tries++) {
-    const token = await tokenOf(sub)
+    const token = await tokenOf('')
     if (!token) return token === null ? null : undefined
     const response = await ask(
-      sub,
       'query SubnetProbe($token: String!, $id: String) { subnetProbe(token: $token, serviceId: $id) { seen name } }',
       { token, id }
     )
@@ -260,7 +242,7 @@ async function askBeacon(id: string, sub: string): Promise<Answer> {
     if (!answer) return undefined
     if (answer.seen) return typeof answer.name === 'string' ? { name: answer.name } : null
     // graphql does not know the token any more: another is made, at the pace kept for it.
-    if (tokens.get(sub)?.token === token) tokens.delete(sub)
+    if (tokens.get('')?.token === token) tokens.delete('')
   }
   return undefined
 }
@@ -270,13 +252,9 @@ async function askBeacon(id: string, sub: string): Promise<Answer> {
 export async function beaconDevice(): Promise<string | null> {
   const token = await tokenOf('')
   if (!token) return null
-  const response = await ask(
-    '',
-    'query SubnetProbeDevice($token: String!) { subnetProbe(token: $token) { seen deviceId } }',
-    {
-      token,
-    }
-  )
+  const response = await ask('query SubnetProbeDevice($token: String!) { subnetProbe(token: $token) { seen deviceId } }', {
+    token,
+  })
   const id = response !== 'ERROR' ? response.data?.data?.subnetProbe?.deviceId : undefined
   return typeof id === 'string' ? id : null
 }

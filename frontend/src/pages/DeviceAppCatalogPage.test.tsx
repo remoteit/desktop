@@ -1,6 +1,11 @@
 import React, { act } from 'react'
 import { createRoot, Root } from 'react-dom/client'
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+// No store here: no account is locked (hooks/useAccountLocked).
+vi.mock('react-redux', async importOriginal => ({
+  ...(await importOriginal<typeof import('react-redux')>()),
+  useSelector: (select: any) => select({}),
+}))
 
 const { apps, push } = vi.hoisted(() => ({ apps: { value: {} as any }, push: vi.fn() }))
 // The release a consent names is read from its catalogue entry; none here: the app's own capabilities.
@@ -12,7 +17,14 @@ vi.mock('../services/graphQLDeviceApps', async () => ({
   ...(await import('../services/deviceAppsShared')),
   SCREENVIEW: 'remoteit.screenview',
 }))
-vi.mock('../components/Container', () => ({ Container: ({ header, children }: any) => <div>{header}{children}</div> }))
+vi.mock('../components/Container', () => ({
+  Container: ({ header, children }: any) => (
+    <div>
+      {header}
+      {children}
+    </div>
+  ),
+}))
 vi.mock('../components/Title', () => ({ Title: ({ children }: any) => <span data-title>{children}</span> }))
 vi.mock('../components/Gutters', () => ({ Gutters: ({ children }: any) => <div>{children}</div> }))
 vi.mock('../components/Notice', () => ({ Notice: ({ children }: any) => <div data-notice>{children}</div> }))
@@ -104,7 +116,11 @@ describe('the catalogue for this device', () => {
   it('a root app asks first, in words; refused, no release, or a remote.it too old: said', async () => {
     apps.value.available = [
       available({ id: 'acme.agent', name: 'Agent', publisher: 'Acme', root: true }),
-      available({ id: 'acme.off', name: 'Off', refused: 'Not allowed on this device by its administrator: no apps (apps_control off)' }),
+      available({
+        id: 'acme.off',
+        name: 'Off',
+        refused: 'Not allowed on this device by its administrator: no apps (apps_control off)',
+      }),
       available({ id: 'acme.none', name: 'None', version: null }),
       available({ id: 'acme.new', name: 'New', needsNewer: true }),
     ]
@@ -124,8 +140,18 @@ describe('the catalogue for this device', () => {
 
   it('its administrator’s control said up front: local or off, Add held; cloud takes an add', async () => {
     apps.value.available = [
-      available({ id: 'acme.kept', name: 'Kept', adminControl: 'local', refused: 'Kept local on the device by its administrator' }),
-      available({ id: 'acme.held', name: 'Held', adminControl: 'off', refused: 'Turned off on this device by its administrator (acme.held_control off)' }),
+      available({
+        id: 'acme.kept',
+        name: 'Kept',
+        adminControl: 'local',
+        refused: 'Kept local on the device by its administrator',
+      }),
+      available({
+        id: 'acme.held',
+        name: 'Held',
+        adminControl: 'off',
+        refused: 'Turned off on this device by its administrator (acme.held_control off)',
+      }),
       available({ id: 'acme.cloud', name: 'Cloud', adminControl: 'cloud' }),
     ]
     const page = await render()

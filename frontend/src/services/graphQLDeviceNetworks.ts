@@ -2,10 +2,9 @@ import { post } from './post'
 import { graphQLBasicRequest, graphQLGetErrors } from './graphQL'
 import { UNSUPPORTED, withoutDeviceSessions } from './graphQLDaemon'
 import { memberPolicyFields } from './productPolicy'
-import { RequestFor, noteAccountOf } from '../selectors/signIns'
 
 /* Networks of devices (presence-server docs/device-principals.md §2, §8): each network's devices — initiators, targets
-   or both, and what a target exposes (the services the network lists, all of them, any port of its own) — its tag
+   or both, and what a target exposes (the services the network lists, or all of them) — its tag
    rules, the services it lists, and the people it is shared with. The exits it makes available are
    services/graphQLExits.ts's. The fields exist only where the API serves device sessions, so the read is silent and an
    API without them answers UNSUPPORTED. */
@@ -21,7 +20,6 @@ export type NetworkMember = {
   services?: { id: string; name: string }[]
   role: NetworkDeviceRole
   scope: NetworkDeviceScope
-  anyPort: boolean
   // Granted by its device's product, synced or enforced (services/productPolicy): the product's to change, not the
   // network's — it goes when the product's grant does. Where the API says.
   fromProduct?: boolean
@@ -41,7 +39,6 @@ export type NetworkRule = {
   operator: 'ANY' | 'ALL'
   initiator: boolean
   allServices: boolean
-  anyPort: boolean
   devices: string[] // the devices it makes members
   overridden: string[] // those it matches that are added on their own, which it does not apply to
   named: { id: string; name: string; services: { id: string; name: string }[] }[] // both, named, with services: another account's devices are not in your device list
@@ -50,7 +47,7 @@ export type NetworkRule = {
 // An account whose devices you may add to a network by its tags.
 export type RuleAccount = { id: string; name: string; tags: string[] }
 
-export type RuleChoices = Partial<Pick<NetworkRule, 'tags' | 'operator' | 'initiator' | 'allServices' | 'anyPort'>>
+export type RuleChoices = Partial<Pick<NetworkRule, 'tags' | 'operator' | 'initiator' | 'allServices'>>
 
 export type DeviceNetwork = {
   id: string
@@ -100,11 +97,11 @@ export type ShareRole = 'CONNECT' | 'MANAGE' | 'ADMIN'
 export const initiates = (member: { role: NetworkDeviceRole }) => member.role !== 'TARGET'
 export const targeted = (member: { role: NetworkDeviceRole }) => member.role !== 'INITIATOR'
 
-// Whether a member exposes anything — all its services, any port, or services the network lists — and so is a target.
+// Whether a member exposes anything — all its services, or services the network lists — and so is a target.
 // A device added with nothing chosen yet is a member exposing nothing.
 export const exposes = (network: Pick<DeviceNetwork, 'connections'>, member: NetworkMember) =>
   targeted(member) &&
-  (member.scope === 'ALL' || member.anyPort || network.connections.some(c => c.service.device?.id === member.deviceId))
+  (member.scope === 'ALL' || network.connections.some(c => c.service.device?.id === member.deviceId))
 
 // The role a member's choices make: an initiator when switched on, a target when it exposes something. Neither yet:
 // kept as a target exposing nothing, which reaches nothing and is reached by nothing.
@@ -112,14 +109,13 @@ export const roleFor = (initiator: boolean, exposing: boolean): NetworkDeviceRol
   initiator && exposing ? 'BOTH' : initiator ? 'INITIATOR' : 'TARGET'
 
 // The two controls a device has on a network, as the stored membership reads: whether it can reach the devices that can
-// be reached, and how it can be reached. Any port takes all services with it, whatever scope is stored.
-export type Reached = 'NOTHING' | 'ALL' | 'ALL_ANY_PORT' | 'CHOSEN'
+// be reached, and how it can be reached.
+export type Reached = 'NOTHING' | 'ALL' | 'CHOSEN'
 
 export const canReach = (member: { role: NetworkDeviceRole }) => initiates(member)
 
 export const reachedOf = (member: NetworkMember, listedCount: number): Reached => {
   if (!targeted(member)) return 'NOTHING'
-  if (member.anyPort) return 'ALL_ANY_PORT'
   if (member.scope === 'ALL') return 'ALL'
   return listedCount > 0 ? 'CHOSEN' : 'NOTHING'
 }
@@ -129,18 +125,15 @@ export const reachedOf = (member: NetworkMember, listedCount: number): Reached =
 export const membershipFor = (
   reach: boolean,
   reached: Reached
-): { role: NetworkDeviceRole; scope: NetworkDeviceScope; anyPort: boolean } => ({
+): { role: NetworkDeviceRole; scope: NetworkDeviceScope } => ({
   role: roleFor(reach, reached !== 'NOTHING'),
-  scope: reached === 'ALL' || reached === 'ALL_ANY_PORT' ? 'ALL' : 'LISTED',
-  anyPort: reached === 'ALL_ANY_PORT',
+  scope: reached === 'ALL' ? 'ALL' : 'LISTED',
 })
 
-export const ruleReachedOf = (rule: Pick<NetworkRule, 'allServices' | 'anyPort'>): Reached =>
-  rule.anyPort ? 'ALL_ANY_PORT' : rule.allServices ? 'ALL' : 'NOTHING'
+export const ruleReachedOf = (rule: Pick<NetworkRule, 'allServices'>): Reached => (rule.allServices ? 'ALL' : 'NOTHING')
 
-export const ruleChoicesFor = (reached: Exclude<Reached, 'CHOSEN'>): { allServices: boolean; anyPort: boolean } => ({
+export const ruleChoicesFor = (reached: Exclude<Reached, 'CHOSEN'>): { allServices: boolean } => ({
   allServices: reached !== 'NOTHING',
-  anyPort: reached === 'ALL_ANY_PORT',
 })
 
 export const deviceCount = (network: Pick<DeviceNetwork, 'devices' | 'deviceRules'>) =>
@@ -160,8 +153,7 @@ export const peopleCount = (network: Pick<DeviceNetwork, 'owner' | 'access' | 'a
   ]).size
 
 export async function graphQLDeviceNetworks(
-  accountId?: string,
-  requestFor?: RequestFor
+  accountId?: string
 ): Promise<DeviceNetwork[] | 'ERROR' | typeof UNSUPPORTED> {
   const policy = await memberPolicyFields()
   const query = `query DeviceNetworks($accountId: String) {
@@ -173,10 +165,8 @@ export async function graphQLDeviceNetworks(
           kind
           permissions
           owner { id email }
-          devices { deviceId role scope anyPort name accountId accountName services { id name }${
-            policy ? ` ${policy}` : ''
-          } }
-          deviceRules { id accountId accountName holds editable addedByEmail tags tagColors { name color } operator initiator allServices anyPort devices overridden named { id name services { id name } } }
+          devices { deviceId role scope name accountId accountName services { id name }${policy ? ` ${policy}` : ''} }
+          deviceRules { id accountId accountName holds editable addedByEmail tags tagColors { name color } operator initiator allServices devices overridden named { id name services { id name } } }
           ruleAccounts { id name tags }
           connections { service { id name device { id name } } }
           access { user { id email } role organizationName }
@@ -187,48 +177,25 @@ export async function graphQLDeviceNetworks(
     }
   }`
   const variables = { accountId }
-  const response = await post({ query, variables }, '', false, false, requestFor)
+  const response = await post({ query, variables })
   if (response === 'ERROR') return 'ERROR'
   const errors = graphQLGetErrors(response, true, { query, variables })
   if (withoutDeviceSessions(errors, 'kind')) return UNSUPPORTED
   if (errors) return 'ERROR'
-  const networks: DeviceNetwork[] = response.data?.data?.login?.account?.networks ?? []
-  // These networks are kept by a hook, in no stored list: what is asked of one, or of a rule of its, by id alone is
-  // asked as the sign-in serving the account they were read for.
-  // Under the sign-in that read them, which is not always the one the account is looked at through: a search of the
-  // other rows reads as each (services/networkElsewhere).
-  noteAccountOf(
-    accountId,
-    networks.flatMap(network => [network.id, ...(network.deviceRules || []).map(rule => rule.id)]),
-    requestFor?.sub
-  )
-  return networks
+  return response.data?.data?.login?.account?.networks ?? []
 }
-
-/* WHOSE A CHANGE TO A NETWORK IS, with several sign-ins in use. graphql takes each of these from whoever manages the
-   network (network-device-resolver, network-resolver): a device is added by one who manages the network AND the
-   device; a rule by an administrator of the network who administers the account whose devices it takes too; a
-   service is listed, a share's role set and an account's tags set by the network's manager. That is the sign-in the
-   network was read as — the one serving the account its page lists it for — whichever account's list a device named
-   beside it is in, and whatever account a rule or a tag names: those are what the change is about, not who makes
-   it. So each says it is `about` the network. (A removal graphql also takes from the other side — a device's
-   manager, the account a rule takes devices from — goes as the network's too from the network's page; from the
-   other side's own page it says so: components/TaggedIntoList.) */
-const forNetwork = (networkId: string): RequestFor => ({ about: [networkId] })
 
 // A device you manage onto a network you manage — or a change of its role or what it exposes there.
 export const graphQLAddNetworkDevice = (
   networkId: string,
   deviceId: string,
-  set: { role: NetworkDeviceRole; scope?: NetworkDeviceScope; anyPort?: boolean }
+  set: { role: NetworkDeviceRole; scope?: NetworkDeviceScope }
 ) =>
   graphQLBasicRequest(
-    `mutation AddNetworkDevice($networkId: String!, $deviceId: String!, $role: NetworkDeviceRole!, $scope: NetworkDeviceScope, $anyPort: Boolean) {
-      addNetworkDevice(networkId: $networkId, deviceId: $deviceId, role: $role, scope: $scope, anyPort: $anyPort) { deviceId }
+    `mutation AddNetworkDevice($networkId: String!, $deviceId: String!, $role: NetworkDeviceRole!, $scope: NetworkDeviceScope) {
+      addNetworkDevice(networkId: $networkId, deviceId: $deviceId, role: $role, scope: $scope) { deviceId }
     }`,
-    { networkId, deviceId, ...set },
-    false,
-    forNetwork(networkId)
+    { networkId, deviceId, ...set }
   )
 
 export const graphQLRemoveNetworkDevice = (networkId: string, deviceId: string) =>
@@ -236,9 +203,7 @@ export const graphQLRemoveNetworkDevice = (networkId: string, deviceId: string) 
     `mutation RemoveNetworkDevice($networkId: String!, $deviceId: String!) {
       removeNetworkDevice(networkId: $networkId, deviceId: $deviceId)
     }`,
-    { networkId, deviceId },
-    false,
-    forNetwork(networkId)
+    { networkId, deviceId }
   )
 
 // A service the network lists: what a target exposing the listed services exposes.
@@ -251,30 +216,8 @@ export const graphQLListNetworkService = (networkId: string, serviceId: string, 
       : `mutation RemoveNetworkConnection($networkId: String!, $serviceId: String!) {
           removeNetworkConnection(networkId: $networkId, serviceId: $serviceId)
         }`,
-    { networkId, serviceId },
-    false,
-    forNetwork(networkId)
+    { networkId, serviceId }
   )
-
-// A device's Any port setting: the ports of its own it takes beyond its services ('' for none).
-export const graphQLSetDeviceAnyPort = (deviceId: string, set: { tcp?: string; udp?: string }) =>
-  graphQLBasicRequest(
-    `mutation SetDeviceAnyPort($deviceId: String!, $tcp: String, $udp: String) {
-      setDeviceAnyPort(deviceId: $deviceId, tcp: $tcp, udp: $udp) { tcp udp }
-    }`,
-    { deviceId, ...set }
-  )
-
-export async function graphQLDeviceAnyPort(deviceId: string) {
-  const query = `query DeviceAnyPort { login { device(id: ${JSON.stringify([deviceId])}) { anyPort { tcp udp } } } }`
-  // The id is in the query's own text, not its variables: said apart, so it is asked as the device's sign-in.
-  const response = await post({ query }, '', false, false, { about: [deviceId] })
-  if (response === 'ERROR') return 'ERROR'
-  const errors = graphQLGetErrors(response, true, { query, variables: {} })
-  if (withoutDeviceSessions(errors, 'anyPort')) return UNSUPPORTED
-  if (errors) return 'ERROR'
-  return (response.data?.data?.login?.device?.[0]?.anyPort ?? null) as { tcp: string | null; udp: string | null } | null
-}
 
 // Devices by tag, for the owning account's administrators: a new rule, a change to one (fields left out keep what they
 // were), or one gone.
@@ -283,35 +226,27 @@ export const graphQLCreateNetworkDeviceRule = (
   rule: RuleChoices & { tags: string[]; accountId?: string }
 ) =>
   graphQLBasicRequest(
-    `mutation CreateNetworkDeviceRule($networkId: String!, $tags: [String!]!, $operator: ListOperator, $initiator: Boolean, $allServices: Boolean, $anyPort: Boolean, $accountId: String) {
-      createNetworkDeviceRule(networkId: $networkId, tags: $tags, operator: $operator, initiator: $initiator, allServices: $allServices, anyPort: $anyPort, accountId: $accountId) { id }
+    `mutation CreateNetworkDeviceRule($networkId: String!, $tags: [String!]!, $operator: ListOperator, $initiator: Boolean, $allServices: Boolean, $accountId: String) {
+      createNetworkDeviceRule(networkId: $networkId, tags: $tags, operator: $operator, initiator: $initiator, allServices: $allServices, accountId: $accountId) { id }
     }`,
-    { networkId, ...rule },
-    false,
-    forNetwork(networkId)
+    { networkId, ...rule }
   )
 
-// `requestFor`, here and for its removal: a rule's id is in no stored list, so the caller says whose request it is —
-// the network's sign-in, or the account's whose devices the rule takes.
-export const graphQLUpdateNetworkDeviceRule = (ruleId: string, rule: RuleChoices, requestFor?: RequestFor) =>
+export const graphQLUpdateNetworkDeviceRule = (ruleId: string, rule: RuleChoices) =>
   graphQLBasicRequest(
-    `mutation UpdateNetworkDeviceRule($ruleId: String!, $tags: [String!], $operator: ListOperator, $initiator: Boolean, $allServices: Boolean, $anyPort: Boolean) {
-      updateNetworkDeviceRule(ruleId: $ruleId, tags: $tags, operator: $operator, initiator: $initiator, allServices: $allServices, anyPort: $anyPort) { id }
+    `mutation UpdateNetworkDeviceRule($ruleId: String!, $tags: [String!], $operator: ListOperator, $initiator: Boolean, $allServices: Boolean) {
+      updateNetworkDeviceRule(ruleId: $ruleId, tags: $tags, operator: $operator, initiator: $initiator, allServices: $allServices) { id }
     }`,
-    { ruleId, ...rule },
-    false,
-    requestFor
+    { ruleId, ...rule }
   )
 
 // Either side may end a rule: the network's, or an administrator of the account whose devices it takes (withdrawing).
-export const graphQLRemoveNetworkDeviceRule = (ruleId: string, requestFor?: RequestFor) =>
+export const graphQLRemoveNetworkDeviceRule = (ruleId: string) =>
   graphQLBasicRequest(
     `mutation RemoveNetworkDeviceRule($ruleId: String!) {
       removeNetworkDeviceRule(ruleId: $ruleId)
     }`,
-    { ruleId },
-    false,
-    requestFor
+    { ruleId }
   )
 
 export const graphQLSetNetworkShareRole = (networkId: string, email: string, role: ShareRole) =>
@@ -319,9 +254,7 @@ export const graphQLSetNetworkShareRole = (networkId: string, email: string, rol
     `mutation SetNetworkShareRole($networkId: String!, $email: String!, $role: String!) {
       setNetworkShareRole(networkId: $networkId, email: $email, role: $role)
     }`,
-    { networkId, email, role },
-    false,
-    forNetwork(networkId)
+    { networkId, email, role }
   )
 
 // Other accounts' networks taking this account's devices by its tags: what its administrators see, and may withdraw.
@@ -331,7 +264,6 @@ export type TaggedInto = {
   operator: 'ANY' | 'ALL'
   initiator: boolean
   allServices: boolean
-  anyPort: boolean
   devices: string[]
   addedByEmail?: string
   network: { id: string; name: string; owner: { email: string } } | null
@@ -341,7 +273,7 @@ export async function graphQLTaggedInto(accountId: string): Promise<TaggedInto[]
   const query = `query TaggedInto($accountId: String) {
     login {
       account(id: $accountId) {
-        taggedInto { id tags operator initiator allServices anyPort devices addedByEmail network { id name owner { email } } }
+        taggedInto { id tags operator initiator allServices devices addedByEmail network { id name owner { email } } }
       }
     }
   }`
@@ -351,17 +283,11 @@ export async function graphQLTaggedInto(accountId: string): Promise<TaggedInto[]
   const errors = graphQLGetErrors(response, true, { query, variables })
   if (withoutDeviceSessions(errors, 'taggedInto')) return UNSUPPORTED
   if (errors) return 'ERROR'
-  const rules: TaggedInto[] = response.data?.data?.login?.account?.taggedInto ?? []
-  noteAccountOf(
-    accountId,
-    rules.map(rule => rule.id)
-  )
-  return rules
+  return response.data?.data?.login?.account?.taggedInto ?? []
 }
 
 // An account's tags on a network — the owner's, or an organization's it is shared with — which decide which of its
-// members reach it by role. Asked as that account's sign-in, not the network's: graphql takes them from an administrator
-// of the account whose tags they are (NetworkTag.mayTag), who need not manage the network.
+// members reach it by role.
 export const graphQLNetworkTag = (networkId: string, accountId: string, name: string, on: boolean) =>
   graphQLBasicRequest(
     on
@@ -371,7 +297,5 @@ export const graphQLNetworkTag = (networkId: string, accountId: string, name: st
       : `mutation RemoveNetworkTag($networkId: String!, $name: [String!]!, $accountId: String) {
           removeNetworkTag(networkId: $networkId, name: $name, accountId: $accountId)
         }`,
-    { networkId, name: [name], accountId },
-    false,
-    { account: accountId }
+    { networkId, name: [name], accountId }
   )

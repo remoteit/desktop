@@ -12,7 +12,6 @@ import {
 } from '../services/localSubnet'
 import { requestServiceSessionInfo } from '../services/deviceSessionInfo'
 import { whenReleased } from '../helpers/pressed'
-import { useReadEffect } from './useReadAgain'
 
 export type SubnetReach = {
   name?: string // the service's name in device subnets, when it has one
@@ -27,7 +26,7 @@ export const useSubnetName = (deviceId?: string, serviceId?: string): string | u
   const enabled = useDeviceSessions()
   const info = useDeviceSessionInfo(enabled ? deviceId : undefined)
   // A service added since the device was read is not in its answer: read it again for the service's name.
-  useReadEffect(() => {
+  useEffect(() => {
     if (enabled && deviceId && serviceId && info) requestServiceSessionInfo(deviceId, serviceId)
   }, [enabled, deviceId, serviceId, info])
   return enabled ? (serviceId ? info?.services?.[serviceId] : info?.subnetName) ?? undefined : undefined

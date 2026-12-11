@@ -7,8 +7,7 @@ import { EndpointTicket, endpointTicket } from '../services/endpointTicket'
 /* Signing in to a proxy's signed-in endpoint (presence-server docs/proxy-plan.md, phase 3): the proxy sends a visitor
    here — #/endpoint-sign-in?endpoint=<id>&return=<the endpoint's URL> — and this, signed in as them, asks graphql for a
    ticket for that endpoint (endpointTicket: only for someone who may connect to its service, and only back to the
-   endpoint's own address) and goes back with it. With several sign-ins in use it is asked as each in turn, the page's own
-   person first (services/endpointTicket). A proxy sends a visitor whose session it was refused with
+   endpoint's own address) and goes back with it. A proxy sends a visitor whose session it was refused with
    &reason=access (graphql-api docs/PROXY-GROUPS.md §17): their pass revoked — a new one is given, as any sign-in —
    or their access lost, which graphql refuses here, said as access they no longer have. */
 export const EndpointSignInPage: React.FC = () => {

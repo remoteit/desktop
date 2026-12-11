@@ -1,6 +1,11 @@
 import React, { act } from 'react'
 import { createRoot, Root } from 'react-dom/client'
 import { describe, it, expect, vi, beforeEach } from 'vitest'
+// No store here: no account is locked (hooks/useAccountLocked).
+vi.mock('react-redux', async importOriginal => ({
+  ...(await importOriginal<typeof import('react-redux')>()),
+  useSelector: (select: any) => select({}),
+}))
 
 const {
   readProxy,
@@ -304,7 +309,8 @@ const GATEWAY = {
   manage: true,
   owner: { id: 'ACCOUNT', email: 'pat@example.com' },
   devices: [run('D1', 'Office Mac')],
-  endpointCount: 2, endpoints: endpointsOf(2),
+  endpointCount: 2,
+  endpoints: endpointsOf(2),
   certificate: 'ready',
   ownName: null,
 } as any
@@ -339,7 +345,15 @@ const SPARE = {
   endpointCount: 0,
   endpoints: [],
 }
-const NAS = { ...IDLE, id: 'P3', name: 'NAS', host: 'nas-acme-corp.dev.r3proxy.com', label: 'nas', endpointCount: 0, endpoints: [] }
+const NAS = {
+  ...IDLE,
+  id: 'P3',
+  name: 'NAS',
+  host: 'nas-acme-corp.dev.r3proxy.com',
+  label: 'nas',
+  endpointCount: 0,
+  endpoints: [],
+}
 const PDX = {
   ...GATEWAY,
   id: 'R1',
@@ -949,9 +963,11 @@ describe('a proxy’s host label, each move said first', () => {
     ...fields,
   })
   const accountSlug = (slug: string | null) =>
-    vi.mocked(post).mockImplementation(async (body: any) =>
-      body.query.includes('accountSlug') ? ({ data: { data: { accountSlug: slug } }, headers: {} } as any) : 'ERROR'
-    )
+    vi
+      .mocked(post)
+      .mockImplementation(async (body: any) =>
+        body.query.includes('accountSlug') ? ({ data: { data: { accountSlug: slug } }, headers: {} } as any) : 'ERROR'
+      )
 
   beforeEach(() => {
     setLabel.mockReset().mockResolvedValue(said())

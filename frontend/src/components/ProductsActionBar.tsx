@@ -13,6 +13,7 @@ import { Icon } from './Icon'
 import { spacing, radius } from '../styling'
 import { getProductsSelected } from '../selectors/products'
 import { selectPermissions } from '../selectors/organizations'
+import { selectActiveAccountId } from '../selectors/accounts'
 
 type Props = {
   select?: boolean
@@ -20,6 +21,7 @@ type Props = {
 
 export const ProductsActionBar: React.FC<Props> = ({ select }) => {
   const selected = useSelector(getProductsSelected)
+  const accountId = useSelector(selectActiveAccountId)
   const admin = useSelector(selectPermissions).includes('ADMIN')
   const [deleting, setDeleting] = useState(false)
   const mobile = useMobile()
@@ -30,7 +32,7 @@ export const ProductsActionBar: React.FC<Props> = ({ select }) => {
 
   const handleDelete = async () => {
     setDeleting(true)
-    await dispatch.products.deleteSelected()
+    await dispatch.products.deleteSelected(accountId)
     setDeleting(false)
     clearSelectMode()
   }
@@ -112,7 +114,7 @@ export const ProductsActionBar: React.FC<Props> = ({ select }) => {
             color="alwaysWhite"
             placement="bottom"
             onClick={() => {
-              dispatch.products.clearSelection()
+              dispatch.products.clearSelection(accountId)
               clearSelectMode()
             }}
           />

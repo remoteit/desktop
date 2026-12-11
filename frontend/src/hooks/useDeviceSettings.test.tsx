@@ -1,6 +1,11 @@
 import React, { act } from 'react'
 import { createRoot, Root } from 'react-dom/client'
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+// No store here: no account is locked (hooks/useAccountLocked).
+vi.mock('react-redux', async importOriginal => ({
+  ...(await importOriginal<typeof import('react-redux')>()),
+  useSelector: (select: any) => select({}),
+}))
 
 const { read } = vi.hoisted(() => ({ read: vi.fn() }))
 vi.mock('../services/graphQLDeviceSettings', () => ({ graphQLDeviceSettings: read, graphQLSetDeviceSetting: vi.fn() }))

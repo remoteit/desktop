@@ -1,6 +1,11 @@
 import React, { act } from 'react'
 import { createRoot, Root } from 'react-dom/client'
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+// No store here: no account is locked (hooks/useAccountLocked).
+vi.mock('react-redux', async importOriginal => ({
+  ...(await importOriginal<typeof import('react-redux')>()),
+  useSelector: (select: any) => select({}),
+}))
 
 const { apps, name, openTerminal, push } = vi.hoisted(() => ({
   push: vi.fn(),
@@ -67,58 +72,58 @@ const setting = (more: Partial<DeviceAppSetting> = {}): DeviceAppSetting => ({
 
 const consoleApp = (more: Partial<DeviceApp> = {}): DeviceApp =>
   withServices({
-  id: 'remoteit.console',
-  name: 'Console',
-  publisher: 'remote.it',
-  root: true,
-  enabled: true,
-  channel: 'stable',
-  version: '1.4.0',
-  state: 'running',
-  detail: null,
-  serviceId: 'S1',
-  protocol: 'ssh',
-  capabilities: ['person-accounts', 'person-certificates', 'ssh-exec'],
-  hostKey: 'SHA256:abc',
-  sessions: [],
-  sessionsOpen: 0,
-  settings: [setting()],
-  ...more,
+    id: 'remoteit.console',
+    name: 'Console',
+    publisher: 'remote.it',
+    root: true,
+    enabled: true,
+    channel: 'stable',
+    version: '1.4.0',
+    state: 'running',
+    detail: null,
+    serviceId: 'S1',
+    protocol: 'ssh',
+    capabilities: ['person-accounts', 'person-certificates', 'ssh-exec'],
+    hostKey: 'SHA256:abc',
+    sessions: [],
+    sessionsOpen: 0,
+    settings: [setting()],
+    ...more,
   })
 
 const backup = (more: Partial<DeviceApp> = {}): DeviceApp =>
   withServices({
-  id: 'acme.backup',
-  name: 'Backup',
-  publisher: 'Acme',
-  root: false,
-  enabled: false,
-  channel: null,
-  version: null,
-  state: 'disabled',
-  detail: null,
-  serviceId: null,
-  protocol: null,
-  capabilities: [],
-  hostKey: null,
-  sessions: [],
-  sessionsOpen: 0,
-  settings: [
-    setting({
-      name: 'mode',
-      type: 'choice',
-      label: 'Back up',
-      help: null,
-      default: 'nightly',
-      value: 'nightly',
-      choices: [
-        { value: 'nightly', label: 'Nightly' },
-        { value: 'hourly', label: 'Hourly' },
-      ],
-    }),
-    setting({ name: 'keep', type: 'int', label: 'Keep this many', help: null, default: 7, value: 7 }),
-  ],
-  ...more,
+    id: 'acme.backup',
+    name: 'Backup',
+    publisher: 'Acme',
+    root: false,
+    enabled: false,
+    channel: null,
+    version: null,
+    state: 'disabled',
+    detail: null,
+    serviceId: null,
+    protocol: null,
+    capabilities: [],
+    hostKey: null,
+    sessions: [],
+    sessionsOpen: 0,
+    settings: [
+      setting({
+        name: 'mode',
+        type: 'choice',
+        label: 'Back up',
+        help: null,
+        default: 'nightly',
+        value: 'nightly',
+        choices: [
+          { value: 'nightly', label: 'Nightly' },
+          { value: 'hourly', label: 'Hourly' },
+        ],
+      }),
+      setting({ name: 'keep', type: 'int', label: 'Keep this many', help: null, default: 7, value: 7 }),
+    ],
+    ...more,
   })
 
 const device = (permissions = ['VIEW', 'CONNECT', 'MANAGE', 'SCRIPTING']) =>
@@ -190,12 +195,19 @@ describe('the device’s Apps section', () => {
   })
 
   it('Add opens the catalogue for this device, only where there is something it can add, for one who manages it', async () => {
-    apps.value = { ...apps.value, available: [{ id: 'remoteit.files', name: 'Files', version: '1.0.0', refused: null }] }
+    apps.value = {
+      ...apps.value,
+      available: [{ id: 'remoteit.files', name: 'Files', version: '1.0.0', refused: null }],
+    }
     let page = await render(<DeviceApps device={device()} />)
     await click(page.querySelector('[data-add-app]'))
     expect(push).toHaveBeenCalledWith('/devices/D1/apps/add')
     act(() => root.unmount())
-    for (const available of [[], [{ id: 'remoteit.files', version: null, refused: null }], [{ id: 'acme.x', version: '1', refused: 'No' }]]) {
+    for (const available of [
+      [],
+      [{ id: 'remoteit.files', version: null, refused: null }],
+      [{ id: 'acme.x', version: '1', refused: 'No' }],
+    ]) {
       apps.value = { ...apps.value, available }
       page = await render(<DeviceApps device={device()} />)
       expect(page.querySelector('[data-add-app]')).toBeNull()
@@ -217,7 +229,10 @@ describe('the device’s Apps section', () => {
   it('held back: why, said under it — a release waiting for root consent in warning', async () => {
     apps.value = {
       ...apps.value,
-      apps: [consoleApp({ heldBack: { reason: 'consent', detail: 'A new version needs to run as root' } }), backup({ enabled: true, state: 'running', heldBack: { reason: 'pinned', detail: '' }, pinned: '1.0.0' })],
+      apps: [
+        consoleApp({ heldBack: { reason: 'consent', detail: 'A new version needs to run as root' } }),
+        backup({ enabled: true, state: 'running', heldBack: { reason: 'pinned', detail: '' }, pinned: '1.0.0' }),
+      ],
     }
     const page = await render(<DeviceApps device={device()} />)
     expect(appRow(page, 'remoteit.console').querySelector('[data-app-held-back="consent"]')?.textContent).toBe(
@@ -229,7 +244,9 @@ describe('the device’s Apps section', () => {
   it('an app its product holds: "Managed by its product", its switch held', async () => {
     apps.value = { ...apps.value, apps: [backup({ locked: { product: 'Kiosks', level: 'synced' } })] }
     const page = await render(<DeviceApps device={device()} />)
-    expect(appRow(page, 'acme.backup').querySelector('[data-app-locked]')?.textContent).toBe('Managed by its product Kiosks')
+    expect(appRow(page, 'acme.backup').querySelector('[data-app-locked]')?.textContent).toBe(
+      'Managed by its product Kiosks'
+    )
     expect(switchOf(appRow(page, 'acme.backup')).disabled).toBe(true)
   })
 
@@ -247,7 +264,10 @@ describe('the device’s Apps section', () => {
   it('turned off by its administrator (adminControl off): said, enabling held — disabling taken', async () => {
     apps.value = {
       ...apps.value,
-      apps: [consoleApp({ adminControl: 'off', state: 'disabled', detail: 'stopped' }), backup({ adminControl: 'off' })],
+      apps: [
+        consoleApp({ adminControl: 'off', state: 'disabled', detail: 'stopped' }),
+        backup({ adminControl: 'off' }),
+      ],
     }
     const page = await render(<DeviceApps device={device()} />)
     expect(appRow(page, 'acme.backup').querySelector('[data-app-admin="off"]')?.textContent).toBe(
@@ -273,7 +293,10 @@ describe('the device’s Apps section', () => {
   })
 
   it('the default control (cloud+local, cloud): nothing said', async () => {
-    apps.value = { ...apps.value, apps: [consoleApp({ adminControl: 'cloud+local' }), backup({ adminControl: 'cloud' })] }
+    apps.value = {
+      ...apps.value,
+      apps: [consoleApp({ adminControl: 'cloud+local' }), backup({ adminControl: 'cloud' })],
+    }
     const page = await render(<DeviceApps device={device()} />)
     expect(page.querySelector('[data-app-admin]')).toBeNull()
   })
@@ -298,7 +321,9 @@ describe('the switch enables and disables', () => {
     expect(turn).not.toHaveBeenCalled()
     expect(page.querySelector('[data-confirm-title]')?.textContent).toBe('Allow Backup what it asks?')
     expect(page.querySelector('[data-root-consent]')?.getAttribute('data-root-consent')).toBe('capabilities')
-    expect(page.querySelector('[data-confirm] [data-app-capability]')?.getAttribute('data-app-capability')).toBe('ssh-exec')
+    expect(page.querySelector('[data-confirm] [data-app-capability]')?.getAttribute('data-app-capability')).toBe(
+      'ssh-exec'
+    )
     expect(page.querySelector('[data-confirm-ok]')?.textContent).toBe('Allow and turn on')
     await click(page.querySelector('[data-confirm-ok]'))
     expect(turn).toHaveBeenCalledWith(expect.objectContaining({ id: 'acme.backup' }), true, true)
@@ -407,8 +432,20 @@ describe('drawn from what the API says, none by its id', () => {
 })
 
 describe('build step 9: ScreenView installed the old way', () => {
-  const screenview = (more: any = {}) => ({ id: 'remoteit.screenview', name: 'ScreenView', publisher: 'remote.it', description: null, root: true,
-    version: '1.0.0', refused: null, needsNewer: false, oldInstall: true, conversion: 'switch', conversionDetail: null, ...more })
+  const screenview = (more: any = {}) => ({
+    id: 'remoteit.screenview',
+    name: 'ScreenView',
+    publisher: 'remote.it',
+    description: null,
+    root: true,
+    version: '1.0.0',
+    refused: null,
+    needsNewer: false,
+    oldInstall: true,
+    conversion: 'switch',
+    conversionDetail: null,
+    ...more,
+  })
   const unmount = () => {
     act(() => root.unmount())
     container.remove()
@@ -427,40 +464,86 @@ describe('build step 9: ScreenView installed the old way', () => {
   })
 
   it('a row of it disabled, to switch: offered too; one that converts by itself (waiting), on, or not flagged: not', async () => {
-    apps.value = { ...apps.value, apps: [{ ...backup(), id: 'remoteit.screenview', name: 'ScreenView', root: true, oldInstall: true, conversion: 'switch' }], available: [] }
+    apps.value = {
+      ...apps.value,
+      apps: [
+        {
+          ...backup(),
+          id: 'remoteit.screenview',
+          name: 'ScreenView',
+          root: true,
+          oldInstall: true,
+          conversion: 'switch',
+        },
+      ],
+      available: [],
+    }
     let page = await render(<DeviceApps device={device()} />)
     expect(page.querySelector('[data-screenview-switch]')).not.toBeNull()
     unmount()
     // Still on an old daemon (waiting): it converts by itself once it can — nothing new shown.
-    for (const available of [[screenview({ oldInstall: false, conversion: null })], [screenview({ conversion: 'waiting' })]]) {
+    for (const available of [
+      [screenview({ oldInstall: false, conversion: null })],
+      [screenview({ conversion: 'waiting' })],
+    ]) {
       apps.value = { ...apps.value, apps: [consoleApp()], available }
       page = await render(<DeviceApps device={device()} />)
       expect(page.querySelector('[data-screenview-switch]')).toBeNull()
       expect(page.querySelector('[data-screenview-not-converted]')).toBeNull()
       unmount()
     }
-    apps.value = { ...apps.value, apps: [{ ...backup(), id: 'remoteit.screenview', enabled: true, oldInstall: false }], available: [] }
+    apps.value = {
+      ...apps.value,
+      apps: [{ ...backup(), id: 'remoteit.screenview', enabled: true, oldInstall: false }],
+      available: [],
+    }
     page = await render(<DeviceApps device={device(['VIEW', 'CONNECT', 'MANAGE'])} />)
     expect(page.querySelector('[data-screenview-switch]')).toBeNull()
   })
 
   it('it will not convert: why, the old install left as it is — no switch, and no Add for it', async () => {
-    apps.value = { ...apps.value, apps: [consoleApp()], available: [screenview({ conversion: 'refused', conversionDetail: 'Its product Kiosks keeps ScreenView off' })] }
+    apps.value = {
+      ...apps.value,
+      apps: [consoleApp()],
+      available: [screenview({ conversion: 'refused', conversionDetail: 'Its product Kiosks keeps ScreenView off' })],
+    }
     let page = await render(<DeviceApps device={device()} />)
     expect(page.querySelector('[data-screenview-switch]')).toBeNull()
     expect(page.querySelector('[data-screenview-not-converted]')?.textContent).toContain(
-      'It keeps running as it is, not switched to the app: Its product Kiosks keeps ScreenView off')
+      'It keeps running as it is, not switched to the app: Its product Kiosks keeps ScreenView off'
+    )
     expect(page.querySelector('[data-add-app]')).toBeNull()
     unmount()
-    apps.value = { ...apps.value, apps: [{ ...backup(), id: 'remoteit.screenview', name: 'ScreenView', root: true, oldInstall: true, conversion: 'refused',
-      conversionDetail: 'No release of the ScreenView app for this device\'s platform' }], available: [] }
+    apps.value = {
+      ...apps.value,
+      apps: [
+        {
+          ...backup(),
+          id: 'remoteit.screenview',
+          name: 'ScreenView',
+          root: true,
+          oldInstall: true,
+          conversion: 'refused',
+          conversionDetail: "No release of the ScreenView app for this device's platform",
+        },
+      ],
+      available: [],
+    }
     page = await render(<DeviceApps device={device()} />)
-    expect(page.querySelector('[data-screenview-not-converted]')?.textContent).toContain('for this device\'s platform')
+    expect(page.querySelector('[data-screenview-not-converted]')?.textContent).toContain("for this device's platform")
   })
 
   it('converted by itself: "Converting from the old install" until the app runs', async () => {
-    const converted = { ...backup(), id: 'remoteit.screenview', name: 'ScreenView', root: true, enabled: true, state: 'starting', conversion: 'converting',
-      rootConsent: { by: 'remote.it', email: null, at: '2026-11-13T18:00:00.000Z', version: '1.0.0', via: 'carried' } }
+    const converted = {
+      ...backup(),
+      id: 'remoteit.screenview',
+      name: 'ScreenView',
+      root: true,
+      enabled: true,
+      state: 'starting',
+      conversion: 'converting',
+      rootConsent: { by: 'remote.it', email: null, at: '2026-11-13T18:00:00.000Z', version: '1.0.0', via: 'carried' },
+    }
     apps.value = { ...apps.value, apps: [converted], available: [] }
     let page = await render(<DeviceApps device={device()} />)
     expect(appRow(page, 'remoteit.screenview').querySelector('[data-app-about]')?.textContent).toBe('Converting from the old install · By Acme')
@@ -470,4 +553,3 @@ describe('build step 9: ScreenView installed the old way', () => {
     expect(appRow(page, 'remoteit.screenview').querySelector('[data-app-about]')?.textContent).toBe('Running · By Acme')
   })
 })
-

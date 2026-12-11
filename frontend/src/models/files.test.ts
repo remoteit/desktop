@@ -15,24 +15,17 @@ const { directUpload, postFile, UploadError, NOT_ENABLED, CANCELLED } = vi.hoist
 vi.mock('../services/directUpload', () => ({ directUpload, UploadError, NOT_ENABLED, CANCELLED }))
 vi.mock('../services/post', () => ({ postFile }))
 vi.mock('../services/graphQLRequest', () => ({ graphQLFiles: vi.fn() }))
-vi.mock('../services/graphQLMutation', () => ({ graphQLDeleteFile: vi.fn(), graphQLModifyFile: vi.fn() }))
+const { graphQLDeleteFile } = vi.hoisted(() => ({ graphQLDeleteFile: vi.fn() }))
+vi.mock('../services/graphQLMutation', () => ({ graphQLDeleteFile, graphQLModifyFile: vi.fn() }))
 vi.mock('../services/get', () => ({ get: vi.fn() }))
 vi.mock('../services/fileStorage', () => ({ fetchFileSizes: vi.fn() }))
-vi.mock('../services/elsewhere', () => ({ findElsewhere: vi.fn(), FAILED: 'ERROR' }))
-vi.mock('../selectors/accounts', () => ({
-  selectActiveAccountId: () => 'acct',
-  // One sign-in: a row is its account's own id.
-  selectRow: (_state: unknown, accountId?: string) => accountId || 'acct',
-  rowSaid: (_state: unknown, of?: any) => {
-    const accountId = (typeof of === 'string' ? of : of?.accountId) || 'acct'
-    return { accountId, row: of?.row ?? accountId }
-  },
-}))
+vi.mock('../selectors/accounts', () => ({ selectActiveAccountId: () => 'acct' }))
 vi.mock('../i18n', () => ({
   default: { t: (_key: string, options: any) => options.defaultValue.replace('{{message}}', options.message) },
 }))
 
 import files from './files'
+import { heldRows, rowsOf } from '../test/cacheState'
 
 const form: IFileForm = {
   name: 'run.sh',
@@ -57,9 +50,9 @@ beforeEach(() => {
 })
 
 describe('files.upload', () => {
-  it('uploads directly with the form and the active account, then reads the file', async () => {
+  it('uploads directly with the form and the active account, then reads the file in that account', async () => {
     directUpload.mockResolvedValue({ fileId: 'f1' })
-    expect(await effects().upload(form, {})).toBe('f1')
+    expect(await effects().upload({ form, accountId: 'acct' })).toBe('f1')
     expect(directUpload.mock.calls[0][0]).toEqual({
       file: form.file,
       name: 'run.sh',
@@ -69,7 +62,7 @@ describe('files.upload', () => {
       arguments: form.argumentDefinitions,
     })
     expect(postFile).not.toHaveBeenCalled()
-    expect(dispatch.files.fetchSingle).toHaveBeenCalledWith({ fileId: 'f1', accountId: 'acct', row: 'acct' })
+    expect(dispatch.files.fetchSingle).toHaveBeenCalledWith({ fileId: 'f1', accountId: 'acct' })
     expect(dispatch.ui.set).toHaveBeenLastCalledWith({ fileUpload: undefined })
   })
 
@@ -81,7 +74,7 @@ describe('files.upload', () => {
       onProgress({ phase: 'uploading', loaded: 100, total: 200 })
       return { fileId: 'f1' }
     })
-    await effects().upload(form, {})
+    await effects().upload({ form, accountId: 'acct' })
     expect(dispatch.ui.set.mock.calls.map(call => call[0].fileUpload)).toEqual([
       { phase: 'hashing', percent: 0 },
       { phase: 'hashing', percent: 100 },
@@ -93,7 +86,7 @@ describe('files.upload', () => {
   it('falls back to /file/upload when the API does not offer direct uploads', async () => {
     directUpload.mockResolvedValue(NOT_ENABLED)
     postFile.mockResolvedValue({ data: { fileId: 'f2' } })
-    expect(await effects().upload(form, {})).toBe('f2')
+    expect(await effects().upload({ form, accountId: 'acct' })).toBe('f2')
     expect(postFile).toHaveBeenCalledWith(
       form.file,
       {
@@ -103,17 +96,16 @@ describe('files.upload', () => {
         name: 'run.sh',
         arguments: JSON.stringify(form.argumentDefinitions),
       },
-      '/file/upload',
-      { account: 'acct' }
+      '/file/upload'
     )
-    expect(dispatch.files.fetchSingle).toHaveBeenCalledWith({ fileId: 'f2', accountId: 'acct', row: 'acct' })
+    expect(dispatch.files.fetchSingle).toHaveBeenCalledWith({ fileId: 'f2', accountId: 'acct' })
   })
 
   it("shows the server's refusal", async () => {
     directUpload.mockRejectedValue(
       new UploadError('Storage quota exceeded: delete old versions', 'STORAGE_QUOTA_EXCEEDED')
     )
-    expect(await effects().upload(form, {})).toBe('')
+    expect(await effects().upload({ form, accountId: 'acct' })).toBe('')
     expect(dispatch.ui.set).toHaveBeenCalledWith({
       errorMessage: 'Error uploading file: Storage quota exceeded: delete old versions',
     })
@@ -127,7 +119,7 @@ describe('files.upload', () => {
           signal.addEventListener('abort', () => reject(new UploadError('Upload cancelled', CANCELLED)))
         )
     )
-    const result = effects().upload(form, {})
+    const result = effects().upload({ form, accountId: 'acct' })
     await effects().cancelUpload()
     expect(await result).toBe('')
     expect(dispatch.ui.set).not.toHaveBeenCalledWith(expect.objectContaining({ errorMessage: expect.anything() }))
@@ -136,10 +128,23 @@ describe('files.upload', () => {
 
 describe('what each file stores', () => {
   it('sizes merge into the account’s files; a file the API gave none for is left as it was', () => {
-    const state: any = { all: { acct: [{ id: 'F1' }, { id: 'F2', storedSize: 7 }], other: [{ id: 'F1' }] } }
-    const next = (files as any).reducers.setSizes(state, { row: 'acct', sizes: { F1: 5 } })
-    expect(next.all.acct).toEqual([{ id: 'F1', storedSize: 5 }, { id: 'F2', storedSize: 7 }])
-    expect(next.all.other).toEqual([{ id: 'F1' }])
-    expect((files as any).reducers.setSizes({ all: {} }, { row: 'acct', sizes: { F1: 5 } }).all).toEqual({})
+    const acct = heldRows([{ id: 'F1' }, { id: 'F2', storedSize: 7 }])
+    const other = heldRows([{ id: 'F1' }])
+    const state: any = { ids: { acct: acct.ids, other: other.ids }, items: { acct: acct.items, other: other.items } }
+    const next = (files as any).reducers.setSizes(state, { accountId: 'acct', sizes: { F1: 5 } })
+    expect(rowsOf(next, 'acct')).toEqual([{ id: 'F1', storedSize: 5 }, { id: 'F2', storedSize: 7 }])
+    expect(rowsOf(next, 'other')).toEqual([{ id: 'F1' }])
+    const none = { ids: {}, items: {} }
+    expect((files as any).reducers.setSizes(none, { accountId: 'acct', sizes: { F1: 5 } })).toEqual(none)
+  })
+})
+
+describe('files.delete', () => {
+  it('reads the files again in the account the file was deleted from', async () => {
+    dispatch = { ui: { set: vi.fn() }, files: { fetch: vi.fn() } }
+    graphQLDeleteFile.mockResolvedValue({ data: {} })
+    await effects().delete({ fileId: 'f9', accountId: 'acct' })
+    expect(graphQLDeleteFile).toHaveBeenCalledWith('f9')
+    expect(dispatch.files.fetch).toHaveBeenCalledWith('acct')
   })
 })

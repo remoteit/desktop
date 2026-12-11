@@ -1,4 +1,4 @@
-import React, { useEffect, useState, useMemo } from 'react'
+import React, { useEffect, useState, useMemo, useSyncExternalStore } from 'react'
 import { useTranslation } from 'react-i18next'
 import reactStringReplace from 'react-string-replace'
 import escapeRegexp from 'escape-string-regexp'
@@ -12,6 +12,9 @@ import { spacing, fontSizes, noDrag } from '../styling'
 import { TargetPlatform } from './TargetPlatform'
 import { useHistory } from 'react-router-dom'
 import { Icon } from './Icon'
+import { selectActiveAccountId } from '../selectors/accounts'
+import { listState } from '../models/lists'
+import { accountGeneration, subscribeForgettings } from '../models/accountScope'
 
 type Props = { inputRef?: React.RefObject<HTMLInputElement>; onClose?: () => void }
 
@@ -23,16 +26,17 @@ const highlightSx = (theme: Theme) => ({
 
 export const GlobalSearch: React.FC<Props> = ({ inputRef, onClose }) => {
   const { t } = useTranslation()
-  const search = useSelector((state: State) => state.search.search)
   const userEmail = useSelector((state: State) => state.user.email)
-  const fetching = useSelector((state: State) => state.search.fetching)
   const queryDefault = useSelector(selectDeviceModelAttributes).query
   const enabledIds = useSelector((state: State) => state.connections.all)
     .filter(c => c.enabled)
     .map(c => c.id)
-  const data = sortSearch([...search])
   const history = useHistory()
   const dispatch = useDispatch<Dispatch>()
+  const accountId = useSelector(selectActiveAccountId)
+  const search = useSelector((state: State) => state.search.results[accountId])
+  const fetching = useSelector((state: State) => listState(state, 'search', accountId).loading)
+  const data = sortSearch([...(search || [])])
   const [query, setQuery] = useState<string>(queryDefault)
 
   const fetch = useMemo(
@@ -50,8 +54,8 @@ export const GlobalSearch: React.FC<Props> = ({ inputRef, onClose }) => {
 
   const clear = () => {
     setQuery('')
-    dispatch.devices.set({ query: '', searched: false, from: 0 })
-    dispatch.devices.fetchList()
+    dispatch.devices.set({ query: '', searched: false, accountId })
+    dispatch.devices.fetchList({ accountId })
   }
 
   const select = (selection: ISearch) => {
@@ -66,15 +70,18 @@ export const GlobalSearch: React.FC<Props> = ({ inputRef, onClose }) => {
 
   const submit = () => {
     console.log('SUBMIT', query)
-    dispatch.devices.set({ query, searched: true, from: 0 })
-    dispatch.devices.fetchList()
+    dispatch.devices.set({ query, searched: true, accountId })
+    dispatch.devices.fetchList({ accountId })
     onClose?.()
     history.push(`/devices`)
   }
 
+  // Again where its account was let in or forgotten (models/accountScope): what was searched before is of a reach that
+  // changed, a search out then voided.
+  const generation = useSyncExternalStore(subscribeForgettings, () => accountGeneration(accountId))
   useEffect(() => {
     if (query) fetch(query)
-  }, [query])
+  }, [query, generation])
 
   return (
     <Box

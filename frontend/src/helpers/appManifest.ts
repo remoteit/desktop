@@ -54,7 +54,6 @@ export type AppForm = {
   healthInterval: string
   settings: SettingRow[]
   personAccounts: boolean
-  personCertificates: boolean
   sshExec: boolean
   sshExecGate: string
 }
@@ -104,7 +103,6 @@ export const newAppForm = (): AppForm => ({
   healthInterval: '',
   settings: [],
   personAccounts: false,
-  personCertificates: false,
   sshExec: false,
   sshExecGate: '',
 })
@@ -214,7 +212,6 @@ export function manifestOf(form: AppForm, publisher: string): Record<string, any
   if (form.settings.length) m.settings = Object.fromEntries(form.settings.map(row => [row.name.trim(), settingOf(row)]))
   const capabilities: Record<string, any> = {}
   if (form.personAccounts) capabilities['person-accounts'] = {}
-  if (form.personCertificates) capabilities['person-certificates'] = {}
   if (form.sshExec) capabilities['ssh-exec'] = { gate: form.sshExecGate.trim() }
   if (Object.keys(capabilities).length) m.capabilities = capabilities
   if (form.notes.trim()) m.notes = form.notes.replace(/\s+$/, '')

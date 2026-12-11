@@ -24,6 +24,7 @@ import files from './files'
 import jobs from './jobs'
 import keys from './keys'
 import labels from './labels'
+import lists from './lists'
 import logs from './logs'
 import networks from './networks'
 import organization from './organization'
@@ -63,6 +64,7 @@ export interface RootModel extends Models<RootModel> {
   jobs: typeof jobs
   keys: typeof keys
   labels: typeof labels
+  lists: typeof lists
   logs: typeof logs
   networks: typeof networks
   organization: typeof organization
@@ -103,6 +105,7 @@ export const models: RootModel = {
   jobs,
   keys,
   labels,
+  lists,
   logs,
   networks,
   organization,

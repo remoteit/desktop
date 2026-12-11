@@ -38,10 +38,8 @@ import {
   requestDuplicateCopies,
   copiesByOriginal,
   resetDeviceIdentity,
-  duplicateCopies,
-  subscribeDuplicateCopies,
 } from './deviceIdentity'
-import { forgetAccountCaches } from './accountCaches'
+import { forgetAccounts } from '../models/accountScope'
 
 const scalar = (name: string) => ({ kind: 'SCALAR', name })
 const object = (name: string, fields?: string[]) => ({ kind: 'OBJECT', name, fields: fields?.map(f => ({ name: f })) })
@@ -149,7 +147,7 @@ beforeEach(() => {
         read[alias] = schema.types?.[name] ? { fields: schema.types[name] } : null
       return { data: { data: read } }
     }
-    return { data: answer(data.query, data.variables) }
+    return { data: await answer(data.query, data.variables) }
   })
 })
 
@@ -502,24 +500,6 @@ describe('the copies awaiting a decision', () => {
     expect(groups.get('X1')!.map(c => c.id)).toEqual(['Y1', 'Y2'])
   })
 
-  it('are dropped for every account whose stored data is, not only the first: each is read again when asked', async () => {
-    answer = () => ({ data: { login: { account: { devices: { total: 1, items: [copy('Y1', 'X1')] } } } } })
-    await requestDuplicateCopies('A1')
-    await requestDuplicateCopies('A2')
-    expect(duplicateCopies('A1')).toHaveLength(1)
-    expect(duplicateCopies('A2')).toHaveLength(1)
-    const told = vi.fn()
-    const stop = subscribeDuplicateCopies(told)
-    forgetAccountCaches(['A1', 'A2', 'A3'])
-    stop()
-    expect(duplicateCopies('A1')).toBeUndefined()
-    expect(duplicateCopies('A2')).toBeUndefined()
-    expect(told).toHaveBeenCalledTimes(1)
-    const before = called('DuplicateCopies').length
-    await requestDuplicateCopies('A2')
-    expect(called('DuplicateCopies')).toHaveLength(before + 1)
-  })
-
   it('none where the API has no duplicates', async () => {
     schema.device = [DEVICE[0]]
     expect(await graphQLFetchDuplicateCopies('A1')).toEqual([])
@@ -578,6 +558,112 @@ describe('the copies awaiting a decision', () => {
       expect(called('CopiesOf')).toHaveLength(2)
       expect(called('DuplicateCopies')).toHaveLength(0)
       expect(copiesByOriginal().get('X1')).toEqual([])
+    })
+
+    // An account left or unjoined: what its lists read of each original goes with it, so the account reached again
+    // reads them anew — not the copies kept, removed or replaced meanwhile, which Keep all would send.
+    it('copies decided on while a read is out: read again, and the read made before lands nowhere', async () => {
+      const held: ((copies: string[]) => void)[] = []
+      answer = (_query, variables) =>
+        new Promise(resolve =>
+          held.push(copies =>
+            resolve({
+              data: {
+                login: { device: variables.ids.map((id: string) => ({ id, copies: copies.map(c => copy(c, id)) })) },
+              },
+            })
+          )
+        )
+      const first = requestCopiesOf(['X1'])
+      await vi.waitFor(() => expect(held).toHaveLength(1))
+      const again = requestDuplicateCopies('A1', true)
+      await vi.waitFor(() => expect(held).toHaveLength(2))
+      held[1]([])
+      await again
+      held[0](['Y1'])
+      await first
+      expect(copiesByOriginal().get('X1')).toEqual([])
+    })
+
+    it('a decision re-reads an original whose older read is still out after a newer one failed', async () => {
+      const held: ((answer: any) => void)[] = []
+      answer = () => new Promise(resolve => held.push(resolve))
+      const first = requestCopiesOf(['X1'])
+      const again = requestCopiesOf(['X1'], true)
+      await vi.waitFor(() => expect(held).toHaveLength(2))
+      held[1]({ errors: [{ message: 'Internal error' }] })
+      await again
+      const decided = requestDuplicateCopies('A1', true)
+      await vi.waitFor(() => expect(held).toHaveLength(3))
+      held[0]({ data: { login: { device: [{ id: 'X1', copies: [copy('Y1', 'X1')] }] } } })
+      await first
+      held[2]({ data: { login: { device: [{ id: 'X1', copies: [copy('Y2', 'X1')] }] } } })
+      await decided
+      expect(
+        copiesByOriginal()
+          .get('X1')!
+          .map(c => c.id)
+      ).toEqual(['Y2'])
+    })
+
+    it('a read out as an account is forgotten is not read again by a later decision', async () => {
+      const held: ((answer: any) => void)[] = []
+      answer = () => new Promise(resolve => held.push(resolve))
+      const first = requestCopiesOf(['X1'])
+      await vi.waitFor(() => expect(held).toHaveLength(1))
+      forgetAccounts(['ORG'])
+      await requestDuplicateCopies('A1', true)
+      expect(held).toHaveLength(1)
+      held[0]({ data: { login: { device: [{ id: 'X1', copies: [copy('Y1', 'X1')] }] } } })
+      await first
+      expect(copiesByOriginal().has('X1')).toBe(false)
+    })
+
+    it('a list read again while its first read is out: whichever answers lands', async () => {
+      const held: ((answer: any) => void)[] = []
+      answer = () => new Promise(resolve => held.push(resolve))
+      const first = requestCopiesOf(['X1'])
+      const again = requestCopiesOf(['X1'], true)
+      await vi.waitFor(() => expect(held).toHaveLength(2))
+      held[0]({ data: { login: { device: [{ id: 'X1', copies: [copy('Y1', 'X1')] }] } } })
+      await first
+      held[1]({ errors: [{ message: 'Internal error' }] })
+      await again
+      expect(
+        copiesByOriginal()
+          .get('X1')!
+          .map(c => c.id)
+      ).toEqual(['Y1'])
+    })
+
+    it('an account forgotten takes every original’s copies, and a read of them still out lands nowhere', async () => {
+      let read = 0
+      let hold: (() => void) | undefined
+      answer = async (_query, variables) => {
+        const n = ++read
+        if (n === 3) await new Promise<void>(resolve => (hold = resolve))
+        return { data: { login: { device: variables.ids.map((id: string) => ({ id, copies: [copy(`Y${n}`, id)] })) } } }
+      }
+      const ids = () => [...copiesByOriginal().entries()].map(([id, list]) => [id, list.map(c => c.id)])
+      await requestCopiesOf(['X1', 'X2'])
+      expect(ids()).toEqual([
+        ['X1', ['Y1']],
+        ['X2', ['Y1']],
+      ])
+
+      // Which accounts' lists each is in is not kept: all go, and the account reached again reads them anew.
+      forgetAccounts(['ORG'])
+      expect(ids()).toEqual([])
+      await requestCopiesOf(['X1'])
+      expect(ids()).toEqual([['X1', ['Y2']]])
+
+      // A read out as an account is forgotten keeps nothing.
+      const out = requestCopiesOf(['X3'])
+      await vi.waitFor(() => expect(hold).toBeDefined())
+      forgetAccounts(['ORG'])
+      hold!()
+      await out
+      expect(ids()).toEqual([])
     })
   })
 })

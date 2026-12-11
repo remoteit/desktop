@@ -7,7 +7,7 @@ import { ACTIONS_SX, appSettings, SettingRow, SWITCH_TEXT } from './shared'
 import { ThisDeviceExitNode } from './ThisDeviceExitNode'
 
 /* This device's Advanced (pages/ThisDevicePage.tsx, /this-device/advanced): what is changed seldom — what the device
-   offers beyond the three switches (exit node, its apps and their settings, any port, proxy, the relay), whether it
+   offers beyond the three switches (exit node, its apps and their settings, proxy, the relay), whether it
    shares its connection as an exit and the person's ssh (1.12.0), a phone's permissions, the app's own Open at login,
    the detailed logging and the diagnostics, and last its removal. */
 

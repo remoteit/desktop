@@ -1,7 +1,6 @@
 import network from './Network'
 import { store, dispatch } from '../store'
-import { selectDeviceModelAttributes } from '../selectors/devices'
-import { selectRow } from '../selectors/accounts'
+import { selectActiveAccountId } from '../selectors/accounts'
 
 class CloudSync {
   initialized = false
@@ -53,64 +52,59 @@ class CloudSync {
     await dispatch.ui.set({ fetching: false })
   }
 
-  async core(spinner: boolean = false) {
-    // Account first because organization depends on it
-    await this.call([dispatch.accounts.fetch], false, spinner)
+  /** Memberships first — they say which accounts are reached, and organization depends on them — then the account in
+   *  use, read once, named to every read of it: another may be chosen while they are out, and each answer lands in the
+   *  account it was read for (models/accountScope). Answers that account. */
+  async core(spinner: boolean = false, readsAll = false): Promise<string> {
+    // `readsAll`: the caller reads every list after (all), so an account found with another role is read by it.
+    await this.call([() => dispatch.accounts.fetch({ syncing: readsAll })], false, spinner)
+    const accountId = selectActiveAccountId(store.getState())
     await this.call(
       [
         dispatch.user.fetch,
         dispatch.organization.fetch,
         dispatch.sessions.fetch,
-        dispatch.tags.fetch,
+        () => dispatch.tags.fetch(accountId),
         dispatch.plans.fetch,
         dispatch.announcements.fetch,
-        dispatch.applicationTypes.fetch,
+        () => dispatch.applicationTypes.fetch(accountId),
       ],
       true,
       spinner
     )
+    return accountId
   }
 
-  // Sign-in asks twice (the first network tick's 'active' and appReady): one sync per row at a time, and the sync
+  // Sign-in asks twice (the first network tick's 'active' and appReady): one sync per account at a time, and the sync
   // the tick owes the window's first focus is this one.
-  all = () => {
-    const row = selectRow(store.getState())
-    let sync = this.syncing.get(row)
+  // `prune`: whether a saved connection no device answered for is dropped (connections.fetch) — not where the sync is
+  // to read again what an account's lock left out (accounts.reopen): a lock elsewhere may still hide one. That sync is
+  // always its own: one already out began while the account was locked, and its answer leaves out what the lock hid.
+  all = ({ prune = true }: { prune?: boolean } = {}): Promise<void> => {
+    if (!prune) return this.sync(prune)
+    const accountId = selectActiveAccountId(store.getState())
+    let sync = this.syncing.get(accountId)
     if (!sync) {
       network.shouldSync = false
-      sync = this.sync().finally(() => this.syncing.delete(row))
-      this.syncing.set(row, sync)
+      sync = this.sync(prune).finally(() => this.syncing.delete(accountId))
+      this.syncing.set(accountId, sync)
     }
     return sync
   }
 
-  sync = async () => {
+  sync = async (prune: boolean) => {
     console.log('CLOUD SYNC ALL')
-    await this.core()
-    // Preserve pagination: re-fetch all loaded devices instead of resetting to first page
-    const state = store.getState()
-    const deviceModel = selectDeviceModelAttributes(state)
-    // The row whose list is read whole (helpers/rowKey): its page is put back in it, whichever row is looked at by then.
-    const row = selectRow(state)
-    const loadedCount = deviceModel.from + deviceModel.size
-    if (loadedCount > deviceModel.size) {
-      await dispatch.devices.set({ from: 0, size: loadedCount, row })
-    } else {
-      await dispatch.devices.set({ from: 0, row })
-    }
+    const accountId = await this.core(false, true)
     await this.call([
-      dispatch.files.fetch,
-      dispatch.jobs.fetch,
-      dispatch.devices.fetchList,
-      dispatch.networks.fetch,
-      dispatch.connections.fetch,
-      dispatch.products.fetch,
-      dispatch.partnerStats.fetch,
+      () => dispatch.files.fetch(accountId),
+      () => dispatch.jobs.fetch({ accountId }),
+      // Every page it had loaded, read again in place, page by page (models/lists).
+      () => dispatch.devices.fetchList({ accountId, whole: true }),
+      () => dispatch.networks.fetch({ accountId }),
+      () => dispatch.connections.fetch({ prune }),
+      () => dispatch.products.fetch(accountId),
+      () => dispatch.partnerStats.fetch(accountId),
     ])
-    // Restore original pagination position after refresh
-    if (loadedCount > deviceModel.size) {
-      await dispatch.devices.set({ from: deviceModel.from, size: deviceModel.size, row })
-    }
   }
 }
 

@@ -29,9 +29,6 @@ vi.mock('../components/Container', () => ({
 }))
 vi.mock('../components/Timestamp', () => ({ Timestamp: () => null }))
 vi.mock('../components/Icon', () => ({ Icon: () => null }))
-vi.mock('../hooks/useReadAgain', () => ({
-  useReadEffect: (effect: () => void) => React.useEffect(effect, []),
-}))
 
 import { AgentPage } from './AgentPage'
 

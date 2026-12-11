@@ -9,16 +9,19 @@ import { FileDeleteButton } from '../components/FileDeleteButton'
 import { Container } from '../components/Container'
 import { FileEditorForm } from '../components/FileEditorForm'
 import { FileVersions } from '../components/FileVersions'
+import { selectActiveAccountId } from '../selectors/accounts'
+import { listState } from '../models/lists'
 
 export const FileDetailPage: React.FC = () => {
   const dispatch = useDispatch<Dispatch>()
+  const accountId = useSelector(selectActiveAccountId)
   const { fileID } = useParams<{ fileID: string }>()
 
   const role = useSelector(selectRole)
   const manager = role.permissions.includes('MANAGE')
   const permissions = useSelector(selectPermissions)
   const file = useSelector((state: State) => selectFile(state, undefined, fileID))
-  const fetching = useSelector((state: State) => state.files.fetching)
+  const fetching = useSelector((state: State) => listState(state, 'files', accountId).loading)
 
   const [form, setForm] = useState<IFileForm | undefined>()
   const [defaultForm, setDefaultForm] = useState<IFileForm | undefined>()
@@ -56,10 +59,11 @@ export const FileDetailPage: React.FC = () => {
         file: uploadedFile,
       }
       // A failed or cancelled upload keeps the file chosen, to try again.
-      if (await dispatch.files.upload(uploadForm)) setUploadedFile(undefined)
+      if (await dispatch.files.upload({ form: uploadForm, accountId })) setUploadedFile(undefined)
     } else if (metadataChanged) {
       // Only metadata changed - use updateMetadata mutation (no new version)
       await dispatch.files.updateMetadata({
+        accountId,
         fileId: file.id,
         name: form.name,
         shortDesc: form.description,

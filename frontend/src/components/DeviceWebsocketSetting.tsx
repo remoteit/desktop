@@ -1,4 +1,5 @@
 import React, { useContext, useState } from 'react'
+import { useReadOf } from '../hooks/useReadOf'
 import { useTranslation } from 'react-i18next'
 import { Typography } from '@mui/material'
 import { DeviceContext } from '../services/Context'
@@ -11,7 +12,6 @@ import {
 import { useDeviceSettings } from '../hooks/useDeviceSettings'
 import { DeviceSettingChoice } from './DeviceSettingRow'
 import { Confirm } from './Confirm'
-import { useReadEffect } from '../hooks/useReadAgain'
 
 // The reflector's state as the device reports it; none where it has not, or the API cannot say.
 async function readWebsocket(deviceId: string): Promise<DeviceWebsocket | null> {
@@ -28,25 +28,17 @@ export const DeviceWebsocketSetting: React.FC = () => {
   const { device } = useContext(DeviceContext)
   const { setting, set } = useDeviceSettings(device?.id)
   const websocket = setting('websocket')
-  const [state, setState] = useState<DeviceWebsocket | null>(null)
   const [saving, setSaving] = useState(false)
   const [confirming, setConfirming] = useState(false)
   const deviceId = websocket ? device?.id : undefined
-
-  useReadEffect(() => {
-    if (!deviceId) return
-    let current = true
-    readWebsocket(deviceId).then(answer => current && setState(answer))
-    return () => {
-      current = false
-    }
-  }, [deviceId])
+  const [read, reload, setState] = useReadOf<DeviceWebsocket | null>(deviceId, readWebsocket)
+  const state = read ?? null
 
   if (!device || !websocket) return null
 
   const apply = async (mode: WebsocketMode) => {
     setSaving(true)
-    if (await set('websocket', mode)) setState(await readWebsocket(device.id))
+    if (await set('websocket', mode)) await reload()
     setSaving(false)
   }
 

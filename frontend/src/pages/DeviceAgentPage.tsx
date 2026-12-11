@@ -1,4 +1,5 @@
 import React, { useContext, useEffect, useState } from 'react'
+import { useReadOf } from '../hooks/useReadOf'
 import { useTranslation } from 'react-i18next'
 import { Collapse, List, ListSubheader } from '@mui/material'
 import { DeviceContext } from '../services/Context'
@@ -23,7 +24,6 @@ import { Notice } from '../components/Notice'
 import { BROWSER_PLATFORM } from '../services/browserClients'
 import { belowMinimumText, upkeepText, withAvailable } from '../services/upkeepText'
 import { useInterval } from '../hooks/useInterval'
-import { useReadCallback, useReadEffect } from '../hooks/useReadAgain'
 
 // How often an upgrade under way is looked at again: its states pass in seconds.
 const WATCH_INTERVAL = 3000
@@ -33,24 +33,11 @@ const WATCH_INTERVAL = 3000
 export const DeviceAgentSection: React.FC = () => {
   const { t } = useTranslation()
   const { device } = useContext(DeviceContext)
-  const [daemon, setDaemon] = useState<DeviceDaemon | null | 'ERROR' | typeof UNSUPPORTED>()
+  const [daemon, load] = useReadOf(device?.id, graphQLDeviceDaemon)
   const [saving, setSaving] = useState(false)
   const [open, setOpen] = useState(false)
 
-  const load = useReadCallback(async () => {
-    if (device?.id) setDaemon(await graphQLDeviceDaemon(device.id))
-  }, [device?.id])
-
-  useReadEffect(
-    again => {
-      if (!again) {
-        setDaemon(undefined)
-        setOpen(false)
-      }
-      load()
-    },
-    [load]
-  )
+  useEffect(() => setOpen(false), [device?.id])
 
   const waiting = typeof daemon === 'object' && !!daemon?.update && daemon.update.state !== 'installed'
   useEffect(() => {

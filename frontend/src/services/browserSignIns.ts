@@ -1,12 +1,12 @@
 import { browserClientUsed, clientChannel } from './browserClient'
 import { graphQLBasicRequest } from './graphQL'
 
-/* The portal's other sign-ins on this browser's client (graphql-api docs/ACCOUNT-LINKS.md, "Phones and the browser
-   client"). The client is registered as the page's own person and reaches what they reach. Every further account the
-   portal has signed in is signed in on the client as well, as the menu app signs its accounts in on its machine, so a
-   terminal reaches a service whichever account reaches it; one the portal signs out of is signed out there. The client
-   lists who is signed in on it (connectd web/client-worker.js signIns), and graphql's signInOnDevice takes a sign-in's
-   key with that person's token. */
+/* The portal's sign-in on this browser's client (multi-account design, "Phones and the browser client"). The client is
+   registered as the page's own person, its maker, and the page's own person — the portal's current account, and only
+   that one — is signed in on it, so its requests carry a sign-in key and get joins, MFA and SSO as a machine's do. A
+   switch of account signs the new one in and ends the old one's: what other accounts reach comes through joining them,
+   never through several sign-ins at once. The client lists who is signed in on it (connectd web/client-worker.js
+   signIns), and graphql's signInOnDevice takes a sign-in's key with the page's own token. */
 
 export type ClientSignIn = { key: string; email: string; person: string; state: 'pending' | 'active' }
 type Begun = { key: string; uid: string }
@@ -43,37 +43,38 @@ async function hashOf(key: string): Promise<string> {
   return Array.from(new Uint8Array(sum), b => b.toString(16).padStart(2, '0')).join('')
 }
 
-// Sign-ins this page made, by person: the client says who a sign-in is only once graphql's document confirms it, so
-// until then one of these, still pending there, is that person's, and is not made again.
-const made = new Map<string, string>()
+// The sign-in this page made, and for whom: the client says who a sign-in is only once graphql's document confirms it,
+// so until then the one still pending there is that person's, and is not made again.
+let made: { person: string; hash: string } | undefined
 
 const signedIn = (on: ClientSignIn[], id: string) =>
   on.some(
     signIn =>
       (signIn.state === 'active' && same(signIn.person, id)) ||
-      (signIn.state === 'pending' && made.get(id.toUpperCase()) === signIn.key)
+      (signIn.state === 'pending' && same(made?.person, id) && made?.hash === signIn.key)
   )
 
-// One sign-in on the client, made with `sub`'s token. A key graphql did not take is ended, so none is left waiting.
-async function signInOnClient(sub: string, id: string): Promise<boolean> {
+// The sign-in on the client, made with the page's own token. graphql takes the key at once and answers whether the
+// client has said it yet — false until its next report, a moment later, which is a sign-in made and pending, not
+// refused. A key graphql did not take (an error) is ended, so none is left waiting.
+async function signInOnClient(id: string): Promise<boolean> {
   const { key, uid } = await ask<Begun>('begin')
   const result = uid
     ? await graphQLBasicRequest(
         `mutation BrowserClientSignIn($deviceId: String!, $key: String!) { signInOnDevice(deviceId: $deviceId, key: $key) }`,
         { deviceId: uid, key },
-        true,
-        { sub }
+        true
       )
     : 'ERROR'
-  if (result !== 'ERROR' && result?.data?.data?.signInOnDevice) {
-    made.set(id.toUpperCase(), await hashOf(key))
+  if (result !== 'ERROR' && typeof result?.data?.data?.signInOnDevice === 'boolean') {
+    made = { person: id, hash: await hashOf(key) }
     return true
   }
   await ask('end', key).catch(() => {})
   return false
 }
 
-// One change at a time: two at once would both see an account missing and sign it in twice.
+// One change at a time: two at once would both see the account missing and sign it in twice.
 let queue: Promise<unknown> = Promise.resolve()
 const inTurn = <T>(f: () => Promise<T>): Promise<T> => {
   const run = queue.then(f, f)
@@ -81,31 +82,30 @@ const inTurn = <T>(f: () => Promise<T>): Promise<T> => {
   return run
 }
 
-/** The client's sign-ins made to match the portal's: each of `others` — the portal's sign-ins beside its own person,
- *  `primary` — signed in on it, and anyone signed in on it who is neither signed out. Nothing where this browser has
- *  never run a client: the first terminal starts one (TerminalPage signs its account in). */
-export function syncBrowserSignIns(others: { sub: string; id: string }[], primary?: string): Promise<void> {
-  if (!browserClientUsed()) return Promise.resolve()
-  return inTurn(async () => {
-    const on = (await ask<ClientSignIn[] | null>('list')) || []
-    for (const other of others) if (!signedIn(on, other.id)) await signInOnClient(other.sub, other.id)
-    const kept = (person?: string) => same(person, primary) || others.some(other => same(person, other.id))
-    // Whose a sign-in is: the person the client says, or — still pending — the one this page made it for. One of an
-    // account that left is ended, pending too: graphql has its key, and would confirm it.
-    const madeFor = (key: string) => [...made].find(([, hash]) => hash === key)?.[0]
-    for (const signIn of on) {
-      const person = signIn.state === 'active' ? signIn.person : madeFor(signIn.key)
-      if (!person || kept(person)) continue
-      await ask('end', signIn.key)
-      if (made.get(person.toUpperCase()) === signIn.key) made.delete(person.toUpperCase())
-    }
-  }).catch(error => console.warn('[browser client] sign-ins not brought in line', error?.message ?? error))
+// The page's own person signed in, and everyone else's sign-in ended — pending too: graphql has its key, and would
+// confirm it. Whose a sign-in is: the person the client says, or — still pending — the one this page made it for.
+async function bringInLine(person: string): Promise<boolean> {
+  const on = (await ask<ClientSignIn[] | null>('list')) || []
+  for (const signIn of on) {
+    const whose = signIn.state === 'active' ? signIn.person : made?.hash === signIn.key ? made.person : undefined
+    if (!whose || same(whose, person)) continue
+    await ask('end', signIn.key)
+    if (made?.hash === signIn.key) made = undefined
+  }
+  return signedIn(on, person) || signInOnClient(person)
 }
 
-/** That `sub` (person `id`) is signed in on the client: a terminal opened for a service its account reaches. */
-export function browserSignIn(sub: string, id: string): Promise<boolean> {
-  return inTurn(async () => {
-    if (signedIn((await ask<ClientSignIn[] | null>('list')) || [], id)) return true
-    return signInOnClient(sub, id)
-  })
+/** The client's sign-in made to match the portal's: the page's own person (`person`, their account id) signed in on
+ *  it, and anyone else's ended. Nothing where this browser has never run a client: the first terminal starts one, and
+ *  signs the page's own person in (browserSignIn). */
+export function syncBrowserSignIn(person: string): Promise<void> {
+  if (!browserClientUsed() || !person) return Promise.resolve()
+  return inTurn(() => bringInLine(person))
+    .then(() => undefined)
+    .catch(error => console.warn('[browser client] sign-in not brought in line', error?.message ?? error))
+}
+
+/** That the page's own person (`person`) is signed in on the client, and no one else: before a terminal opens. */
+export function browserSignIn(person: string): Promise<boolean> {
+  return inTurn(() => bringInLine(person))
 }

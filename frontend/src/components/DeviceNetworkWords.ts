@@ -28,14 +28,11 @@ export const taggedText = (t: TFunction, rule: Pick<NetworkRule, 'tags' | 'opera
 
 export const ruleSentence = (
   t: TFunction,
-  rule: Pick<NetworkRule, 'tags' | 'operator' | 'initiator' | 'allServices' | 'anyPort'>
+  rule: Pick<NetworkRule, 'tags' | 'operator' | 'initiator' | 'allServices'>
 ) => {
   const who = taggedText(t, rule)
   const reached = ruleReachedOf(rule)
-  const how =
-    reached === 'ALL_ANY_PORT'
-      ? t('deviceNetwork.howAllAnyPort', 'all services and any port')
-      : t('deviceNetwork.howAll', 'all services')
+  const how = t('deviceNetwork.howAll', 'all services')
   if (rule.initiator && reached !== 'NOTHING')
     return t('deviceNetwork.ruleBoth', '{{who}} can reach this network and can be reached: {{how}}.', { who, how })
   if (rule.initiator) return t('deviceNetwork.ruleReach', '{{who}} can reach this network.', { who })

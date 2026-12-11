@@ -6,6 +6,7 @@ import { selectPermissions } from '../selectors/organizations'
 import { useDispatch, useSelector } from 'react-redux'
 import { DeleteButton } from '../buttons/DeleteButton'
 import { Notice } from './Notice'
+import { selectActiveAccountId } from '../selectors/accounts'
 
 type Props = { device?: IDevice; service?: IService; user?: IUser }
 
@@ -14,6 +15,7 @@ export const ScriptDeleteButton: React.FC<Props> = ({  }) => {
   const { fileID } = useParams<{ fileID?: string }>()
   const permissions = useSelector(selectPermissions)
   const dispatch = useDispatch<Dispatch>()
+  const accountId = useSelector(selectActiveAccountId)
   const history = useHistory()
 
   if (!permissions.includes('ADMIN') || !fileID) return null
@@ -27,7 +29,7 @@ export const ScriptDeleteButton: React.FC<Props> = ({  }) => {
         </Notice>
       }
       onDelete={async () => {
-        await dispatch.files.delete(fileID)
+        await dispatch.files.delete({ fileId: fileID, accountId })
         history.push('/scripts')
       }}
     />

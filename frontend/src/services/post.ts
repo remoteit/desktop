@@ -2,17 +2,10 @@ import axios, { AxiosResponse } from 'axios'
 import { getApiRestURL, getApiURL } from '../helpers/apiHelper'
 import { apiRequest } from './remoteit'
 import { store } from '../store'
-import {
-  actingFor,
-  requestSignIn,
-  requestServing,
-  servingChanged,
-  servingGone,
-  RequestFor,
-  Serving,
-} from '../selectors/signIns'
 import network from './Network'
 import sleep from '../helpers/sleep'
+import { noteAccessNeeds, restAccessNeed } from './accessNeeds'
+import { readFor, sentInOrder, startOf } from '../models/accountScope'
 
 let errorCount = 0
 
@@ -20,60 +13,38 @@ export function resetErrorCount() {
   errorCount = 0
 }
 
-/* `requestFor` says whose request this is where the request itself does not: the account it asks about, or the
-   sign-in outright. Without it the sign-in is read from the request (selectors/signIns requestSignIn): the account
-   its variables name, else the account that holds what they name, else the page's own person. */
 export async function post(
   data: ILookup<any, string> = {},
   path: string = '',
   silent = false,
-  retry = false,
-  requestFor?: RequestFor,
-  asked = 0,
-  // A retry of a request dropped in flight: the sign-in it was asked as, and who served its accounts then.
-  retried?: { sub: string | undefined; serving: Serving | undefined }
+  retry = false
 ): Promise<AxiosResponse | 'ERROR'> {
   if (store.getState().ui.offline) return 'ERROR'
-  // Sent by an effect that said the row it acts for (sendAs): that row's sign-in's, read before anything is awaited.
-  requestFor = retried ? requestFor : actingFor(requestFor)
-  const sub = retried ? retried.sub : requestSignIn(store.getState(), requestFor, data?.variables)
-  // A read: its answer is only good while the sign-ins that served its accounts still do (requestServing) — those
-  // that did when it was FIRST asked, through a retry made as that same sign-in.
-  const serving = retried
-    ? retried.serving
-    : isRead(data?.query)
-    ? requestServing(store.getState(), requestFor, data?.variables)
-    : undefined
 
   // graphql at its URL; a REST route (a path) under the API's REST root (getApiRestURL: on the unified front, /api).
   const url = (path ? getApiRestURL() : getApiURL()) + path
+  const current = path ? undefined : readOf(data)
   try {
-    const response = await apiRequest(
-      'POST',
-      url,
-      async headers => (headers ? axios.request({ url, method: 'post', headers, data }) : undefined),
-      sub
+    const response = await apiRequest('POST', url, async headers =>
+      // Each attempt stamped with when it was sent: what its answer says of an account's lock is placed by it
+      // (models/accountScope).
+      headers ? sentInOrder(() => axios.request({ url, method: 'post', headers, data })) : undefined
     )
     if (!response) {
       console.warn('Unable to get token for API request.', data)
       return 'ERROR'
     }
-    if (serving && servingChanged(store.getState(), serving)) {
-      /* The answer is the sign-in before's. Where the request itself says whose it is (the account it names, what it
-         is about) it is asked again, as the sign-in that serves the account now, and THAT is what is answered — so
-         whoever waits for this read gets what a read made now would give, never an error that could land over the
-         newer answer. One said to be a particular sign-in's (asked once per sign-in), or about an account no one
-         here serves any more, has nothing to be asked again as: it fails, and what is stored stays as it is. */
-      const again = requestFor?.sub === undefined && asked < STALE_ASKS && !servingGone(store.getState(), serving)
-      console.log(`POST ANSWER DROPPED: ASKED AS THE SIGN-IN BEFORE${again ? ' — ASKED AGAIN' : ''}`, { data, path })
-      return again ? await post(data, path, silent, retry, requestFor, asked + 1) : 'ERROR'
-    }
+    // A read of an account forgotten while it was out (models/accountScope): no answer, whoever reads it — what it says
+    // is of a reach that ended, and its readers (adaptors writing connections included) never see it.
+    if (current && !current()) return 'ERROR'
     return response
   } catch (error) {
-    if (retry && droppedInFlight(error)) {
+    if (retry && droppedInFlight(error) && (!current || current())) {
       console.warn('POST DROPPED, RETRYING', { data, path })
       await sleep(1000)
-      return await post(data, path, silent, false, requestFor, asked, { sub, serving })
+      const again = await post(data, path, silent)
+      // The read as first sent: of an account forgotten since, no answer.
+      return current && !current() ? 'ERROR' : again
     }
     console.error('POST ERROR', { data, path })
     await apiError(error, silent)
@@ -81,11 +52,16 @@ export async function post(
   }
 }
 
-// How many times a read is asked again because its account's sign-in changed while it was out.
-const STALE_ASKS = 2
-
-// A graphql query, as against a mutation or a REST call: what only reads.
-const isRead = (query: unknown) => typeof query === 'string' && /^\s*(query\b|\{)/.test(query)
+/* A graphql read, by the accounts its variables name (or none: every account still): current while none of them was
+   forgotten since it was sent. A change (mutation) is answered whatever: it was made. */
+function readOf(data: ILookup<any, string>): (() => boolean) | undefined {
+  if (typeof data?.query !== 'string' || /^\s*mutation\b/.test(data.query)) return undefined
+  const named = new Set<string>([''])
+  for (const value of Object.values(data.variables || {}))
+    for (const each of Array.isArray(value) ? value : [value]) if (typeof each === 'string') named.add(each)
+  const reads = [...named].map(readFor)
+  return () => reads.every(read => read())
+}
 
 // Chromium drops in-flight requests with ERR_NETWORK_CHANGED when the OS network shifts (as on the
 // relaunch after an update); axios sees only a Network Error with no response.
@@ -93,12 +69,7 @@ function droppedInFlight(error: unknown) {
   return axios.isAxiosError(error) && !error.response && error.code === 'ERR_NETWORK'
 }
 
-export async function postFile(
-  file: File,
-  data: ILookup<any, string> = {},
-  path: string = '',
-  requestFor?: RequestFor
-) {
+export async function postFile(file: File, data: ILookup<any, string> = {}, path: string = '') {
   const form = new FormData()
 
   form.append('file', file)
@@ -106,7 +77,7 @@ export async function postFile(
     form.append(key, value)
   })
 
-  return await post(form, path, false, false, requestFor)
+  return await post(form, path)
 }
 
 export async function apiError(error: unknown, silent = false) {
@@ -128,6 +99,11 @@ export async function apiError(error: unknown, silent = false) {
         })
       return
     }
+
+    // An org whose sign-in rule this sign-in does not meet: its account is locked, and nothing else is said
+    // (services/accessNeeds). The session is fine: no check of it.
+    const need = restAccessNeed(error.response?.status, error.response?.data)
+    if (need) return noteAccessNeeds([need], startOf(error))
 
     if (error.response?.status === 401 || error.response?.status === 403) {
       // Migration reality: legacy endpoints and edge path-allowlists answer 401/403 with

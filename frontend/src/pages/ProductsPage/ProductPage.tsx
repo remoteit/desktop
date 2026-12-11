@@ -1,6 +1,6 @@
-import React, { useState } from 'react'
+import React, { useEffect, useState } from 'react'
 import { useParams, useHistory } from 'react-router-dom'
-import { useSelector } from 'react-redux'
+import { shallowEqual, useSelector } from 'react-redux'
 import { useTranslation } from 'react-i18next'
 import { Box, Button, Divider, List, Stack, ListItemText, Typography } from '@mui/material'
 import { Container } from '../../components/Container'
@@ -24,10 +24,13 @@ import { graphQLProductMaxDevices } from '../../services/productMaxDevices'
 import { selectActiveAccountId } from '../../selectors/accounts'
 import { selectPermissions } from '../../selectors/organizations'
 import { dispatch } from '../../store'
-import { getProductModel } from '../../selectors/products'
+import { getProductModel, selectProductById } from '../../selectors/products'
+import { listState } from '../../models/lists'
+import { productKey } from '../../models/products'
+import { State } from '../../store'
 import { fontSizes, spacing } from '../../styling'
 import { Gutters } from '../../components/Gutters'
-import { useReadEffect } from '../../hooks/useReadAgain'
+import { useAccountLocked } from '../../hooks/useAccountLocked'
 
 const Section: React.FC<{ title: string; action?: React.ReactNode; children?: React.ReactNode }> = ({
   title,
@@ -45,45 +48,54 @@ const Section: React.FC<{ title: string; action?: React.ReactNode; children?: Re
 
 export const ProductPage: React.FC = () => {
   const { t } = useTranslation()
+  const accountId = useSelector(selectActiveAccountId)
   const { productId } = useParams<{ productId: string }>()
   const history = useHistory()
-  const { all: products, fetching, initialized } = useSelector(getProductModel)
+  const { fetching: listFetching, initialized } = useSelector(getProductModel)
+  const product = useSelector((state: State) => selectProductById(state, productId))
+  // Its own read (models/lists, a detail read): out, or voided while out — then read again.
+  const own = useSelector(
+    (state: State) => listState(state, 'products', productKey(accountId, productId)),
+    shallowEqual
+  )
   const admin = useSelector(selectPermissions).includes('ADMIN')
-  const accountId = useSelector(selectActiveAccountId)
-  const product = products.find(p => p.id === productId)
+  const locked = useAccountLocked(accountId)
   const { policy } = useProductPolicy(productId)
-  const [counts, setCounts] = useState<{ devices: number | null; maxDevices: number | null }>()
+  // The device counts, kept with the product they are of: another product opened shows none until its own are read.
+  const [counted, setCounted] = useState<{ of: string; devices: number | null; maxDevices: number | null }>()
+  const countsOf = `${accountId} ${productId}`
+  const counts = counted?.of === countsOf ? counted : undefined
   const [creatingKey, setCreatingKey] = useState(false)
   const [deleting, setDeleting] = useState(false)
 
-  useReadEffect(() => {
+  useEffect(() => {
     if (productId) {
-      dispatch.products.fetchSingle(productId)
+      dispatch.products.fetchSingle({ id: productId, accountId })
     }
-  }, [productId])
+  }, [productId, own.voids])
 
-  useReadEffect(() => {
-    dispatch.tags.fetchIfEmpty()
+  useEffect(() => {
+    dispatch.tags.fetchIfEmpty(accountId)
   }, [])
 
-  useReadEffect(
-    again => {
-      if (!productId) return
-      let current = true
-      if (!again) setCounts(undefined)
-      graphQLProductMaxDevices(productId, accountId).then(result => {
-        if (!current) return
-        if (result && result !== 'ERROR') setCounts({ devices: result.devicesCounted, maxDevices: result.maxDevices })
-        else if (again) setCounts(undefined)
-      })
-      return () => {
-        current = false
-      }
-    },
-    [productId, accountId, product?.updated]
-  )
+  // Read again when the product changes and when its account is let in; what is shown stays until the answer.
+  useEffect(() => {
+    if (!productId) return
+    let current = true
+    graphQLProductMaxDevices(productId, accountId).then(result => {
+      if (!current) return
+      setCounted(
+        result && result !== 'ERROR'
+          ? { of: countsOf, devices: result.devicesCounted, maxDevices: result.maxDevices }
+          : undefined
+      )
+    })
+    return () => {
+      current = false
+    }
+  }, [productId, accountId, product?.updated, locked])
 
-  if (fetching && !initialized) {
+  if (!product && ((listFetching && !initialized) || own.loading)) {
     return (
       <Container gutterBottom>
         <LoadingMessage message={t('productPage.loadingProduct', 'Loading product...')} />
@@ -315,7 +327,7 @@ export const ProductPage: React.FC = () => {
         onDeny={() => setDeleting(false)}
         onConfirm={async () => {
           setDeleting(false)
-          const success = await dispatch.products.delete(product.id)
+          const success = await dispatch.products.delete({ id: product.id, accountId })
           if (success) history.push('/products')
         }}
       >

@@ -110,7 +110,7 @@ export const DevicesActionBar: React.FC<Props> = ({ devices }) => {
             }}
             keyboardShortcut={false}
             onCreate={onCreate}
-            onSelect={tag => dispatch.tags.addSelected({ tag, selected })}
+            onSelect={tag => dispatch.tags.addSelected({ tag, selected, accountId })}
           />
           <TagEditor
             button="minus"
@@ -126,7 +126,7 @@ export const DevicesActionBar: React.FC<Props> = ({ devices }) => {
             }}
             keyboardShortcut={false}
             onCreate={onCreate}
-            onSelect={tag => dispatch.tags.removeSelected({ tag, selected })}
+            onSelect={tag => dispatch.tags.removeSelected({ tag, selected, accountId })}
           />
           <Divider orientation="vertical" color="white" />
         </>

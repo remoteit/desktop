@@ -1,6 +1,5 @@
 import browser, { windowOpen } from '../services/browser'
 import { EMBEDDED, PORTAL_URL, TERMINAL_PATH } from '../constants'
-import { requestSignInNow } from '../selectors/signIns'
 
 /* Our web SSH (pages/TerminalPage): a terminal on a device's SSH service, its session through the browser's remote.it
    client (services/browserClient), in its own tab — #/terminal?name=<subnet name>&port=…&title=…&service=<id>.
@@ -15,7 +14,6 @@ export type TerminalTarget = {
   port: number
   title?: string // the tab's title: the name when there is none
   service?: string // the service's id: its login and certificate are asked of graphql for it
-  as?: string // the sign-in that reaches it, where that is not the page's own person's (the web portal only)
 }
 
 /** The web portal of a name's stage, or the build's portal for a name that does not say. */
@@ -28,20 +26,16 @@ export function portalOrigin(name: string): string {
 export const inApp = (): boolean => browser.isNative || EMBEDDED
 
 /** Where the terminal opens: this page's own app on the web, the web portal from an app. */
-export function terminalURL({ name, port, title, service, as }: TerminalTarget): string {
+export function terminalURL({ name, port, title, service }: TerminalTarget): string {
   const query = new URLSearchParams({ name, port: String(port), title: title || name })
   if (service) query.set('service', service)
-  if (as && !inApp()) query.set('as', as)
   const base = inApp() ? `${portalOrigin(name)}/` : `${location.origin}${location.pathname}`
   return `${base}#${TERMINAL_PATH}?${query}`
 }
 
-/** Opens the terminal in its own tab — from an app, in the system browser. In the web portal it is asked as the
- *  account that reaches the service: the tab signs it in on this browser's client and asks for its login and
- *  certificate as it (services/browserSignIns). An app's opens in the web portal, whose own sign-ins say. */
+/** Opens the terminal in its own tab — from an app, in the system browser. */
 export function openTerminal(target: TerminalTarget): void {
-  const as = inApp() || !target.service ? undefined : requestSignInNow(undefined, { serviceId: target.service })
-  const url = terminalURL({ ...target, as })
+  const url = terminalURL(target)
   // The desktop app's main process sends every window it did not make to the system browser (electron ElectronApp
   // setWindowOpenHandler), and so does the menu app; a phone's is opened there by name.
   if (inApp()) windowOpen(url, '_blank', true)

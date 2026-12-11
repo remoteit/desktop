@@ -9,6 +9,7 @@ vi.mock('react-redux', () => ({
   useSelector: (select: any) => select({}),
 }))
 vi.mock('../selectors/organizations', () => ({ selectLimits: () => limits.value }))
+vi.mock('../selectors/accounts', () => ({ selectActiveAccountId: () => 'A1' }))
 vi.mock('react-router-dom', () => ({
   useHistory: () => ({ push: vi.fn(), goBack: vi.fn() }),
   useParams: () => ({}),

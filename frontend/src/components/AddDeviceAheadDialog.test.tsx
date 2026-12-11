@@ -105,7 +105,7 @@ describe('AddDeviceAheadDialog', () => {
     await chooseProduct('Kiosk image')
     await act(async () => button('Add').click())
     expect(addDevice).toHaveBeenCalledWith({ name: 'Kiosk 4', productId: 'P1', freshBoot: true })
-    expect(fetchSingleFull).toHaveBeenCalledWith({ id: 'D9', newDevice: true, silent: true })
+    expect(fetchSingleFull).toHaveBeenCalledWith({ id: 'D9', newDevice: true, silent: true, accountId: 'ORG' })
     expect(body()).toContain('Added Kiosk 4')
     expect(body()).toContain('Copy or download this key now')
     expect([...document.body.querySelectorAll('[data-block]')].map(b => b.getAttribute('data-block'))).toEqual([

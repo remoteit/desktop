@@ -1,4 +1,4 @@
-import React, { useState } from 'react'
+import React, { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import {
   Box,
@@ -31,7 +31,7 @@ import { Gutters } from './Gutters'
 import { Icon } from './Icon'
 import { LIST_ITEM_ICON_WIDTH, spacing } from '../styling'
 import { roleName } from '../helpers/productPolicyHelper'
-import { useReadEffect } from '../hooks/useReadAgain'
+import { useAccountLocked } from '../hooks/useAccountLocked'
 
 type Props = {
   productId: string
@@ -252,15 +252,20 @@ const Proxies: React.FC<{ productId: string; accountId: string; manage: boolean;
 }) => {
   const { t } = useTranslation()
   const [proxies, setProxies] = useState<ProxyGrant[]>()
+  const locked = useAccountLocked(accountId)
 
+  // Only the last read asked for lands: one made while the account was locked may answer after it was let in.
+  const reads = useRef(0)
   const load = async () => {
+    const read = ++reads.current
     const answer = await graphQLProductProxies(productId, accountId)
+    if (read !== reads.current) return
     setProxies(answer === 'ERROR' ? [] : answer)
   }
 
-  useReadEffect(() => {
+  useEffect(() => {
     load()
-  }, [productId, accountId])
+  }, [productId, accountId, locked])
 
   if (!proxies?.length) return null
 

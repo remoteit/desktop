@@ -5,42 +5,39 @@ const {
   setConnection,
   graphQLConnect,
   graphQLSetLink,
-  graphQLFetchConnections,
-  fetchIds,
-  cleanOrphans,
   byId,
   web,
   ready,
   target,
   selected,
+  clean,
+  fetchConnections,
+  adaptor,
 } = vi.hoisted(() => ({
   byId: vi.fn((..._args: any[]): any[] => []),
   web: vi.fn(async (): Promise<boolean | undefined> => false),
   ready: vi.fn(async (_id: string): Promise<any> => true),
   target: vi.fn((..._args: any[]): any => undefined),
   selected: vi.fn(),
-  graphQLFetchConnections: vi.fn(),
-  fetchIds: vi.fn(() => [] as string[]),
-  cleanOrphans: vi.fn(),
   setConnection: vi.fn(),
   graphQLConnect: vi.fn(),
   graphQLSetLink: vi.fn(),
+  clean: vi.fn(),
+  fetchConnections: vi.fn(),
+  adaptor: vi.fn((..._args: any[]): any[] => []),
 }))
 
 vi.mock('../services/browser', () => ({ default: { hasBackend: false } }))
 vi.mock('../constants', () => ({ REGEX_HIDDEN_PASSWORD: /^\*+$/ }))
 vi.mock('../helpers/connectionHelper', () => ({
   setConnection,
-  getFetchConnectionIds: fetchIds,
-  cleanOrphanConnections: cleanOrphans,
-  // Whose a request about a connection is: its record's sign-in — Work's own account is looked at through Work's.
-  connectionAs: (c: IConnection) =>
-    c.accountId || c.sub !== undefined ? { sub: c.sub ?? (c.accountId === 'work' ? 'sub-work' : '') } : undefined,
+  cleanOrphanConnections: clean,
+  getFetchConnectionIds: () => ['service-1'],
 }))
 vi.mock('../services/graphQLMutation', () => ({ graphQLConnect, graphQLDisconnect: vi.fn(), graphQLSetLink }))
 vi.mock('../services/graphQLDevice', () => ({
-  graphQLFetchConnections,
-  graphQLDeviceAdaptor: ({ gqlDevices }: { gqlDevices: any[] }) => gqlDevices,
+  graphQLFetchConnections: fetchConnections,
+  graphQLDeviceAdaptor: (...args: any[]) => adaptor(...args),
 }))
 vi.mock('../selectors/applications', () => ({}))
 vi.mock('./accounts', () => ({}))
@@ -52,8 +49,9 @@ vi.mock('../services/Controller', () => ({}))
 vi.mock('../services/Heartbeat', () => ({ default: {} }))
 vi.mock('../i18n', () => ({ default: { t: (_key: string, options: any) => options.defaultValue } }))
 
+import { sentInOrder } from './accountScope'
 import connectionsModel from './connections'
-import { requestSignIn } from '../selectors/signIns'
+import { forgetAccounts } from './accountScope'
 
 const connection: IConnection = { ...DEFAULT_CONNECTION, id: 'service-1', public: true, autoLaunch: true }
 
@@ -85,7 +83,7 @@ describe('connections — public proxy lifecycle', () => {
   it('drops the intent when the proxy connect fails', async () => {
     graphQLConnect.mockResolvedValueOnce('ERROR')
 
-    await effects.proxyConnect(connection)
+    await effects.proxyConnect(connection, { auth: { user: { id: 'USER' } } })
 
     expect(dispatch.ui.clearAutoLaunch).toHaveBeenCalledWith(connection.id)
   })
@@ -93,7 +91,7 @@ describe('connections — public proxy lifecycle', () => {
   it('keeps the intent when the proxy connect succeeds, which delivers ready with the host', async () => {
     graphQLConnect.mockResolvedValueOnce({ data: { data: { connect: { id: 's', host: 'h', timeout: 60 } } } })
 
-    await effects.proxyConnect(connection)
+    await effects.proxyConnect(connection, { auth: { user: { id: 'USER' } } })
 
     expect(dispatch.ui.clearAutoLaunch).not.toHaveBeenCalled()
     expect(setConnection).toHaveBeenLastCalledWith(expect.objectContaining({ ready: true, connected: true, host: 'h' }))
@@ -133,7 +131,10 @@ describe('connections — persistent links', () => {
         'A password protects web (HTTPS) links only — this service is not a web one, so its link cannot have a password',
     })
 
-    await effects.setConnectLink({ ...connection, enabled: true, password: 'secret' })
+    await effects.setConnectLink(
+      { ...connection, enabled: true, password: 'secret' },
+      { auth: { user: { id: 'USER' } } }
+    )
 
     expect(dispatch.connections.patchConnection).toHaveBeenCalledWith({
       id: connection.id,
@@ -148,94 +149,11 @@ describe('connections — persistent links', () => {
   it('falls back to the generic failure when there is no reason', async () => {
     graphQLSetLink.mockResolvedValueOnce('ERROR')
 
-    await effects.setConnectLink({ ...connection, enabled: true })
+    await effects.setConnectLink({ ...connection, enabled: true }, { auth: { user: { id: 'USER' } } })
 
     expect(dispatch.connections.patchConnection).toHaveBeenCalledWith(
       expect.objectContaining({ error: { message: 'Persistent connection update failed. Please contact support.' } })
     )
-  })
-})
-
-/* Work is signed in beside the page's own person. A connection to a service of Work's is known by the connection
-   alone: its device is in no account's stored list (kept with the connections, or off the page that is loaded). */
-describe('connections — with several sign-ins in use', () => {
-  const mine: IConnection = { ...DEFAULT_CONNECTION, id: 's-me', accountId: 'me', public: true, sessionId: 'x' }
-  const theirs: IConnection = { ...DEFAULT_CONNECTION, id: 's-work', accountId: 'work', public: true, sessionId: 'y' }
-  const device = (id: string, service: string) => ({ id, services: [{ id: service }] })
-  const state = () => ({
-    auth: { user: { id: 'me' } },
-    user: { id: 'me' },
-    accounts: {
-      membership: [],
-      signIns: { 'sub-work': { sub: 'sub-work', id: 'work', email: 'work@x.test', membership: [] } },
-    },
-    connections: { all: [mine, theirs] },
-    devices: { connections: { all: [device('d-me', 's-me'), device('d-work', 's-work')] } },
-  })
-  let dispatch: any
-  let effects: any
-  beforeEach(() => {
-    vi.clearAllMocks()
-    dispatch = {
-      ui: { set: vi.fn(), clearAutoLaunch: vi.fn() },
-      connections: { set: vi.fn(), updateConnection: vi.fn(), patchConnection: vi.fn() },
-      accounts: { truncateMergeDevices: vi.fn() },
-    }
-    effects = (connectionsModel as any).effects(dispatch)
-    fetchIds.mockReturnValue(['s-me', 's-work'])
-  })
-
-  it('a connection is made as the sign-in of the account it is of, where nothing stored says whose its service is', async () => {
-    graphQLConnect.mockResolvedValue('ERROR')
-    await effects.proxyConnect(theirs)
-    expect(graphQLConnect).toHaveBeenCalledWith('s-work', theirs.publicRestriction, { sub: 'sub-work' })
-    expect(requestSignIn(state() as any, { orAccount: 'work' }, { serviceId: 's-work' })).toBe('sub-work')
-    expect(requestSignIn(state() as any, { orAccount: 'me' }, { serviceId: 's-me' })).toBeUndefined()
-  })
-
-  it('the connections are read once per sign-in, each asked of its own', async () => {
-    graphQLFetchConnections.mockImplementation(async ({ ids }: { ids: string[] }) => ({
-      data: { data: { login: { device: ids.map(id => device(id.replace('s-', 'd-'), id)) } } },
-    }))
-    await effects.fetch(undefined, state())
-    expect(graphQLFetchConnections.mock.calls).toEqual([
-      [{ ids: ['s-me'] }, { sub: '', about: ['me'] }],
-      [{ ids: ['s-work'] }, { sub: 'sub-work', about: ['work'] }],
-    ])
-    const [{ devices, accountId }] = dispatch.accounts.truncateMergeDevices.mock.calls[0]
-    expect(accountId).toBe('connections')
-    expect(devices.map((d: any) => d.id)).toEqual(['d-me', 'd-work'])
-    expect(cleanOrphans).toHaveBeenCalledWith(['s-me', 's-work'])
-  })
-
-  it('a sign-in that could not be asked keeps the devices of its connections, and none of them is forgotten', async () => {
-    graphQLFetchConnections.mockImplementation(async ({ ids }: { ids: string[] }, requestFor: any) =>
-      requestFor.sub ? 'ERROR' : { data: { data: { login: { device: ids.map(id => device('d-me', id)) } } } }
-    )
-    await effects.fetch(undefined, state())
-    const [{ devices }] = dispatch.accounts.truncateMergeDevices.mock.calls[0]
-    expect(devices.map((d: any) => d.id)).toEqual(['d-me', 'd-work'])
-    expect(cleanOrphans).toHaveBeenCalledWith(['s-me'])
-  })
-
-  it('a service two sign-ins are connected to is answered for only when both were: one read failing keeps its device, and neither connection is an orphan', async () => {
-    const both = { ...state(), connections: { all: [mine, { ...mine, accountId: 'work', sub: 'sub-work' }] } }
-    both.devices = { connections: { all: [device('d-me', 's-me')] } }
-    fetchIds.mockReturnValue(['s-me'])
-    // The page's own person no longer reaches it (no device), and Work could not be asked.
-    graphQLFetchConnections.mockImplementation(async (_: unknown, requestFor: any) =>
-      requestFor.sub ? 'ERROR' : { data: { data: { login: { device: [] } } } }
-    )
-    await effects.fetch(undefined, both)
-    const [{ devices }] = dispatch.accounts.truncateMergeDevices.mock.calls[0]
-    expect(devices.map((d: any) => d.id)).toEqual(['d-me'])
-    expect(cleanOrphans).toHaveBeenCalledWith([])
-  })
-
-  it('with one sign-in in use, the one request as ever', async () => {
-    graphQLFetchConnections.mockResolvedValue({ data: { data: { login: { device: [] } } } })
-    await effects.fetch(undefined, { ...state(), accounts: { membership: [], signIns: {} } })
-    expect(graphQLFetchConnections.mock.calls).toEqual([[{ ids: ['s-me', 's-work'] }, undefined]])
   })
 })
 
@@ -406,5 +324,115 @@ describe('connecting to a service opened at its web address', () => {
     await new Promise(resolve => setTimeout(resolve, 300))
     expect(dispatch.connections.connect).not.toHaveBeenCalled()
     selected.mockReset()
+  })
+})
+
+describe('the devices of saved connections read again', () => {
+  const state = { auth: { user: { id: 'U' } }, user: { id: 'U' }, connections: { all: [{ id: 'service-1' }] } }
+  const answered = { data: { data: { login: { device: [] } } } }
+
+  it('drops a connection no device answered for, unless asked not to', async () => {
+    const dispatch = {
+      accounts: { truncateMergeDevices: vi.fn(), fetchAccess: vi.fn(async () => true) },
+      connections: { set: vi.fn(), gone: vi.fn(async (ids: string[]) => ids), sameTargets: vi.fn(async () => true) },
+    }
+    const effects = (connectionsModel as any).effects(dispatch)
+    clean.mockReset()
+    fetchConnections.mockResolvedValue(answered)
+    await effects.fetch(undefined, state)
+    expect(clean).toHaveBeenCalledWith(['service-1'])
+    clean.mockReset()
+    await effects.fetch({ prune: false }, state)
+    expect(clean).not.toHaveBeenCalled()
+  })
+
+  it('prunes nothing where an account was forgotten or let in while its devices were written', async () => {
+    const dispatch = {
+      accounts: { truncateMergeDevices: vi.fn(async () => forgetAccounts(['ORG'])) },
+      connections: { set: vi.fn(), gone: vi.fn(async (ids: string[]) => ids), sameTargets: vi.fn(async () => true) },
+    }
+    const effects = (connectionsModel as any).effects(dispatch)
+    clean.mockReset()
+    fetchConnections.mockResolvedValue(answered)
+    await effects.fetch(undefined, state)
+    expect(clean).not.toHaveBeenCalled()
+  })
+
+  it('a read an earlier refresh made, answering after a newer one, writes with its own older stamp', async () => {
+    const dispatch = {
+      accounts: { truncateMergeDevices: vi.fn(), fetchAccess: vi.fn(async () => true) },
+      connections: { set: vi.fn(), gone: vi.fn(async () => []), sameTargets: vi.fn(async () => true) },
+    }
+    const effects = (connectionsModel as any).effects(dispatch)
+    let older: (value: unknown) => void = () => {}
+    fetchConnections
+      .mockReturnValueOnce(sentInOrder(() => new Promise(resolve => (older = resolve))))
+      .mockImplementationOnce(() => sentInOrder(async () => answered))
+    const first = effects.fetch(undefined, state)
+    await effects.fetch(undefined, state)
+    older({ data: { data: { login: { device: [] } } } })
+    await first
+    // Through the cache (models/itemCache): the older answer, stamped as sent, changes nothing the newer wrote.
+    const [[newer], [earlier]] = dispatch.accounts.truncateMergeDevices.mock.calls
+    expect(earlier.at).toBeLessThan(newer.at)
+  })
+
+  it('prunes only once access is read again: an organization newly locked leaves its devices out first', async () => {
+    const order: string[] = []
+    const dispatch = {
+      accounts: {
+        truncateMergeDevices: vi.fn(),
+        fetchAccess: vi.fn(async () => (order.push('access'), true)),
+      },
+      connections: { set: vi.fn(), gone: vi.fn(async (ids: string[]) => ids), sameTargets: vi.fn(async () => true) },
+    }
+    const effects = (connectionsModel as any).effects(dispatch)
+    clean.mockReset()
+    clean.mockImplementation(() => order.push('prune'))
+    fetchConnections.mockResolvedValue(answered)
+    await effects.fetch(undefined, state)
+    expect(order).toEqual(['access', 'prune'])
+  })
+
+  it('prunes nothing where access could not be read again', async () => {
+    const dispatch = {
+      accounts: { truncateMergeDevices: vi.fn(), fetchAccess: vi.fn(async () => false) },
+      connections: { set: vi.fn(), gone: vi.fn(async (ids: string[]) => ids), sameTargets: vi.fn(async () => true) },
+    }
+    const effects = (connectionsModel as any).effects(dispatch)
+    clean.mockReset()
+    fetchConnections.mockResolvedValue(answered)
+    await effects.fetch(undefined, state)
+    expect(clean).not.toHaveBeenCalled()
+  })
+
+  it('prunes by an answer given after access was read: the first, under a lock since lifted, is read again', async () => {
+    const dispatch = {
+      accounts: { truncateMergeDevices: vi.fn(), fetchAccess: vi.fn(async () => true) },
+      connections: { set: vi.fn(), gone: vi.fn(async (ids: string[]) => ids), sameTargets: vi.fn(async () => true) },
+    }
+    const effects = (connectionsModel as any).effects(dispatch)
+    clean.mockReset()
+    fetchConnections.mockReset()
+    fetchConnections.mockResolvedValue(answered)
+    await effects.fetch(undefined, state)
+    expect(fetchConnections).toHaveBeenCalledTimes(2)
+    expect(clean).toHaveBeenCalledTimes(1)
+  })
+
+  it('reads access and the devices again only where the first answer leaves a connection unanswered', async () => {
+    const dispatch = {
+      accounts: { truncateMergeDevices: vi.fn(), fetchAccess: vi.fn(async () => true) },
+      connections: { set: vi.fn(), gone: vi.fn(async (ids: string[]) => ids), sameTargets: vi.fn(async () => true) },
+    }
+    const effects = (connectionsModel as any).effects(dispatch)
+    fetchConnections.mockReset()
+    fetchConnections.mockResolvedValue({ data: { data: { login: { device: [{ id: 'd' }] } } } })
+    adaptor.mockReturnValueOnce([{ id: 'd', services: [{ id: 'service-1' }] }])
+    // Its device held now: no connection unanswered.
+    dispatch.connections.gone = vi.fn(async () => [])
+    await effects.fetch(undefined, state)
+    expect(dispatch.accounts.fetchAccess).not.toHaveBeenCalled()
+    expect(fetchConnections).toHaveBeenCalledTimes(1)
   })
 })

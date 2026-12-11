@@ -22,7 +22,7 @@ export const ProductTagEditor: React.FC<Props> = ({ product, button }) => {
   const productTags = allTags.filter(t => productTagNames.includes(t.name))
 
   const updateTags = (tags: string[]) => {
-    dispatch.products.updateProduct({ id: product.id, input: { tags } })
+    dispatch.products.updateProduct({ id: product.id, input: { tags }, accountId })
   }
 
   return (

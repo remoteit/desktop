@@ -1,7 +1,6 @@
 import type { TFunction } from 'i18next'
 import { post } from './post'
-import { accountCache, forgotten, rowNow } from './accountCaches'
-import { asRow } from '../selectors/signIns'
+import { accountCache, isForgotten } from '../models/accountScope'
 
 /* Multi-port services (graphql-api docs/MULTI-PORT-SERVICES.md): a service's ports are a list of ports and ranges,
    the first where its type's launch goes. Address mode (the device subnet) reaches every one; a connection here —
@@ -14,7 +13,11 @@ import { asRow } from '../selectors/signIns'
 export const MAX_PORT_ENTRIES = 100 // graphql's cap on a service's entries
 
 let schema: Promise<boolean> | undefined
-const accounts = new Map<string, Promise<boolean>>()
+const accounts = new Map<string, Promise<boolean | undefined>>()
+// An account no longer reached is asked again if it is reached again (models/accountScope).
+accountCache(forgotten => {
+  for (const id of [...accounts.keys()]) if (isForgotten(forgotten, id)) accounts.delete(id)
+})
 
 // Whether this API has Service.ports and User.multiPortServices. Read once; asked again after a failed request.
 export function multiPortServicesServed(): Promise<boolean> {
@@ -36,37 +39,27 @@ export function multiPortServicesServed(): Promise<boolean> {
   return schema
 }
 
-// Whether the account's services take a list of ports: never where the API cannot say. Read once per account.
-export function multiPortServicesOn(accountId?: string): Promise<boolean> {
+// Whether the account's services take a list of ports: never where the API cannot say. Read once per account; undefined
+// where the read failed or was refused — not known, which is not off.
+export function multiPortServicesOn(accountId?: string): Promise<boolean | undefined> {
   if (!accountId) return Promise.resolve(false)
-  // By row (services/accountCaches): asked as the sign-in whose row of the account is looked at.
-  const row = rowNow(accountId)
-  let on = accounts.get(row)
+  let on = accounts.get(accountId)
   if (!on) {
     on = multiPortServicesServed().then(async served => {
       if (!served) return false
-      const response = await post(
-        {
-          query: `query MultiPortServices($accountId: String) { login { id account(id: $accountId) { id multiPortServices } } }`,
-          variables: { accountId },
-        },
-        '',
-        false,
-        false,
-        asRow(row)
-      )
-      if (response === 'ERROR') accounts.delete(row)
-      return response !== 'ERROR' && !!response.data?.data?.login?.account?.multiPortServices
+      const response = await post({
+        query: `query MultiPortServices($accountId: String) { login { id account(id: $accountId) { id multiPortServices } } }`,
+        variables: { accountId },
+      })
+      // A failed or refused read (the account locked: services/accessNeeds) is no answer: not kept, asked again.
+      const failed = response === 'ERROR' || !!response.data?.errors?.length
+      if (failed && accounts.get(accountId) === on) accounts.delete(accountId)
+      return failed ? undefined : !!response.data?.data?.login?.account?.multiPortServices
     })
-    accounts.set(row, on)
+    accounts.set(accountId, on)
   }
   return on
 }
-
-// A row's answer goes with the row (services/accountCaches): its account no longer one here, or its sign-in gone.
-accountCache((accountIds, rows) =>
-  [...accounts.keys()].forEach(row => forgotten(row, accountIds, rows) && accounts.delete(row))
-)
 
 // For tests, and for a change of API or sign-in.
 export function resetMultiPortServices() {

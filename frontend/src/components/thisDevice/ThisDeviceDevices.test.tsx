@@ -20,7 +20,7 @@ vi.mock('react-redux', () => ({ useSelector: (select: (s: any) => any) => select
 vi.mock('../../selectors/accounts', () => ({ selectActiveAccountId: (s: any) => s.accountId }))
 vi.mock('../../selectors/devices', () => ({
   selectVisibleDevices: (s: any) => s.devices,
-  getDeviceModel: (s: any) => s.model,
+  selectDeviceModelAttributes: (s: any) => s.model,
 }))
 vi.mock('../../selectors/connections', () => ({ selectConnections: (s: any) => s.connections }))
 vi.mock('../../hooks/useDeviceSessions', () => ({ useDeviceSessions: () => true }))

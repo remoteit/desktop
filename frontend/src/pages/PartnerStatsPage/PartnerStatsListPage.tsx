@@ -14,6 +14,7 @@ import { removeObject } from '../../helpers/utilHelper'
 import { getPartnerStats, IPartnerEntity } from '../../models/partnerStats'
 import { selectDefaultSelectedPage } from '../../selectors/ui'
 import { Dispatch,State } from '../../store'
+import { selectActiveAccountId } from '../../selectors/accounts'
 
 type PartnerStatsAttributeOptions = {
   partner?: IPartnerEntity
@@ -60,6 +61,7 @@ const partnerStatsAttributes: PartnerStatsAttribute[] = [
 export const PartnerStatsListPage: React.FC = () => {
   const { t } = useTranslation()
   const dispatch = useDispatch<Dispatch>()
+  const accountId = useSelector(selectActiveAccountId)
   const history = useHistory()
   const location = useLocation()
   const [searchValue, setSearchValue] = useState('')
@@ -71,7 +73,7 @@ export const PartnerStatsListPage: React.FC = () => {
   const defaultSelected = useSelector(selectDefaultSelectedPage)
 
   useEffect(() => {
-    dispatch.partnerStats.fetchIfEmpty(undefined)
+    dispatch.partnerStats.fetchIfEmpty(accountId)
     // Restore previous selection for this account, or clear to root if none
     const savedPath = defaultSelected['/partner-stats']
     if (savedPath && location.pathname !== savedPath) {

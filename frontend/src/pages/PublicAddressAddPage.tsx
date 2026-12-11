@@ -1,7 +1,7 @@
-import React, { useState } from 'react'
+import React, { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useSelector } from 'react-redux'
-import { useReadEffect } from '../hooks/useReadAgain'
+import { useAccountLocked } from '../hooks/useAccountLocked'
 import { useHistory, useLocation } from 'react-router-dom'
 import {
   Button,
@@ -52,15 +52,11 @@ export const PublicAddressAddPage: React.FC = () => {
   const [busy, setBusy] = useState(false)
   const [refusal, setRefusal] = useState<string>()
 
-  useReadEffect(() => {
+  const locked = useAccountLocked(accountId)
+  useEffect(() => {
     graphQLServiceChoices(accountId).then(setServices)
-  }, [accountId])
-
-  useReadEffect(() => {
-    graphQLProxies(serviceId ? { about: [serviceId] } : undefined).then(list =>
-      setProxies(Array.isArray(list) ? list : [])
-    )
-  }, [accountId, serviceId])
+    graphQLProxies().then(list => Array.isArray(list) && setProxies(list))
+  }, [accountId, locked])
 
   const list = Array.isArray(services) ? services : []
   const service = list.find(each => each.id === serviceId)

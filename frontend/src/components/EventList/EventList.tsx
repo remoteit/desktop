@@ -9,6 +9,7 @@ import { humanizeDays } from '../../models/plans'
 import { EventItem } from './EventItem'
 import { BillingUI } from '../BillingUI'
 import { Notice } from '../Notice'
+import { selectActiveAccountId } from '../../selectors/accounts'
 
 export interface LogListProps {
   device?: IDevice
@@ -16,13 +17,14 @@ export interface LogListProps {
 
 export const EventList: React.FC<LogListProps> = ({ device }) => {
   const dispatch = useDispatch<Dispatch>()
+  const accountId = useSelector(selectActiveAccountId)
   const user = useSelector((state: State) => state.user)
   const logLimit = useSelector((state: State) => selectLimit(state, undefined, 'log-limit'))
   const { events, planUpgrade, fetching, fetchingMore } = useSelector((state: State) => state.logs)
 
   const fetchMore = async () => {
     await dispatch.logs.set({ after: events?.last })
-    await dispatch.logs.fetch({ deviceId: device?.id })
+    await dispatch.logs.fetch({ deviceId: device?.id, accountId })
   }
 
   const showPlanUpgradeNotice = Boolean(planUpgrade && !fetching && !fetchingMore)

@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react'
+import React, { useCallback, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { TFunction } from 'i18next'
 import { useHistory, useParams } from 'react-router-dom'
@@ -43,7 +43,7 @@ import { Gutters } from '../components/Gutters'
 import { Confirm } from '../components/Confirm'
 import { Notice } from '../components/Notice'
 import { Title } from '../components/Title'
-import { useReadCallback, useReadEffect } from '../hooks/useReadAgain'
+import { useLetIn } from '../hooks/useAccountLocked'
 
 // An own proxy's host is <label>-<slug>.<proxy domain>: its label, letters and digits, before the account's slug.
 export const labelOf = (host: string) => host.split('.')[0].split('-')[0]
@@ -86,10 +86,11 @@ const OneProxy: React.FC<{ proxyID: string }> = ({ proxyID }) => {
   const [publicOff, setPublicOff] = useState<string>()
   const { reload: reloadList } = useAccountProxies()
   const reads = useRef(0)
+  const letIn = useLetIn()
   const ownerId = proxy && typeof proxy === 'object' && !proxy.remoteit ? proxy.owner?.id : undefined
 
   // Only the last read asked for is shown: one answered late never overwrites a newer one. What was read is answered.
-  const load = useReadCallback(async () => {
+  const load = useCallback(async () => {
     const read = ++reads.current
     const answer = await graphQLProxy(proxyID)
     if (read === reads.current) setProxy(answer)
@@ -102,12 +103,12 @@ const OneProxy: React.FC<{ proxyID: string }> = ({ proxyID }) => {
     return answer && typeof answer === 'object' ? answer : undefined
   }
 
-  useReadEffect(() => {
+  useEffect(() => {
     load()
-  }, [load])
+  }, [load, letIn])
 
   // The account's slug as it is now: a new label's host is made under it.
-  useReadEffect(() => {
+  useEffect(() => {
     if (!ownerId) return
     graphQLAccountSlug(ownerId)
       .then(answer =>
@@ -410,7 +411,6 @@ const OneProxy: React.FC<{ proxyID: string }> = ({ proxyID }) => {
                 kind="proxy"
                 run={device}
                 name={proxy.name}
-                of={proxy.id}
                 activation={proxy.activation}
                 local={proxy.local}
                 manage
@@ -646,7 +646,7 @@ const MoveProxyEndpoints: React.FC<{ proxy: Proxy; onClose: () => void; onMoved:
   // The proxy chosen last: what an earlier choice's answer says is not shown for it.
   const chosen = useRef('')
 
-  useReadEffect(() => {
+  useEffect(() => {
     if (!proxy.owner) return
     graphQLAccountProxies(proxy.owner.id).then(read =>
       setTargets(Array.isArray(read) ? read.filter(each => each.id !== proxy.id) : 'ERROR')

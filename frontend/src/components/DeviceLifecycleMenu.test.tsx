@@ -17,6 +17,7 @@ vi.mock('react-router-dom', () => ({
   Link: ({ children }: any) => <a>{children}</a>,
 }))
 vi.mock('../selectors/organizations', () => ({ selectPermissions: () => ['ADMIN'] }))
+vi.mock('../selectors/accounts', () => ({ selectActiveAccountId: () => 'A1' }))
 vi.mock('../hooks/useDeviceDisable', () => ({
   useDeviceDisable: () => true,
   useCanDecommission: () => true,
@@ -53,7 +54,15 @@ import { DeviceOptionMenu } from './DeviceOptionMenu'
 ;(globalThis as any).IS_REACT_ACT_ENVIRONMENT = true
 
 const device = (more: Partial<IDevice> = {}) =>
-  ({ id: 'D1', name: 'Kitchen Pi', permissions: ['MANAGE'], services: [], loaded: true, ...more } as unknown as IDevice)
+  ({
+    id: 'D1',
+    accountId: 'A1',
+    name: 'Kitchen Pi',
+    permissions: ['MANAGE'],
+    services: [],
+    loaded: true,
+    ...more,
+  } as unknown as IDevice)
 
 let root: Root
 let container: HTMLElement
@@ -98,7 +107,7 @@ describe('the device menu: recover, restore and delete permanently', () => {
     await render(device({ disabled: true } as Partial<IDevice>))
     expect(item('Recover device…')).toBeUndefined()
     await act(async () => item('Restore device')!.click())
-    expect(dispatch.devices.restore).toHaveBeenCalledWith(['D1'])
+    expect(dispatch.devices.restore).toHaveBeenCalledWith({ ids: ['D1'], accountId: 'A1' })
     expect(dispatch.devices.decommission).not.toHaveBeenCalled()
     await act(async () => (container.querySelector('[data-open-menu]') as HTMLElement).click())
     await act(async () => item('Delete permanently…')!.click())

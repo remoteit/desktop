@@ -89,7 +89,6 @@ const Graph: React.FC<Props> = ({ network, devices }) => {
       network.devices.find(member => member.deviceId === id)?.services?.length ??
       0
     const how = (member: NetworkMember) => {
-      if (member.anyPort) return t('deviceNetworkGraph.allAnyPort', 'All services and any port')
       if (member.scope === 'ALL') return t('deviceNetworkGraph.allServices', 'All services')
       const count = network.connections.filter(c => c.service.device?.id === member.deviceId).length
       return t('deviceNetworkGraph.chosen', '{{count}} of {{total}} services', {
@@ -107,15 +106,14 @@ const Graph: React.FC<Props> = ({ network, devices }) => {
         targets.push({ ...item, both: initiates(member), label: label(item.sort, how(member)) })
       else if (initiates(member)) reachers.push({ ...item, label: label(item.sort) })
     }
-    const fromTags = new Map<string, { initiator: boolean; all: boolean; anyPort: boolean }>()
+    const fromTags = new Map<string, { initiator: boolean; all: boolean }>()
     for (const rule of network.deviceRules || []) {
       for (const id of rule.devices) {
         if (listedIds.has(id)) continue
-        const was = fromTags.get(id) || { initiator: false, all: false, anyPort: false }
+        const was = fromTags.get(id) || { initiator: false, all: false }
         fromTags.set(id, {
           initiator: was.initiator || rule.initiator,
-          all: was.all || rule.allServices || rule.anyPort,
-          anyPort: was.anyPort || rule.anyPort,
+          all: was.all || rule.allServices,
         })
       }
     }
@@ -123,9 +121,7 @@ const Graph: React.FC<Props> = ({ network, devices }) => {
     for (const [id, rule] of fromTags) {
       const item = { id: `device:${id}`, sort: nameOf(id) }
       if (rule.all) {
-        const detail = rule.anyPort
-          ? t('deviceNetworkGraph.allAnyPort', 'All services and any port')
-          : t('deviceNetworkGraph.allServices', 'All services')
+        const detail = t('deviceNetworkGraph.allServices', 'All services')
         targets.push({ ...item, both: rule.initiator, label: label(item.sort, `${detail} · ${tagged}`) })
       } else if (rule.initiator) reachers.push({ ...item, label: label(item.sort, tagged) })
     }

@@ -25,6 +25,7 @@ import { ColorChip } from './ColorChip'
 import { Tags } from './Tags'
 import { Icon } from './Icon'
 import { spacing } from '../styling'
+import { selectActiveAccountId } from '../selectors/accounts'
 // import { Pre } from './Pre'
 
 type Props = ListItemProps & {
@@ -54,6 +55,7 @@ export const TagFilter: React.FC<Props> = ({
   ...props
 }) => {
   const dispatch = useDispatch<Dispatch>()
+  const accountId = useSelector(selectActiveAccountId)
   const history = useHistory()
   const { t } = useTranslation()
   const tags = useSelector(selectTags)
@@ -143,14 +145,13 @@ export const TagFilter: React.FC<Props> = ({
               onDelete={({ name }) => {
                 let tag = structuredClone(form.tag || DEFAULT_ROLE.tag) as ITagFilter
                 if (!tag.values) return
-                const index = tag.values.indexOf(name)
-                tag.values.splice(index, 1)
+                tag.values = tag.values.filter(value => value !== name)
                 form.tag = tag
                 onChange(form)
               }}
               onClick={tag => {
-                dispatch.devices.set({ tag: { values: [tag.name], operator: tag.operator } })
-                dispatch.devices.fetchList()
+                dispatch.devices.set({ tag: { values: [tag.name], operator: tag.operator }, accountId })
+                dispatch.devices.fetchList({ accountId })
                 history.push('/devices')
               }}
             />
@@ -158,7 +159,7 @@ export const TagFilter: React.FC<Props> = ({
           <Box flexGrow={1}>
             <TagEditor
               allowAdding={canEdit}
-              onCreate={async tag => await dispatch.tags.create({ tag })}
+              onCreate={async tag => await dispatch.tags.create({ tag, accountId })}
               onSelect={tag => {
                 const formTag = structuredClone(form.tag || DEFAULT_ROLE.tag)
                 formTag.values.push(tag.name)

@@ -1,4 +1,4 @@
-import React, { useState } from 'react'
+import React, { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useSelector } from 'react-redux'
 import { useHistory } from 'react-router-dom'
@@ -14,7 +14,7 @@ import { Notice } from '../components/Notice'
 import { ListToolbar } from '../components/ListToolbar'
 import { Icon } from '../components/Icon'
 import { platformsLine } from '../helpers/appsHelper'
-import { useReadEffect } from '../hooks/useReadAgain'
+import { useAccountLocked } from '../hooks/useAccountLocked'
 
 /* Apps (presence-server docs/device-apps-design.md, "The Apps pages", /apps): the account's catalogue — every app it may
    use (graphql's appCatalog: Remote.It's, its own publisher's) —, one row an app (components/AppCatalogRow): what it
@@ -29,18 +29,16 @@ export const AppsPage: React.FC = () => {
   const account = accountId && accountId !== userId ? accountId : undefined
   const [apps, setApps] = useState<CatalogRead<CatalogApp[]>>()
   const [search, setSearch] = useState('')
+  const locked = useAccountLocked(account)
 
-  useReadEffect(
-    again => {
-      let current = true
-      if (!again) setApps(undefined)
-      graphQLAppCatalog(account).then(answer => current && setApps(answer))
-      return () => {
-        current = false
-      }
-    },
-    [account]
-  )
+  useEffect(() => {
+    let current = true
+    setApps(undefined)
+    graphQLAppCatalog(account).then(answer => current && setApps(answer))
+    return () => {
+      current = false
+    }
+  }, [account, locked])
 
   const words = search.trim().toLowerCase()
   const shown = Array.isArray(apps)

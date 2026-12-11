@@ -27,10 +27,12 @@ import { useDeviceIdentity } from '../hooks/useDeviceIdentity'
 import { selectCanRegister } from '../selectors/organizations'
 import browser, { getOs } from '../services/browser'
 import { installPath, recommendedChoices } from '../helpers/addChoices'
+import { selectActiveAccountId } from '../selectors/accounts'
 
 export const AddPage: React.FC = () => {
   const { t } = useTranslation()
   const dispatch = useDispatch<Dispatch>()
+  const accountId = useSelector(selectActiveAccountId)
   const allApplicationTypes = useSelector((state: State) => state.applicationTypes.all)
   const claiming = useSelector((state: State) => state.ui.claiming)
   const hasDemo = useSelector((state: State) => selectDevice(state, state.user.id, DEMO_DEVICE_ID) !== undefined)
@@ -61,7 +63,7 @@ export const AddPage: React.FC = () => {
 
   const demo = () => {
     if (hasDemo) history.push(`/devices/${DEMO_DEVICE_ID}`)
-    else dispatch.devices.claimDevice({ code: DEMO_DEVICE_CLAIM_CODE, redirect: true })
+    else dispatch.devices.claimDevice({ code: DEMO_DEVICE_CLAIM_CODE, redirect: true, accountId })
   }
 
   // The classic agent's installs, every platform: behind "Older agent installs" where the stage has the agent.

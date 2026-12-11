@@ -1,4 +1,4 @@
-import React, { useState } from 'react'
+import React, { useCallback, useEffect, useState } from 'react'
 import { useDispatch, useSelector } from 'react-redux'
 import { useTranslation } from 'react-i18next'
 import { List, ListItem, ListItemText, Typography } from '@mui/material'
@@ -9,7 +9,6 @@ import { formatBytes } from '../helpers/usageHelper'
 import { DeleteButton } from '../buttons/DeleteButton'
 import { Timestamp } from './Timestamp'
 import { Notice } from './Notice'
-import { useReadCallback, useReadEffect } from '../hooks/useReadAgain'
 
 /* A file's versions, newest first, each with what it stores — every one counts against the account's storage — and,
    for one who may, a delete for each old version, freeing its bytes at once (graphql deleteFileVersion). The newest
@@ -20,12 +19,12 @@ export const FileVersions: React.FC<{ fileId: string; canDelete?: boolean }> = (
   const accountId = useSelector(selectActiveAccountId)
   const [versions, setVersions] = useState<FileVersionEntry[] | null>()
 
-  const load = useReadCallback(async () => {
+  const load = useCallback(async () => {
     const result = await fetchFileVersions(accountId, fileId)
     setVersions(Array.isArray(result) ? result : null)
   }, [accountId, fileId])
 
-  useReadEffect(() => {
+  useEffect(() => {
     load()
   }, [load])
 
@@ -65,9 +64,9 @@ export const FileVersions: React.FC<{ fileId: string; canDelete?: boolean }> = (
                   </Notice>
                 }
                 onDelete={async () => {
-                  if (await deleteFileVersion(version.id, fileId)) {
+                  if (await deleteFileVersion(version.id)) {
                     await load()
-                    await dispatch.files.fetchSingle({ fileId })
+                    await dispatch.files.fetchSingle({ fileId, accountId })
                   }
                 }}
               />

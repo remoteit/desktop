@@ -14,16 +14,12 @@ const rule = (extra: any = {}) => ({
   operator: 'ANY' as const,
   initiator: false,
   allServices: false,
-  anyPort: false,
   ...extra,
 })
 
 describe('tag rule sentences', () => {
   it('says what devices with the tag do', () => {
     expect(ruleSentence(t, rule({ allServices: true }))).toBe('Devices tagged plant-2 can be reached: all services.')
-    expect(ruleSentence(t, rule({ allServices: true, anyPort: true }))).toBe(
-      'Devices tagged plant-2 can be reached: all services and any port.'
-    )
     expect(ruleSentence(t, rule({ initiator: true }))).toBe('Devices tagged plant-2 can reach this network.')
     expect(ruleSentence(t, rule({ initiator: true, allServices: true }))).toBe(
       'Devices tagged plant-2 can reach this network and can be reached: all services.'

@@ -55,6 +55,15 @@ const answer = {
   },
 }
 
+// Start-up has ended once no request has been made for a while: its reads follow one another, and a saved-connections
+// read with nothing saved still waits a round trip (graphQLVirtualDevices sampleResponse, 150 ms) before the next.
+const settled = async () => {
+  for (let quiet = 0, seen = -1; quiet < 15; quiet = seen === asked.length ? quiet + 1 : 0) {
+    seen = asked.length
+    await new Promise(resolve => setTimeout(resolve, 20))
+  }
+}
+
 const counted = () => {
   const counts: Record<string, number> = {}
   READS.forEach(([name, pattern]) => (counts[name] = asked.filter(query => pattern.test(query)).length))
@@ -71,7 +80,7 @@ beforeEach(() => {
   vi.spyOn(document, 'hasFocus').mockReturnValue(true)
   window.matchMedia ??= (() => ({ addEventListener: vi.fn() })) as any
   vi.spyOn(console, 'log').mockImplementation(() => {})
-  ;(['devices', 'networks', 'jobs', 'products'] as const).forEach(model => dispatch[model].reset())
+  ;(['devices', 'networks', 'jobs', 'products', 'lists'] as const).forEach(model => dispatch[model].reset())
   dispatch.backend.set({ initialized: false })
   network.then = 0
   network.shouldSync = false
@@ -86,7 +95,7 @@ afterEach(() => {
 describe('start-up in the portal', () => {
   it('reads each list of the row once', async () => {
     await dispatch.auth.signedIn()
-    await new Promise(resolve => setTimeout(resolve, 50))
+    await settled()
     expect(counted()).toEqual({ networks: 1, products: 1, jobs: 1 })
     expect(network.listenerCount('active')).toBe(1)
   })
@@ -95,10 +104,10 @@ describe('start-up in the portal', () => {
     const sync = vi.spyOn(cloudSync, 'sync')
     vi.mocked(document.hasFocus).mockReturnValue(false)
     await dispatch.auth.signedIn()
-    await new Promise(resolve => setTimeout(resolve, 50))
+    await settled()
     vi.mocked(document.hasFocus).mockReturnValue(true)
     window.dispatchEvent(new Event('focus'))
-    await new Promise(resolve => setTimeout(resolve, 100))
+    await settled()
     expect(sync).toHaveBeenCalledTimes(1)
   })
 

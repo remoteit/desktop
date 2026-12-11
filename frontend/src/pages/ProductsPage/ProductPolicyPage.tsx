@@ -13,7 +13,8 @@ import { ProductPolicyApps } from '../../components/ProductPolicyApps'
 import { ProductGrants } from '../../components/ProductGrants'
 import { ProductDevices } from '../../components/ProductDevices'
 import { useProductPolicy } from '../../hooks/useProductPolicy'
-import { getProductModel } from '../../selectors/products'
+import { State } from '../../store'
+import { selectProductById } from '../../selectors/products'
 import { selectActiveAccountId } from '../../selectors/accounts'
 import { selectPermissions } from '../../selectors/organizations'
 import { dispatch } from '../../store'
@@ -25,8 +26,7 @@ import { dispatch } from '../../store'
 export const ProductPolicyPage: React.FC = () => {
   const { t } = useTranslation()
   const { productId } = useParams<{ productId: string }>()
-  const { all: products } = useSelector(getProductModel)
-  const product = products.find(p => p.id === productId)
+  const product = useSelector((state: State) => selectProductById(state, productId))
   const accountId = useSelector(selectActiveAccountId)
   const manage = useSelector(selectPermissions).includes('ADMIN')
   const { served, policy, reload, accountId: readUnder } = useProductPolicy(productId)

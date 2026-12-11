@@ -1,6 +1,11 @@
 import React, { act } from 'react'
 import { createRoot, Root } from 'react-dom/client'
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+// No store here: no account is locked (hooks/useAccountLocked).
+vi.mock('react-redux', async importOriginal => ({
+  ...(await importOriginal<typeof import('react-redux')>()),
+  useSelector: (select: any) => select({}),
+}))
 import { DEFAULT_CONNECTION, DEFAULT_SERVICE } from '@common/constants'
 import { initialize } from '@common/adaptor'
 import { getApplication } from '@common/applications'
@@ -52,7 +57,10 @@ const environment = { portal: true } as IEnvironment
 initialize({
   getState: () => ({ environment, preferences: {} as IPreferences }),
   getCloudData: typeId =>
-    ({ proxy: typeId === 7 || typeId === 48 || typeId === 4848, scheme: typeId === 7 ? 'http' : typeId === 4848 ? 'wss' : '' } as IApplicationType),
+    ({
+      proxy: typeId === 7 || typeId === 48 || typeId === 4848,
+      scheme: typeId === 7 ? 'http' : typeId === 4848 ? 'wss' : '',
+    } as IApplicationType),
   escapeRegex: string => string,
 })
 

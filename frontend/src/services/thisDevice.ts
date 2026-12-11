@@ -100,17 +100,19 @@
    of the exit it runs: no administrator asked, and refused by the cloud while the exit serves others through it —
    drained and retired first, the account's, on the device's page.
 
-   1.13.0 (additive): several accounts at once (graphql-api docs/ACCOUNT-LINKS.md). auth.accounts says of each whether
-   it is signed in on the device (signedIn); auth.accessToken and auth.signOut take a sub; auth.signIn {addAccount:
-   true} signs another in; the status lists everyone signed in (signIns). And single mode and multi mode — the shell's
-   setting Use several
-   at once, `several`, off by default: auth.mode answers it, auth.setMode sets it, and the auth event carries it
-   beside active and accounts. Off, one credential is in use: auth.accounts marks only the active account signedIn, and
-   auth.signIn {addAccount: true} and auth.switch make the named account the one in use, the active account changing
-   with them; turning it off keeps the active credential and signs the others out on the device, remembered. A shell
-   without auth.mode answers 'unsupported': it is in single mode, and the page offers no setting. */
+   1.13.0 was several sign-ins at once (auth.mode, auth.setMode, `several`, AuthAccount.signedIn, auth.accessToken's
+   `sub`); it is gone (multi-account design: one account in use, others joined to it), and nothing here asks for it.
 
-export const BRIDGE_VERSION = '1.13.0'
+   1.14.0 (additive): sign-in rules (multi-account contract §1.4, §2.5). auth.upgrade opens an org's session upgrade
+   in the surface the shell signs in with, so the session upgraded is the shell's; auth.accessToken's `fresh` asks for
+   a new token after the API called the one it had stale.
+
+   1.15.0 (additive): a sign-in older than the app. A shell's sign-in is a grant written from what its build declared
+   then; a newer build declares more, and a refresh never widens a grant — only an authorize round does, which a shell
+   never opens by itself. AuthAccount.grantStale says so of the active account, and auth.renew is that round, asked for
+   by the person from the page. */
+
+export const BRIDGE_VERSION = '1.15.0'
 
 export type Capability =
   | 'status' // status() and the 'status' event
@@ -221,8 +223,6 @@ export type DeviceStatus = {
   registration?: { name: string; platform: number; pendingAccount?: string }
   engine: EngineState
   signedIn?: { sub: string; email?: string }
-  // Everyone signed in on the device, where the shell keeps several credentials in use; signedIn is then the first.
-  signIns?: { sub: string; email?: string }[]
   vpn: { on: boolean; changing?: boolean; error?: string }
   // The exit traffic goes through while the VPN is on; absent: none (the machine's own internet).
   exit?: ExitRef & { state: 'connecting' | 'up' | 'down'; error?: string }
@@ -340,11 +340,7 @@ export type DeviceSetting = {
   app?: DeviceSettingApp
 }
 
-export type DeviceSettingApp = {
-  state: 'running' | 'starting' | 'unavailable' | 'disabled' | string
-  version?: string
-  detail?: string
-}
+export type DeviceSettingApp = { state: 'running' | 'starting' | 'unavailable' | 'disabled' | string; version?: string; detail?: string }
 
 // 1.5.0: the app's own preferences for the person on this machine — the machine's, not a stage's, so every stage's
 // page shows them alike. openAtLogin absent where the app keeps no login item itself.
@@ -357,9 +353,9 @@ export type LoggingState = { detailed: boolean; error?: string }
 export type PermissionName = 'localNetwork' | 'vpnConfiguration' | 'notifications'
 export type PermissionState = 'granted' | 'denied' | 'notAsked' | 'unknown'
 
-// signedIn (a shell that keeps several credentials in use): true for each one in use; `active` is then the one the page
-// opens on. Absent on a shell that keeps one in use, the active one.
-export type AuthAccount = { sub: string; email?: string; name?: string; active: boolean; signedIn?: boolean }
+// grantStale (1.15.0), of the active account: the shell's kept sign-in for it was written from another declaration than
+// this build of the shell makes, so the API refuses what the build added until auth.renew. Absent: not stale.
+export type AuthAccount = { sub: string; email?: string; name?: string; active: boolean; grantStale?: boolean }
 
 export type StageStatus = {
   stage: string
@@ -419,25 +415,31 @@ export type BridgeMethods = {
   'diagnostics.save': { args: {}; result: { saved: boolean; where?: string } }
   // An access token for the API, from the shell's sign-in; the shell keeps the refresh token and the DPoP key.
   // `resource` absent: the stage's API. expiresAt is the token's expiry in seconds since the epoch (a JWT's exp).
+  // `fresh`: a new token, not one the shell holds — the API refused the one it had as made before the session changed
+  // (STALE_SESSION). A shell that does not know it ignores it.
   'auth.accessToken': {
-    // `sub` (a shell that keeps several credentials in use): the credential to mint for; absent, the active one.
-    args: { resource?: string; scope?: string; sub?: string }
+    args: { resource?: string; scope?: string; fresh?: boolean }
     result: { accessToken: string; expiresAt: number; tokenType: 'Bearer' | 'DPoP' }
   }
   // A DPoP proof for one request, made with the shell's key (only where the token is DPoP).
-  'auth.dpopProof': {
-    args: { method: string; url: string; accessToken: string; sub?: string }
-    result: { proof: string }
-  }
+  'auth.dpopProof': { args: { method: string; url: string; accessToken: string }; result: { proof: string } }
   'auth.accounts': { args: {}; result: AuthAccount[] }
   // deviceName: what to call this machine where the first sign-in registers it (a phone; iOS gives an app only
   // "iPhone"). A shell that registers nothing ignores it.
   'auth.signIn': { args: { addAccount?: boolean; deviceName?: string }; result: AuthAccount }
   'auth.switch': { args: { sub: string }; result: AuthAccount }
   'auth.signOut': { args: { sub?: string }; result: {} }
-  // 1.13.0: Use several at once — whether every signed-in credential is in use, or the active one alone.
-  'auth.mode': { args: {}; result: { several: boolean } }
-  'auth.setMode': { args: { several: boolean }; result: { several: boolean } }
+  // A session upgrade (an org's SSO, or a stronger sign-in) opened in the surface the shell signs in with, so the sign-in
+  // session's cookie is there: the system browser on a desktop, ASWebAuthenticationSession (not ephemeral) on iOS, the
+  // sign-in's Custom Tab on Android. Resolves once the person is back (`returned`), or once it is open where the shell
+  // cannot tell (`opened`): the page then reads the account again when it is looked at.
+  'auth.upgrade': { args: { url: string }; result: { returned: boolean } }
+  // 1.15.0: one authorize round for the active account, in the surface the shell signs in with and naming it
+  // (login_hint, no prompt), so its grant is written again from this build's declaration; the person stays signed in.
+  // `renewed`: the grant was replaced — the shell has dropped the tokens it held and sends the auth event, the active
+  // account no longer grantStale. Not renewed: the round was not finished there, or the browser answered as someone
+  // else, and nothing changed. 'busy': a sign-in or renewal the shell opened earlier is still waiting in the browser.
+  'auth.renew': { args: {}; result: { renewed: boolean } }
   // 1.5.0
   'logging.get': { args: {}; result: LoggingState }
   'logging.set': { args: { detailed: boolean }; result: LoggingState }
@@ -470,8 +472,7 @@ export type BridgeEvents = {
   status: DeviceStatus
   settings: DeviceSetting[]
   // The shell's sign-in changed (signed in, out, switched, or the session ended): the portal reads auth.* again.
-  // 1.13.0 several: the shell's mode, as auth.mode answers it.
-  auth: { active?: AuthAccount; accounts?: AuthAccount[]; several?: boolean }
+  auth: { active?: AuthAccount }
   stages: StageStatus[]
   // 1.7.0: info()'s answer, changed — what the shell offers now.
   info: BridgeInfo
@@ -542,6 +543,11 @@ export class ThisDevice {
     return major(this.info.bridgeVersion) === major(BRIDGE_VERSION)
   }
 
+  /** Whether the shell's bridge has what `version` of it added: this page's major, and that minor or a later one. */
+  since(version: string) {
+    return this.compatible && minor(this.info.bridgeVersion) >= minor(version)
+  }
+
   call<M extends BridgeMethod>(method: M, args: BridgeMethods[M]['args']) {
     return this.transport.call(method, args)
   }
@@ -552,6 +558,7 @@ export class ThisDevice {
 }
 
 const major = (version: string) => version.split('.')[0]
+const minor = (version: string) => Number(version.split('.')[1]) || 0
 
 // A shell's transport registers itself at boot (thisDeviceHttp.ts on a desktop, thisDeviceCapacitor.ts on a phone);
 // none registered: a plain browser, and thisDevice is absent.

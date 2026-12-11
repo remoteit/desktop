@@ -1,4 +1,4 @@
-import React, { useState } from 'react'
+import React, { useCallback, useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Box, Button, List, ListItem, ListItemIcon, ListItemText } from '@mui/material'
 import type { TFunction } from 'i18next'
@@ -15,7 +15,6 @@ import { humanizeDuration } from '../helpers/dateHelper'
 import { SelectSetting } from './SelectSetting'
 import { Timestamp } from './Timestamp'
 import { Icon } from './Icon'
-import { useReadCallback, useReadEffect } from '../hooks/useReadAgain'
 
 // devices: each visit says the device that served it, by these names (its id where none).
 type Props = { scope: AccessScope; showEndpoint?: boolean; devices?: ILookup<string> }
@@ -66,15 +65,12 @@ export const ProxyAccessList: React.FC<Props> = ({ scope, showEndpoint, devices 
 
   const outcomes = filter === 'failures' ? [...FAILURES] : filter ? [filter] : undefined
 
-  const load = useReadCallback(
+  const load = useCallback(
     async (after?: string) => {
       setState('loading')
       const page = await graphQLProxyAccess(scope, outcomes, after)
-      if (page === UNSUPPORTED || page === 'ERROR' || !page) {
-        // The first page not read: none shown, rather than those read before (as another sign-in, or of another scope).
-        if (!after) setItems(undefined)
+      if (page === UNSUPPORTED || page === 'ERROR' || !page)
         return setState(page === UNSUPPORTED ? UNSUPPORTED : 'ERROR')
-      }
       setItems(current => (after ? [...(current ?? []), ...page.items] : page.items))
       setLast(page.last)
       setHasMore(page.hasMore)
@@ -84,13 +80,10 @@ export const ProxyAccessList: React.FC<Props> = ({ scope, showEndpoint, devices 
     [key, filter]
   )
 
-  useReadEffect(
-    again => {
-      if (!again) setItems(undefined)
-      load()
-    },
-    [load]
-  )
+  useEffect(() => {
+    setItems(undefined)
+    load()
+  }, [load])
 
   if (state === UNSUPPORTED) return null
 

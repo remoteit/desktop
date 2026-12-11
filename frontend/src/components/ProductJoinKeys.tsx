@@ -13,6 +13,7 @@ import { Notice } from './Notice'
 import { Gutters } from './Gutters'
 import { Icon } from './Icon'
 import { dispatch } from '../store'
+import { selectActiveAccountId } from '../selectors/accounts'
 
 type Props = {
   product: Pick<IDeviceProduct, 'id' | 'name' | 'joinKeys' | 'lifecycle'>
@@ -36,6 +37,7 @@ function keyState(key: IDeviceProductJoinKey): 'revoked' | 'expired' | 'full' | 
 // itself is shown once, by the dialog that creates it; the list carries only what graphql keeps.
 export const ProductJoinKeys: React.FC<Props> = ({ product, manage, onCreate, onRevoke }) => {
   const { t } = useTranslation()
+  const accountId = useSelector(selectActiveAccountId)
   const permitted = useSelector(selectPermissions).includes('ADMIN')
   const admin = manage ?? permitted
   const [creating, setCreating] = useState(false)
@@ -45,7 +47,7 @@ export const ProductJoinKeys: React.FC<Props> = ({ product, manage, onCreate, on
   const revoke = async (id: string) => {
     setRevoking(id)
     if (onRevoke) await onRevoke(id)
-    else await dispatch.products.revokeJoinKey({ productId: product.id, id })
+    else await dispatch.products.revokeJoinKey({ productId: product.id, id, accountId })
     setRevoking(undefined)
   }
 

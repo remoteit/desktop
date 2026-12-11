@@ -10,7 +10,7 @@ import {
   requestDuplicateCopies,
   subscribeDuplicateCopies,
 } from '../services/deviceIdentity'
-import { useReadEffect } from './useReadAgain'
+import { forgettings, subscribeForgettings } from '../models/accountScope'
 
 /* What this API serves of device identity (services/deviceIdentity): undefined until it has answered. */
 export function useDeviceIdentity(): IdentityServed | undefined {
@@ -62,7 +62,7 @@ export function useDuplicateCopies(
   ).join(' ')
   const read = useRef<string>()
 
-  useReadEffect(() => {
+  useEffect(() => {
     if (!served || !accountId || reading) return
     const key = counted ? `${accountId} ${originals}` : accountId
     const again = read.current === key
@@ -70,6 +70,15 @@ export function useDuplicateCopies(
     if (!counted) requestDuplicateCopies(accountId, again)
     else if (originals) requestCopiesOf(originals.split(' '), again)
   }, [served, accountId, reading, counted, originals])
+
+  // Every original's copies go as an account is forgotten (services/deviceIdentity): a list still shown reads its own.
+  const forgets = useSyncExternalStore(subscribeForgettings, forgettings)
+  const forgot = useRef(forgets)
+  useEffect(() => {
+    if (forgot.current === forgets) return
+    forgot.current = forgets
+    if (served && accountId && !reading && counted && originals) requestCopiesOf(originals.split(' '))
+  }, [forgets]) // eslint-disable-line react-hooks/exhaustive-deps
 
   return useMemo(() => {
     if (!counted) return list ? groupCopies(list) : NO_COPIES

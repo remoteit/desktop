@@ -1,4 +1,4 @@
-import React, { useState } from 'react'
+import React, { useCallback, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useDispatch, useSelector } from 'react-redux'
 import { Box, Button, Checkbox, List, Stack, Typography } from '@mui/material'
@@ -18,7 +18,8 @@ import { Notice } from '../components/Notice'
 import { Title } from '../components/Title'
 import { Body } from '../components/Body'
 import { Icon } from '../components/Icon'
-import { useReadCallback, useReadEffect } from '../hooks/useReadAgain'
+
+type ReadOf<T> = T & { accountId: string }
 
 type DisabledRow = Pick<IDevice, 'id' | 'name' | 'disabled' | 'disabledAt' | 'disabledReason' | 'disabledBy'> & {
   platform?: number
@@ -36,28 +37,44 @@ export const DisabledDevicesPage: React.FC = () => {
   const canDecommission = useDecommissionRule()
   const accountId = useSelector(selectActiveAccountId)
   const destroying = useSelector((state: State) => state.ui.destroying)
-  const [rows, setRows] = useState<DisabledRow[]>([])
-  const [total, setTotal] = useState(0)
-  const [loading, setLoading] = useState(true)
-  const [failed, setFailed] = useState(false)
-  const [selected, setSelected] = useState<string[]>([])
-  const [decommission, setDecommission] = useState<DisabledRow[]>([])
+  // What was read, and what is ticked or being decommissioned, is kept with the account it is of: after a switch (on
+  // mobile the route stays) none of it is shown or acted on under the next account — nor is a late answer for the one
+  // before — even while that one's read is out or has failed.
+  const [read, setRead] = useState<ReadOf<{ rows: DisabledRow[]; total: number; failed: boolean }>>()
+  const [ticked, setTicked] = useState<ReadOf<{ ids: string[] }>>()
+  const [decommissioning, setDecommissioning] = useState<ReadOf<{ rows: DisabledRow[] }>>()
+  const [loadingFor, setLoadingFor] = useState<string>()
+  const latest = useRef(0)
+  const shown = useRef(accountId)
+  shown.current = accountId
+  const current = read?.accountId === accountId ? read : undefined
+  const rows = current?.rows || []
+  const total = current?.total || 0
+  const failed = !!current?.failed
+  const loading = loadingFor === accountId || !current
+  const selected = ticked?.accountId === accountId ? ticked.ids.filter(id => rows.some(r => r.id === id)) : []
+  const decommission = decommissioning?.accountId === accountId ? decommissioning.rows : []
+  const setSelected = (change: (ids: string[]) => string[]) => setTicked({ accountId, ids: change(selected) })
+  const setDecommission = (rows: DisabledRow[]) => setDecommissioning({ accountId, rows })
 
-  const load = useReadCallback(
+  const load = useCallback(
     async (from = 0) => {
-      setLoading(true)
+      // A read asked for an account no longer shown (a restore or decommission there ending after a switch) is not
+      // made: it would overtake the shown account's read and leave it loading.
+      if (accountId !== shown.current) return
+      const request = ++latest.current
+      setLoadingFor(accountId)
       const response = await graphQLFetchDisabledDevices(accountId, from, await deviceDisableFields())
-      setLoading(false)
-      if (response === 'ERROR') {
-        // The list not read: none shown, rather than those read before (as another sign-in, or of another account).
-        if (!from) {
-          setRows([])
-          setTotal(0)
-          setSelected([])
-        }
-        return setFailed(true)
-      }
-      setFailed(false)
+      // Only the latest read's answer is kept: one for an account switched from, or overtaken, is dropped.
+      if (request !== latest.current) return
+      setLoadingFor(undefined)
+      if (response === 'ERROR')
+        // A first page that fails leaves nothing of the account read before; a later one keeps the pages read.
+        return setRead(previous =>
+          from && previous?.accountId === accountId
+            ? { ...previous, failed: true }
+            : { accountId, rows: [], total: 0, failed: true }
+        )
       const devices = response?.data?.data?.login?.account?.devices
       const page: DisabledRow[] = (devices?.items || []).map((d: any) => ({
         id: d.id,
@@ -66,15 +83,21 @@ export const DisabledDevicesPage: React.FC = () => {
         owner: d.owner,
         ...disabledAdaptor(d),
       }))
-      setTotal(devices?.total || 0)
-      setRows(previous => (from ? [...previous, ...page.filter(p => !previous.some(r => r.id === p.id))] : page))
-      // Read anew — after a restore, or as another sign-in: what is ticked stays ticked where it is still listed.
-      if (!from) setSelected(ticked => ticked.filter(id => page.some(row => row.id === id)))
+      setRead(previous => ({
+        accountId,
+        total: devices?.total || 0,
+        failed: false,
+        rows:
+          from && previous?.accountId === accountId
+            ? [...previous.rows, ...page.filter(p => !previous.rows.some(r => r.id === p.id))]
+            : page,
+      }))
+      if (!from) setTicked(undefined)
     },
     [accountId]
   )
 
-  useReadEffect(() => {
+  useEffect(() => {
     if (served && access) load()
   }, [served, access, load])
 
@@ -118,7 +141,7 @@ export const DisabledDevicesPage: React.FC = () => {
               <Checkbox
                 checked={allSelected}
                 indeterminate={!!selected.length && !allSelected}
-                onChange={event => setSelected(event.target.checked ? rows.map(r => r.id) : [])}
+                onChange={event => setSelected(() => (event.target.checked ? rows.map(r => r.id) : []))}
                 checkedIcon={<Icon name="check-square" size="md" type="solid" />}
                 indeterminateIcon={<Icon name="minus-square" size="md" type="solid" />}
                 icon={<Icon name="square" size="md" />}
@@ -234,8 +257,7 @@ export const DisabledDevicesPage: React.FC = () => {
       <DecommissionDialog
         open={!!decommission.length}
         devices={decommission}
-        accountId={accountId}
-        onClose={() => setDecommission([])}
+        onClose={() => setDecommissioning(undefined)}
         onDone={() => load()}
       />
     </Container>

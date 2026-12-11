@@ -1,9 +1,10 @@
 import { post } from './post'
 import { store } from '../store'
-import { requestSignIn } from '../selectors/signIns'
-import { accountCache } from './accountCaches'
 import { graphQLBasicRequest, graphQLGetErrors } from './graphQL'
 import { Upkeep, withoutDeviceSessions } from './graphQLDaemon'
+import { accessNeedsOf, onlyAccessNeeds } from './accessNeeds'
+import { CONNECTIONS_ACCOUNT, EVERY_ACCOUNT, accountCache, readSince } from '../models/accountScope'
+import { deviceRows } from '../models/deviceCache'
 
 /* What the device-session API says of each device, for the device list and a device's pages: its name in device
    subnets (Device.subnetName, <name>-<owner slug>.on.remote.it), who it acts for in user mode (Device.actsFor), and
@@ -126,20 +127,12 @@ export function requestServiceSessionInfo(deviceId: string, serviceId: string) {
   timer ??= setTimeout(flush)
 }
 
-// One query per sign-in, each about the devices it serves: the ids are in the query's own text, not its variables, so
-// whose request it is is said apart.
 async function flush() {
   const ids = [...wanted]
   wanted = new Set()
   timer = undefined
   if (!ids.length) return
-  const state = store.getState()
-  const bySignIn: ILookup<string[]> = {}
-  ids.forEach(id => (bySignIn[requestSignIn(state, { about: [id] }) || ''] ??= []).push(id))
-  await Promise.all(Object.entries(bySignIn).map(([sub, own]) => read(own, sub)))
-}
 
-async function read(ids: string[], sub: string) {
   const upkeep = `${withUpkeep ? ' updatedBy howToUpdate available' : ''}${
     withSupport ? ' supported { supported minimum kind message }' : ''
   }`
@@ -149,8 +142,15 @@ async function read(ids: string[], sub: string) {
     withServiceNames ? ` subnetOwnName subnetPort${withNamePorts ? ' subnetPorts subnetDefaultLabel' : ''}` : ''
   } } } } }`
   ids.forEach(id => asking.set(id, Date.now()))
-  const response = await post({ query }, '', false, false, { sub, about: ids }).catch(() => 'ERROR' as const)
+  const current = readSince()
+  const response = await post({ query }).catch(() => 'ERROR' as const)
+  // Read before an account was forgotten: it lands nowhere. Those it was for are read again (forgetting, below).
+  if (!current()) return
   let answered = false
+  // Refused for an account's sign-in rule (services/accessNeeds): no answer, so none is kept — the device is not known,
+  // and is read when next asked for; every device is read again once the account is let in (accounts.letIn).
+  let refused = false
+  const got = new Set<string>()
   if (response !== 'ERROR') {
     if (withUpkeep && withoutDeviceSessions(response.data?.errors, 'howToUpdate')) {
       withUpkeep = false
@@ -178,10 +178,16 @@ async function read(ids: string[], sub: string) {
       return flush()
     }
     const errors = graphQLGetErrors(response, true, { query, variables: {} })
+    // Noting a refusal can let an account in (accounts.letIn), voiding this read: asked again before anything is kept.
+    if (!current()) return
     if (withoutDeviceSessions(errors, 'subnetName')) unsupported = true
     answered = unsupported || !errors
-    if (!errors)
-      for (const device of response.data?.data?.login?.device || [])
+    refused = !unsupported && accessNeedsOf(errors).length > 0
+    // Refused alone: the devices of the accounts not refused are answered still.
+    if (!errors || onlyAccessNeeds(errors))
+      for (const device of response.data?.data?.login?.device || []) {
+        if (!device?.id) continue
+        got.add(device.id)
         info.set(device.id, {
           subnetName: device.subnetName ?? null,
           actsFor: device.actsFor?.email ?? null,
@@ -200,12 +206,17 @@ async function read(ids: string[], sub: string) {
             ),
           }),
         })
+      }
   }
-  // Asked and not answered (unsupported, an error, not visible): none, so the row stops asking.
+  // Asked and not answered (unsupported, an error, not visible): none, so the row stops asking. But one refused, or left
+  // out as its account is locked (graphql leaves out what this sign-in may not see, an org it does not meet the sign-in
+  // rule of among it), is not known: nothing is kept, and it is read again once the account is let in.
+  const locked = lockedDevices()
   for (const id of ids) {
-    if (!info.has(id)) info.set(id, NONE)
+    const held = !unsupported && !got.has(id) && (refused || locked(id))
+    if (!info.has(id) && !held) info.set(id, NONE)
     asking.delete(id)
-    if (answered) failed.delete(id)
+    if ((answered || got.has(id)) && !held) failed.delete(id)
     else {
       failed.add(id)
       // Its services asked about for want of a name are asked about again.
@@ -220,14 +231,54 @@ async function read(ids: string[], sub: string) {
   })
 }
 
+// Whether a device may be one only accounts locked now reach (models/accounts `locks`): listed only under them. Asked of
+// a batch at once: nothing where no account is locked, else the devices some unlocked account lists, gathered once.
+function lockedDevices(): (deviceId: string) => boolean {
+  const { devices, accounts } = store.getState() as any
+  const locks = accounts?.locks || {}
+  if (!Object.keys(locks).length) return () => false
+  const listed = new Set<string>()
+  const open = new Set<string>()
+  for (const [accountId, slice] of Object.entries(devices || {}) as [string, any][]) {
+    // The devices of saved connections are kept by no account: being there is no sign one reaches it.
+    if (accountId === CONNECTIONS_ACCOUNT) continue
+    for (const device of deviceRows(slice, accountId)) {
+      listed.add(device.id)
+      if (!locks[accountId]) open.add(device.id)
+    }
+  }
+  // One no account here lists (a saved connection's, a page not loaded) may be a locked one's.
+  return deviceId => !open.has(deviceId) || !listed.has(deviceId)
+}
+
+/* An account forgotten (models/accountScope): what was read of a device is not kept by the account it was read for, so
+   every device's goes — a device only that account reached is none of this sign-in's now —, and those read so far,
+   refused or failed, and being read, are read anew (an account let in among them): answered for what this sign-in reaches now, the rest none. With every account forgotten
+   (signed out, another person's state) there is nothing to read them for. */
+accountCache(forgotten => {
+  const ids = forgotten === EVERY_ACCOUNT ? [] : [...new Set([...info.keys(), ...asking.keys(), ...failed])]
+  info.clear()
+  failed.clear()
+  missingAsked.clear()
+  asking.clear()
+  if (forgotten === EVERY_ACCOUNT) {
+    // Nothing asked for is read, and whoever waits on an answer has none.
+    if (timer) clearTimeout(timer)
+    timer = undefined
+    wanted = new Set()
+    const waited = [...waiting.values()].flat()
+    waiting.clear()
+    waited.forEach(resolve => resolve())
+  }
+  ids.forEach(id => wanted.add(id))
+  if (wanted.size) timer ??= setTimeout(flush)
+  listeners.forEach(listener => listener())
+})
+
 // Every device read so far, read anew: an account's slug changed, and with it each of its devices' names.
 export function refreshDeviceSessionInfo() {
   for (const id of [...info.keys()]) requestDeviceSessionInfo(id, true)
 }
-
-// Kept by device, read as the sign-in that served its account then: when accounts' stored data is dropped, another
-// may serve it, and says what it may see of it (the agent, who it acts for).
-accountCache(refreshDeviceSessionInfo)
 
 // User mode (graphql setDeviceUserMode): a device the caller manages acting for them — or no longer — then read anew.
 export async function setDeviceUserMode(deviceId: string, on: boolean) {

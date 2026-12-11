@@ -2,21 +2,27 @@ import React, { useState, useEffect } from 'react'
 import { Box, List, ListItem, ListItemText, Collapse } from '@mui/material'
 import { ConnectionErrorMenu } from '../ConnectionErrorMenu'
 import { radius, spacing } from '../../styling'
-import { useDispatch } from 'react-redux'
+import { useDispatch, useSelector } from 'react-redux'
 import { Dispatch } from '../../store'
 import { Gutters } from '../Gutters'
+import { selectActiveAccountId } from '../../selectors/accounts'
 
 type Props = { connection?: IConnection; visible?: boolean }
 
 export const ConnectionErrorMessage: React.FC<Props> = ({ connection, visible }) => {
   const dispatch = useDispatch<Dispatch>()
+  const accountId = useSelector(selectActiveAccountId)
   const [hasError, setHasError] = useState<boolean>(!!connection?.error)
 
   useEffect(() => {
     // update device if new connection error
     if (connection?.error && connection?.deviceID && !hasError) {
       console.log('NEW CONNECTION ERROR - Load device')
-      dispatch.devices.fetchDevices({ ids: [connection.deviceID], hidden: true })
+      dispatch.devices.fetchDevices({
+        ids: [connection.deviceID],
+        hidden: true,
+        accountId: connection.accountId || accountId,
+      })
       setHasError(true)
     }
   }, [connection?.error])

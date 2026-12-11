@@ -4,6 +4,8 @@ import { ThemeProvider, createTheme } from '@mui/material/styles'
 import { describe, it, expect, vi, beforeEach, afterEach, type Mock } from 'vitest'
 
 const { createJoinKey } = vi.hoisted(() => ({ createJoinKey: vi.fn() }))
+vi.mock('../selectors/accounts', () => ({ selectActiveAccountId: () => 'A1' }))
+vi.mock('react-redux', () => ({ useSelector: (select: any) => select({}) }))
 vi.mock('../store', () => ({ dispatch: { products: { createJoinKey } } }))
 vi.mock('./Icon', () => ({ Icon: () => null }))
 vi.mock('./CopyCodeBlock', () => ({ CopyCodeBlock: ({ value, label }: any) => <div data-block={value}>{label}</div> }))
@@ -99,6 +101,7 @@ describe('CreateJoinKeyDialog', () => {
     await type('Maximum joins', '100')
     await submit()
     expect(createJoinKey).toHaveBeenCalledWith({
+      accountId: 'A1',
       productId: 'p1',
       name: 'Line 2',
       expires: undefined,

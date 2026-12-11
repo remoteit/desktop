@@ -13,6 +13,16 @@
     "doNotShare": "Teilen Sie ihn mit niemandem.",
     "title": "Zugriffsschlüssel"
   },
+  "accessUpgrade": {
+    "continue": "Weiter",
+    "failed": "Die Anmeldung konnte nicht geöffnet werden. Versuchen Sie es erneut.",
+    "ssoBody": "{{org}} verlangt seine eigene Anmeldung. „Weiter“ öffnet sie; melden Sie sich dort an und kehren Sie dann hierher zurück.",
+    "ssoBodyAccount": "{{org}} verlangt seine eigene Anmeldung für {{account}}. „Weiter“ öffnet sie; melden Sie sich dort an und kehren Sie dann hierher zurück.",
+    "ssoLabel": "Mit dem SSO von {{org}} anmelden",
+    "stepUpBody": "{{org}} verlangt eine stärkere Anmeldung: einen zweiten Faktor oder einen Passkey. „Weiter“ öffnet sie; bestätigen Sie dort, dass Sie es sind, und kehren Sie dann hierher zurück.",
+    "stepUpLabel": "Braucht eine stärkere Anmeldung",
+    "thisOrganization": "Diese Organisation"
+  },
   "account": {
     "title": ""
   },
@@ -1173,7 +1183,6 @@
   "createOrganization": {
     "error": "",
     "name": "",
-    "owner": "",
     "ownerIs": "",
     "submit": "",
     "title": ""
@@ -1400,12 +1409,6 @@
   },
   "deviceAi": {
     "heldHow": ""
-  },
-  "deviceAnyPort": {
-    "label": "",
-    "portsPlaceholder": "",
-    "tcp": "",
-    "udp": ""
   },
   "deviceApps": {
     "addNeedsScriptingPermission": "",
@@ -1685,7 +1688,6 @@
     "addFromAccount": "",
     "addOneInstead": "",
     "addTag": "",
-    "allAnyPort": "",
     "allServices": "",
     "allTags": "",
     "alsoTagged": "",
@@ -1717,13 +1719,11 @@
     "filterServices_other": "",
     "fromProduct": "",
     "groupAllServices": "",
-    "groupAnyPort": "",
     "groupDevice": "",
     "groupDevices_one": "",
     "groupDevices_other": "",
     "groupInitiators": "",
     "howAll": "",
-    "howAllAnyPort": "",
     "individuals": "",
     "link": "",
     "mapTab": "",
@@ -1785,7 +1785,6 @@
     "unshareOrg": ""
   },
   "deviceNetworkGraph": {
-    "allAnyPort": "",
     "allServices": "",
     "bothHeading": "",
     "byTag": "",
@@ -2738,6 +2737,31 @@
     "SUCCESS": "Erfolgreich",
     "WAITING": "Wartend"
   },
+  "joinedAccounts": {
+    "active": "",
+    "cannotJoin": "",
+    "description": "",
+    "join": "",
+    "joined": "",
+    "joinedTo": "",
+    "joinedToNote": "",
+    "loading": "",
+    "needsSignIn": "",
+    "none": "",
+    "notifications": "",
+    "notifyBoth": "",
+    "notifyJoined": "",
+    "notifyPrimary": "",
+    "reaches": "",
+    "reachesNone": "",
+    "signInStale": "",
+    "title": "",
+    "unavailable": "",
+    "unjoin": "",
+    "unjoinBody": "",
+    "unjoinFailed": "",
+    "unjoinTitle": ""
+  },
   "joinKeyContainer": {
     "device": "",
     "product": "",
@@ -3075,20 +3099,16 @@
     "services": "Dienste",
     "settings": "Einstellungen",
     "signedInOnBrowser": "In diesem Browser angemeldet",
-    "signInOnDevice": "Auf diesem Gerät anmelden",
     "signOut": "Abmelden",
     "signOutConfirm": "Durch das Abmelden kann dieses Gerät übertragen oder ein anderer Benutzer angemeldet werden. Dadurch werden alle Verbindungen beendet.",
     "support": "Support",
     "supportForum": "Support-Forum",
+    "switchAccount": "Konto wechseln",
     "testUI": "Test-UI",
     "testUIConfirm": "Das Aktivieren von Alpha-Funktionen kann zu Instabilität führen. Dies ist nur für Test- und Entwicklungszwecke vorgesehen.",
     "thisDevice": "Dieses Gerät",
     "totalDevices": "Geräte insgesamt",
-    "totalNetworks": "Netzwerke insgesamt",
-    "useSeveral": "Mehrere gleichzeitig verwenden",
-    "useSeveralOffAction": "Ausschalten",
-    "useSeveralOffConfirm": "Dadurch wird {{accounts}} hier abgemeldet. Sie bleiben als {{keep}} angemeldet, und die anderen bleiben gespeichert, sodass Sie zu ihnen wechseln können.",
-    "useSeveralOffTitle": "Jeweils nur ein Konto verwenden?"
+    "totalNetworks": "Netzwerke insgesamt"
   },
   "navPage": {
     "partnerStats": "",
@@ -3261,7 +3281,6 @@
     "packing": "",
     "perOs": "",
     "personAccounts": "",
-    "personCertificates": "",
     "port": "",
     "portAuto": "",
     "portFixed": "",
@@ -3420,6 +3439,48 @@
       "subLabel": "Meldet dieses Gerät ab, entfernt vollständig alle gespeicherten Daten und deinstalliert den Systemagenten sowie die Kommandozeilen-Tools. Führen Sie dies aus, bevor Sie die Anwendung von Ihrem System entfernen. Kann nur vom Gerätebesitzer ausgeführt werden."
     }
   },
+  "organizationAccess": {
+    "add": "",
+    "childActive": "",
+    "children": "",
+    "external": "",
+    "externalEmail": "",
+    "externalHelp": "",
+    "externalUntil": "",
+    "failed": "",
+    "identity": "",
+    "identityAccepts": "",
+    "identityLinked": "",
+    "identityNone": "",
+    "level": "",
+    "levelMfa": "",
+    "levelPasskey": "",
+    "link": "",
+    "linkParentNote": "",
+    "noChildren": "",
+    "onlySetterBody": "Kein anderer Eigentümer und kein anderer Admin von {{org}} könnte diese Anmelderegel bisher erfüllen: nur Sie, die sie festlegen. Alle anderen, die {{org}} erreichen, können ausgesperrt sein, bis sie sie erfüllen.",
+    "onlySetterConfirm": "Trotzdem festlegen",
+    "onlySetterTitle": "Nur Sie könnten diese Regel erfüllen",
+    "parentActive": "",
+    "remove": "",
+    "rule": "",
+    "ruleMfa": "",
+    "ruleMfaHelp": "",
+    "ruleNone": "",
+    "ruleNoneHelp": "",
+    "rulePasskey": "",
+    "rulePasskeyHelp": "",
+    "ruleSso": "",
+    "ruleSsoHelp": "",
+    "ruleSsoNeedsLink": "",
+    "ruleUpgradeSso": "Ihre eigene Anmeldung muss diese Regel ebenfalls erfüllen: Sie braucht das SSO von {{org}}. „Weiter“ öffnet es; melden Sie sich dort an und kehren Sie dann hierher zurück, dann wird die Regel festgelegt.",
+    "ruleUpgradeStepUp": "Ihre eigene Anmeldung muss diese Regel ebenfalls erfüllen: Sie braucht eine stärkere Anmeldung. „Weiter“ öffnet sie; bestätigen Sie dort, dass Sie es sind, und kehren Sie dann hierher zurück, dann wird die Regel festgelegt.",
+    "title": "",
+    "unlink": "",
+    "until": "",
+    "useParent": "",
+    "usesParent": ""
+  },
   "organizationAddPage": {
     "add": "Hinzufügen",
     "purchaseLicensesHint": "Erwerben Sie zusätzliche Lizenzen, um diesem Benutzer vollen Zugriff zu gewähren.",
@@ -3439,7 +3500,8 @@
     "create": "Erstellen",
     "createOrgLine1": "Erstellen Sie eine Organisation, um",
     "createOrgLine2": "Geräte automatisch für Ihre Mitglieder freizugeben.",
-    "name": "Name"
+    "name": "Name",
+    "unread": ""
   },
   "organizationGuestDetails": {
     "devices": "Geräte",
@@ -3531,8 +3593,6 @@
     "issuerLabel": "Aussteller",
     "providerEnabled": "{{type}} aktiviert",
     "providerTypeLabel": "Anbietertyp",
-    "requireLogin": "Anmeldung mit {{type}} erforderlich",
-    "requireLoginSubLabel": "Alle Organisationsmitglieder können sich dann nicht mehr mit E-Mail/Passwort oder Google anmelden.",
     "samlOidcSupported": "SAML und ODIC werden beide unterstützt",
     "setup": "Einrichtung",
     "updating": "Wird aktualisiert...",
@@ -3554,8 +3614,7 @@
     "memberLabel": "{{name}} - {{role}}",
     "organizations": "Organisationen",
     "ownerLabel": "{{name}} - Inhaber",
-    "personalAccount": "Persönliches Konto",
-    "via": "Über {{account}}"
+    "personalAccount": "Persönliches Konto"
   },
   "organizationSelectList": {
     "membershipSettings": "Mitgliedschaftseinstellungen",
@@ -4805,6 +4864,7 @@
     "targetDevices": "Zielgeräte"
   },
   "scriptRunPage": {
+    "runGone": "Dieser vorbereitete Lauf existiert nicht mehr und kann daher weder ausgeführt noch gespeichert werden.",
     "runScript": ""
   },
   "scriptRunSummary": {
@@ -5042,6 +5102,7 @@
     "emailLanguage": "E-Mail-Sprache",
     "graphs": "Diagramme",
     "invalidUrl": "Bitte geben Sie eine gültige URL ein",
+    "joinedAccounts": "",
     "license": "Lizenz",
     "memberSince": "Mitglied seit",
     "notificationMethod": "Methode",
@@ -5109,6 +5170,14 @@
     "allowScriptExecutionHelp": "Ermöglicht dem Benutzer, Skripte auf diesem Gerät auszuführen.",
     "chooseServices": "Wählen Sie die Dienste aus, für die Sie Zugriff gewähren möchten.",
     "services": "Dienste"
+  },
+  "shellGrant": {
+    "body": "",
+    "busy": "",
+    "failed": "",
+    "title": "",
+    "unchanged": "",
+    "update": ""
   },
   "signer": {
     "again": "",

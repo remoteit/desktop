@@ -1,4 +1,4 @@
-import React, { useState } from 'react'
+import React, { useCallback, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { TFunction } from 'i18next'
 import { Box, ListItem, ListItemIcon } from '@mui/material'
@@ -22,7 +22,7 @@ import { ListItemSetting } from './ListItemSetting'
 import { Notice } from './Notice'
 import { SelectSetting } from './SelectSetting'
 import { TransferUsageHintText, useTransferUsageHint } from './TransferUsage'
-import { useReadCallback, useReadEffect } from '../hooks/useReadAgain'
+import { useAccountLocked } from '../hooks/useAccountLocked'
 
 /* Route through (graphql-api docs/PROXY-GROUPS.md §13, §15), one control as the device's own app and its menu show it:
    Off, or one of the exits offered for the device (exits, with the device; never the one it runs), each named by why it
@@ -46,19 +46,25 @@ export const DeviceExitChoice: React.FC<{ device: IDevice }> = ({ device }) => {
   const manage = device.permissions.includes('MANAGE')
   const settings = useDeviceSettings(device.id)
   const protectSetting = settings.setting('protect')
+  const locked = useAccountLocked(device.accountId)
 
-  const load = useReadCallback(async () => {
+  // Only the last read asked for lands: one made while the account was locked may answer after it was let in.
+  const reads = useRef(0)
+  const load = useCallback(async () => {
+    const read = ++reads.current
     const answer = await graphQLDeviceExit(device.id)
+    if (read !== reads.current) return
     setInfo(answer && typeof answer === 'object' ? answer : null)
     if (!answer || typeof answer !== 'object') return
     const [forDevice, kept] = await Promise.all([graphQLOfferedExits(device.id), graphQLDeviceProtect(device.id)])
+    if (read !== reads.current) return
     setOffered(Array.isArray(forDevice) ? forDevice : [])
     setProtect(kept && typeof kept === 'object' ? kept : null)
   }, [device.id])
 
-  useReadEffect(() => {
+  useEffect(() => {
     load()
-  }, [load])
+  }, [load, locked])
 
   const state = info ? protectState(info, protect, offered, manage) : null
   const charged = manage && (state?.exit?.remoteit || !!offered.find(each => each.id === state?.route)?.remoteit)

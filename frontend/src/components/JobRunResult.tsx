@@ -1,11 +1,10 @@
-import React, { useState } from 'react'
+import React, { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useSelector } from 'react-redux'
 import { Box, Typography } from '@mui/material'
-import { selectActiveAccountId, selectRow } from '../selectors/accounts'
-import { accountCache } from '../services/accountCaches'
-import { useReadEffect } from '../hooks/useReadAgain'
-import type { State } from '../store'
+import { selectActiveAccountId } from '../selectors/accounts'
+import { accountCache } from '../models/accountScope'
+import { useAccountLocked } from '../hooks/useAccountLocked'
 import { ENDED_PHASES, fetchJobRuns, fetchRunOutput, JobRun, RunOutput, UNSUPPORTED } from '../services/jobRuns'
 import { jobFailureLine, outputLines, runFailureWords, runFacts, runReason } from '../helpers/runSummary'
 import { JobRunStatus } from './JobRunPanel'
@@ -31,7 +30,7 @@ export const JobRunResult: React.FC<Props> = ({ accountId, jobId, jobDeviceId, r
   const ended = ENDED_PHASES.includes(run.phase)
   const [output, setOutput] = useState<RunOutput | null>()
 
-  useReadEffect(() => {
+  useEffect(() => {
     if (!ended || !preview) return
     let gone = false
     fetchRunOutput(accountId, jobId, jobDeviceId, PREVIEW_BYTES).then(result => {
@@ -119,14 +118,14 @@ accountCache(() => failures.clear())
 export const JobFailureNote: React.FC<{ job: IJob }> = ({ job }) => {
   const { t } = useTranslation()
   const accountId = useSelector(selectActiveAccountId)
-  const row = useSelector((state: State) => selectRow(state))
+  const locked = useAccountLocked(accountId)
   const [line, setLine] = useState<string>()
   const failed = job.status === 'FAILED'
 
-  useReadEffect(() => {
+  useEffect(() => {
     if (!failed) return
     let gone = false
-    const key = `${row}:${job.id}:${job.updated}`
+    const key = `${accountId}:${job.id}:${job.updated}`
     let read = failures.get(key)
     if (!read) {
       read = fetchJobRuns(accountId, job.id, 10).then(runs => {
@@ -146,7 +145,7 @@ export const JobFailureNote: React.FC<{ job: IJob }> = ({ job }) => {
     return () => {
       gone = true
     }
-  }, [accountId, row, job.id, job.updated, failed])
+  }, [accountId, locked, job.id, job.updated, failed])
 
   if (!failed || !line) return null
   return (

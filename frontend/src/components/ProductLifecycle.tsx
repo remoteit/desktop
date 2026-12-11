@@ -9,6 +9,7 @@ import { ListItemSetting } from './ListItemSetting'
 import { Notice } from './Notice'
 import { Gutters } from './Gutters'
 import { dispatch } from '../store'
+import { selectActiveAccountId } from '../selectors/accounts'
 
 type SettingProps = {
   name: string // the product's, for the question
@@ -107,13 +108,14 @@ export const ProductLifecycleSetting: React.FC<SettingProps> = ({ name, lifecycl
 // A product of the account's: its managers change it, the store reads it again.
 export const ProductLifecycle: React.FC<{ product: IDeviceProduct }> = ({ product }) => {
   const admin = useSelector(selectPermissions).includes('ADMIN')
+  const accountId = useSelector(selectActiveAccountId)
   if (!product.lifecycle) return null
   return (
     <ProductLifecycleSetting
       name={product.name}
       lifecycle={product.lifecycle}
       manage={admin}
-      onChange={lifecycle => dispatch.products.setLifecycle({ productId: product.id, lifecycle })}
+      onChange={lifecycle => dispatch.products.setLifecycle({ productId: product.id, lifecycle, accountId })}
     />
   )
 }

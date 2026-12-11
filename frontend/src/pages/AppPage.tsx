@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react'
+import React, { useCallback, useEffect, useRef, useState } from 'react'
 import { AppIcon } from '../components/AppIcon'
 import { useTranslation } from 'react-i18next'
 import type { TFunction } from 'i18next'
@@ -58,7 +58,7 @@ import {
   releaseChannelName,
   stateWord,
 } from '../helpers/appsHelper'
-import { useReadCallback, useReadEffect } from '../hooks/useReadAgain'
+import { useAccountLocked } from '../hooks/useAccountLocked'
 
 const RELEASES_PAGE = 20
 // The version filter's choices besides a version: any (no filter), and none reported — catalogApp's devices(version: ""),
@@ -107,19 +107,21 @@ export const AppPage: React.FC = () => {
 
   // Only the latest read lands: a filter changed while one was under way does not show the one before.
   const latest = useRef(0)
-  const load = useReadCallback(async () => {
+  const locked = useAccountLocked(account)
+  const load = useCallback(async () => {
     const read = ++latest.current
     const answer = await graphQLCatalogApp(appID, { accountId: account, releases, ...filter })
     if (read === latest.current) setApp(answer)
   }, [appID, account, releases, filter.heldBack, filter.heldBackReason, filter.version])
 
-  useReadEffect(
-    again => {
-      if (!again) setSelected([])
-      load()
-    },
-    [load]
-  )
+  useEffect(() => {
+    setSelected([])
+  }, [load])
+
+  // Read again for its account let in, what is chosen kept.
+  useEffect(() => {
+    load()
+  }, [load, locked])
 
   // Another app, or another account's: read afresh.
   useEffect(() => {
@@ -188,8 +190,7 @@ export const AppPage: React.FC = () => {
     const answer = await graphQLSetDeviceAppsRelease(
       app.id,
       chosen.map(d => d.deviceId),
-      values.consentRoot ? values : { version: values.version },
-      ...(account ? [account] : [])
+      values.consentRoot ? values : { version: values.version }
     )
     setBusy(false)
     if (refused(answer)) return setRefusal(answer.reason || t('apps.notChangedRetry', 'Couldn’t change the app. Try again.'))
@@ -255,7 +256,12 @@ export const AppPage: React.FC = () => {
                 {t('apps.addToDevices', 'Add to devices')}
               </Button>
               {app.publisher.own && (
-                <Button size="small" variant="outlined" onClick={() => history.push('/account/publisher')} data-app-manage>
+                <Button
+                  size="small"
+                  variant="outlined"
+                  onClick={() => history.push('/account/publisher')}
+                  data-app-manage
+                >
                   {t('apps.manageReleases', 'Manage releases')}
                 </Button>
               )}
@@ -288,7 +294,10 @@ export const AppPage: React.FC = () => {
               disabled={busy}
               onChange={e => e.target.value !== (app.accountChannel ?? 'stable') && follow(e.target.value)}
               SelectProps={{ native: true }}
-              inputProps={{ 'data-account-channel': true, 'aria-label': t('apps.accountFollows', 'This account follows') }}
+              inputProps={{
+                'data-account-channel': true,
+                'aria-label': t('apps.accountFollows', 'This account follows'),
+              }}
             >
               <option value="stable">{channelName(t, 'stable')}</option>
               <option value="beta">{channelName(t, 'beta')}</option>
@@ -333,11 +342,17 @@ export const AppPage: React.FC = () => {
       </List>
 
       <List dense data-app-fleet>
-        <ListSubheader sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap' }}>
+        <ListSubheader
+          sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap' }}
+        >
           {t('apps.yourDevices', 'Your devices')}
           <Typography variant="caption" color="textSecondary" data-app-fleet-counts>
             {[
-              t('apps.fleetTotal', { count: app.fleet.total, defaultValue_one: '{{count}} device', defaultValue_other: '{{count}} devices' }),
+              t('apps.fleetTotal', {
+                count: app.fleet.total,
+                defaultValue_one: '{{count}} device',
+                defaultValue_other: '{{count}} devices',
+              }),
               t('apps.fleetEnabled', '{{number}} enabled', { number: app.fleet.enabled }),
               t('apps.fleetDisabled', '{{number}} disabled', { number: app.fleet.disabled }),
               t('apps.fleetUpToDate', '{{number}} up to date', { number: app.fleet.upToDate }),
@@ -645,7 +660,11 @@ const FleetRow: React.FC<{ device: CatalogAppDevice; checked: boolean; onCheck: 
         </ListItemIcon>
         <ListItemText
           primary={device.name}
-          secondary={[device.version ?? '—', channelName(t, device.channel), stateWord(t, device.state, device.detail)].join(' · ')}
+          secondary={[
+            device.version ?? '—',
+            channelName(t, device.channel),
+            stateWord(t, device.state, device.detail),
+          ].join(' · ')}
         />
         <Typography
           variant="caption"
