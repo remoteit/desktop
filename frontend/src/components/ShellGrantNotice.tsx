@@ -49,8 +49,11 @@ export const ShellGrantNotice: React.FC<{ bar?: boolean; title?: string }> = ({ 
       </em>
       {problem && (
         <em data-renew-problem>
-          {problem === 'other'
-            ? t('shellGrant.other', 'The browser answered as another account, so nothing changed.')
+          {problem === 'unchanged'
+            ? t(
+                'shellGrant.unchanged',
+                'Nothing changed: the sign-in was not finished in the browser, or the browser answered as another account.'
+              )
             : t('shellGrant.failed', 'The sign-in could not be updated. Try again.')}
         </em>
       )}

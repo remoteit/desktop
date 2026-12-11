@@ -4712,8 +4712,8 @@
   "shellGrant": {
     "body": "This version of the app can do more than your sign-in allows. Update it to use everything — you stay signed in.",
     "failed": "The sign-in could not be updated. Try again.",
-    "other": "The browser answered as another account, so nothing changed.",
     "title": "Update this app’s sign-in",
+    "unchanged": "Nothing changed: the sign-in was not finished in the browser, or the browser answered as another account.",
     "update": "Update sign-in"
   },
   "signer": {

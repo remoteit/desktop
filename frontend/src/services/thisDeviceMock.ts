@@ -59,9 +59,9 @@ export type MockBridgeOptions = {
   // auth.upgrade answered (the person back from it); a shell without it says 'unsupported'.
   upgrades?: boolean
   // 1.15.0: auth.renew's answer — the grant replaced ('renewed': the active account no longer grantStale, new tokens,
-  // the auth event), the browser answering as someone else ('other'), or the person or the round giving up; a shell
-  // without it says 'unsupported'. An account is grantStale as `accounts` says it.
-  renew?: 'renewed' | 'other' | 'cancelled' | 'failed'
+  // the auth event), nothing changed ('unchanged': the browser answered as someone else, or never came back), or the
+  // person or the round giving up; a shell without it says 'unsupported'. An account is grantStale as `accounts` says.
+  renew?: 'renewed' | 'unchanged' | 'cancelled' | 'failed'
 }
 
 // The owner's exits and the one the machine runs (none unless said); a join or a create puts it in one, joining, with
@@ -413,7 +413,7 @@ export function createMockBridge(options: MockBridgeOptions = {}): MockBridge {
           case 'auth.renew': {
             if (!options.renew) throw new BridgeError('unsupported', method)
             if (options.renew === 'cancelled' || options.renew === 'failed') throw new BridgeError(options.renew)
-            if (options.renew === 'other') return { renewed: false }
+            if (options.renew === 'unchanged') return { renewed: false }
             grants++
             bridge.accounts = bridge.accounts.map(x => (x.active ? { ...x, grantStale: false } : x))
             bridge.emit('auth', { active: active() })

@@ -42,7 +42,7 @@ export const JoinedAccountsPage: React.FC = () => {
   const [joins, setJoins] = useState<Joins | null>()
   // Permitteer would not let this sign-in read them: with the app's sign-in older than the app, renewing it is the cure.
   const [refused, setRefused] = useState(false)
-  const { stale, renewals } = useShellGrant()
+  const { stale } = useShellGrant()
   const [ending, setEnding] = useState<Ending>()
   const [busy, setBusy] = useState(false)
   const [failed, setFailed] = useState('')
@@ -71,7 +71,7 @@ export const JoinedAccountsPage: React.FC = () => {
   }, [])
 
   useEffect(() => {
-    // On arriving, and again once the app's sign-in is renewed (`renewals`): what the old one was refused.
+    // On arriving, and again once the app's sign-in is renewed (`stale` turning false): what the old one was refused.
     void read()
     // Back from Permitteer's join page, or a join ended elsewhere: read again.
     const look = () => !document.hidden && void read()
@@ -81,7 +81,7 @@ export const JoinedAccountsPage: React.FC = () => {
       window.removeEventListener('focus', look)
       document.removeEventListener('visibilitychange', look)
     }
-  }, [read, renewals])
+  }, [read, stale])
 
   const end = async () => {
     if (!ending) return

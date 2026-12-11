@@ -4,12 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 const { joins, dispatch, grant, renew } = vi.hoisted(() => ({
   // The app's sign-in, as hooks/useShellGrant says it: current unless a case says otherwise.
-  grant: { stale: false, renewing: false, renewals: 0 } as {
-    stale: boolean
-    renewing: boolean
-    renewals: number
-    problem?: string
-  },
+  grant: { stale: false, renewing: false } as { stale: boolean; renewing: boolean; problem?: string },
   renew: vi.fn(),
   joins: {
     readJoins: vi.fn(),
@@ -77,7 +72,7 @@ beforeEach(() => {
   document.body.appendChild(container)
   root = createRoot(container)
   Object.values(joins).forEach(f => f.mockReset())
-  Object.assign(grant, { stale: false, renewing: false, renewals: 0, problem: undefined })
+  Object.assign(grant, { stale: false, renewing: false, problem: undefined })
   renew.mockReset()
   Object.values(dispatch).forEach(m => Object.values(m).forEach(f => f.mockReset()))
 })
@@ -147,7 +142,7 @@ describe('JoinedAccountsPage', () => {
 
     // Renewed: no longer stale, and the list read again with the new sign-in.
     joins.readJoins.mockResolvedValue({ joined: [ACME], joinedTo: null })
-    Object.assign(grant, { stale: false, renewals: 1 })
+    grant.stale = false
     await render()
     expect(joins.readJoins).toHaveBeenCalledTimes(2)
     expect(text()).toContain('evan@acme.test')

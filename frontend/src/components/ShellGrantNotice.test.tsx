@@ -128,10 +128,12 @@ describe('ShellGrantNotice', () => {
     expect(host.textContent).toBe('')
   })
 
-  it('says the browser answered as another account, and that nothing changed', async () => {
-    const { button, press } = await show({ accounts: STALE, renew: 'other' })
+  it('says nothing changed where the round left the sign-in as it was: not finished, or another account’s', async () => {
+    const { button, press } = await show({ accounts: STALE, renew: 'unchanged' })
     await press()
-    expect(host.textContent).toContain('The browser answered as another account, so nothing changed.')
+    expect(host.textContent).toContain(
+      'Nothing changed: the sign-in was not finished in the browser, or the browser answered as another account.'
+    )
     expect(button()!.disabled).toBe(false)
     expect(core).not.toHaveBeenCalled()
   })
@@ -157,6 +159,7 @@ describe('ShellGrantNotice', () => {
       await new Promise(r => setTimeout(r))
     })
     expect(host.textContent).toBe('')
+    expect(core).toHaveBeenCalledTimes(1) // the account read again, as after this page's own round
   })
 
   it('puts the button under the words at a phone’s width, and takes a page’s own title', async () => {

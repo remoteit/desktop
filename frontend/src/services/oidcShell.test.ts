@@ -222,10 +222,32 @@ describe('with a sign-in older than the app', () => {
     expect(oidc.oidcClaims()).toMatchObject({ sub: 'sub-person' })
   })
 
-  it('changes nothing when the browser answered as another account', async () => {
-    const { oidc, bridge } = await boot({ accounts: STALE, renew: 'other' })
+  it('never keeps a token the shell answered across the renewal: it is the old grant’s', async () => {
+    const { oidc, bridge } = await boot({ accounts: STALE, renew: 'renewed' })
+    const call = bridge!.transport.call
+    let late: () => void = () => {}
+    let held = false
+    // The first token is made before the renewal and answered after it.
+    bridge!.transport.call = (async (method: any, args: any) => {
+      const made = await call(method, args)
+      if (method === 'auth.accessToken' && !held) {
+        held = true
+        await new Promise<void>(resolve => (late = resolve))
+      }
+      return made
+    }) as typeof call
+    const asked = oidc.oidcAccessToken(API)
+    await new Promise(r => setTimeout(r))
+    expect(await oidc.oidcRenewShellGrant()).toBe('renewed')
+    late()
+    expect(await asked).toBe('token-for:sub-person:' + API + ':grant-1')
+    expect(await oidc.oidcAccessToken(API)).toBe('token-for:sub-person:' + API + ':grant-1')
+  })
+
+  it('changes nothing when the round left the sign-in as it was', async () => {
+    const { oidc, bridge } = await boot({ accounts: STALE, renew: 'unchanged' })
     expect(await oidc.oidcAccessToken(API)).toBe('token-for:sub-person:' + API)
-    expect(await oidc.oidcRenewShellGrant()).toBe('other')
+    expect(await oidc.oidcRenewShellGrant()).toBe('unchanged')
     expect(oidc.oidcShellGrantStale()).toBe(true)
     expect(await oidc.oidcAccessToken(API)).toBe('token-for:sub-person:' + API)
     expect(bridge!.calls.filter(c => c.method === 'auth.accessToken')).toHaveLength(1)
