@@ -106,7 +106,7 @@ export const JoinedAccountsPage: React.FC = () => {
             <Typography variant="body2" color="textSecondary">
               {t(
                 'joinedAccounts.description',
-                'Other accounts you can sign in to, joined to this one: signed in here, you reach their organizations too. Each organization still asks for the sign-in it requires.'
+                'Other accounts of yours, joined to this one. Signed in here, you reach their organizations too. Each organization still asks for the sign-in it requires.'
               )}
             </Typography>
           </Gutters>

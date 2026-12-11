@@ -179,7 +179,7 @@ export const OrganizationAccessSettings: React.FC = () => {
               {t('organizationAccess.onlySetterBody', {
                 org: orgName,
                 defaultValue:
-                  'No other owner or admin of {{org}} could meet this sign-in rule yet: only you, setting it. Everyone else who reaches {{org}} may be locked out until they can.',
+                  'No other owner or admin of {{org}} could meet this sign-in rule yet. Everyone else who reaches {{org}} may be locked out until they can.',
               })}
             </Typography>
           </DialogContent>
@@ -210,11 +210,11 @@ export const OrganizationAccessSettings: React.FC = () => {
                 ? t('organizationAccess.ruleUpgradeSso', {
                     org: orgName,
                     defaultValue:
-                      'Your own sign-in must meet this rule too: it needs {{org}}’s SSO. Continue opens it; sign in there, then come back here and the rule is set.',
+                      'Your own sign-in must meet this rule too. Continue opens {{org}}’s SSO. Sign in there, then come back and the rule is set.',
                   })
                 : t(
                     'organizationAccess.ruleUpgradeStepUp',
-                    'Your own sign-in must meet this rule too: it needs a stronger sign-in. Continue opens it; confirm it is you there, then come back here and the rule is set.'
+                    'Your own sign-in must meet this rule too. Continue opens a stronger sign-in. Confirm it’s you there, then come back and the rule is set.'
                   )}
             </Typography>
             {shown.failed && (
