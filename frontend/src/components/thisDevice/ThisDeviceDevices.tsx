@@ -12,7 +12,7 @@ import { useServiceShortcutsSupport } from '../../hooks/useServiceShortcutsSuppo
 import { useLocalSubnetName, useSubnetName } from '../../hooks/useLocalSubnetName'
 import { graphQLServiceShortcuts, ServiceShortcut } from '../../services/graphQLServiceShortcuts'
 import { openServiceURL } from '../../services/browser'
-import { subnetWebURL } from '../../services/localSubnet'
+import { subnetAddress, subnetWebURL } from '../../services/localSubnet'
 import { openTerminal } from '../../helpers/terminalHelper'
 import useClipboard from '../../hooks/useClipboard'
 import { useAccountLocked, useLetIn } from '../../hooks/useAccountLocked'
@@ -164,7 +164,8 @@ const CopyAddress: React.FC<{ address: string }> = ({ address }) => {
 }
 
 // A service marked "Show in Services": opened as the Services page opens it — a web service in the browser, an ssh
-// service in a terminal — else its address copied, or its page where it has none.
+// service in a terminal — else its address copied with its port, as its own page copies it (LocalSubnetConnect), or its
+// page where it has none.
 const ServiceRow: React.FC<{ service: ServiceShortcut }> = ({ service }) => {
   const { t } = useTranslation()
   const [opening, setOpening] = useState(false)
@@ -212,7 +213,7 @@ const ServiceRow: React.FC<{ service: ServiceShortcut }> = ({ service }) => {
       {t('thisDevice.openTerminal', 'Open terminal')}
     </Button>
   ) : name && !web ? (
-    <CopyAddress address={name} />
+    <CopyAddress address={subnetAddress(name, port)} />
   ) : (
     <Button size="small" href={to} data-action="connect">
       {t('thisDevice.connect', 'Connect')}

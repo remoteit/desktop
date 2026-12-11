@@ -5,7 +5,7 @@ import { directConnection } from '@common/applications'
 import useClipboard from '../hooks/useClipboard'
 import { openServiceURL } from '../services/browser'
 import { emit } from '../services/Controller'
-import { LocalSubnetName, subnetWebPort, subnetWebURL } from '../services/localSubnet'
+import { LocalSubnetName, subnetAddress, subnetWebPort, subnetWebURL } from '../services/localSubnet'
 import { useApplication } from '../hooks/useApplication'
 import { saveLaunchTokens } from '../helpers/connectionHelper'
 import { PromptModal } from './PromptModal'
@@ -90,9 +90,7 @@ export const LocalSubnetConnect: React.FC<Props> = ({
     ? subnetWebURL(local.name, webPort)
     : ssh
     ? sshCommand(local.name, port)
-    : port
-    ? `${local.name}:${port}`
-    : local.name
+    : subnetAddress(local.name, port)
 
   const launch = (tokens: ILookup<string> = {}) => {
     setPrompt(false)

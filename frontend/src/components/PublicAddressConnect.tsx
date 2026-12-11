@@ -1,7 +1,7 @@
-import React, { useState } from 'react'
+import React, { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { useDispatch } from 'react-redux'
-import { Dispatch } from '../store'
+import { useDispatch, useSelector } from 'react-redux'
+import { Dispatch, State } from '../store'
 import browser, { openServiceURL } from '../services/browser'
 import { newConnection } from '../helpers/connectionHelper'
 import { Endpoint, graphQLCreateEndpoint, graphQLServiceEndpoints } from '../services/graphQLProxy'
@@ -52,6 +52,16 @@ export const PublicAddressConnect: React.FC<Props> = ({
 
   const viaSignedIn =
     reverseProxy && signedInAddresses && !unsupported && !browser.hasBackend && !!device && !connection.enabled
+
+  // A connection asked for on arrival at the page is Connect's to take up (buttons/ConnectButton), which asks first
+  // where this does. There is no Connect for an address that asks visitors to sign in, where no tab opens without a
+  // click, nor for a peer-to-peer service in a browser (buttons/ComboButton): the page shows what there is, and the
+  // request is not left to connect on a later visit.
+  const arrived = useSelector((state: State) => state.ui.autoConnect === service.id)
+  const noConnect = viaSignedIn || (service.attributes.route === 'p2p' && !browser.hasBackend)
+  useEffect(() => {
+    if (noConnect && arrived) dispatch.ui.set({ autoConnect: undefined })
+  }, [noConnect, arrived])
 
   const openSignedIn = async () => {
     if (!device) return
@@ -141,6 +151,7 @@ export const PublicAddressConnect: React.FC<Props> = ({
             connection={connection}
             permissions={permissions}
             fullWidth={variant === 'primary'}
+            arrival
             preventDefault={askFirst}
             onClick={askFirst ? () => setConfirming(true) : undefined}
           />

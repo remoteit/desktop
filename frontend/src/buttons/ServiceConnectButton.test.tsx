@@ -88,6 +88,7 @@ vi.mock('../services/localPorts', () => ({
   setNamesResolve: vi.fn(),
 }))
 vi.mock('../services/localSubnet', () => ({
+  subnetAddress: (name: string, port?: number) => (port ? `${name}:${port}` : name),
   subnetWebPort: (port: number | undefined, defaultHttp?: boolean) => (port === 80 && defaultHttp ? 443 : port || 443),
   subnetWebURL: (name: string, port: number) => (port === 443 ? `https://${name}` : `https://${name}:${port}`),
 }))

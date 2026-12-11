@@ -105,7 +105,7 @@ describe('a web service opened at its web address', () => {
   it('asked for with no click is not opened: what connects is asked, which goes to its page', async () => {
     dispatch.connections.connect.mockResolvedValue(false)
     state.autoConnect = 'S1'
-    await render()
+    await render({ arrival: true })
     expect(openWeb).not.toHaveBeenCalled()
     expect(dispatch.ui.set).toHaveBeenCalledWith({ autoConnect: undefined })
     expect(dispatch.connections.connect).toHaveBeenCalledOnce()
@@ -132,12 +132,12 @@ describe('until whether it is is known', () => {
   it('Connect is held, then starts what it is', async () => {
     state.webAddress = undefined
     state.autoConnect = 'S1'
-    await render()
+    await render({ arrival: true })
     expect(button().disabled).toBe(true)
     expect(button().dataset.loading).toBe('true')
     expect(dispatch.connections.connect).not.toHaveBeenCalled()
     state.webAddress = false
-    await render()
+    await render({ arrival: true })
     expect(button().disabled).toBe(false)
     expect(dispatch.connections.connect).toHaveBeenCalledOnce() // asked for on arrival, and waited for
   })
@@ -178,9 +178,9 @@ describe('one that could not be checked', () => {
   it('asked for on arrival is asked of what connects it, once', async () => {
     dispatch.connections.connect.mockResolvedValue(false)
     state.autoConnect = 'S1'
-    await render()
+    await render({ arrival: true })
     state.autoConnect = undefined
-    await render()
+    await render({ arrival: true })
     expect(dispatch.connections.connect).toHaveBeenCalledOnce()
     expect(openWeb).not.toHaveBeenCalled()
   })
@@ -211,10 +211,66 @@ describe('a service not opened at its web address', () => {
   it('is connected on arrival where it is the one asked for, and no other is', async () => {
     state.webAddress = false
     state.autoConnect = 'OTHER'
-    await render()
+    await render({ arrival: true })
     expect(dispatch.connections.connect).not.toHaveBeenCalled()
     state.autoConnect = 'S1'
+    await render({ arrival: true })
+    expect(dispatch.connections.connect).toHaveBeenCalledOnce()
+  })
+})
+
+describe('a Connect whose owner asks before it connects', () => {
+  it('gives the click to its owner and connects nothing', async () => {
+    const onClick = vi.fn()
+    state.webAddress = false
+    await render({ preventDefault: true, onClick })
+    await click()
+    expect(onClick).toHaveBeenCalledOnce()
+    expect(dispatch.connections.connect).not.toHaveBeenCalled()
+  })
+
+  it('gives a connection asked for on arrival to its owner too: taken up once, and not dropped', async () => {
+    const onClick = vi.fn()
+    state.webAddress = false
+    state.autoConnect = 'S1'
+    await render({ arrival: true, preventDefault: true, onClick })
+    expect(dispatch.ui.set).toHaveBeenCalledExactlyOnceWith({ autoConnect: undefined })
+    expect(onClick).toHaveBeenCalledOnce()
+    expect(dispatch.connections.connect).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    ['the person may not connect', { permissions: [] }],
+    ['the service is offline', { service: service({ state: 'inactive' }) }],
+  ])('asks nothing on arrival where Connect could not be clicked: %s', async (_what, props) => {
+    const onClick = vi.fn()
+    state.webAddress = false
+    state.autoConnect = 'S1'
+    await render({ arrival: true, preventDefault: true, onClick, ...props })
+    expect(button().disabled).toBe(true)
+    expect(dispatch.ui.set).toHaveBeenCalledExactlyOnceWith({ autoConnect: undefined })
+    expect(onClick).not.toHaveBeenCalled()
+    expect(dispatch.connections.connect).not.toHaveBeenCalled()
+  })
+
+  it('one that does not ask connects on arrival, and its row is not gone to', async () => {
+    const onClick = vi.fn()
+    state.webAddress = false
+    state.autoConnect = 'S1'
+    await render({ arrival: true, onClick })
+    expect(dispatch.connections.connect).toHaveBeenCalledOnce()
+    expect(onClick).not.toHaveBeenCalled()
+  })
+})
+
+describe('a Connect that is not the service page’s own: a row in a list, a chip', () => {
+  it('leaves a connection asked for on arrival to the page’s own, which may ask first', async () => {
+    state.webAddress = false
+    state.autoConnect = 'S1'
     await render()
+    expect(dispatch.ui.set).not.toHaveBeenCalled()
+    expect(dispatch.connections.connect).not.toHaveBeenCalled()
+    await click()
     expect(dispatch.connections.connect).toHaveBeenCalledOnce()
   })
 })

@@ -13,10 +13,14 @@ export type ConnectButtonProps = Omit<DynamicButtonProps, 'title' | 'onClick'> &
   connection?: IConnection
   service?: IService
   permissions?: IPermission[]
-  preventDefault?: boolean
+  preventDefault?: boolean // onClick answers in place of connecting: a click, or a connection asked for on arrival
+  // The service page's own Connect, which takes up a connection asked for on arrival there (ui.autoConnect). No other
+  // does: a row beside the page would connect what the page asks about first.
+  arrival?: boolean
   all?: boolean
   hold?: boolean // not to start a connection yet: how the service is opened is not known
-  onClick?: (event: React.MouseEvent<HTMLButtonElement | HTMLDivElement>) => void
+  // With no event: a connection asked for on arrival, which only preventDefault passes on.
+  onClick?: (event?: React.MouseEvent<HTMLButtonElement | HTMLDivElement>) => void
 }
 
 export const ConnectButton: React.FC<ConnectButtonProps> = ({
@@ -26,6 +30,7 @@ export const ConnectButton: React.FC<ConnectButtonProps> = ({
   color = 'primary',
   disabled,
   preventDefault,
+  arrival,
   all,
   hold,
   onClick,
@@ -74,7 +79,8 @@ export const ConnectButton: React.FC<ConnectButtonProps> = ({
     event?.preventDefault()
 
     if (preventDefault) {
-      event && onClick?.(event)
+      // A request on arrival is its owner's as a click is, and no more: not where the button could not be clicked.
+      if (event || !disabled) onClick?.(event)
       return
     }
 
@@ -101,11 +107,11 @@ export const ConnectButton: React.FC<ConnectButtonProps> = ({
   }
 
   useEffect(() => {
-    if (autoConnect && autoConnect === service?.id && !held) {
+    if (arrival && autoConnect && autoConnect === service?.id && !held) {
       dispatch.ui.set({ autoConnect: undefined })
       clickHandler()
     }
-  }, [autoConnect, service, held])
+  }, [arrival, autoConnect, service, held])
 
   let title = 'Connect'
   let variant: 'text' | 'outlined' | 'contained' | undefined = 'text'

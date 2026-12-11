@@ -31,8 +31,12 @@ vi.mock('../../hooks/useLocalSubnetName', () => ({
   useSubnetName: (deviceId?: string) => (deviceId === 'NAS' ? 'nas-owner.on.solo.remote.it' : undefined),
 }))
 vi.mock('../../services/graphQLServiceShortcuts', () => ({ graphQLServiceShortcuts: shortcuts }))
-vi.mock('../../services/browser', () => ({ openServiceURL: opened }))
-vi.mock('../../services/localSubnet', () => ({ subnetWebURL: (name: string, port: number) => `https://${name}:${port}` }))
+vi.mock('../../services/browser', () => ({ default: {}, openServiceURL: opened }))
+vi.mock('../../services/graphQL', () => ({ graphQLBasicRequest: vi.fn() }))
+vi.mock('../../services/localSubnet', async importOriginal => ({
+  ...(await importOriginal<object>()),
+  subnetWebURL: (name: string, port: number) => `https://${name}:${port}`,
+}))
 vi.mock('../../helpers/terminalHelper', () => ({ openTerminal: terminal }))
 vi.mock('../../hooks/useClipboard', () => ({ default: () => ({ copy, copied: false }) }))
 vi.mock('@common/applications', async importOriginal => ({
@@ -122,6 +126,30 @@ describe('Your devices, signed in', () => {
     expect(terminal).toHaveBeenCalledWith({ name: 'shell.on.solo.remote.it', port: 2222, title: 'Shell', service: 'Shell' })
     await act(async () => (c.querySelector('[data-device-row="NAS"] [data-action]') as HTMLElement).click())
     expect(copy).toHaveBeenCalledWith('nas-owner.on.solo.remote.it')
+  })
+
+  it('a service that is neither copies its address with its port, as its own page does', async () => {
+    shortcuts.mockResolvedValue([
+      shortcut('Postgres', 4, { subnetPort: 5432 }),
+      // On its device's shared name, where the port alone says which service.
+      shortcut('Redis', 4, { subnetName: 'pi-owner.on.solo.remote.it', subnetPort: 6379 }),
+      shortcut('Bare', 4, { subnetPort: null }),
+    ])
+    const c = await render()
+    const action = (id: string) => c.querySelector(`[data-device-row="${id}"] [data-action]`) as HTMLElement
+    expect(rows(c)).toEqual([
+      ['Postgres', 'copy'],
+      ['Redis', 'copy'],
+      ['Bare', 'copy'],
+    ])
+    expect(action('Postgres').title).toBe('postgres.on.solo.remote.it:5432')
+    await act(async () => action('Postgres').click())
+    expect(copy).toHaveBeenLastCalledWith('postgres.on.solo.remote.it:5432')
+    await act(async () => action('Redis').click())
+    expect(copy).toHaveBeenLastCalledWith('pi-owner.on.solo.remote.it:6379')
+    // No port known for its name: the name alone.
+    await act(async () => action('Bare').click())
+    expect(copy).toHaveBeenLastCalledWith('bare.on.solo.remote.it')
   })
 
   it('a web service no agent here reaches is not opened by its address: Connect on its page', async () => {
