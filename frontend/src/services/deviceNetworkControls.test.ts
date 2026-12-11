@@ -88,8 +88,7 @@ describe('a tag rule’s controls', () => {
   it('reads and saves all services', () => {
     expect(ruleReachedOf({ allServices: false })).toBe('NOTHING')
     expect(ruleReachedOf({ allServices: true })).toBe('ALL')
-    for (const reached of ['NOTHING', 'ALL'] as const)
-      expect(ruleReachedOf(ruleChoicesFor(reached))).toBe(reached)
+    for (const reached of ['NOTHING', 'ALL'] as const) expect(ruleReachedOf(ruleChoicesFor(reached))).toBe(reached)
   })
 })
 

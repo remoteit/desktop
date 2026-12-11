@@ -54,7 +54,15 @@ import { DeviceOptionMenu } from './DeviceOptionMenu'
 ;(globalThis as any).IS_REACT_ACT_ENVIRONMENT = true
 
 const device = (more: Partial<IDevice> = {}) =>
-  ({ id: 'D1', accountId: 'A1', name: 'Kitchen Pi', permissions: ['MANAGE'], services: [], loaded: true, ...more } as unknown as IDevice)
+  ({
+    id: 'D1',
+    accountId: 'A1',
+    name: 'Kitchen Pi',
+    permissions: ['MANAGE'],
+    services: [],
+    loaded: true,
+    ...more,
+  } as unknown as IDevice)
 
 let root: Root
 let container: HTMLElement

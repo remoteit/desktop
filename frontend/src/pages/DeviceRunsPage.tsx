@@ -26,6 +26,13 @@ import { DeviceSection } from '../components/DeviceSection'
 import { DeviceExitFlows } from './DeviceExitFlowsPage'
 import { setDeviceCarries } from '../hooks/useDeviceCarries'
 
+// What the device runs, and with it whether it carries anything, for the tab's own label (hooks/useDeviceCarries).
+async function readRuns(deviceId: string) {
+  const read = await graphQLDeviceRuns(deviceId)
+  if (read !== 'ERROR' && read !== UNSUPPORTED) setDeviceCarries(deviceId, read)
+  return read
+}
+
 /* What this device runs (graphql-api docs/PROXY-GROUPS.md §13): at most one exit and one proxy, each with the device's
    state in it — in service, draining, retired, or joining with what it waits for — and a link to it, and the actions on
    it alone, each saying first what it does and after what the device still runs. Its local network is said as its
@@ -37,13 +44,6 @@ import { setDeviceCarries } from '../hooks/useDeviceCarries'
    (components/RunActionDialog.tsx). The exit its own traffic goes out through is chosen on Configure. A proxy's device
    listens only once told to (its proxy setting, turned on as it joins): where it disagrees, it says why; and who has
    visited it. Behind the device-sessions flag. */
-// What the device runs, and with it whether it carries anything, for the tab's own label (hooks/useDeviceCarries).
-async function readRuns(deviceId: string) {
-  const read = await graphQLDeviceRuns(deviceId)
-  if (read !== 'ERROR' && read !== UNSUPPORTED) setDeviceCarries(deviceId, read)
-  return read
-}
-
 export const DeviceRunsPage: React.FC = () => {
   const { t } = useTranslation()
   const { device } = useContext(DeviceContext)

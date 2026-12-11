@@ -174,8 +174,7 @@ export const DeviceNetworkPage: React.FC = () => {
   ].filter((id, index, all) => all.indexOf(id) === index)
   const memberShown = (member: NetworkMember) =>
     show === 'ALL' || (show === 'REACH' ? canReach(member) : exposes(network, member))
-  const ruleShown = (rule: NetworkRule) =>
-    show === 'ALL' || (show === 'REACH' ? rule.initiator : rule.allServices)
+  const ruleShown = (rule: NetworkRule) => show === 'ALL' || (show === 'REACH' ? rule.initiator : rule.allServices)
   const accounts = accountIds
     .map(id => {
       const members = network.devices

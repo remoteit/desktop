@@ -122,12 +122,7 @@ export const PublicAddressesPage: React.FC = () => {
           ) : (
             <List data-addresses>
               {addresses.map(address => (
-                <AddressRow
-                  key={address.id}
-                  address={address}
-                  busy={busy}
-                  onRemove={() => remove(address.id)}
-                />
+                <AddressRow key={address.id} address={address} busy={busy} onRemove={() => remove(address.id)} />
               ))}
             </List>
           )}
