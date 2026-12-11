@@ -244,6 +244,40 @@ describe('with a sign-in older than the app', () => {
     expect(await oidc.oidcAccessToken(API)).toBe('token-for:sub-person:' + API + ':grant-1')
   })
 
+  it('gives a caller no token of another person’s: one asked as the shell switched is not asked again', async () => {
+    const { oidc, bridge, reload } = await boot({
+      accounts: [
+        { sub: 'sub-person', email: 'person@example.com', active: true },
+        { sub: 'sub-other', email: 'other@example.com', active: false },
+      ],
+    })
+    const call = bridge!.transport.call
+    let late: () => void = () => {}
+    let held = false
+    bridge!.transport.call = (async (method: any, args: any) => {
+      const made = await call(method, args)
+      if (method === 'auth.accessToken' && !held) {
+        held = true
+        await new Promise<void>(resolve => (late = resolve))
+      }
+      return made
+    }) as typeof call
+    const asked = oidc.oidcAccessToken(API)
+    await new Promise(r => setTimeout(r))
+    bridge!.accounts = bridge!.accounts.map(a => ({ ...a, active: a.sub === 'sub-other' }))
+    bridge!.emit('auth', { active: bridge!.accounts[1] })
+    late()
+    expect(await asked).toBe('')
+    expect(bridge!.calls.filter(c => c.method === 'auth.accessToken')).toHaveLength(1)
+    expect(reload).toHaveBeenCalledTimes(1)
+  })
+
+  it('says the app is still waiting on an earlier sign-in, apart from a failure', async () => {
+    const { oidc } = await boot({ accounts: STALE, renew: 'busy' })
+    expect(await oidc.oidcRenewShellGrant()).toBe('busy')
+    expect(oidc.oidcShellGrantStale()).toBe(true)
+  })
+
   it('changes nothing when the round left the sign-in as it was', async () => {
     const { oidc, bridge } = await boot({ accounts: STALE, renew: 'unchanged' })
     expect(await oidc.oidcAccessToken(API)).toBe('token-for:sub-person:' + API)

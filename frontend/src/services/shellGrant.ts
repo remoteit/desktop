@@ -1,5 +1,5 @@
 import cloudSync from './CloudSync'
-import { oidcRenewShellGrant, oidcShellGrantStale, oidcShellSubscribe, oidcSignedIn } from './oidc'
+import { oidcClaims, oidcRenewShellGrant, oidcShellGrantStale, oidcShellSubscribe } from './oidc'
 
 /* THE APP'S SIGN-IN RENEWED (services/oidc, "A sign-in older than the app"; thisDevice 1.15.0). Whether it is stale is
    the shell's word (oidcShellGrantStale); this is the one round that renews it, whichever notice asked — the app-wide
@@ -11,8 +11,9 @@ import { oidcRenewShellGrant, oidcShellGrantStale, oidcShellSubscribe, oidcSigne
 
 export type ShellRenewalState = {
   renewing: boolean
-  /** Why the last round changed nothing: it left the sign-in as it was, or it failed. A cancel says none. */
-  problem?: 'unchanged' | 'failed'
+  /** Why the last round changed nothing: it left the sign-in as it was, an earlier one is still open in the browser, or
+   *  it failed. A cancel says none. */
+  problem?: 'unchanged' | 'busy' | 'failed'
 }
 
 let state: ShellRenewalState = { renewing: false }
@@ -33,16 +34,17 @@ export async function renewShellGrant(): Promise<void> {
   if (state.renewing) return
   set({ renewing: true })
   const outcome = await oidcRenewShellGrant()
-  set({ renewing: false, problem: outcome === 'unchanged' || outcome === 'failed' ? outcome : undefined })
+  set({ renewing: false, problem: outcome === 'renewed' || outcome === 'cancelled' ? undefined : outcome })
 }
 
-// Stale, then current with the person still signed in: memberships and organizations read again — what the grant added
-// can change what this sign-in reaches (a joined account's). Signed out, there is no one to read for; another person
-// reloads the page.
-let wasStale = oidcShellGrantStale()
+// Stale, then current for the same person: memberships and organizations read again — what the grant added can change
+// what this sign-in reaches (a joined account's). Signed out, there is no one to read for; another person's sign-in
+// reloads the page, and nothing of theirs is read into this one.
+const staleSub = () => (oidcShellGrantStale() ? oidcClaims()?.sub : undefined)
+let wasStale = staleSub()
 oidcShellSubscribe(() => {
-  const stale = oidcShellGrantStale()
-  const renewed = wasStale && !stale && oidcSignedIn()
-  wasStale = stale
+  const now = staleSub()
+  const renewed = !!wasStale && !now && oidcClaims()?.sub === wasStale
+  wasStale = now
   if (renewed) void cloudSync.core()
 })

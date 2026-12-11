@@ -150,6 +150,14 @@ describe('ShellGrantNotice', () => {
     expect(failed.button()!.disabled).toBe(false)
   })
 
+  it('says a sign-in is already open where the app is still waiting on an earlier one', async () => {
+    const { press } = await show({ accounts: STALE, renew: 'busy' })
+    await press()
+    expect(host.querySelector('[data-renew-problem]')!.textContent).toBe(
+      'A sign-in is already open in your browser. Finish it there, or try again in a few minutes.'
+    )
+  })
+
   it('goes when the shell says the sign-in is current again (renewed from the app itself)', async () => {
     const { bridge } = await show({ accounts: STALE, renew: 'renewed' })
     expect(host.textContent).toContain(TITLE)

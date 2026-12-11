@@ -6,19 +6,19 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 const { renew, core, shell } = vi.hoisted(() => ({
   renew: vi.fn(),
   core: vi.fn(),
-  shell: { stale: false, signedIn: true, changed: () => {} },
+  shell: { stale: false, sub: 'sub-person' as string | undefined, changed: () => {} },
 }))
 vi.mock('./oidc', () => ({
   oidcRenewShellGrant: renew,
   oidcShellGrantStale: () => shell.stale,
-  oidcSignedIn: () => shell.signedIn,
+  oidcClaims: () => (shell.sub ? { sub: shell.sub } : undefined),
   oidcShellSubscribe: (listener: () => void) => ((shell.changed = listener), () => {}),
 }))
 vi.mock('./CloudSync', () => ({ default: { core } }))
 
 async function load(stale = true) {
   vi.resetModules()
-  Object.assign(shell, { stale, signedIn: true })
+  Object.assign(shell, { stale, sub: 'sub-person' })
   return await import('./shellGrant')
 }
 
@@ -52,9 +52,11 @@ describe('renewShellGrant', () => {
     renew.mockResolvedValue('cancelled')
     await grant.renewShellGrant()
     expect(grant.shellRenewal().problem).toBeUndefined()
-    renew.mockResolvedValue('failed')
-    await grant.renewShellGrant()
-    expect(grant.shellRenewal().problem).toBe('failed')
+    for (const outcome of ['busy', 'failed']) {
+      renew.mockResolvedValue(outcome)
+      await grant.renewShellGrant()
+      expect(grant.shellRenewal().problem).toBe(outcome)
+    }
     // The next round starts clean.
     renew.mockResolvedValue('renewed')
     await grant.renewShellGrant()
@@ -84,9 +86,12 @@ describe('the sign-in current again', () => {
     expect(core).toHaveBeenCalledTimes(1)
   })
 
-  it('reads nothing for a sign-in that ended instead, or one that was never stale', async () => {
+  it('reads nothing for a sign-in that ended or became another person’s instead, or one that was never stale', async () => {
     await load()
-    Object.assign(shell, { stale: false, signedIn: false })
+    Object.assign(shell, { stale: false, sub: undefined })
+    shell.changed()
+    await load()
+    Object.assign(shell, { stale: false, sub: 'sub-other' }) // switched: the page reloads as them
     shell.changed()
     await load(false)
     shell.changed()

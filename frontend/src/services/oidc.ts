@@ -344,10 +344,13 @@ export async function oidcUseShell(): Promise<boolean> {
 /** The shell's sign-in is no longer what this page's tokens were made from — another person, or the same one's grant
  *  written again: the tokens held are dropped and the accounts read again. The error's code when it gave none. */
 let shellEpoch = 0
+let shellRead: Promise<unknown> = Promise.resolve()
 function shellChanged(s: Shell): Promise<string | undefined> {
   shellEpoch++
   access = {}
-  return readShellAccounts(s)
+  const read = readShellAccounts(s)
+  shellRead = read
+  return read
 }
 /* A SIGN-IN OLDER THAN THE APP (thisDevice 1.15.0). The shell's grant was written from what its build declared when the
    person signed in; an update that declares more is refused what it added (403 from the resource server) until an
@@ -358,8 +361,9 @@ function shellChanged(s: Shell): Promise<string | undefined> {
 export const oidcShellGrantStale = (): boolean =>
   !!shell && shell.device.since('1.15.0') && shellActive()?.grantStale === true
 /** Whether a renewal replaced the grant; left it as it was ('unchanged': the round was not finished in the browser, or
- *  the browser answered as another account — the shell does not say which); was cancelled; or failed. */
-export type ShellRenewal = 'renewed' | 'unchanged' | 'cancelled' | 'failed'
+ *  the browser answered as another account — the shell does not say which); could not start because a sign-in the
+ *  shell opened earlier is still waiting in the browser ('busy'); was cancelled; or failed. */
+export type ShellRenewal = 'renewed' | 'unchanged' | 'busy' | 'cancelled' | 'failed'
 /** The shell's authorize round for the account in use. Renewed, this page is on the new grant before this answers —
  *  as the shell's auth event leaves it, without waiting for it — so what is read next is read with it. */
 export async function oidcRenewShellGrant(): Promise<ShellRenewal> {
@@ -369,6 +373,7 @@ export async function oidcRenewShellGrant(): Promise<ShellRenewal> {
     if (!(await s.device.call('auth.renew', {})).renewed) return 'unchanged'
   } catch (error: any) {
     if (error?.code === 'cancelled') return 'cancelled'
+    if (error?.code === 'busy') return 'busy'
     console.warn('AUTH: the app did not renew its sign-in —', error?.message)
     return 'failed'
   }
@@ -432,10 +437,16 @@ async function shellAccessToken(s: Shell, resource: string): Promise<string> {
       const stale = staleShellTokens.delete(resource)
       // A token answered across a change of the shell's sign-in (shellChanged) is of the sign-in before it: asked again,
       // never kept — or it would be the page's token for as long as it lasts, refused as the old grant was.
+      // Asked again only for the same person: another's token is never this caller's, whose page is reloading.
       for (;;) {
         const asked = shellEpoch
+        const who = shellActive()?.sub
         const r = await s.device.call('auth.accessToken', { resource, ...(stale && { fresh: true }) })
-        if (asked !== shellEpoch) continue
+        if (asked !== shellEpoch) {
+          await shellRead
+          if (shellActive()?.sub !== who) return ''
+          continue
+        }
         access[resource] = { token: r.accessToken, exp: expirySeconds(r.expiresAt), type: r.tokenType }
         return r.accessToken
       }

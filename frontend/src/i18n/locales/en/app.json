@@ -4711,6 +4711,7 @@
   },
   "shellGrant": {
     "body": "This version of the app can do more than your sign-in allows. Update it to use everything — you stay signed in.",
+    "busy": "A sign-in is already open in your browser. Finish it there, or try again in a few minutes.",
     "failed": "The sign-in could not be updated. Try again.",
     "title": "Update this app’s sign-in",
     "unchanged": "Nothing changed: the sign-in was not finished in the browser, or the browser answered as another account.",

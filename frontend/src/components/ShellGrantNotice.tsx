@@ -54,6 +54,11 @@ export const ShellGrantNotice: React.FC<{ bar?: boolean; title?: string }> = ({ 
                 'shellGrant.unchanged',
                 'Nothing changed: the sign-in was not finished in the browser, or the browser answered as another account.'
               )
+            : problem === 'busy'
+            ? t(
+                'shellGrant.busy',
+                'A sign-in is already open in your browser. Finish it there, or try again in a few minutes.'
+              )
             : t('shellGrant.failed', 'The sign-in could not be updated. Try again.')}
         </em>
       )}

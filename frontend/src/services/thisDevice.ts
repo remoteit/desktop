@@ -438,7 +438,7 @@ export type BridgeMethods = {
   // (login_hint, no prompt), so its grant is written again from this build's declaration; the person stays signed in.
   // `renewed`: the grant was replaced — the shell has dropped the tokens it held and sends the auth event, the active
   // account no longer grantStale. Not renewed: the round was not finished there, or the browser answered as someone
-  // else, and nothing changed.
+  // else, and nothing changed. 'busy': a sign-in or renewal the shell opened earlier is still waiting in the browser.
   'auth.renew': { args: {}; result: { renewed: boolean } }
   // 1.5.0
   'logging.get': { args: {}; result: LoggingState }
