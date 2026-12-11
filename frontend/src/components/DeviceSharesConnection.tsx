@@ -2,7 +2,7 @@ import React, { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useHistory } from 'react-router-dom'
 import { Box, Button } from '@mui/material'
-import { useDeviceCarries, setDeviceCarries } from '../hooks/useDeviceCarries'
+import { useDeviceCarries } from '../hooks/useDeviceCarries'
 import { ListItemSetting } from './ListItemSetting'
 import { MakeRunDialog } from './MakeRunDialog'
 import { StateWord } from './DeviceSettingRow'
@@ -57,9 +57,8 @@ export const DeviceSharesConnection: React.FC<{ device: IDevice }> = ({ device }
           kind={making}
           device={{ id: device.id, name: device.name, ownerId: device.owner.id }}
           onClose={() => setMaking(undefined)}
-          onDone={runs => {
+          onDone={() => {
             setMaking(undefined)
-            setDeviceCarries(device.id, runs)
             history.push(`/devices/${device.id}/exit`)
           }}
         />

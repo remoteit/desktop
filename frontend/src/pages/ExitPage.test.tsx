@@ -102,13 +102,14 @@ vi.mock('../components/RunDevicePicker', async () => ({
 // A device of it is CarrierRow's own: here, what it was given, and one of its actions done — answering what the device
 // runs after, as RunActions does.
 vi.mock('../components/CarrierRow', () => ({
-  CarrierRow: ({ kind, run, name, activation, manage, onChanged }: any) => (
+  CarrierRow: ({ kind, run, name, activation, manage, lan, onChanged }: any) => (
     <div
       data-run={run.id}
       data-kind={kind}
       data-name={name}
       data-activation={activation}
       data-manage={manage ? 'yes' : 'no'}
+      data-lan-said={lan ? 'always' : 'where-open'}
     >
       <button data-acted onClick={() => onChanged(after.runs, { id: run.id, name: run.name || run.id })} />
     </div>
@@ -482,6 +483,8 @@ describe('its exit devices', () => {
     expect(mac.getAttribute('data-name')).toBe('Office')
     expect(mac.getAttribute('data-activation')).toBe('auto')
     expect(mac.getAttribute('data-manage')).toBe('yes')
+    // Your own exit: each device's local network is said, open or closed.
+    expect(mac.getAttribute('data-lan-said')).toBe('always')
     expect(find('[data-runs-on] [data-run="PI"]')).not.toBeNull()
     expect(find('[data-runs-on]').textContent).not.toContain('No device yet.')
     await render({ ...OFFICE, activation: 'admin' })

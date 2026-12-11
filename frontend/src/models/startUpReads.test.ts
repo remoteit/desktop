@@ -40,7 +40,15 @@ const answer = {
       applicationTypes: [],
       login: {
         id: 'personal',
-        membership: [],
+        // An organization the person is a member of: an account that can be chosen, and stays chosen once they are read.
+        membership: [
+          {
+            created: '2026-01-01T00:00:00Z',
+            customRole: { id: 'admin', name: 'Admin' },
+            license: 'LICENSED',
+            organization: { name: 'Other', account: { id: 'other', email: 'other@x.test' } },
+          },
+        ],
         account: {
           networks: [],
           files: [],
@@ -82,6 +90,7 @@ beforeEach(() => {
   vi.spyOn(console, 'log').mockImplementation(() => {})
   ;(['devices', 'networks', 'jobs', 'products', 'lists'] as const).forEach(model => dispatch[model].reset())
   dispatch.backend.set({ initialized: false })
+  dispatch.accounts.set({ activeId: undefined })
   network.then = 0
   network.shouldSync = false
   dispatch.auth.set({ user: { id: 'personal', email: 'personal@x.test' } as IUser, authenticated: true })
@@ -117,10 +126,22 @@ describe('start-up in the portal', () => {
     expect(counted().jobs).toBe(2)
   })
 
-  it('reads another row while one row is being read', async () => {
+  it('reads another account while one account is being read', async () => {
+    const sync = vi.spyOn(cloudSync, 'sync')
+    const first = cloudSync.all()
+    await vi.waitFor(() => expect(sync).toHaveBeenCalledTimes(1))
+    await dispatch.accounts.set({ activeId: 'other' })
+    await Promise.all([first, cloudSync.all()])
+    expect(sync.mock.calls.map(call => call[0])).toEqual(['personal', 'other'])
+    expect(counted().jobs).toBe(2)
+  })
+
+  it('two asks that end at one account, another chosen while the memberships are read, read it once', async () => {
+    const sync = vi.spyOn(cloudSync, 'sync')
     const first = cloudSync.all()
     await dispatch.accounts.set({ activeId: 'other' })
     await Promise.all([first, cloudSync.all()])
-    expect(counted().jobs).toBe(2)
+    expect(sync.mock.calls.map(call => call[0])).toEqual(['other'])
+    expect(counted().jobs).toBe(1)
   })
 })

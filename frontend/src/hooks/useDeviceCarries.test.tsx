@@ -6,7 +6,8 @@ const { runs } = vi.hoisted(() => ({ runs: vi.fn() }))
 vi.mock('../services/graphQLDeviceRuns', () => ({ graphQLDeviceRuns: runs }))
 vi.mock('./useDeviceSessions', () => ({ useDeviceSessions: () => true }))
 
-import { setDeviceCarries, useDeviceCarries } from './useDeviceCarries'
+import { useDeviceCarries } from './useDeviceCarries'
+import { setDeviceCarries } from '../services/deviceCarries'
 import { forgetAccounts } from '../models/accountScope'
 ;(globalThis as any).IS_REACT_ACT_ENVIRONMENT = true
 
@@ -26,12 +27,12 @@ describe('whether a device carries an exit or a proxy', () => {
     expect(container.textContent).toBe('true')
   })
 
-  it('keeps what the runs page said since over the answer to a read made before it', async () => {
+  it('keeps what a change answered since says over the answer to a read made before it', async () => {
     let answer: (value: unknown) => void = () => {}
     runs.mockReturnValueOnce(new Promise(resolve => (answer = resolve)))
     const container = document.createElement('div')
     await act(async () => createRoot(container).render(<Show id="D2" />))
-    // Its last run removed on the runs page, which says so; the read from before answers after.
+    // Its last run removed, the change answered; the read from before answers after.
     await act(async () => setDeviceCarries('D2', { exit: null, proxy: null } as any))
     await act(async () => answer({ exit: { id: 'E1' }, proxy: null }))
     expect(container.textContent).toBe('false')

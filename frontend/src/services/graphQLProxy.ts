@@ -1,6 +1,7 @@
 import { post } from './post'
 import { graphQLBasicRequest, graphQLGetErrors, graphQLRequestWithReason } from './graphQL'
 import { UNSUPPORTED, withoutDeviceSessions } from './graphQLDaemon'
+import { endpointsChanged } from './endpointChanges'
 import { PROXY_DEVICE_FIELDS, ProxyDevice } from './graphQLDeviceRuns'
 
 /* Proxies and their endpoints (graphql-api docs/PROXY-GROUPS.md §13 and §14, presence-server docs/proxy-plan.md): a
@@ -141,12 +142,7 @@ export type ProxyChoice = Pick<
 
 // The proxies you may make endpoints on, each run in service: remote.it's, your own, and those your role reaches.
 export const graphQLProxies = () =>
-  read<ProxyChoice[]>(
-    `query Proxies { proxies { ${CHOICE_FIELDS} } }`,
-    {},
-    'proxies',
-    data => data?.proxies ?? []
-  )
+  read<ProxyChoice[]>(`query Proxies { proxies { ${CHOICE_FIELDS} } }`, {}, 'proxies', data => data?.proxies ?? [])
 
 // An account's own proxies you manage, those no device runs too.
 export const graphQLAccountProxies = (accountId: string) =>
@@ -341,14 +337,16 @@ export const graphQLRemoveAccountProxyBase = (accountId: string, apply: boolean)
   )
 
 // Whether it takes public endpoints. Off while it has public endpoints, refused unless confirmed, saying how many:
-// confirmed, they are removed.
-export const graphQLSetProxyPublicEndpoints = (proxy: string, publicEndpoints: boolean, confirm: boolean) =>
-  graphQLRequestWithReason(
+// confirmed, they are removed — a change to endpoints then.
+export const graphQLSetProxyPublicEndpoints = (proxy: string, publicEndpoints: boolean, confirm: boolean) => {
+  const request = graphQLRequestWithReason(
     ` mutation SetProxyPublicEndpoints($proxy: String!, $publicEndpoints: Boolean!, $confirm: Boolean) {
       setProxyPublicEndpoints(proxy: $proxy, publicEndpoints: $publicEndpoints, confirm: $confirm) { id publicEndpoints }
     }`,
     { proxy, publicEndpoints, confirm }
   )
+  return !publicEndpoints && confirm ? changing(request) : request
+}
 
 // How its new devices go into service: auto, by themselves once their checks pass; admin, when an admin puts them in.
 export const graphQLSetProxyActivation = (proxy: string, activation: 'auto' | 'admin') =>
@@ -374,12 +372,15 @@ export const graphQLSetProxyProduct = (proxy: string, productId: string, joined:
     { proxy, productId }
   )
 
-// One no device runs. With endpoints, refused unless confirmed: confirmed, they are removed.
-export const graphQLDeleteProxy = (proxy: string, confirm: boolean) =>
-  graphQLRequestWithReason(
+// One no device runs. With endpoints, refused unless confirmed: confirmed, they are removed — a change to endpoints
+// then.
+export const graphQLDeleteProxy = (proxy: string, confirm: boolean) => {
+  const request = graphQLRequestWithReason(
     ` mutation DeleteProxy($proxy: String!, $confirm: Boolean) { deleteProxy(proxy: $proxy, confirm: $confirm) }`,
     { proxy, confirm }
   )
+  return confirm ? changing(request) : request
+}
 
 // The endpoints of a proxy no device runs, to another proxy of its account: each address before and after — its tcp
 // and udp ones move to the other proxy's names, its https ones keep their own — and, applied, done. Refused on a name or
@@ -391,12 +392,14 @@ export async function graphQLMoveProxyEndpoints(
   to: string,
   apply: boolean
 ): Promise<EndpointsMove | { reason: string }> {
-  const result = await graphQLRequestWithReason(
+  const request = graphQLRequestWithReason(
     ` mutation MoveProxyEndpoints($from: String!, $to: String!, $apply: Boolean) {
       moveProxyEndpoints(from: $from, to: $to, apply: $apply) { addresses { endpoint kind from to } applied }
     }`,
     { from, to, apply }
   )
+  // Only said (not applied), nothing changes.
+  const result = await (apply ? changing(request) : request)
   if (result === 'ERROR') return { reason: '' }
   if ('reason' in result) return result
   return result.data?.data?.moveProxyEndpoints ?? { reason: '' }
@@ -435,19 +438,31 @@ export const resetEndpointFields = () => {
   withWebAddress = true
 }
 
+// A change to endpoints, answered — made, refused or failed, its answer lost perhaps: every list of them reads again
+// (services/endpointChanges). Not waited for: what the change answers is not held up by a list.
+async function changing<T>(request: Promise<T>) {
+  try {
+    return await request
+  } finally {
+    void endpointsChanged()
+  }
+}
+
 // Made on the proxy named, or remote.it's nearest the device in service.
 export const graphQLCreateEndpoint = (serviceId: string, endpoint: NewEndpoint) =>
-  graphQLBasicRequest(
-    ` mutation CreateEndpoint($serviceId: String!, $kind: String!, $access: String!, $lifetime: String,
+  changing(
+    graphQLBasicRequest(
+      ` mutation CreateEndpoint($serviceId: String!, $kind: String!, $access: String!, $lifetime: String,
         $proxy: String, $lockedIp: String, $allow: [String!]) {
         createEndpoint(serviceId: $serviceId, kind: $kind, access: $access, lifetime: $lifetime, proxy: $proxy,
           lockedIp: $lockedIp, allow: $allow) { ${ENDPOINT_FIELDS} }
       }`,
-    { serviceId, ...endpoint }
+      { serviceId, ...endpoint }
+    )
   )
 
 export const graphQLRemoveEndpoint = (id: string) =>
-  graphQLBasicRequest(` mutation RemoveEndpoint($id: String!) { removeEndpoint(id: $id) }`, { id })
+  changing(graphQLBasicRequest(` mutation RemoveEndpoint($id: String!) { removeEndpoint(id: $id) }`, { id }))
 
 // Where an endpoint is reached, as a person would type it: graphql's url — under its proxy's own name once that is
 // active —, an https one's whole, a tcp or udp one's host and port, its scheme dropped.

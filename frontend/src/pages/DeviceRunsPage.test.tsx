@@ -25,20 +25,25 @@ vi.mock('../services/post', () => ({ post: vi.fn() }))
 vi.mock('../services/graphQL', () => ({ graphQLBasicRequest: vi.fn(), graphQLGetErrors: vi.fn() }))
 vi.mock('../components/DeviceSettingRow', () => ({ CONFIGURATION: 'configuration' }))
 vi.mock('../hooks/useDeviceSettings', () => ({
-  useDeviceSettings: () => ({ setting: (name: string) => (name === 'proxy' ? settings.proxy : undefined), reload: settings.reload }),
+  useDeviceSettings: () => ({
+    setting: (name: string) => (name === 'proxy' ? settings.proxy : undefined),
+    reload: settings.reload,
+  }),
 }))
 vi.mock('../components/DeviceHeaderMenu', () => ({ DeviceHeaderMenu: ({ children }: any) => <>{children}</> }))
 vi.mock('../components/ProxyAccessList', () => ({
   ProxyAccessList: ({ scope }: any) => <div data-visitors={scope.deviceId} />,
 }))
-vi.mock('../components/ListItemSetting', () => ({ ListItemSetting: ({ label }: any) => <div data-setting>{label}</div> }))
+vi.mock('../components/ListItemSetting', () => ({
+  ListItemSetting: ({ label }: any) => <div data-setting>{label}</div>,
+}))
 vi.mock('../components/LoadingMessage', () => ({ LoadingMessage: () => <div data-loading /> }))
 vi.mock('../components/Gutters', () => ({ Gutters: ({ children }: any) => <>{children}</> }))
 vi.mock('../components/Notice', () => ({ Notice: ({ children }: any) => <div data-notice>{children}</div> }))
 vi.mock('../components/Icon', () => ({ Icon: () => null }))
 vi.mock('./DeviceExitFlowsPage', () => ({ DeviceExitFlows: () => <div data-flows /> }))
 vi.mock('../components/DeviceSection', () => ({ DeviceSection: ({ children }: any) => <>{children}</> }))
-vi.mock('../hooks/useDeviceCarries', () => ({ setDeviceCarries: vi.fn() }))
+vi.mock('../services/deviceCarries', () => ({ deviceRunsRead: () => vi.fn() }))
 // A proxy or exit the device runs: what it was given, and an action on it answering what the device runs after.
 vi.mock('../components/RunListItem', () => ({
   RunListItem: ({ kind, title, to, manage, onChanged, run, lan, lanSetOn, local }: any) => (
@@ -193,7 +198,9 @@ describe('what a device runs', () => {
   it('remote.it’s link to the admin page, for an admin only', async () => {
     const remoteit = {
       exit: exitRun({ exit: { id: 'pdx1a', name: 'remote.it pdx1a', remoteit: true } }),
-      proxy: proxyRun({ proxy: { id: 'P1', name: 'remote.it pdx1a', host: 'pdx1a-r3.solo.r3proxy.com', remoteit: true } }),
+      proxy: proxyRun({
+        proxy: { id: 'P1', name: 'remote.it pdx1a', host: 'pdx1a-r3.solo.r3proxy.com', remoteit: true },
+      }),
     }
     deviceRuns.mockResolvedValue(remoteit)
     admin.is = true
@@ -222,7 +229,9 @@ describe('what a device runs', () => {
     deviceRuns.mockResolvedValue('UNSUPPORTED')
     expect((await render()).textContent).toContain('This server does not have proxy servers and exits.')
     deviceRuns.mockResolvedValue('ERROR')
-    expect((await render()).textContent).toContain("Couldn't load this device's exits and proxy servers. Try again later.")
+    expect((await render()).textContent).toContain(
+      "Couldn't load this device's exits and proxy servers. Try again later."
+    )
   })
 
   it('a proxy that is not listening says why', async () => {

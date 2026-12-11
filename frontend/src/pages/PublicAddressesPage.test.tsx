@@ -19,7 +19,12 @@ vi.mock('react-router-dom', () => ({ useHistory: () => ({ push: pushed }) }))
 vi.mock('../services/graphQLDaemon', () => ({ UNSUPPORTED: 'UNSUPPORTED' }))
 vi.mock('../services/graphQLPublicAddresses', () => ({ graphQLPublicAddresses: read }))
 vi.mock('../services/graphQLProxy', () => ({
-  graphQLRemoveEndpoint: removed,
+  // As graphQLProxy's own: a removal answered says so, and every list of addresses reads again.
+  graphQLRemoveEndpoint: async (id: string) => {
+    const result = await removed(id)
+    void (await import('../services/endpointChanges')).endpointsChanged()
+    return result
+  },
   endpointAddress: (endpoint: any) => (endpoint.kind === 'https' ? endpoint.url : `${endpoint.host}:${endpoint.port}`),
 }))
 vi.mock('../services/browser', () => ({ windowOpen: opened }))
@@ -71,6 +76,7 @@ vi.mock('react-i18next', () => {
 })
 
 import { PublicAddressesPage } from './PublicAddressesPage'
+import { endpointsChanged } from '../services/endpointChanges'
 ;(globalThis as any).IS_REACT_ACT_ENVIRONMENT = true
 
 const address = (id: string, more: any = {}) => ({
@@ -220,7 +226,9 @@ describe('public addresses', () => {
     act(() => root.unmount())
     read.mockResolvedValue('ERROR')
     await render()
-    expect(host.querySelector('[data-notice="error"]')?.textContent).toBe('Couldn’t load your public addresses. Try again.')
+    expect(host.querySelector('[data-notice="error"]')?.textContent).toBe(
+      'Couldn’t load your public addresses. Try again.'
+    )
   })
 
   it('an answer from before the account was let in, landing last, is not shown over the one read since', async () => {
@@ -244,7 +252,7 @@ describe('public addresses', () => {
     store.accounts = {}
   })
 
-  it('a removal ending after another account is chosen does not stand in for that account’s read', async () => {
+  it('a removal ending after another account is chosen reads the account shown, never the one it was made in', async () => {
     read.mockResolvedValueOnce({ addresses: [address('a1')], more: false })
     await render()
     let done: (value: unknown) => void = () => {}
@@ -256,11 +264,29 @@ describe('public addresses', () => {
     store.active = 'OTHER'
     await act(async () => root.render(<PublicAddressesPage />))
     expect(read).toHaveBeenLastCalledWith('OTHER')
+    // The removal ends: the list shown reads again — the account shown, and its last read is the one kept.
+    read.mockResolvedValueOnce({ addresses: [address('b1')], more: false })
     await act(async () => done({}))
-    expect(read).toHaveBeenCalledTimes(2)
-    await act(async () => answer({ addresses: [address('b1')], more: false }))
+    expect(read.mock.calls.map(call => call[0])).toEqual(['ACCOUNT', 'OTHER', 'OTHER'])
+    await act(async () => answer({ addresses: [address('b0')], more: false }))
     expect(text()).toContain('b1.example')
+    expect(text()).not.toContain('b0.example')
     expect(text()).not.toContain('a1.example')
     store.active = 'ACCOUNT'
+  })
+
+  it('an address made on the page beside it, the list still shown, is listed at once', async () => {
+    read.mockResolvedValueOnce({ addresses: [address('a1')], more: false })
+    await render()
+    read.mockResolvedValueOnce({ addresses: [address('a1'), address('a2')], more: false })
+    // What graphQLCreateEndpoint and graphQLRemoveEndpoint say once made (services/endpointChanges).
+    await act(async () => endpointsChanged())
+    expect(read).toHaveBeenCalledTimes(2)
+    expect(text()).toContain('a2.example')
+
+    // Gone from the page: it follows nothing more.
+    act(() => root.unmount())
+    await endpointsChanged()
+    expect(read).toHaveBeenCalledTimes(2)
   })
 })

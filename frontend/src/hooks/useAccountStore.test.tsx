@@ -13,7 +13,9 @@ import { forgetAccounts } from '../models/accountScope'
 describe('something of the active account, shared by a list and the page beside it', () => {
   it('is read once for both, again on reload — and a reload during a read reads again after it', async () => {
     const answers: ((value: string) => void)[] = []
-    const read = vi.fn((accountId: string) => new Promise<string>(resolve => answers.push(value => resolve(`${accountId}:${value}`))))
+    const read = vi.fn(
+      (accountId: string) => new Promise<string>(resolve => answers.push(value => resolve(`${accountId}:${value}`)))
+    )
     const useStore = accountStore(read)
     let reload: () => Promise<void> = async () => {}
     const Show: React.FC<{ name: string }> = ({ name }) => {
@@ -76,7 +78,9 @@ describe('something of the active account, shared by a list and the page beside 
 
   it('drops an account forgotten, and an answer to a read made before; what is shown reads anew', async () => {
     const answers: ((value: string) => void)[] = []
-    const read = vi.fn((accountId: string) => new Promise<string>(resolve => answers.push(value => resolve(`${accountId}:${value}`))))
+    const read = vi.fn(
+      (accountId: string) => new Promise<string>(resolve => answers.push(value => resolve(`${accountId}:${value}`)))
+    )
     const useStore = accountStore(read)
     let reload: () => Promise<void> = async () => {}
     const Show: React.FC = () => {
@@ -104,7 +108,9 @@ describe('something of the active account, shared by a list and the page beside 
 
   it('a reload owed by a read the account was forgotten under joins the read begun since, and reads no third beside it', async () => {
     const answers: ((value: string) => void)[] = []
-    const read = vi.fn((accountId: string) => new Promise<string>(resolve => answers.push(value => resolve(`${accountId}:${value}`))))
+    const read = vi.fn(
+      (accountId: string) => new Promise<string>(resolve => answers.push(value => resolve(`${accountId}:${value}`)))
+    )
     const useStore = accountStore(read)
     let reload: () => Promise<void> = async () => {}
     const Show: React.FC = () => {

@@ -1,7 +1,9 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react'
+import React, { useCallback, useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useSelector } from 'react-redux'
 import { useAccountLocked } from '../hooks/useAccountLocked'
+import { useLastRead } from '../hooks/useLastRead'
+import { endpointsRead, followEndpoints } from '../services/endpointChanges'
 import { Box, List, ListItem, ListItemIcon, ListItemText, Typography } from '@mui/material'
 import { selectActiveAccountId } from '../selectors/accounts'
 import { UNSUPPORTED } from '../services/graphQLDaemon'
@@ -37,19 +39,11 @@ export const PublicAddressesPage: React.FC = () => {
   const [read, setRead] = useState<PublicAddresses | 'ERROR' | typeof UNSUPPORTED>()
   const [busy, setBusy] = useState(false)
   const [failed, setFailed] = useState(false)
-  const reads = useRef(0)
-  const shown = useRef(accountId)
-  shown.current = accountId
+  const latest = useLastRead(accountId)
 
-  // Only the last read asked for is shown: one refused while the account was locked, answering after the read made
-  // once it was let in, never takes the list down. And only for the account shown: a reload asked for another (a
-  // removal ending after the account was changed) reads nothing, so it never stands in for this account's read.
-  const load = useCallback(async () => {
-    if (shown.current !== accountId) return
-    const mine = ++reads.current
-    const answer = await graphQLPublicAddresses(accountId)
-    if (mine === reads.current) setRead(answer)
-  }, [accountId])
+  // Only the last read asked for is shown, and only for the account shown (hooks/useLastRead): one refused while the
+  // account was locked, answering after the read made once it was let in, never takes the list down.
+  const load = useCallback(() => latest(() => graphQLPublicAddresses(accountId), setRead), [latest, accountId])
 
   // Read again when the account's lock changes: locked, what was read is no longer shown; let in, the read refused
   // while it was locked said what it could not see.
@@ -58,6 +52,9 @@ export const PublicAddressesPage: React.FC = () => {
     setRead(undefined)
     load()
   }, [load, locked])
+
+  // A public address made, removed or moved — here, or on the page beside this one — is listed at once.
+  useEffect(() => followEndpoints(load), [load])
 
   const addresses = read && typeof read === 'object' ? read.addresses : []
 
@@ -75,7 +72,7 @@ export const PublicAddressesPage: React.FC = () => {
     setBusy(true)
     const result = await graphQLRemoveEndpoint(id)
     setFailed(result === 'ERROR')
-    await load()
+    await endpointsRead()
     setBusy(false)
   }
 

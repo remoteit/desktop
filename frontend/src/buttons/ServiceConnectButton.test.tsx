@@ -78,7 +78,6 @@ vi.mock('../services/graphQLDetectedScheme', () => ({
 }))
 vi.mock('../services/graphQLProxy', () => ({ graphQLServiceEndpoints: listed, graphQLCreateEndpoint: create }))
 vi.mock('../services/graphQLDaemon', () => ({ UNSUPPORTED: 'UNSUPPORTED' }))
-vi.mock('../components/EndpointsAccordion', () => ({ refreshEndpoints: vi.fn() }))
 vi.mock('../components/LocalSignInNotice', () => ({ LocalSignInNotice: () => null }))
 vi.mock('../services/localPorts', () => ({
   wantsHttps: () => false,

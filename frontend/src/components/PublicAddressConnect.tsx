@@ -8,7 +8,6 @@ import { Endpoint, graphQLCreateEndpoint, graphQLServiceEndpoints } from '../ser
 import { UNSUPPORTED } from '../services/graphQLDaemon'
 import { ComboButton } from '../buttons/ComboButton'
 import { ErrorButton } from '../buttons/ErrorButton'
-import { refreshEndpoints } from './EndpointsAccordion'
 import { ConnectRoute, ConnectRouteVariant } from './ConnectRoute'
 import { Confirm } from './Confirm'
 
@@ -75,7 +74,6 @@ export const PublicAddressConnect: React.FC<Props> = ({
         lifetime: 'temporary',
       })
       url = created === 'ERROR' ? undefined : created?.data?.data?.createEndpoint?.url
-      if (url) refreshEndpoints(service.id)
     }
     setBusy(false)
     if (!url) {
