@@ -1,4 +1,4 @@
-import React, { useEffect } from 'react'
+import React, { useEffect, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import browser from '../services/browser'
 import useSafeArea from '../hooks/useSafeArea'
@@ -32,6 +32,7 @@ import { AnnouncementDialog } from './AnnouncementDialog'
 import { AccessUpgradeDialog } from './AccessUpgradeDialog'
 import { AnnouncementBanner } from './AnnouncementBanner'
 import { ShellGrantNotice } from './ShellGrantNotice'
+import { TopBars } from './TopBars'
 import { isChatPopout } from '../services/chatPopout'
 
 // Lazy: keeps the chat surface (and its react-markdown dependency tree) out
@@ -45,7 +46,11 @@ export const App: React.FC = () => {
   // value functions, date/duration helpers) re-render when the language switches
   // or a non-English catalog chunk finishes loading.
   const { t } = useTranslation()
-  const { insets } = useSafeArea()
+  const { insets: safeArea } = useSafeArea()
+  // While an app-wide bar shows, the bars keep clear of the phone's status bar and the panels start below them
+  // (components/TopBars): the panels get no top inset of their own, or the space is left twice.
+  const [topBars, setTopBars] = useState(false)
+  const insets = useMemo(() => (topBars ? { ...safeArea, top: 0, topPx: '' } : safeArea), [topBars, safeArea])
   const location = useLocation()
   const terminalRoute = useRouteMatch(TERMINAL_PATH)
   const hideSplashScreen = useCapacitor()
@@ -155,9 +160,11 @@ export const App: React.FC = () => {
 
   return (
     <Page>
-      <ViewAsBanner />
-      <AnnouncementBanner />
-      <ShellGrantNotice bar />
+      <TopBars insets={safeArea} onShown={setTopBars}>
+        <ViewAsBanner />
+        <AnnouncementBanner />
+        <ShellGrantNotice bar />
+      </TopBars>
       <PersistGate persistor={persistor} loading={<LoadingMessage message="Restoring state..." />}>
         {/* isChatPopout is a boot constant, but ?chatPopout is USER-CONTROLLED: an authenticated
             user without the ai-agent license can land here directly, so the entitlement gate the
