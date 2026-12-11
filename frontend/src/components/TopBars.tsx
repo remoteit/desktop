@@ -26,7 +26,11 @@ export const TopBars: React.FC<{
     return () => observer.disconnect()
   }, [])
 
-  useEffect(() => onShown(shown), [shown])
+  // Gone with the app's signed-in frame (signed out): no bar shows, so whatever takes the page gets its inset back.
+  useEffect(() => {
+    onShown(shown)
+    return () => onShown(false)
+  }, [shown])
 
   // The whole inset: useSafeArea's `top` is the inset less the gap a panel's own header already leaves.
   const clear = shown && insets?.top ? insets.top + spacing.sm : 0

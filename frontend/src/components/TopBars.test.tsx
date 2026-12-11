@@ -54,7 +54,9 @@ describe('TopBars', () => {
     expect(shown).toHaveBeenLastCalledWith(true)
     // The whole inset: the hook's top is the inset less spacing.sm (12).
     expect(getComputedStyle(wrap).paddingTop).toBe('63px')
+    // Unmounted with the bar still up (signed out): none shows any more.
     act(() => root.unmount())
+    expect(shown).toHaveBeenLastCalledWith(false)
   })
 
   it('takes no room with no bar, and says none shows', async () => {
