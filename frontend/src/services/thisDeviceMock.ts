@@ -58,6 +58,10 @@ export type MockBridgeOptions = {
   exitNode?: MockExitNode
   // auth.upgrade answered (the person back from it); a shell without it says 'unsupported'.
   upgrades?: boolean
+  // 1.15.0: auth.renew's answer — the grant replaced ('renewed': the active account no longer grantStale, new tokens,
+  // the auth event), the browser answering as someone else ('other'), or the person or the round giving up; a shell
+  // without it says 'unsupported'. An account is grantStale as `accounts` says it.
+  renew?: 'renewed' | 'other' | 'cancelled' | 'failed'
 }
 
 // The owner's exits and the one the machine runs (none unless said); a join or a create puts it in one, joining, with
@@ -150,6 +154,8 @@ export function createMockBridge(options: MockBridgeOptions = {}): MockBridge {
   let route = options.route
   let localNetwork: PermissionState = options.localNetworkPermission ?? 'notAsked'
   let notifications: PermissionState = 'notAsked'
+  // How many times the sign-in's grant was replaced (auth.renew): a token says which grant it is of.
+  let grants = 0
   // A phone's shell: the one with a Local Network permission to ask (lanServices was a phone's alone).
   const phone = capabilities.includes('permissions') || capabilities.includes('lanServices')
 
@@ -379,7 +385,7 @@ export function createMockBridge(options: MockBridgeOptions = {}): MockBridge {
             const who = active()
             if (!who) throw new BridgeError('notSignedIn')
             return {
-              accessToken: `token-for:${who.sub}:${a.resource ?? 'api'}`,
+              accessToken: `token-for:${who.sub}:${a.resource ?? 'api'}${grants ? `:grant-${grants}` : ''}`,
               expiresAt: Math.floor(Date.now() / 1000) + 300,
               tokenType: options.tokenType ?? 'Bearer',
             }
@@ -404,6 +410,15 @@ export function createMockBridge(options: MockBridgeOptions = {}): MockBridge {
           case 'auth.upgrade':
             if (!options.upgrades) throw new BridgeError('unsupported', method)
             return { returned: true }
+          case 'auth.renew': {
+            if (!options.renew) throw new BridgeError('unsupported', method)
+            if (options.renew === 'cancelled' || options.renew === 'failed') throw new BridgeError(options.renew)
+            if (options.renew === 'other') return { renewed: false }
+            grants++
+            bridge.accounts = bridge.accounts.map(x => (x.active ? { ...x, grantStale: false } : x))
+            bridge.emit('auth', { active: active() })
+            return { renewed: true }
+          }
           case 'auth.signOut':
             bridge.accounts = bridge.accounts.map(x => ({ ...x, active: false }))
             bridge.emit('auth', {})

@@ -54,6 +54,7 @@ vi.mock('@common/brand/Logo', () => ({ Logo: () => null }))
 vi.mock('./ViewAsBanner', () => ({ ViewAsBanner: () => null }))
 vi.mock('./AnnouncementDialog', () => ({ AnnouncementDialog: () => null }))
 vi.mock('./AnnouncementBanner', () => ({ AnnouncementBanner: () => null }))
+vi.mock('./ShellGrantNotice', () => ({ ShellGrantNotice: () => null }))
 
 import { App } from './App'
 import { ORGANIZATION_BAR_WIDTH, SIDEBAR_WIDTH } from '../constants'

@@ -2533,6 +2533,7 @@
     "notifyPrimary": "",
     "reaches": "",
     "reachesNone": "",
+    "signInStale": "",
     "title": "",
     "unavailable": "",
     "unjoin": "",
@@ -4812,6 +4813,13 @@
     "allowScriptExecutionHelp": "Otorga al usuario la capacidad de ejecutar scripts en este dispositivo.",
     "chooseServices": "Elige los servicios a los que deseas dar acceso.",
     "services": "Servicios"
+  },
+  "shellGrant": {
+    "body": "",
+    "failed": "",
+    "other": "",
+    "title": "",
+    "update": ""
   },
   "signer": {
     "again": "",

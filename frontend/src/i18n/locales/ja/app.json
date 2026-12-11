@@ -2435,6 +2435,7 @@
     "notifyPrimary": "",
     "reaches": "",
     "reachesNone": "",
+    "signInStale": "",
     "title": "",
     "unavailable": "",
     "unjoin": "",
@@ -4602,6 +4603,13 @@
     "allowScriptExecutionHelp": "ユーザーにこのデバイスでスクリプトを実行する権限を与えます。",
     "chooseServices": "アクセスを許可するサービスを選択してください。",
     "services": "サービス"
+  },
+  "shellGrant": {
+    "body": "",
+    "failed": "",
+    "other": "",
+    "title": "",
+    "update": ""
   },
   "signer": {
     "again": "",

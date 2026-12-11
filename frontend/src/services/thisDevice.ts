@@ -105,9 +105,14 @@
 
    1.14.0 (additive): sign-in rules (multi-account contract §1.4, §2.5). auth.upgrade opens an org's session upgrade
    in the surface the shell signs in with, so the session upgraded is the shell's; auth.accessToken's `fresh` asks for
-   a new token after the API called the one it had stale. */
+   a new token after the API called the one it had stale.
 
-export const BRIDGE_VERSION = '1.14.0'
+   1.15.0 (additive): a sign-in older than the app. A shell's sign-in is a grant written from what its build declared
+   then; a newer build declares more, and a refresh never widens a grant — only an authorize round does, which a shell
+   never opens by itself. AuthAccount.grantStale says so of the active account, and auth.renew is that round, asked for
+   by the person from the page. */
+
+export const BRIDGE_VERSION = '1.15.0'
 
 export type Capability =
   | 'status' // status() and the 'status' event
@@ -348,7 +353,9 @@ export type LoggingState = { detailed: boolean; error?: string }
 export type PermissionName = 'localNetwork' | 'vpnConfiguration' | 'notifications'
 export type PermissionState = 'granted' | 'denied' | 'notAsked' | 'unknown'
 
-export type AuthAccount = { sub: string; email?: string; name?: string; active: boolean }
+// grantStale (1.15.0), of the active account: the shell's kept sign-in for it was written from another declaration than
+// this build of the shell makes, so the API refuses what the build added until auth.renew. Absent: not stale.
+export type AuthAccount = { sub: string; email?: string; name?: string; active: boolean; grantStale?: boolean }
 
 export type StageStatus = {
   stage: string
@@ -427,6 +434,11 @@ export type BridgeMethods = {
   // sign-in's Custom Tab on Android. Resolves once the person is back (`returned`), or once it is open where the shell
   // cannot tell (`opened`): the page then reads the account again when it is looked at.
   'auth.upgrade': { args: { url: string }; result: { returned: boolean } }
+  // 1.15.0: one authorize round for the active account, in the surface the shell signs in with and naming it
+  // (login_hint, no prompt), so its grant is written again from this build's declaration; the person stays signed in.
+  // `renewed`: the grant was replaced — the shell has dropped the tokens it held and sends the auth event, the active
+  // account no longer grantStale. Not renewed: the browser answered as someone else, and nothing changed.
+  'auth.renew': { args: {}; result: { renewed: boolean } }
   // 1.5.0
   'logging.get': { args: {}; result: LoggingState }
   'logging.set': { args: { detailed: boolean }; result: LoggingState }
@@ -530,6 +542,11 @@ export class ThisDevice {
     return major(this.info.bridgeVersion) === major(BRIDGE_VERSION)
   }
 
+  /** Whether the shell's bridge has what `version` of it added: this page's major, and that minor or a later one. */
+  since(version: string) {
+    return this.compatible && minor(this.info.bridgeVersion) >= minor(version)
+  }
+
   call<M extends BridgeMethod>(method: M, args: BridgeMethods[M]['args']) {
     return this.transport.call(method, args)
   }
@@ -540,6 +557,7 @@ export class ThisDevice {
 }
 
 const major = (version: string) => version.split('.')[0]
+const minor = (version: string) => Number(version.split('.')[1]) || 0
 
 // A shell's transport registers itself at boot (thisDeviceHttp.ts on a desktop, thisDeviceCapacitor.ts on a phone);
 // none registered: a plain browser, and thisDevice is absent.

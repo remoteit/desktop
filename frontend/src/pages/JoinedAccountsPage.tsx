@@ -9,6 +9,8 @@ import { Title } from '../components/Title'
 import { Notice } from '../components/Notice'
 import { Confirm } from '../components/Confirm'
 import { Icon } from '../components/Icon'
+import { ShellGrantNotice } from '../components/ShellGrantNotice'
+import { useShellGrant } from '../hooks/useShellGrant'
 import {
   JoinedAccount,
   JoinNotifications,
@@ -38,6 +40,9 @@ export const JoinedAccountsPage: React.FC = () => {
   const { t } = useTranslation()
   const { accounts, organization } = useDispatch<Dispatch>()
   const [joins, setJoins] = useState<Joins | null>()
+  // Permitteer would not let this sign-in read them: with the app's sign-in older than the app, renewing it is the cure.
+  const [refused, setRefused] = useState(false)
+  const { stale, renewals } = useShellGrant()
   const [ending, setEnding] = useState<Ending>()
   const [busy, setBusy] = useState(false)
   const [failed, setFailed] = useState('')
@@ -45,8 +50,14 @@ export const JoinedAccountsPage: React.FC = () => {
   // What the joins reach, as last read: where it changes — a join made on Permitteer's page, one ended here or elsewhere
   // — the memberships and organizations are read again, or the switcher keeps what it had.
   const reached = useRef<string>()
+  // Only the latest read is shown: one made before the app's sign-in was renewed may answer after the one made since.
+  const reads = useRef(0)
   const read = useCallback(async () => {
-    const found = await readJoins()
+    const mine = ++reads.current
+    const answer = await readJoins()
+    if (mine !== reads.current) return
+    const found = answer === 'refused' ? undefined : answer
+    setRefused(answer === 'refused')
     setJoins(found ?? null)
     if (!found) return
     const now = reachOf(found)
@@ -60,6 +71,7 @@ export const JoinedAccountsPage: React.FC = () => {
   }, [])
 
   useEffect(() => {
+    // On arriving, and again once the app's sign-in is renewed (`renewals`): what the old one was refused.
     void read()
     // Back from Permitteer's join page, or a join ended elsewhere: read again.
     const look = () => !document.hidden && void read()
@@ -69,7 +81,7 @@ export const JoinedAccountsPage: React.FC = () => {
       window.removeEventListener('focus', look)
       document.removeEventListener('visibilitychange', look)
     }
-  }, [read])
+  }, [read, renewals])
 
   const end = async () => {
     if (!ending) return
@@ -127,6 +139,12 @@ export const JoinedAccountsPage: React.FC = () => {
           <Typography variant="body2" color="textSecondary">
             {t('joinedAccounts.loading', 'Loading…')}
           </Typography>
+        </Gutters>
+      ) : joins === null && refused && stale ? (
+        <Gutters>
+          <ShellGrantNotice
+            title={t('joinedAccounts.signInStale', 'Joined accounts need this app’s sign-in updated')}
+          />
         </Gutters>
       ) : joins === null ? (
         <Gutters>

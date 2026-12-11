@@ -78,3 +78,22 @@ describe('ThisDevice info', () => {
     expect(td.infoKey(a as any)).not.toEqual(td.infoKey({ ...a, capabilities: ['status'] } as any))
   })
 })
+
+// A method a minor version added is asked only of a shell that has it.
+describe('ThisDevice since', () => {
+  const at = async (bridgeVersion: string) => {
+    vi.resetModules()
+    const td = await import('./thisDevice')
+    const bridge = createMockBridge({ info: { bridgeVersion } })
+    td.registerBridgeTransport(async () => bridge.transport)
+    return (await td.thisDevice())!
+  }
+
+  it('is that minor or a later one of this page’s major', async () => {
+    expect((await at('1.15.0')).since('1.15.0')).toBe(true)
+    expect((await at('1.16.2')).since('1.15.0')).toBe(true)
+    expect((await at('1.14.0')).since('1.15.0')).toBe(false)
+    expect((await at('1.9.0')).since('1.15.0')).toBe(false)
+    expect((await at('2.15.0')).since('1.15.0')).toBe(false)
+  })
+})

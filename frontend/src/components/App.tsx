@@ -31,6 +31,7 @@ import { ViewAsBanner } from './ViewAsBanner'
 import { AnnouncementDialog } from './AnnouncementDialog'
 import { AccessUpgradeDialog } from './AccessUpgradeDialog'
 import { AnnouncementBanner } from './AnnouncementBanner'
+import { ShellGrantNotice } from './ShellGrantNotice'
 import { isChatPopout } from '../services/chatPopout'
 
 // Lazy: keeps the chat surface (and its react-markdown dependency tree) out
@@ -156,6 +157,7 @@ export const App: React.FC = () => {
     <Page>
       <ViewAsBanner />
       <AnnouncementBanner />
+      <ShellGrantNotice bar />
       <PersistGate persistor={persistor} loading={<LoadingMessage message="Restoring state..." />}>
         {/* isChatPopout is a boot constant, but ?chatPopout is USER-CONTROLLED: an authenticated
             user without the ai-agent license can land here directly, so the entitlement gate the

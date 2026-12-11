@@ -179,6 +179,80 @@ describe('with the shell signing in', () => {
   })
 })
 
+// thisDevice 1.15.0: the shell's sign-in was written from an older build's declaration; the page says so and asks the
+// shell for the authorize round that renews it, then goes on with the new grant's tokens.
+describe('with a sign-in older than the app', () => {
+  const STALE = [{ sub: 'sub-person', email: 'person@example.com', active: true, grantStale: true }]
+
+  it('is stale as the shell says of the active account, only where the shell can renew it', async () => {
+    expect((await boot({ accounts: STALE, renew: 'renewed' })).oidc.oidcShellGrantStale()).toBe(true)
+    // No word from the shell (an older one, or a sign-in that is current): not stale.
+    expect((await boot({ renew: 'renewed' })).oidc.oidcShellGrantStale()).toBe(false)
+    // A shell from before auth.renew: nothing to offer, whatever it says.
+    const old = await boot({ accounts: STALE, info: { bridgeVersion: '1.14.0' } })
+    expect(old.oidc.oidcShellGrantStale()).toBe(false)
+    // Another account's is not the one in use.
+    const other = await boot({
+      accounts: [
+        { sub: 'sub-person', email: 'person@example.com', active: true },
+        { sub: 'sub-other', email: 'other@example.com', active: false, grantStale: true },
+      ],
+      renew: 'renewed',
+    })
+    expect(other.oidc.oidcShellGrantStale()).toBe(false)
+    // A plain browser heals its own grant.
+    const web = await boot(null)
+    expect(web.oidc.oidcShellGrantStale()).toBe(false)
+    expect(await web.oidc.oidcRenewShellGrant()).toBe('failed')
+  })
+
+  it('renews through the shell: new tokens, no longer stale, and no reload — the person stays signed in', async () => {
+    const { oidc, bridge, reload } = await boot({ accounts: STALE, renew: 'renewed' })
+    const told = vi.fn()
+    oidc.oidcShellSubscribe(told)
+    expect(await oidc.oidcAccessToken(API)).toBe('token-for:sub-person:' + API)
+    expect(await oidc.oidcRenewShellGrant()).toBe('renewed')
+    expect(bridge!.calls.find(c => c.method === 'auth.renew')!.args).toEqual({})
+    // Already on the new grant as the renewal answers, whenever the shell's auth event is handled.
+    expect(oidc.oidcShellGrantStale()).toBe(false)
+    expect(told).toHaveBeenCalled()
+    expect(await oidc.oidcAccessToken(API)).toBe('token-for:sub-person:' + API + ':grant-1')
+    await new Promise(r => setTimeout(r)) // the shell's auth event
+    expect(reload).not.toHaveBeenCalled()
+    expect(oidc.oidcClaims()).toMatchObject({ sub: 'sub-person' })
+  })
+
+  it('changes nothing when the browser answered as another account', async () => {
+    const { oidc, bridge } = await boot({ accounts: STALE, renew: 'other' })
+    expect(await oidc.oidcAccessToken(API)).toBe('token-for:sub-person:' + API)
+    expect(await oidc.oidcRenewShellGrant()).toBe('other')
+    expect(oidc.oidcShellGrantStale()).toBe(true)
+    expect(await oidc.oidcAccessToken(API)).toBe('token-for:sub-person:' + API)
+    expect(bridge!.calls.filter(c => c.method === 'auth.accessToken')).toHaveLength(1)
+  })
+
+  it('tells a cancel from a failure, and stays stale after either', async () => {
+    const cancelled = await boot({ accounts: STALE, renew: 'cancelled' })
+    expect(await cancelled.oidc.oidcRenewShellGrant()).toBe('cancelled')
+    expect(cancelled.oidc.oidcShellGrantStale()).toBe(true)
+    const failed = await boot({ accounts: STALE, renew: 'failed' })
+    expect(await failed.oidc.oidcRenewShellGrant()).toBe('failed')
+    expect(failed.oidc.oidcShellGrantStale()).toBe(true)
+  })
+
+  it('follows the shell’s own word: renewed elsewhere, the auth event says it is no longer stale', async () => {
+    const { oidc, bridge, reload } = await boot({ accounts: STALE, renew: 'renewed' })
+    const told = vi.fn()
+    oidc.oidcShellSubscribe(told)
+    bridge!.accounts = [{ sub: 'sub-person', email: 'person@example.com', active: true, grantStale: false }]
+    bridge!.emit('auth', { active: bridge!.accounts[0] })
+    await new Promise(r => setTimeout(r))
+    expect(oidc.oidcShellGrantStale()).toBe(false)
+    expect(told).toHaveBeenCalled()
+    expect(reload).not.toHaveBeenCalled()
+  })
+})
+
 describe('with the shell not able to say yet (its device has not said its stage)', () => {
   it('is not signed in meanwhile, and reloads as the person when the shell can say', async () => {
     const { oidc, bridge, reload, used } = await boot({ authUnavailable: true })
