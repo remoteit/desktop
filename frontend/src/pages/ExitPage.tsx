@@ -100,18 +100,28 @@ const OneExit: React.FC<{ exitID: string }> = ({ exitID }) => {
   }, [load, letIn])
 
   // Remote.It's own exits are not read by id: they come from the exits offered to you.
+  // Each read again once an account is let in, and an answer to a read made before lands nowhere.
   useEffect(() => {
     if (exit !== null) return
-    graphQLOfferedExits().then(offered =>
+    let current = true
+    graphQLOfferedExits().then(offered => {
+      if (!current) return
       setRemoteit(Array.isArray(offered) ? offered.find(each => each.id === exitID && each.remoteit) ?? null : null)
-    )
+    })
+    return () => {
+      current = false
+    }
   }, [exit, exitID, letIn])
 
   useEffect(() => {
     if (!thisId) return
-    graphQLDeviceExit(thisId).then(read =>
-      setThisRoutes(!!read && typeof read === 'object' && read.usesExit?.id === exitID)
+    let current = true
+    graphQLDeviceExit(thisId).then(
+      read => current && setThisRoutes(!!read && typeof read === 'object' && read.usesExit?.id === exitID)
     )
+    return () => {
+      current = false
+    }
   }, [thisId, exitID, letIn])
 
   if (exit === undefined || (exit === null && remoteit === undefined)) return <LoadingMessage />

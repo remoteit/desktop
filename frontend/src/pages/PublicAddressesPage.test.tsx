@@ -9,8 +9,12 @@ const { read, removed, pushed, opened, usage } = vi.hoisted(() => ({
   opened: vi.fn(),
   usage: { value: null as null | { text: string; over: boolean } },
 }))
-vi.mock('react-redux', () => ({ useSelector: (select: any) => select({}) }))
-vi.mock('../selectors/accounts', () => ({ selectActiveAccountId: () => 'ACCOUNT' }))
+const store = vi.hoisted(() => ({
+  active: 'ACCOUNT',
+  accounts: {} as { locks?: Record<string, boolean>; letIn?: number },
+}))
+vi.mock('react-redux', () => ({ useSelector: (select: any) => select(store) }))
+vi.mock('../selectors/accounts', () => ({ selectActiveAccountId: () => store.active }))
 vi.mock('react-router-dom', () => ({ useHistory: () => ({ push: pushed }) }))
 vi.mock('../services/graphQLDaemon', () => ({ UNSUPPORTED: 'UNSUPPORTED' }))
 vi.mock('../services/graphQLPublicAddresses', () => ({ graphQLPublicAddresses: read }))
@@ -217,5 +221,46 @@ describe('public addresses', () => {
     read.mockResolvedValue('ERROR')
     await render()
     expect(host.querySelector('[data-notice="error"]')?.textContent).toBe('Couldn’t load your public addresses. Try again.')
+  })
+
+  it('an answer from before the account was let in, landing last, is not shown over the one read since', async () => {
+    let refuse: (value: unknown) => void = () => {}
+    read.mockReturnValueOnce(new Promise(resolve => (refuse = resolve)))
+    store.accounts = { locks: { ACCOUNT: true } }
+    await render()
+    read.mockResolvedValueOnce({ addresses: [address('a1')], more: false })
+    store.accounts = { locks: {}, letIn: 1 }
+    await act(async () => root.render(<PublicAddressesPage />))
+    expect(text()).toContain('a1.example')
+
+    await act(async () => refuse('ERROR'))
+    expect(text()).toContain('a1.example')
+
+    // Locked again while shown: what was read is taken down, and read again.
+    read.mockResolvedValueOnce('ERROR')
+    store.accounts = { locks: { ACCOUNT: true }, letIn: 1 }
+    await act(async () => root.render(<PublicAddressesPage />))
+    expect(text()).not.toContain('a1.example')
+    store.accounts = {}
+  })
+
+  it('a removal ending after another account is chosen does not stand in for that account’s read', async () => {
+    read.mockResolvedValueOnce({ addresses: [address('a1')], more: false })
+    await render()
+    let done: (value: unknown) => void = () => {}
+    removed.mockReturnValueOnce(new Promise(resolve => (done = resolve)))
+    await act(async () => (host.querySelector('[data-remove]') as HTMLButtonElement).click())
+
+    let answer: (value: unknown) => void = () => {}
+    read.mockReturnValueOnce(new Promise(resolve => (answer = resolve)))
+    store.active = 'OTHER'
+    await act(async () => root.render(<PublicAddressesPage />))
+    expect(read).toHaveBeenLastCalledWith('OTHER')
+    await act(async () => done({}))
+    expect(read).toHaveBeenCalledTimes(2)
+    await act(async () => answer({ addresses: [address('b1')], more: false }))
+    expect(text()).toContain('b1.example')
+    expect(text()).not.toContain('a1.example')
+    store.active = 'ACCOUNT'
   })
 })

@@ -76,25 +76,34 @@ class CloudSync {
   }
 
   // Sign-in asks twice (the first network tick's 'active' and appReady): one sync per account at a time, and the sync
-  // the tick owes the window's first focus is this one.
+  // the tick owes the window's first focus is this one. A sync is kept under the account it reads — the one in use once
+  // memberships are read (core), which may be another than the one in use when it was asked for: then the account asked
+  // for is owed a sync of its own, and whoever asks for the account read joins this one.
   // `prune`: whether a saved connection no device answered for is dropped (connections.fetch) — not where the sync is
   // to read again what an account's lock left out (accounts.reopen): a lock elsewhere may still hide one. That sync is
   // always its own: one already out began while the account was locked, and its answer leaves out what the lock hid.
   all = ({ prune = true }: { prune?: boolean } = {}): Promise<void> => {
     if (!prune) return this.sync(prune)
-    const accountId = selectActiveAccountId(store.getState())
-    let sync = this.syncing.get(accountId)
-    if (!sync) {
-      network.shouldSync = false
-      sync = this.sync(prune).finally(() => this.syncing.delete(accountId))
-      this.syncing.set(accountId, sync)
-    }
+    let key = selectActiveAccountId(store.getState())
+    const out = this.syncing.get(key)
+    if (out) return out
+    network.shouldSync = false
+    const release = () => this.syncing.get(key) === sync && this.syncing.delete(key)
+    const sync: Promise<void> = this.sync(prune, accountId => {
+      if (accountId === key) return
+      release()
+      key = accountId
+      if (!this.syncing.has(key)) this.syncing.set(key, sync)
+    }).finally(release)
+    this.syncing.set(key, sync)
     return sync
   }
 
-  sync = async (prune: boolean) => {
+  /** `reads`: told the account it reads, once that is known. */
+  sync = async (prune: boolean, reads?: (accountId: string) => void) => {
     console.log('CLOUD SYNC ALL')
     const accountId = await this.core(false, true)
+    reads?.(accountId)
     await this.call([
       () => dispatch.files.fetch(accountId),
       () => dispatch.jobs.fetch({ accountId }),

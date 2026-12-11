@@ -101,4 +101,58 @@ describe('something of the active account, shared by a list and the page beside 
     await act(async () => answers[2]('anew'))
     expect(container.textContent).toBe('A:anew')
   })
+
+  it('a reload owed by a read the account was forgotten under joins the read begun since, and reads no third beside it', async () => {
+    const answers: ((value: string) => void)[] = []
+    const read = vi.fn((accountId: string) => new Promise<string>(resolve => answers.push(value => resolve(`${accountId}:${value}`))))
+    const useStore = accountStore(read)
+    let reload: () => Promise<void> = async () => {}
+    const Show: React.FC = () => {
+      const store = useStore()
+      reload = store.reload
+      return <div>{store.value ?? 'none'}</div>
+    }
+    const container = document.createElement('div')
+    await act(async () => createRoot(container).render(<Show />))
+    await act(async () => answers[0]('first'))
+
+    // A read out, a reload asked for during it, and then the account forgotten: what is shown reads anew.
+    let reloaded = false
+    act(() => {
+      reload()
+      reload().then(() => (reloaded = true))
+    })
+    await act(async () => forgetAccounts(['A']))
+    expect(read).toHaveBeenCalledTimes(3)
+    // The read from before lands: the reload it owes waits for the read begun since, and starts none beside it — an
+    // answer from one could land after a later read's and be kept over it.
+    await act(async () => answers[1]('before'))
+    expect(read).toHaveBeenCalledTimes(3)
+    expect(reloaded).toBe(false)
+    await act(async () => answers[2]('anew'))
+    expect(read).toHaveBeenCalledTimes(4)
+    expect(reloaded).toBe(false)
+    await act(async () => answers[3]('latest'))
+    expect(container.textContent).toBe('A:latest')
+    expect(reloaded).toBe(true)
+    expect(read).toHaveBeenCalledTimes(4)
+  })
+
+  it('a read that fails is told to everyone waiting on it, and the next asked for is read', async () => {
+    let fail = true
+    const read = vi.fn(async (accountId: string) => {
+      if (fail) throw new Error('offline')
+      return `${accountId}:read`
+    })
+    const useStore = accountStore(read)
+    const first = useStore.reload('A')
+    const second = useStore.reload('A')
+    await expect(first).rejects.toThrow('offline')
+    await expect(second).rejects.toThrow('offline')
+    // Not read again for the reload asked during the failed read: it was told of the failure.
+    expect(read).toHaveBeenCalledTimes(1)
+    fail = false
+    await useStore.reload('A')
+    expect(read).toHaveBeenCalledTimes(2)
+  })
 })

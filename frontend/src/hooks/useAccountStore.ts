@@ -27,17 +27,22 @@ export function accountStore<T>(read: (accountId: string) => Promise<T>) {
     }
   }
 
+  const keyOf = (accountId: string) => `${accountId} ${accountGeneration(accountId)}`
+
   // Reads by account and generation: one asked after the account was forgotten starts apart from one still out from
   // before, whose answer lands nowhere. A reload asked for during a read is answered once a read begun after it has
-  // landed, so whoever awaits it (a page opened on what was just made) finds the change in the list.
+  // landed, so whoever awaits it (a page opened on what was just made) finds the change in the list. One generation
+  // has one read out at a time: a reload owed by a read the account was forgotten under is handed to the generation
+  // there is now, never read beside its read — the older of two such answers could land last and be kept.
   function load(accountId: string): Promise<void> {
-    const key = `${accountId} ${accountGeneration(accountId)}`
+    const key = keyOf(accountId)
     const out = reading.get(key)
     if (out) {
       again.add(key)
       return out
     }
     const reads = (async () => {
+      let owed = false
       try {
         do {
           again.delete(key)
@@ -45,11 +50,13 @@ export function accountStore<T>(read: (accountId: string) => Promise<T>) {
           const value = await read(accountId)
           if (current()) byAccount.set(accountId, value)
           listeners.forEach(listener => listener())
-        } while (again.has(key))
+          owed = again.has(key)
+        } while (owed && key === keyOf(accountId))
       } finally {
         again.delete(key)
         reading.delete(key)
       }
+      if (owed) await load(accountId)
     })()
     reading.set(key, reads)
     return reads

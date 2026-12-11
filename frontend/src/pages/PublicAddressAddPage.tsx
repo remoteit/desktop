@@ -52,10 +52,16 @@ export const PublicAddressAddPage: React.FC = () => {
   const [busy, setBusy] = useState(false)
   const [refusal, setRefusal] = useState<string>()
 
+  // Read again once the account is let in; an answer from a read made before — another account's, or one refused
+  // while this one was locked — lands nowhere.
   const locked = useAccountLocked(accountId)
   useEffect(() => {
-    graphQLServiceChoices(accountId).then(setServices)
-    graphQLProxies().then(list => Array.isArray(list) && setProxies(list))
+    let current = true
+    graphQLServiceChoices(accountId).then(choices => current && setServices(choices))
+    graphQLProxies().then(list => current && Array.isArray(list) && setProxies(list))
+    return () => {
+      current = false
+    }
   }, [accountId, locked])
 
   const list = Array.isArray(services) ? services : []

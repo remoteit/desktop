@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react'
+import React, { useCallback, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useSelector } from 'react-redux'
 import { useAccountLocked } from '../hooks/useAccountLocked'
@@ -37,12 +37,22 @@ export const PublicAddressesPage: React.FC = () => {
   const [read, setRead] = useState<PublicAddresses | 'ERROR' | typeof UNSUPPORTED>()
   const [busy, setBusy] = useState(false)
   const [failed, setFailed] = useState(false)
+  const reads = useRef(0)
+  const shown = useRef(accountId)
+  shown.current = accountId
 
+  // Only the last read asked for is shown: one refused while the account was locked, answering after the read made
+  // once it was let in, never takes the list down. And only for the account shown: a reload asked for another (a
+  // removal ending after the account was changed) reads nothing, so it never stands in for this account's read.
   const load = useCallback(async () => {
-    setRead(await graphQLPublicAddresses(accountId))
+    if (shown.current !== accountId) return
+    const mine = ++reads.current
+    const answer = await graphQLPublicAddresses(accountId)
+    if (mine === reads.current) setRead(answer)
   }, [accountId])
 
-  // Read again once the account is let in: refused while it was locked, the read said what it could not see.
+  // Read again when the account's lock changes: locked, what was read is no longer shown; let in, the read refused
+  // while it was locked said what it could not see.
   const locked = useAccountLocked(accountId)
   useEffect(() => {
     setRead(undefined)
