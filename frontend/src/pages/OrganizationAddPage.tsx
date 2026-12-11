@@ -15,7 +15,7 @@ import { BillingUI } from '../components/BillingUI'
 import { Gutters } from '../components/Gutters'
 import { Notice } from '../components/Notice'
 import { Title } from '../components/Title'
-import { selectMembership } from '../selectors/accounts'
+import { selectMembership, selectActiveAccountId } from '../selectors/accounts'
 
 export const OrganizationAddPage = () => {
   const { t } = useTranslation()
@@ -31,21 +31,23 @@ export const OrganizationAddPage = () => {
     organization.roles.find(r => r.name === 'Member')?.id || ''
   )
   const dispatch = useDispatch<Dispatch>()
+  const accountId = useSelector(selectActiveAccountId)
   const location = useLocation()
   const history = useHistory()
   const license = freeUsers ? 'LICENSED' : 'UNLICENSED'
 
   const exit = () => history.push(location.pathname.replace('/add', ''))
   const add = () => {
-    dispatch.organization.setMembers(
-      emails.map(email => ({
+    dispatch.organization.setMembers({
+      members: emails.map(email => ({
         roleId,
         license,
         created: new Date(),
         organizationId: organization.id || '',
         user: { email, id: '' },
-      }))
-    )
+      })),
+      accountId,
+    })
     exit()
   }
 

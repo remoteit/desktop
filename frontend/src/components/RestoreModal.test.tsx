@@ -34,7 +34,10 @@ beforeEach(() => {
   ui.showRestoreModal = true
   getRestoreCommand
     .mockReset()
-    .mockImplementation(async (id: string) => ({ restoreCode: `CODE-${id}`, restoreCommand: `cmd CODE-${id}` }))
+    .mockImplementation(async ({ deviceId: id }: { deviceId: string }) => ({
+      restoreCode: `CODE-${id}`,
+      restoreCommand: `cmd CODE-${id}`,
+    }))
   const container = document.createElement('div')
   document.body.appendChild(container)
   root = createRoot(container)

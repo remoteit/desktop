@@ -19,7 +19,6 @@ import { browserFilterServed } from './browserClients'
 import { deviceDisableFields, disabledAdaptor } from './deviceDisable'
 import { deviceIdentityFields, identityAdaptor } from './deviceIdentity'
 import { protectAdaptor, protectListFields } from './deviceProtect'
-import type { RequestFor } from '../selectors/signIns'
 
 // What a device query adds where the API serves it: whether it is disabled, whose duplicate it is, and Protect on.
 const probedDeviceFields = async () =>
@@ -210,8 +209,7 @@ const timeSeriesVariables = (device?: ITimeSeriesOptions, service?: ITimeSeriesO
   }
 }
 
-// `requestFor`, here and for the reads below: the row the answer is kept for, asked as its sign-in (models/devices).
-export async function graphQLFetchDeviceList(params: gqlOptions, requestFor?: RequestFor) {
+export async function graphQLFetchDeviceList(params: gqlOptions) {
   const virtual = await virtualDevicesMode()
   const ports = await multiPortServicesServed()
   const probed = await probedDeviceFields()
@@ -251,9 +249,7 @@ export async function graphQLFetchDeviceList(params: gqlOptions, requestFor?: Re
       ...(browser ? { browser: params.browser } : {}),
       name: params.name?.trim() || undefined,
       ...timeSeriesVariables(params.deviceTimeSeries, params.serviceTimeSeries, true),
-    },
-    false,
-    requestFor
+    }
   )
   const filtered = params.state || params.tag || params.platform?.length || params.applicationTypes?.length
   return virtual === 'sample' && response !== 'ERROR' && !filtered
@@ -261,16 +257,13 @@ export async function graphQLFetchDeviceList(params: gqlOptions, requestFor?: Re
     : response
 }
 
-export async function graphQLPreloadDevices(
-  params: {
-    accountId: string
-    ids: string[]
-    columns: string[]
-    serviceTimeSeries?: ITimeSeriesOptions
-    deviceTimeSeries?: ITimeSeriesOptions
-  },
-  requestFor?: RequestFor
-) {
+export async function graphQLPreloadDevices(params: {
+  accountId: string
+  ids: string[]
+  columns: string[]
+  serviceTimeSeries?: ITimeSeriesOptions
+  deviceTimeSeries?: ITimeSeriesOptions
+}) {
   const virtual = await virtualDevicesMode()
   const ports = await multiPortServicesServed()
   const probed = await probedDeviceFields()
@@ -294,15 +287,12 @@ export async function graphQLPreloadDevices(
       ...params,
       ids,
       ...timeSeriesVariables(params.deviceTimeSeries, params.serviceTimeSeries, true),
-    },
-    false,
-    requestFor
+    }
   )
   return response === 'ERROR' ? response : withSampleDevices(response, samples, 'account')
 }
 
-// `requestFor`: the sign-in asked, where the connections are read once per sign-in (models/connections fetch).
-export async function graphQLFetchConnections(params: { ids: string[] }, requestFor?: RequestFor) {
+export async function graphQLFetchConnections(params: { ids: string[] }) {
   const virtual = await virtualDevicesMode()
   const ports = await multiPortServicesServed()
   const probed = await probedDeviceFields()
@@ -322,9 +312,7 @@ export async function graphQLFetchConnections(params: { ids: string[] }, request
           }
         }
       }`,
-    { ids },
-    false,
-    requestFor
+    { ids }
   )
   return response === 'ERROR' ? response : withSampleDevices(response, samples, 'login')
 }
@@ -336,8 +324,7 @@ export async function graphQLFetchFullDevice(
   id: string,
   accountId: string,
   serviceTimeSeries?: ITimeSeriesOptions,
-  deviceTimeSeries?: ITimeSeriesOptions,
-  requestFor?: RequestFor
+  deviceTimeSeries?: ITimeSeriesOptions
 ) {
   const virtual = await virtualDevicesMode()
   const ports = await multiPortServicesServed()
@@ -359,9 +346,7 @@ export async function graphQLFetchFullDevice(
       id,
       accountId,
       ...timeSeriesVariables(deviceTimeSeries, serviceTimeSeries),
-    },
-    false,
-    requestFor
+    }
   )
 }
 
@@ -459,8 +444,8 @@ export function graphQLDeviceAdaptor({
       ...protectAdaptor(d),
     }
   })
-  store.dispatch.devices.customAttributes(customAttributes)
-  store.dispatch.connections.updateFromServices({ devices: data, accountId })
+  store.dispatch.devices.customAttributes({ attributes: customAttributes, accountId })
+  // Saved connections follow a device only once the cache took it (devices.write): an older answer never reaches them.
   return data
 }
 

@@ -75,7 +75,7 @@ describe('the form', () => {
     )
   })
 
-  it('a root ssh app with person accounts, certificates and AI commands, on a port its owner sets', () => {
+  it('a root ssh app with person accounts and AI commands, on a port its owner sets', () => {
     const m = manifestOf(
       {
         ...hello(),
@@ -89,7 +89,6 @@ describe('the form', () => {
         servicePort: '${setting.port}',
         health: 'tcp',
         personAccounts: true,
-        personCertificates: true,
         sshExec: true,
         sshExecGate: 'ai',
         settings: [
@@ -109,7 +108,7 @@ describe('the form', () => {
     expect(m.listen).toEqual({ type: 'tcp', port: '${setting.port}' })
     expect(m.settings.mode).toEqual({ type: 'choice', choices: [{ value: 'a', label: 'Alpha' }, 'b'], default: 'b' })
     expect(m.settings.hosts).toEqual({ type: 'list', max_items: 4, default: ['x', 'y'] })
-    expect(m.capabilities).toEqual({ 'person-accounts': {}, 'person-certificates': {}, 'ssh-exec': { gate: 'ai' } })
+    expect(m.capabilities).toEqual({ 'person-accounts': {}, 'ssh-exec': { gate: 'ai' } })
     expect(manifestProblems(m)).toEqual([])
   })
 })

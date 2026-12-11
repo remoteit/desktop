@@ -5,7 +5,7 @@ import { Box, Button, CircularProgress, List, ListItem, ListItemText, Typography
 import { getApplicationType, isWebType } from '@common/applications'
 import type { State } from '../../store'
 import { selectActiveAccountId } from '../../selectors/accounts'
-import { getDeviceModel, selectVisibleDevices } from '../../selectors/devices'
+import { selectDeviceModelAttributes, selectVisibleDevices } from '../../selectors/devices'
 import { selectConnections } from '../../selectors/connections'
 import { useDeviceSessions } from '../../hooks/useDeviceSessions'
 import { useServiceShortcutsSupport } from '../../hooks/useServiceShortcutsSupport'
@@ -15,7 +15,7 @@ import { openServiceURL } from '../../services/browser'
 import { subnetWebURL } from '../../services/localSubnet'
 import { openTerminal } from '../../helpers/terminalHelper'
 import useClipboard from '../../hooks/useClipboard'
-import { useReadAgain, useReadEffect } from '../../hooks/useReadAgain'
+import { useAccountLocked, useLetIn } from '../../hooks/useAccountLocked'
 
 /* "Your devices" on This device (pages/ThisDevicePage.tsx), signed in: what this machine can reach, most useful first,
    each with one action. First the services marked "Show in Services" (the account's shortcuts, where the API has
@@ -67,14 +67,15 @@ export const ThisDeviceDevices: React.FC<{ uid?: string }> = ({ uid }) => {
   const { t } = useTranslation()
   const accountId = useSelector(selectActiveAccountId)
   const devices = useSelector(selectVisibleDevices)
-  const model = useSelector(getDeviceModel)
+  const model = useSelector(selectDeviceModelAttributes)
+  const locked = useAccountLocked(accountId)
   const connections = useSelector(selectConnections)
   const deviceSessions = useDeviceSessions()
   const support = useServiceShortcutsSupport(true)
   const available = !!support && support !== 'ERROR' && support.available
   const [shortcuts, setShortcuts] = useState<ServiceShortcut[]>()
 
-  useReadEffect(() => {
+  useEffect(() => {
     if (support === undefined) return
     if (!available) return setShortcuts([])
     let current = true
@@ -84,7 +85,7 @@ export const ThisDeviceDevices: React.FC<{ uid?: string }> = ({ uid }) => {
     return () => {
       current = false
     }
-  }, [accountId, available, support, deviceSessions])
+  }, [accountId, available, support, deviceSessions, locked])
 
   const loading = shortcuts === undefined || (!model.initialized && model.fetching)
   if (loading)
@@ -168,8 +169,8 @@ const ServiceRow: React.FC<{ service: ServiceShortcut }> = ({ service }) => {
   const { t } = useTranslation()
   const [opening, setOpening] = useState(false)
   const [failed, setFailed] = useState(false)
-  const dropped = useReadAgain()
-  useEffect(() => setFailed(false), [dropped])
+  const letIn = useLetIn()
+  useEffect(() => setFailed(false), [letIn])
   const to = `#/devices/${service.device.id}/${service.id}/connect`
   const online = service.enabled && service.state === 'active'
   const type = useSelector((state: State) => state.applicationTypes.all.find(each => each.id === service.application))

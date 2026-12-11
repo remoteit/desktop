@@ -13,6 +13,8 @@ import { selectDeviceModelAttributes, selectVisibleDevices } from '../selectors/
 import { getProductModel } from '../selectors/products'
 import { selectScripts } from '../selectors/scripting'
 import { selectOrganization } from '../selectors/organizations'
+import { selectActiveAccountId } from '../selectors/accounts'
+import { listState } from '../models/lists'
 import { NAV_PAGES, NavPageId, VisibleSection, navPageLabel } from '../helpers/navSections'
 
 function useDevicesState() {
@@ -45,7 +47,7 @@ function useConnectionsState() {
 function useNetworksState() {
   const { t } = useTranslation()
   const { networks } = useCounts()
-  const initialized = useSelector((state: State) => state.networks.initialized)
+  const initialized = useSelector((state: State) => listState(state, 'networks', selectActiveAccountId(state)).loaded)
   if (!initialized) return
   return t('sectionPages.networks', {
     count: networks,
@@ -86,7 +88,7 @@ function useProductsState() {
 
 function useScriptsState() {
   const { t } = useTranslation()
-  const initialized = useSelector((state: State) => state.files.initialized)
+  const initialized = useSelector((state: State) => listState(state, 'files', selectActiveAccountId(state)).loaded)
   const scripts = useSelector(selectScripts)
   if (!initialized) return
   return t('sectionPages.scripts', {

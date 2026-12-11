@@ -5,8 +5,8 @@ import { createMockBridge, MockBridgeOptions } from './thisDeviceMock'
 // portal starts no flow, stores nothing, and asks the shell for every token, proof and account change; a plain
 // browser (no transport) keeps its own sign-in.
 
-const { leaveTo } = vi.hoisted(() => ({ leaveTo: vi.fn() }))
-vi.mock('./browser', () => ({ default: { isNative: false, isElectron: false }, leaveTo }))
+const { leaveTo, windowOpen } = vi.hoisted(() => ({ leaveTo: vi.fn(), windowOpen: vi.fn() }))
+vi.mock('./browser', () => ({ default: { isNative: false, isElectron: false }, leaveTo, windowOpen }))
 vi.mock('./chatPopout', () => ({ isChatPopout: false }))
 vi.mock('../i18n', () => ({ default: { language: 'en', resolvedLanguage: 'en' } }))
 vi.mock('../constants', () => ({
@@ -51,6 +51,38 @@ const headersFor = (oidc: typeof import('./oidc')) =>
 const stored = () => [...Object.keys(localStorage), ...Object.keys(sessionStorage)]
 
 describe('with the shell signing in', () => {
+  it('asks the shell for a new token, not the one it holds, after the API calls its token stale', async () => {
+    const { oidc, bridge } = await boot()
+    let calls = 0
+    const send = async () => ({ status: ++calls === 1 ? 401 : 200 })
+    const answer = (r: any) => ({ status: r.status, header: () => undefined, code: async () => 'STALE_SESSION' })
+    expect(await oidc.oidcAuthorized('POST', API + '/graphql', API, send, answer)).toEqual({ status: 200 })
+    const asked = bridge!.calls.filter(c => c.method === 'auth.accessToken').map(c => c.args)
+    expect(asked).toEqual([{ resource: API }, { resource: API, fresh: true }])
+  })
+
+  it('opens a session upgrade in the shell’s sign-in surface, and says when the person is back', async () => {
+    const { oidc, bridge } = await boot({ upgrades: true })
+    const url = 'https://login.solo.remote.it/upgrade?sid=s1&need=acr%3Amfa&account=a%40x.test'
+    expect(await oidc.oidcOpenUpgrade(url)).toBe('returned')
+    expect(bridge!.calls.find(c => c.method === 'auth.upgrade')!.args).toEqual({ url })
+  })
+
+  it('opens it in the system browser from a shell without upgrades', async () => {
+    const { oidc } = await boot()
+    const browser = await import('./browser')
+    const url = 'https://login.solo.remote.it/upgrade?sid=s1&need=acr%3Amfa'
+    expect(await oidc.oidcOpenUpgrade(url)).toBe('opened')
+    expect(browser.windowOpen).toHaveBeenCalledWith(url, '_blank', true)
+  })
+
+  it('opens no page but an upgrade', async () => {
+    const { oidc, bridge } = await boot({ upgrades: true })
+    for (const url of ['http://login.solo.remote.it/upgrade', 'https://login.solo.remote.it/account', 'javascript:x'])
+      expect(await oidc.oidcOpenUpgrade(url)).toBe(false)
+    expect(bridge!.calls.some(c => c.method === 'auth.upgrade')).toBe(false)
+  })
+
   it('takes the shell’s person as signed in, with no flow and nothing stored', async () => {
     const { oidc, used } = await boot()
     expect(used).toBe(true)
@@ -147,369 +179,213 @@ describe('with the shell signing in', () => {
   })
 })
 
-describe('with a shell that keeps several credentials in use', () => {
-  const SEVERAL = {
-    several: true,
-    accounts: [
-      { sub: 'sub-person', email: 'person@example.com', active: true, signedIn: true },
-      { sub: 'sub-work', email: 'work@example.com', active: false, signedIn: true },
-      { sub: 'sub-old', email: 'old@example.com', active: false, signedIn: false },
-    ],
-  }
-  const tick = () => new Promise(r => setTimeout(r))
+// thisDevice 1.15.0: the shell's sign-in was written from an older build's declaration; the page says so and asks the
+// shell for the authorize round that renews it, then goes on with the new grant's tokens.
+describe('with a sign-in older than the app', () => {
+  const STALE = [{ sub: 'sub-person', email: 'person@example.com', active: true, grantStale: true }]
 
-  it('takes every credential in use as a sign-in, the active one as the page’s person', async () => {
-    const { oidc } = await boot(SEVERAL)
-    expect(oidc.oidcClaims()?.sub).toBe('sub-person')
-    expect(oidc.oidcSignIns().map(signIn => [signIn.sub, signIn.primary])).toEqual([
-      ['sub-person', true],
-      ['sub-work', false],
-    ])
-    expect(oidc.oidcAccounts().map(account => [account.sub, account.signedIn])).toEqual([
-      ['sub-person', true],
-      ['sub-old', false],
-      ['sub-work', true],
-    ])
-  })
-
-  it('asks for each sign-in’s token and proof by name, and caches them apart', async () => {
-    const { oidc, bridge } = await boot({ ...SEVERAL, tokenType: 'DPoP' })
-    expect(await oidc.oidcAccessToken(API, 'sub-work')).toBe('token-for:sub-work:' + API)
-    expect(await oidc.oidcAccessToken(API)).toBe('token-for:sub-person:' + API)
-    expect(await oidc.oidcAccessToken(API, 'sub-work')).toBe('token-for:sub-work:' + API)
-    expect(bridge!.calls.filter(c => c.method === 'auth.accessToken').map(c => c.args.sub)).toEqual([
-      'sub-work',
-      'sub-person',
-    ])
-    const send = async (headers: Record<string, string>) => headers
-    expect(await oidc.oidcAuthorized('POST', API + '/graphql', API, send, () => undefined, 'sub-work')).toEqual({
-      authorization: 'DPoP token-for:sub-work:' + API,
-      DPoP: 'proof:POST:' + API + '/graphql:sub-work',
-    })
-  })
-
-  it('gives no token for a credential that is not in use', async () => {
-    const { oidc, bridge } = await boot(SEVERAL)
-    expect(await oidc.oidcAccessToken(API, 'sub-old')).toBe('')
-    expect(bridge!.calls.some(c => c.method === 'auth.accessToken')).toBe(false)
-  })
-
-  it('adds an account beside the page’s person: nothing reloads, and it is a sign-in at once', async () => {
-    const { oidc, bridge, reload } = await boot(SEVERAL)
-    const heard = vi.fn()
-    oidc.oidcSubscribe(heard)
-    expect(await oidc.oidcStart({ prompt: 'select_account' })).toBe(true)
-    await tick()
-    expect(bridge!.calls.find(c => c.method === 'auth.signIn')!.args).toEqual({ addAccount: true })
-    expect(reload).not.toHaveBeenCalled()
-    expect(heard).toHaveBeenCalled()
-    expect(oidc.oidcClaims()?.sub).toBe('sub-person')
-    expect(oidc.oidcSignIns().map(signIn => signIn.sub)).toEqual(['sub-person', 'sub-new', 'sub-work'])
-    // The shell made the new account active: the page's own person is still asked for by name.
-    expect(await oidc.oidcAccessToken(API)).toBe('token-for:sub-person:' + API)
-  })
-
-  it('signs a remembered credential in beside the page’s person, with no reload', async () => {
-    const { oidc, reload } = await boot(SEVERAL)
-    expect(await oidc.oidcSelectKnownAccount('sub-old')).toBe(true)
-    await tick()
-    expect(reload).not.toHaveBeenCalled()
-    expect(oidc.oidcClaims()?.sub).toBe('sub-person')
-    expect(oidc.oidcSignIns().map(signIn => signIn.sub)).toEqual(['sub-person', 'sub-old', 'sub-work'])
-  })
-
-  it('signs one account out through the shell and keeps the rest, with no reload', async () => {
-    const { oidc, bridge, reload } = await boot(SEVERAL)
-    expect(await oidc.oidcSignOutAccount('sub-work')).toBe(true)
-    await tick()
-    expect(bridge!.calls.find(c => c.method === 'auth.signOut')!.args).toEqual({ sub: 'sub-work' })
-    expect(reload).not.toHaveBeenCalled()
-    expect(oidc.oidcSignIns().map(signIn => signIn.sub)).toEqual(['sub-person'])
-    expect(await oidc.oidcAccessToken(API, 'sub-work')).toBe('')
-  })
-
-  it('does not reload when the menu signs another account out, or makes active one the page holds', async () => {
-    const { oidc, bridge, reload } = await boot(SEVERAL)
-    const heard = vi.fn()
-    oidc.oidcSubscribe(heard)
-    await bridge!.transport.call('auth.switch', { sub: 'sub-work' })
-    await tick()
-    expect(reload).not.toHaveBeenCalled()
-    expect(oidc.oidcClaims()?.sub).toBe('sub-person')
-    await bridge!.transport.call('auth.signOut', { sub: 'sub-work' })
-    await tick()
-    expect(reload).not.toHaveBeenCalled()
-    expect(heard).toHaveBeenCalled()
-    expect(oidc.oidcSignIns().map(signIn => signIn.sub)).toEqual(['sub-person'])
-  })
-
-  it('reloads when the menu makes active someone the page holds nothing for', async () => {
-    const { bridge, reload } = await boot(SEVERAL)
-    await bridge!.transport.call('auth.signIn', { addAccount: true })
-    await tick()
-    expect(reload).toHaveBeenCalledTimes(1)
-  })
-
-  it('reloads when the menu signs the page’s person out', async () => {
-    const { bridge, reload } = await boot(SEVERAL)
-    await bridge!.transport.call('auth.signOut', { sub: 'sub-person' })
-    await tick()
-    expect(reload).toHaveBeenCalledTimes(1)
-  })
-
-  it('signs the page’s person out without a reload of the shell’s making, and lists who is left', async () => {
-    const { oidc, bridge, reload } = await boot(SEVERAL)
-    expect(await oidc.oidcEndSession()).toBe(204)
-    expect(bridge!.calls.find(c => c.method === 'auth.signOut')!.args).toEqual({ sub: 'sub-person' })
-    oidc.oidcClearLocal()
-    await tick()
-    expect(reload).not.toHaveBeenCalled()
-    expect(oidc.oidcSignedIn()).toBe(false)
-    expect(oidc.oidcSignIns().map(signIn => signIn.sub)).toEqual(['sub-work'])
-  })
-})
-
-describe('with a shell that has the setting Use several at once (auth.mode)', () => {
-  // As the shell lists them with one in use: only the active account is signedIn, the others are remembered.
-  const ONE = {
-    several: false,
-    accounts: [
-      { sub: 'sub-person', email: 'person@example.com', active: true, signedIn: true },
-      { sub: 'sub-work', email: 'work@example.com', active: false, signedIn: false },
-    ],
-  }
-  const SEVERAL = {
-    several: true,
-    accounts: [
-      { sub: 'sub-person', email: 'person@example.com', active: true, signedIn: true },
-      { sub: 'sub-work', email: 'work@example.com', active: false, signedIn: true },
-      { sub: 'sub-old', email: 'old@example.com', active: false, signedIn: false },
-    ],
-  }
-  const tick = () => new Promise(r => setTimeout(r))
-  const inUse = (oidc: typeof import('./oidc')) => oidc.oidcSignIns().map(signIn => signIn.sub)
-  const called = (bridge: ReturnType<typeof createMockBridge>, method: string) =>
-    bridge.calls.filter(c => c.method === method).map(c => c.args)
-
-  it('follows the shell’s mode, and stores none of its own', async () => {
-    const { oidc, bridge } = await boot(ONE)
-    expect(called(bridge!, 'auth.mode')).toEqual([{}])
-    expect(oidc.oidcSeveralOffered()).toBe(true)
-    expect(oidc.oidcSeveral()).toBe(false)
-    expect((await boot(SEVERAL)).oidc.oidcSeveral()).toBe(true)
-    expect(stored()).toEqual([])
-  })
-
-  it('ignores the browser’s own setting', async () => {
-    localStorage.setItem('oidc.several', '1')
-    const { oidc } = await boot(ONE)
-    expect(oidc.oidcSeveral()).toBe(false)
-  })
-
-  it('with one in use, has one sign-in — the active account — and asks for no other by name', async () => {
-    const { oidc, bridge } = await boot(ONE)
-    expect(inUse(oidc)).toEqual(['sub-person'])
-    expect(oidc.oidcAccounts().map(account => [account.sub, account.signedIn, account.saved])).toEqual([
-      ['sub-person', true, false],
-      ['sub-work', false, false],
-    ])
-    expect(await oidc.oidcAccessToken(API, 'sub-work')).toBe('')
-    expect(await oidc.oidcAccessToken(API)).toBe('token-for:sub-person:' + API)
-    expect(called(bridge!, 'auth.accessToken')).toEqual([{ resource: API }])
-    expect(await oidc.oidcUseAccount('sub-work', true)).toBe(false)
-    expect(await oidc.oidcSignOutAccount('sub-work')).toBe(false)
-  })
-
-  it('with one in use, choosing another account switches through the shell and reloads as them', async () => {
-    const { oidc, bridge, reload } = await boot(ONE)
-    expect(await oidc.oidcSelectKnownAccount('sub-work')).toBe(true)
-    await tick()
-    expect(called(bridge!, 'auth.switch')).toEqual([{ sub: 'sub-work' }])
-    expect(reload).toHaveBeenCalled()
-    // The account left is remembered.
-    expect(bridge!.accounts.map(a => [a.sub, a.signedIn])).toEqual([
-      ['sub-person', false],
-      ['sub-work', true],
-    ])
-  })
-
-  it('with one in use, Sign in on this device makes the new account the page’s person, with a reload', async () => {
-    const { oidc, bridge, reload } = await boot(ONE)
-    expect(await oidc.oidcStart({ prompt: 'select_account' })).toBe(true)
-    await tick()
-    expect(called(bridge!, 'auth.signIn')).toEqual([{ addAccount: true }])
-    expect(reload).toHaveBeenCalled()
-  })
-
-  it('with one in use, reloads when the menu switches accounts', async () => {
-    const { bridge, reload } = await boot(ONE)
-    await bridge!.transport.call('auth.switch', { sub: 'sub-work' })
-    await tick()
-    expect(reload).toHaveBeenCalledTimes(1)
-  })
-
-  it('turns the setting on through the shell: nothing reloads, the page’s person alone is in use until another is checked', async () => {
-    const { oidc, bridge, reload } = await boot(ONE)
-    const heard = vi.fn()
-    oidc.oidcSubscribe(heard)
-    expect(await oidc.oidcSetSeveral(true)).toBe(true)
-    await tick()
-    expect(called(bridge!, 'auth.setMode')).toEqual([{ several: true }])
-    expect(oidc.oidcSeveral()).toBe(true)
-    expect(heard).toHaveBeenCalled()
-    expect(reload).not.toHaveBeenCalled()
-    expect(inUse(oidc)).toEqual(['sub-person'])
-
-    expect(await oidc.oidcUseAccount('sub-work', true)).toBe(true)
-    await tick()
-    expect(reload).not.toHaveBeenCalled()
-    expect(oidc.oidcClaims()?.sub).toBe('sub-person')
-    expect(inUse(oidc)).toEqual(['sub-person', 'sub-work'])
-    expect(await oidc.oidcAccessToken(API, 'sub-work')).toBe('token-for:sub-work:' + API)
-  })
-
-  it('unchecks an account through the shell’s sign-out of it, which keeps it remembered', async () => {
-    const { oidc, bridge, reload } = await boot(SEVERAL)
-    expect(await oidc.oidcUseAccount('sub-work', false)).toBe(true)
-    await tick()
-    expect(called(bridge!, 'auth.signOut')).toEqual([{ sub: 'sub-work' }])
-    expect(reload).not.toHaveBeenCalled()
-    expect(inUse(oidc)).toEqual(['sub-person'])
-    expect(oidc.oidcAccounts().map(account => account.sub)).toContain('sub-work')
-  })
-
-  it('turns the setting off through the shell: the page’s person stays, the others go out of use, nothing reloads', async () => {
-    const { oidc, bridge, reload } = await boot(SEVERAL)
-    expect(await oidc.oidcAccessToken(API, 'sub-work')).toBe('token-for:sub-work:' + API)
-    const heard = vi.fn()
-    oidc.oidcSubscribe(heard)
-    expect(await oidc.oidcSetSeveral(false)).toBe(true)
-    await tick()
-    expect(called(bridge!, 'auth.setMode')).toEqual([{ several: false }])
-    expect(called(bridge!, 'auth.switch')).toEqual([])
-    expect(oidc.oidcSeveral()).toBe(false)
-    expect(heard).toHaveBeenCalled()
-    expect(reload).not.toHaveBeenCalled()
-    expect(oidc.oidcClaims()?.sub).toBe('sub-person')
-    expect(inUse(oidc)).toEqual(['sub-person'])
-    expect(await oidc.oidcAccessToken(API, 'sub-work')).toBe('')
-    expect(oidc.oidcAccounts().map(account => [account.sub, account.signedIn])).toEqual([
-      ['sub-person', true],
-      ['sub-old', false],
-      ['sub-work', false],
-    ])
-  })
-
-  it('turning it off keeps the PAGE’s person where the shell has made another active: that is switched back first', async () => {
-    const { oidc, bridge, reload } = await boot(SEVERAL)
-    await bridge!.transport.call('auth.switch', { sub: 'sub-work' })
-    await tick()
-    expect(oidc.oidcClaims()?.sub).toBe('sub-person')
-    expect(await oidc.oidcSetSeveral(false)).toBe(true)
-    await tick()
-    expect(bridge!.calls.filter(c => c.method === 'auth.switch' || c.method === 'auth.setMode').map(c => c.args)).toEqual([
-      { sub: 'sub-work' },
-      { sub: 'sub-person' },
-      { several: false },
-    ])
-    expect(reload).not.toHaveBeenCalled()
-    expect(oidc.oidcClaims()?.sub).toBe('sub-person')
-    expect(inUse(oidc)).toEqual(['sub-person'])
-  })
-
-  it('follows the menu turning it off: the others’ rows go with no reload while the page’s person is the one kept', async () => {
-    const { oidc, bridge, reload } = await boot(SEVERAL)
-    const heard = vi.fn()
-    oidc.oidcSubscribe(heard)
-    await bridge!.transport.call('auth.setMode', { several: false })
-    await tick()
-    expect(oidc.oidcSeveral()).toBe(false)
-    expect(heard).toHaveBeenCalled()
-    expect(reload).not.toHaveBeenCalled()
-    expect(inUse(oidc)).toEqual(['sub-person'])
-  })
-
-  it('reloads when the menu turns it off and keeps someone else: the page’s person was signed out', async () => {
-    const { bridge, reload } = await boot(SEVERAL)
-    await bridge!.transport.call('auth.switch', { sub: 'sub-work' })
-    await tick()
-    expect(reload).not.toHaveBeenCalled()
-    await bridge!.transport.call('auth.setMode', { several: false })
-    await tick()
-    expect(reload).toHaveBeenCalledTimes(1)
-  })
-
-  it('follows the menu turning it on, with no reload', async () => {
-    const { oidc, bridge, reload } = await boot(ONE)
-    await bridge!.transport.call('auth.setMode', { several: true })
-    await tick()
-    expect(oidc.oidcSeveral()).toBe(true)
-    expect(reload).not.toHaveBeenCalled()
-    expect(inUse(oidc)).toEqual(['sub-person'])
-  })
-
-  it('keeps its mode when the shell refuses the change', async () => {
-    const { oidc, bridge } = await boot(SEVERAL)
-    const call = bridge!.transport.call
-    bridge!.transport.call = (async (method: any, args: any) => {
-      if (method === 'auth.setMode') throw new Error('refused')
-      return call(method, args)
-    }) as typeof call
-    vi.spyOn(console, 'warn').mockImplementation(() => {})
-    expect(await oidc.oidcSetSeveral(false)).toBe(false)
-    expect(oidc.oidcSeveral()).toBe(true)
-    expect(inUse(oidc)).toEqual(['sub-person', 'sub-work'])
-    vi.restoreAllMocks()
-  })
-})
-
-describe('with a shell from before auth.mode', () => {
-  const tick = () => new Promise(r => setTimeout(r))
-
-  it('is one at a time and offers no setting, even where the shell says several are signed in', async () => {
-    const { oidc, bridge } = await boot({
-      accounts: [
-        { sub: 'sub-person', email: 'person@example.com', active: true, signedIn: true },
-        { sub: 'sub-work', email: 'work@example.com', active: false, signedIn: true },
-      ],
-    })
-    expect(oidc.oidcSeveralOffered()).toBe(false)
-    expect(oidc.oidcSeveral()).toBe(false)
-    expect(await oidc.oidcSetSeveral(true)).toBe(false)
-    expect(bridge!.calls.some(c => c.method === 'auth.setMode')).toBe(false)
-    expect(oidc.oidcSignIns().map(signIn => signIn.sub)).toEqual(['sub-person'])
-    expect(await oidc.oidcAccessToken(API, 'sub-work')).toBe('')
-    expect(await oidc.oidcAccessToken(API)).toBe('token-for:sub-person:' + API)
-  })
-
-  it('switches accounts with a reload, as it always did', async () => {
-    const { oidc, bridge, reload } = await boot({
+  it('is stale as the shell says of the active account, only where the shell can renew it', async () => {
+    expect((await boot({ accounts: STALE, renew: 'renewed' })).oidc.oidcShellGrantStale()).toBe(true)
+    // No word from the shell (an older one, or a sign-in that is current): not stale.
+    expect((await boot({ renew: 'renewed' })).oidc.oidcShellGrantStale()).toBe(false)
+    // A shell from before auth.renew: nothing to offer, whatever it says.
+    const old = await boot({ accounts: STALE, info: { bridgeVersion: '1.14.0' } })
+    expect(old.oidc.oidcShellGrantStale()).toBe(false)
+    // Another account's is not the one in use.
+    const other = await boot({
       accounts: [
         { sub: 'sub-person', email: 'person@example.com', active: true },
-        { sub: 'sub-work', email: 'work@example.com', active: false },
+        { sub: 'sub-other', email: 'other@example.com', active: false, grantStale: true },
       ],
+      renew: 'renewed',
     })
-    expect(oidc.oidcSeveralOffered()).toBe(false)
-    expect(await oidc.oidcSelectKnownAccount('sub-work')).toBe(true)
-    await tick()
-    expect(bridge!.calls.find(c => c.method === 'auth.switch')!.args).toEqual({ sub: 'sub-work' })
-    expect(reload).toHaveBeenCalled()
+    expect(other.oidc.oidcShellGrantStale()).toBe(false)
+    // A plain browser heals its own grant.
+    const web = await boot(null)
+    expect(web.oidc.oidcShellGrantStale()).toBe(false)
+    expect(await web.oidc.oidcRenewShellGrant()).toBe('failed')
   })
-})
 
-describe('with a shell that keeps one credential in use', () => {
-  it('has one sign-in, the active account, and asks for no other by name', async () => {
-    const { oidc, bridge } = await boot({
+  it('renews through the shell: new tokens, no longer stale, and no reload — the person stays signed in', async () => {
+    const { oidc, bridge, reload } = await boot({ accounts: STALE, renew: 'renewed' })
+    const told = vi.fn()
+    oidc.oidcShellSubscribe(told)
+    expect(await oidc.oidcAccessToken(API)).toBe('token-for:sub-person:' + API)
+    expect(await oidc.oidcRenewShellGrant()).toBe('renewed')
+    expect(bridge!.calls.find(c => c.method === 'auth.renew')!.args).toEqual({})
+    // Already on the new grant as the renewal answers, whenever the shell's auth event is handled.
+    expect(oidc.oidcShellGrantStale()).toBe(false)
+    expect(told).toHaveBeenCalled()
+    expect(await oidc.oidcAccessToken(API)).toBe('token-for:sub-person:' + API + ':grant-1')
+    await new Promise(r => setTimeout(r)) // the shell's auth event
+    expect(reload).not.toHaveBeenCalled()
+    expect(oidc.oidcClaims()).toMatchObject({ sub: 'sub-person' })
+  })
+
+  // The first token the shell makes is answered late: after whatever the case does meanwhile.
+  const holdFirstToken = (bridge: NonNullable<Awaited<ReturnType<typeof boot>>['bridge']>) => {
+    const call = bridge.transport.call
+    const hold = { release: () => {} }
+    let held = false
+    bridge.transport.call = (async (method: any, args: any) => {
+      const made = await call(method, args)
+      if (method === 'auth.accessToken' && !held) {
+        held = true
+        await new Promise<void>(resolve => (hold.release = resolve))
+      }
+      return made
+    }) as typeof call
+    return hold
+  }
+  const failAccounts = (bridge: NonNullable<Awaited<ReturnType<typeof boot>>['bridge']>) => {
+    const call = bridge.transport.call
+    bridge.transport.call = (async (method: any, args: any) => {
+      if (method === 'auth.accounts') throw new Error('not now')
+      return call(method, args)
+    }) as typeof call
+  }
+
+  it('never keeps or hands out a token the shell answered across the renewal: asked again on the new grant', async () => {
+    const { oidc, bridge } = await boot({ accounts: STALE, renew: 'renewed', tokenType: 'DPoP' })
+    const hold = holdFirstToken(bridge!)
+    const asked = headersFor(oidc)
+    await new Promise(r => setTimeout(r))
+    expect(await oidc.oidcRenewShellGrant()).toBe('renewed')
+    hold.release()
+    // Whole: the new grant's token, bound, with its proof — never the old one, and never as Bearer.
+    expect(await asked).toEqual({
+      authorization: 'DPoP token-for:sub-person:' + API + ':grant-1',
+      DPoP: 'proof:POST:' + API + '/graphql',
+    })
+    expect(await oidc.oidcAccessToken(API)).toBe('token-for:sub-person:' + API + ':grant-1')
+  })
+
+  it('gives a caller no token of another person’s: one asked as the shell switched is not asked again', async () => {
+    const { oidc, bridge, reload } = await boot({
       accounts: [
         { sub: 'sub-person', email: 'person@example.com', active: true },
         { sub: 'sub-other', email: 'other@example.com', active: false },
       ],
     })
-    expect(oidc.oidcSignIns().map(signIn => signIn.sub)).toEqual(['sub-person'])
-    expect(await oidc.oidcAccessToken(API, 'sub-other')).toBe('')
-    expect(await oidc.oidcSignOutAccount('sub-other')).toBe(false)
+    const hold = holdFirstToken(bridge!)
+    const asked = oidc.oidcAccessToken(API)
+    await new Promise(r => setTimeout(r))
+    bridge!.accounts = bridge!.accounts.map(a => ({ ...a, active: a.sub === 'sub-other' }))
+    bridge!.emit('auth', { active: bridge!.accounts[1] })
+    await new Promise(r => setTimeout(r))
+    hold.release()
+    expect(await asked).toBe('')
+    expect(bridge!.calls.filter(c => c.method === 'auth.accessToken')).toHaveLength(1)
+    expect(reload).toHaveBeenCalledTimes(1)
+  })
+
+  it('drops its tokens before saying the sign-in is current, whichever read of the accounts found it so', async () => {
+    const { oidc, bridge } = await boot({ accounts: STALE, renew: 'renewed' })
     expect(await oidc.oidcAccessToken(API)).toBe('token-for:sub-person:' + API)
-    expect(bridge!.calls.filter(c => c.method === 'auth.accessToken').map(c => c.args)).toEqual([{ resource: API }])
+    // Renewed from another window; the menu's refresh reads the accounts before the auth event lands here.
+    await bridge!.transport.call('auth.renew', {})
+    const heard: string[] = []
+    oidc.oidcShellSubscribe(() => void oidc.oidcAccessToken(API).then(token => heard.push(token)))
+    await oidc.oidcRefreshBrowserAccounts()
+    expect(oidc.oidcShellGrantStale()).toBe(false)
+    await new Promise(r => setTimeout(r))
+    expect(heard[0]).toBe('token-for:sub-person:' + API + ':grant-1')
+  })
+
+  it('keeps the newer word: an accounts read asked before the renewal does not land over the one after it', async () => {
+    const { oidc, bridge } = await boot({ accounts: STALE, renew: 'renewed' })
+    const call = bridge!.transport.call
+    let late: () => void = () => {}
+    let held = false
+    // The menu's refresh: answered by the shell while stale, delivered after the renewal.
+    bridge!.transport.call = (async (method: any, args: any) => {
+      const made = await call(method, args)
+      if (method === 'auth.accounts' && !held) {
+        held = true
+        await new Promise<void>(resolve => (late = resolve))
+      }
+      return made
+    }) as typeof call
+    const refresh = oidc.oidcRefreshBrowserAccounts()
+    await new Promise(r => setTimeout(r))
+    const renewal = oidc.oidcRenewShellGrant()
+    await new Promise(r => setTimeout(r))
+    late()
+    await refresh
+    expect(await renewal).toBe('renewed')
+    await new Promise(r => setTimeout(r))
+    expect(oidc.oidcShellGrantStale()).toBe(false)
+  })
+
+  it('holds no token from before the shell said its sign-in changed, even while the accounts are being read', async () => {
+    const { oidc, bridge } = await boot({ accounts: STALE, renew: 'renewed' })
+    expect(await oidc.oidcAccessToken(API)).toBe('token-for:sub-person:' + API)
+    const emit = bridge!.emit
+    bridge!.emit = () => {}
+    await bridge!.transport.call('auth.renew', {}) // another window's
+    emit('auth', { active: bridge!.accounts[0] })
+    expect(await oidc.oidcAccessToken(API)).toBe('token-for:sub-person:' + API + ':grant-1')
+  })
+
+  it('is current after a renewal whose read of the accounts failed: the shell’s answer is enough', async () => {
+    const { oidc, bridge } = await boot({ accounts: STALE, renew: 'renewed' })
+    expect(await oidc.oidcAccessToken(API)).toBe('token-for:sub-person:' + API)
+    failAccounts(bridge!)
+    expect(await oidc.oidcRenewShellGrant()).toBe('renewed')
+    expect(oidc.oidcShellGrantStale()).toBe(false)
+    expect(oidc.oidcClaims()).toMatchObject({ sub: 'sub-person', email: 'person@example.com' })
+    expect(await oidc.oidcAccessToken(API)).toBe('token-for:sub-person:' + API + ':grant-1')
+  })
+
+  it('takes the auth event’s word for the active account where the accounts cannot be read', async () => {
+    const { oidc, bridge, reload } = await boot({ accounts: STALE, renew: 'renewed' })
+    await bridge!.transport.call('auth.accessToken', { resource: API })
+    expect(await oidc.oidcAccessToken(API)).toBe('token-for:sub-person:' + API)
+    failAccounts(bridge!)
+    const emit = bridge!.emit
+    bridge!.emit = () => {} // the renewal is another window's: its event reaches this one below
+    await bridge!.transport.call('auth.renew', {})
+    emit('auth', { active: { sub: 'sub-person', email: 'person@example.com', active: true, grantStale: false } })
+    await new Promise(r => setTimeout(r))
+    expect(oidc.oidcShellGrantStale()).toBe(false)
+    expect(await oidc.oidcAccessToken(API)).toBe('token-for:sub-person:' + API + ':grant-1')
+    expect(reload).not.toHaveBeenCalled()
+  })
+
+  it('says the app is still waiting on an earlier sign-in, apart from a failure', async () => {
+    const { oidc } = await boot({ accounts: STALE, renew: 'busy' })
+    expect(await oidc.oidcRenewShellGrant()).toBe('busy')
+    expect(oidc.oidcShellGrantStale()).toBe(true)
+  })
+
+  it('changes nothing when the round left the sign-in as it was', async () => {
+    const { oidc, bridge } = await boot({ accounts: STALE, renew: 'unchanged' })
+    expect(await oidc.oidcAccessToken(API)).toBe('token-for:sub-person:' + API)
+    expect(await oidc.oidcRenewShellGrant()).toBe('unchanged')
+    expect(oidc.oidcShellGrantStale()).toBe(true)
+    expect(await oidc.oidcAccessToken(API)).toBe('token-for:sub-person:' + API)
+    expect(bridge!.calls.filter(c => c.method === 'auth.accessToken')).toHaveLength(1)
+  })
+
+  it('tells a cancel from a failure, and stays stale after either', async () => {
+    const cancelled = await boot({ accounts: STALE, renew: 'cancelled' })
+    expect(await cancelled.oidc.oidcRenewShellGrant()).toBe('cancelled')
+    expect(cancelled.oidc.oidcShellGrantStale()).toBe(true)
+    const failed = await boot({ accounts: STALE, renew: 'failed' })
+    expect(await failed.oidc.oidcRenewShellGrant()).toBe('failed')
+    expect(failed.oidc.oidcShellGrantStale()).toBe(true)
+  })
+
+  it('follows the shell’s own word: renewed elsewhere, the auth event says it is no longer stale', async () => {
+    const { oidc, bridge, reload } = await boot({ accounts: STALE, renew: 'renewed' })
+    const told = vi.fn()
+    oidc.oidcShellSubscribe(told)
+    bridge!.accounts = [{ sub: 'sub-person', email: 'person@example.com', active: true, grantStale: false }]
+    bridge!.emit('auth', { active: bridge!.accounts[0] })
+    await new Promise(r => setTimeout(r))
+    expect(oidc.oidcShellGrantStale()).toBe(false)
+    expect(told).toHaveBeenCalled()
+    expect(reload).not.toHaveBeenCalled()
   })
 })
 

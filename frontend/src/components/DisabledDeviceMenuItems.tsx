@@ -22,7 +22,7 @@ export const RestoreDisabledMenuItem: React.FC<Props> = ({ device, onClick }) =>
       disabled={destroying}
       onClick={() => {
         onClick?.()
-        dispatch.devices.restore([device.id])
+        dispatch.devices.restore({ ids: [device.id], accountId: device.accountId })
       }}
     >
       <ListItemIcon>

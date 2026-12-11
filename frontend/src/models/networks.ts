@@ -3,13 +3,11 @@ import structuredClone from '@ungap/structured-clone'
 import { State } from '../store'
 import { createModel } from '@rematch/core'
 import { selectConnection } from '../selectors/connections'
-import { asRow, rowGone, selectRowOf, sendAs } from '../selectors/signIns'
-import { RowKey, rowSub, withoutAccounts, withoutRows, rekeyed } from '../helpers/rowKey'
 import { selectActiveAccountId, selectActiveUser } from '../selectors/accounts'
 import { selectNetworks, selectNetworkByService } from '../selectors/networks'
 import { IOrganizationState, canMemberView, canViewByTags, canRoleView } from '../models/organization'
 import { graphQLFetchNetworkSingle, graphQLPreloadNetworks } from '../services/graphQLRequest'
-import { getDeviceModelFn, selectById } from '../selectors/devices'
+import { selectById, selectVisibleDevices } from '../selectors/devices'
 import {
   graphQLAddNetwork,
   graphQLDeleteNetwork,
@@ -21,6 +19,19 @@ import {
 } from '../services/graphQLMutation'
 import { AxiosResponse } from 'axios'
 import { RootModel } from '.'
+import { accountReached, forgetsAccounts, startOf } from './accountScope'
+import {
+  Cache,
+  cacheDrop,
+  cacheComplete,
+  cacheOf,
+  cacheRows,
+  cacheWriteFields,
+  cached,
+  listAsRead,
+  writtenNow,
+} from './itemCache'
+import { detailKey, readList, loadsNow } from './lists'
 import i18n from '../i18n'
 
 export const DEFAULT_ID = 'local'
@@ -91,18 +102,17 @@ export type addConnectionProps = {
 }
 
 type INetworksAccountState = {
-  initialized: boolean
-  loading: boolean
-  // By ROW (helpers/rowKey): an account's networks as each sign-in that belongs to it is given them.
-  all: ILookup<INetwork[]>
+  /** Each account's list: its networks' ids, in its order — each network as the account's cache holds it (`items`). */
+  ids: ILookup<string[]>
+  /** Each account's networks as read, by id, each with the stamp of the read that wrote it (models/itemCache). */
+  items: ILookup<Cache<INetwork>>
   default: INetwork
 }
 
 const defaultAccountState: INetworksAccountState = {
-  initialized: false,
-  loading: false,
   default: defaultCloudNetwork,
-  all: {},
+  ids: {},
+  items: {},
 }
 
 export default createModel<RootModel>()({
@@ -112,77 +122,100 @@ export default createModel<RootModel>()({
       dispatch.networks.set({ default: defaultNetwork(state) })
     },
 
-    async fetch(fetchAll: boolean | void, state) {
-      const accountId = selectActiveAccountId(state)
-      // The row they are read for: asked as its sign-in, and kept under it whichever row is looked at by then.
-      const row = selectRowOf(state, accountId)
+    async fetch({ accountId, fetchAll }: { accountId: string; fetchAll?: boolean }) {
+      await readList(
+        dispatch,
+        { list: 'networks', key: accountId },
+        async current => {
+          const response = await graphQLPreloadNetworks(accountId)
+          if (response === 'ERROR' || !current()) return undefined
 
-      dispatch.networks.set({ loading: true })
-      const response = await graphQLPreloadNetworks(accountId, asRow(row))
-
-      if (response === 'ERROR') {
-        dispatch.networks.set({ loading: false, initialized: true })
-        return
-      }
-
-      const networks = await dispatch.networks.parse({ response, accountId })
-      await dispatch.networks.preloadNetworkDevices({
-        gqlNetworks: response?.data?.data?.login?.account?.networks,
-        fetchAll: !!fetchAll,
-        accountId,
-        row,
-      })
-      await dispatch.networks.setNetworks({ networks, accountId, row })
-
-      console.log('LOADED NETWORKS', networks)
-      dispatch.networks.set({ loading: false, initialized: true })
+          const networks = await dispatch.networks.parse({ response, accountId })
+          await dispatch.networks.preloadNetworkDevices({
+            gqlNetworks: response?.data?.data?.login?.account?.networks,
+            fetchAll: !!fetchAll,
+            accountId,
+            current,
+          })
+          // Asked again where it is written: the account may have been forgotten while its devices were read.
+          if (!current()) return undefined
+          // The account's whole list: as of when it was sent, each network newer read since kept (models/itemCache).
+          await dispatch.networks.write({ networks, accountId, at: startOf(response), list: 'replace' })
+          console.log('LOADED NETWORKS', networks)
+          return true
+        },
+        { replaces: true }
+      )
     },
 
-    async fetchAll() {
-      await dispatch.networks.fetch(true)
+    async fetchAll(accountId: string) {
+      await dispatch.networks.fetch({ accountId, fetchAll: true })
     },
 
-    async fetchSingle({ network, redirect }: { network: INetwork; redirect?: string }, state) {
+    /** One network, read on its own: a detail read (models/lists), read again by the view showing it once voided. */
+    /** `fresh`: an explicit Refresh — the read of it out now (stalled, perhaps) let go of, this one counted instead. */
+    async fetchSingle({ network, redirect, fresh }: { network: INetwork; redirect?: string; fresh?: boolean }) {
       if (!network || !network.cloud) return
 
-      const accountId = selectActiveAccountId(state)
-      // The row whose list says it is reading: the one looked at now, whichever is by the time this ends.
-      const row = selectRowOf(state, accountId)
-      await dispatch.devices.set({ fetching: true, accountId, row })
-      const gqlResponse = await graphQLFetchNetworkSingle(network.id, asRow(row))
+      const { accountId } = network
+      await readList(
+        dispatch,
+        { list: 'detail', key: detailKey(accountId, network.id) },
+        async current => {
+          let gqlResponse = await graphQLFetchNetworkSingle(network.id)
+          if (!current()) return undefined
 
-      if (gqlResponse === 'ERROR') {
-        dispatch.devices.set({ fetching: false, accountId, row })
-        if (redirect) dispatch.ui.set({ redirect })
-        return
-      }
+          if (gqlResponse === 'ERROR') {
+            if (redirect) dispatch.ui.set({ redirect })
+            return undefined
+          }
 
-      const gqlNetworks = [gqlResponse?.data?.data?.login?.network]
-      await dispatch.networks.preloadNetworkDevices({ gqlNetworks, accountId, row, fetchAll: true })
-      await dispatch.networks.setNetworkIn({ network: { ...network, loaded: true }, accountId, row })
-
-      dispatch.devices.set({ fetching: false, accountId, row })
+          // None found: asked again once access is read again (no account locked) before it is taken as gone — what
+          // only a locked account reaches is left out of every answer, as for a device (devices.readFull).
+          if (!gqlResponse?.data?.data?.login?.network) {
+            const confirmed = await dispatch.accounts.fetchAccess()
+            if (!current()) return undefined
+            if (!confirmed || !(await dispatch.networks.unlocked())) return undefined
+            const again = await graphQLFetchNetworkSingle(network.id)
+            if (!current() || again === 'ERROR') return undefined
+            gqlResponse = again
+          }
+          // Still none, with no account locked as it answers: gone as of this read — the page leaves, never reading it
+          // again.
+          if (!gqlResponse?.data?.data?.login?.network) {
+            if (!(await dispatch.networks.unlocked())) return undefined
+            dispatch.networks.cache({ accountId, networks: [], at: startOf(gqlResponse), drop: [network.id] })
+            // Away only where the cache took it as gone: a newer read that found it stands, the page with it.
+            const stands = await dispatch.networks.held({ accountId, id: network.id })
+            if (redirect && !stands) dispatch.ui.set({ redirect })
+            return true
+          }
+          const gqlNetworks = [gqlResponse?.data?.data?.login?.network]
+          await dispatch.networks.preloadNetworkDevices({ gqlNetworks, accountId, fetchAll: true, current })
+          if (!current()) return undefined
+          // Loaded, with its connections as read: into the network as the cache holds it, where this read is newer.
+          const serviceIds = gqlNetworks[0]?.connections?.map(c => c.service?.id).filter(Boolean)
+          await dispatch.networks.markLoaded({ id: network.id, accountId, serviceIds, at: startOf(gqlResponse) })
+          return true
+        },
+        { replaces: fresh }
+      )
     },
 
-    async fetchIfEmpty(_: void, state) {
-      const accountId = selectActiveAccountId(state)
-      if (!state.networks.all[selectRowOf(state, accountId)]) {
-        await dispatch.networks.set({ initialized: false })
-        await dispatch.networks.fetch()
-        await dispatch.networks.set({ initialized: true })
-      }
+    async fetchIfEmpty(accountId: string, state) {
+      // Never read, or let go of since (models/lists): read again, what it holds shown meanwhile.
+      if (loadsNow(state, 'networks', accountId)) await dispatch.networks.fetch({ accountId })
     },
 
+    /** The devices of these networks read, while the read asking for them (`current`) still is. */
     async preloadNetworkDevices(
-      props: { gqlNetworks?: any[]; accountId: string; row?: RowKey; fetchAll?: boolean },
+      props: { gqlNetworks?: any[]; accountId: string; fetchAll?: boolean; current?: () => boolean },
       state
     ) {
-      const { gqlNetworks, accountId, fetchAll } = props
+      const { gqlNetworks, accountId, fetchAll, current } = props
       if (!gqlNetworks) return
-      const row = props.row ?? selectRowOf(state, accountId)
 
-      const held = getDeviceModelFn(state.devices, row).all.filter((d: IDevice) => !d.hidden && !d.disabled)
-      const allDevices = new Set(fetchAll ? [] : held.map(device => device.id))
+      const allDevices = new Set(fetchAll ? [] : selectVisibleDevices(state, accountId).map(device => device.id))
 
       const ids = new Set<string>()
       for (const network of gqlNetworks) {
@@ -194,7 +227,7 @@ export default createModel<RootModel>()({
 
       if (ids.size) {
         console.log('PRELOAD NETWORK DEVICE IDS', ids)
-        await dispatch.devices.fetchDevices({ ids: Array.from(ids), accountId, sub: rowSub(row), hidden: true })
+        await dispatch.devices.fetchDevices({ ids: Array.from(ids), accountId, hidden: true, current })
       }
     },
 
@@ -223,9 +256,9 @@ export default createModel<RootModel>()({
       return parsed
     },
 
-    async fetchCount(role: Partial<IOrganizationRole>, state) {
+    async fetchCount({ accountId, ...role }: Partial<IOrganizationRole> & { accountId: string }, state) {
       if (role.access === 'NONE') return 0
-      const networks: INetwork[] = selectNetworks(state).filter(n => canRoleView(role, n))
+      const networks: INetwork[] = selectNetworks(state, accountId).filter(n => canRoleView(role, n))
       return networks.length
     },
 
@@ -236,11 +269,10 @@ export default createModel<RootModel>()({
 
     async add(props: addConnectionProps, state) {
       const network = selectNetwork(state, props.networkId)
-      const at = rowNow(state)
       let copy = { ...network }
       const unique = new Set(copy.serviceIds.concat(props.serviceId))
       copy.serviceIds = Array.from(unique)
-      dispatch.networks.setNetworkIn({ network: copy, ...at })
+      dispatch.networks.setNetwork(copy)
       if (props.networkId !== DEFAULT_ID) {
         const result = await graphQLSetConnection(props)
         if (result === 'ERROR' || !result?.data?.data?.addNetworkConnection) {
@@ -249,7 +281,7 @@ export default createModel<RootModel>()({
               defaultValue: 'Adding network failed. Please contact support.',
             }),
           })
-          dispatch.networks.setNetworkIn({ network, ...at })
+          dispatch.networks.setNetwork(network)
           return
         }
       }
@@ -261,26 +293,25 @@ export default createModel<RootModel>()({
     ) {
       const joined = selectNetworkByService(state, serviceId)
       let network = selectNetwork(state, networkId)
-      const at = rowNow(state)
 
       if (!network.permissions.includes('MANAGE')) return
 
       let copy = structuredClone(network)
-      const index = copy.serviceIds.indexOf(serviceId)
-      copy.serviceIds.splice(index, 1)
-      dispatch.networks.setNetworkIn({ network: copy, ...at })
+      copy.serviceIds = copy.serviceIds.filter(id => id !== serviceId)
+      dispatch.networks.setNetwork(copy)
       if (networkId && !clearOnly) {
-        const result = await sendAs(at.row, () => graphQLRemoveConnection(networkId, serviceId))
+        const result = await graphQLRemoveConnection(networkId, serviceId)
         if (result === 'ERROR' || !result?.data?.data?.removeNetworkConnection) {
           console.error('Failed to remove network connection', serviceId, network, result)
           dispatch.ui.set({
             errorMessage: i18n.t('notices:network.removeConnectionFailed', {
               serviceId,
               network: network.name,
-              defaultValue: 'Failed to remove network connection ({{serviceId}}) from {{network}}. Please contact support.',
+              defaultValue:
+                'Failed to remove network connection ({{serviceId}}) from {{network}}. Please contact support.',
             }),
           })
-          dispatch.networks.setNetworkIn({ network, ...at })
+          dispatch.networks.setNetwork(network)
           return
         }
       }
@@ -292,7 +323,12 @@ export default createModel<RootModel>()({
     },
 
     async clearById(id: string, state) {
-      let all = { ...state.networks.all }
+      let all: ILookup<INetwork[]> = Object.fromEntries(
+        Object.entries(state.networks.ids).map(([accountId, ids]) => [
+          accountId,
+          cacheRows(state.networks.items[accountId], ids),
+        ])
+      )
       all[DEFAULT_ID] = [state.networks.default]
       const [_, device] = selectById(state, undefined, id)
       const serviceIds = id === device?.id ? device?.services.map(s => s.id) : [id]
@@ -304,37 +340,33 @@ export default createModel<RootModel>()({
       })
     },
 
-    async deleteNetwork(params: INetwork, state) {
-      const at = rowNow(state)
+    async deleteNetwork(params: INetwork) {
       const response = await graphQLDeleteNetwork(params.id)
       if (response === 'ERROR') return
-      const networks = (state.networks.all[at.row] || []).filter(network => network.id !== params.id)
-      dispatch.networks.setNetworks({ networks, ...at })
+      dispatch.networks.removeNetwork({ accountId: params.accountId, id: params.id })
     },
 
-    async addNetwork(params: INetwork, state): Promise<string | undefined> {
-      const id = selectActiveAccountId(state)
-      const response = await graphQLAddNetwork(params.name, id)
+    async addNetwork(params: INetwork): Promise<string | undefined> {
+      const { accountId } = params
+      const response = await graphQLAddNetwork(params.name, accountId)
       if (response === 'ERROR') return
       const networkId: string | undefined = response?.data?.data?.createNetwork?.id
       if (!networkId) return
-      await dispatch.networks.fetch()
+      await dispatch.networks.fetch({ accountId })
       return networkId
     },
 
-    async updateNetwork(network: INetwork, state) {
-      const at = rowNow(state)
-      await dispatch.networks.setNetworkIn({ network, ...at })
-      // Sent as the row it began in, whichever row is looked at once the write above is done.
-      await sendAs(at.row, () => graphQLUpdateNetwork(network))
-      await dispatch.networks.fetch()
+    async updateNetwork(network: INetwork) {
+      await dispatch.networks.setNetwork(network)
+      await graphQLUpdateNetwork(network)
+      await dispatch.networks.fetch({ accountId: network.accountId })
     },
 
     async shareNetwork({ id, emails }: { id: string; emails: string[] }, state) {
+      const network = selectNetwork(state, id)
       const response = await graphQLAddNetworkShare(id, emails)
       if (response === 'ERROR' || !response?.data?.data?.addNetworkShare) return
-      const network = selectNetwork(state, id)
-      await dispatch.networks.fetch()
+      await dispatch.networks.fetch({ accountId: network.accountId })
       dispatch.ui.set({
         successMessage:
           emails.length > 1
@@ -347,57 +379,114 @@ export default createModel<RootModel>()({
       const response = await graphQLRemoveNetworkShare(networkId, email)
       if (response === 'ERROR' || !response?.data?.data?.removeNetworkShare) return
       const network = structuredClone(selectNetwork(state, networkId))
-      const index = network.access.findIndex(a => a.email === email)
-      network.access.splice(index, 1)
-      await dispatch.networks.setNetworkIn({ network, ...rowNow(state) })
+      network.access = network.access.filter(a => a.email !== email)
+      await dispatch.networks.setNetwork(network)
     },
 
-    // A network of the row looked at now; an effect that waits for an answer says the row it began in (setNetworkIn).
-    async setNetwork(params: INetwork, state) {
-      await dispatch.networks.setNetworkIn({ network: params, ...rowNow(state) })
+    // A network read whole on its own: loaded, where held and this read is newer than what is held of it.
+    async markLoaded(
+      { id, accountId, serviceIds, at }: { id: string; accountId: string; serviceIds?: string[]; at: number },
+      state
+    ) {
+      if (!accountReached(state, accountId)) return
+      const now = cached(state.networks.items?.[accountId], id)
+      // Only the fields this read carries (models/itemCache cacheWriteFields): the list's own stay as it said them.
+      if (now)
+        dispatch.networks.cache({
+          accountId,
+          networks: [{ id, ...(serviceIds ? { serviceIds } : {}), loaded: true } as INetwork],
+          at,
+        })
     },
 
-    async setNetworkIn({ network, accountId, row }: { network: INetwork; accountId: string; row: RowKey }, state) {
-      if (network.id === DEFAULT_ID) return
-
-      let networks: INetwork[] = [...(state.networks.all[row] || [])]
-      const index = networks.findIndex(each => each.id === network.id)
-
-      if (index >= 0) {
-        networks[index] = { ...networks[index], ...network }
-        dispatch.networks.setNetworks({ networks, accountId, row })
-      }
+    // Whether no account is locked now.
+    async unlocked(_: void, state): Promise<boolean> {
+      return !Object.keys(state.accounts?.locks || {}).length
     },
 
-    /* The one write of a row's networks. `row` is the key (helpers/rowKey): the row said — the one a read was made
-       for, or an effect began in — else the one the account (`accountId`, or the selected one) is looked at through. */
-    async setNetworks(props: { networks: INetwork[]; accountId?: string; row?: RowKey }, state) {
-      const row = props.row ?? selectRowOf(state, props.accountId || selectActiveAccountId(state))
-      // An answer for a row whose sign-in has left since it was asked: the row is gone, and is not put back.
-      if (props.row && rowGone(state, props.row)) return
-      dispatch.networks.setRow({ row, networks: [...props.networks] })
+    // Whether the cache holds this network.
+    async held({ accountId, id }: { accountId: string; id: string }, state): Promise<boolean> {
+      return !!cached(state.networks.items?.[accountId], id)
+    },
+
+    // A change made here: into the network held, as of now.
+    async setNetwork(params: INetwork) {
+      if (params.id === DEFAULT_ID) return
+      dispatch.networks.updateNetworkIn(params)
+    },
+
+    /** THE write of an account's networks (models/itemCache): each as a read stamped `at` found it, where no older than
+     *  what is held; the list replaced by what the read lists — those it leaves out gone where it is newer than what
+     *  is held of them. To the account named, while it is reached (accountScope). */
+    async write(
+      { networks, accountId, at, list }: { networks: INetwork[]; accountId: string; at: number; list?: 'replace' },
+      state
+    ) {
+      if (!accountReached(state, accountId)) return
+      dispatch.networks.cache({ accountId, networks, at, list })
+    },
+
+    // An older build's stored lists, as caches and ids (models/itemCache): read as of before this run.
+    async migrate(_: void, state) {
+      const legacy = (state.networks as any)?.all as ILookup<INetwork[]> | undefined
+      if (!legacy || state.networks.items) return
+      dispatch.networks.set({
+        ids: Object.fromEntries(Object.entries(legacy).map(([id, networks]) => [id, networks.map(n => n.id)])),
+        items: Object.fromEntries(Object.entries(legacy).map(([id, networks]) => [id, cacheOf(networks)])),
+        all: undefined,
+      } as any)
     },
   }),
   reducers: {
+    ...forgetsAccounts('networks'),
+    cache(
+      state: INetworksAccountState,
+      {
+        accountId,
+        networks,
+        at,
+        drop = [],
+        list,
+      }: { accountId: string; networks: INetwork[]; at: number; drop?: string[]; list?: 'replace' }
+    ) {
+      let items = cacheDrop(cacheWriteFields(state.items?.[accountId], networks, at), drop, at)
+      // The account's whole list: those it leaves out are gone (models/itemCache).
+      if (list === 'replace')
+        items = cacheComplete(
+          items,
+          networks.map(n => n.id),
+          at
+        )
+      const ids =
+        list === 'replace'
+          ? listAsRead(
+              items,
+              state.ids?.[accountId],
+              networks.map(n => n.id),
+              at
+            )
+          : state.ids?.[accountId] || []
+      state.items = { ...state.items, [accountId]: items }
+      state.ids = { ...state.ids, [accountId]: ids.filter(id => items[id]?.item) }
+      return state
+    },
+    updateNetworkIn(state: INetworksAccountState, network: INetwork) {
+      const held = cached(state.items?.[network.accountId], network.id)
+      if (!held) return state
+      state.items = {
+        ...state.items,
+        [network.accountId]: cacheWriteFields(state.items[network.accountId], [network], writtenNow()),
+      }
+      return state
+    },
+    removeNetwork(state: INetworksAccountState, { accountId, id }: { accountId: string; id: string }) {
+      if (!state.items?.[accountId]) return state
+      state.items = { ...state.items, [accountId]: cacheDrop(state.items[accountId], [id], writtenNow()) }
+      state.ids = { ...state.ids, [accountId]: (state.ids?.[accountId] || []).filter(each => each !== id) }
+      return state
+    },
     reset(state: INetworksAccountState) {
       state = { ...defaultAccountState }
-      return state
-    },
-    /** An account's data dropped: its sign-in signed out, so it is no longer a row (models/accounts forgetData). */
-    forget(state: INetworksAccountState, accountIds: string[]) {
-      state.all = withoutAccounts(state.all, accountIds)
-      return state
-    },
-    forgetRows(state: INetworksAccountState, rows: string[]) {
-      state.all = withoutRows(state.all, rows)
-      return state
-    },
-    rekey(state: INetworksAccountState, rows: ILookup<RowKey>) {
-      state.all = rekeyed(state.all, rows)
-      return state
-    },
-    setRow(state: INetworksAccountState, { row, networks }: { row: RowKey; networks: INetwork[] }) {
-      state.all = { ...state.all, [row]: networks }
       return state
     },
     set(state: INetworksAccountState, params: Partial<INetworksAccountState>) {
@@ -406,12 +495,6 @@ export default createModel<RootModel>()({
     },
   },
 })
-
-// The row looked at now, as an effect says it to a write it makes after waiting.
-const rowNow = (state: State) => {
-  const accountId = selectActiveAccountId(state)
-  return { accountId, row: selectRowOf(state, accountId) }
-}
 
 export function defaultNetwork(state?: State): INetwork {
   if (state) {

@@ -7,6 +7,7 @@ const { products, permissions } = vi.hoisted(() => ({
   products: { setLifecycle: vi.fn() },
   permissions: { current: ['ADMIN'] as string[] },
 }))
+vi.mock('../selectors/accounts', () => ({ selectActiveAccountId: () => 'A1' }))
 vi.mock('../store', () => ({ dispatch: { products } }))
 vi.mock('react-redux', () => ({ useSelector: (select: any) => select({}) }))
 vi.mock('../selectors/organizations', () => ({ selectPermissions: () => permissions.current }))
@@ -91,7 +92,7 @@ describe('ProductLifecycle', () => {
       'Its devices are removed at their next reboot, or after 10 minutes offline, unless the machine can register itself again with a join key.'
     )
     await act(async () => dialogButton('Switch to ephemeral').click())
-    expect(products.setLifecycle).toHaveBeenCalledWith({ productId: 'p1', lifecycle: 'ephemeral' })
+    expect(products.setLifecycle).toHaveBeenCalledWith({ productId: 'p1', lifecycle: 'ephemeral', accountId: 'A1' })
   })
 
   it('moving back to persistent says its devices are kept from now on', async () => {
@@ -101,7 +102,7 @@ describe('ProductLifecycle', () => {
     expect(dialog()?.textContent).toContain('no longer removed after 10 minutes offline')
     expect(dialog()?.textContent).not.toContain('removed at their next reboot')
     await act(async () => dialogButton('Keep devices').click())
-    expect(products.setLifecycle).toHaveBeenCalledWith({ productId: 'p1', lifecycle: 'persistent' })
+    expect(products.setLifecycle).toHaveBeenCalledWith({ productId: 'p1', lifecycle: 'persistent', accountId: 'A1' })
   })
 
   it('nothing is changed when the question is cancelled', async () => {

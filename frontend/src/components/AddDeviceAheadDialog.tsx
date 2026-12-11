@@ -1,4 +1,4 @@
-import React, { useState } from 'react'
+import React, { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useDispatch, useSelector } from 'react-redux'
 import { useHistory } from 'react-router-dom'
@@ -21,7 +21,6 @@ import { graphQLAddDevice } from '../services/deviceIdentity'
 import { DeviceJoinKeyOnce, DownloadJoinKeyButton } from './DeviceJoinKeyOnce'
 import { Notice } from './Notice'
 import { Icon } from './Icon'
-import { useReadEffect } from '../hooks/useReadAgain'
 
 type Props = { onClose: () => void }
 
@@ -48,8 +47,8 @@ export const AddDeviceAheadDialog: React.FC<Props> = ({ onClose }) => {
   const [adding, setAdding] = useState(false)
   const [added, setAdded] = useState<Added>()
 
-  useReadEffect(() => {
-    dispatch.products.fetchIfEmpty()
+  useEffect(() => {
+    dispatch.products.fetchIfEmpty(accountId)
   }, [])
 
   const add = async (event: React.FormEvent) => {
@@ -67,7 +66,8 @@ export const AddDeviceAheadDialog: React.FC<Props> = ({ onClose }) => {
     if (result.reason !== undefined || (!result.deviceId && !result.key))
       return setReason(result.reason || t('addDeviceAhead.notAdded', 'The device could not be added.'))
     setAdded({ deviceId: result.deviceId, name: result.name || trimmed, key: result.key })
-    if (result.deviceId) dispatch.devices.fetchSingleFull({ id: result.deviceId, newDevice: true, silent: true })
+    if (result.deviceId)
+      dispatch.devices.fetchSingleFull({ id: result.deviceId, newDevice: true, silent: true, accountId })
   }
 
   const open = () => {

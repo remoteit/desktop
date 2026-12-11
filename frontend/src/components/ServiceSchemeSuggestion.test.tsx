@@ -11,7 +11,10 @@ const { read, cloudUpdateService, updateService, sessions } = vi.hoisted(() => (
 vi.mock('../services/graphQLDetectedScheme', () => ({ graphQLDetectedSchemes: read, HTTP_TYPE: 7, HTTPS_TYPE: 8 }))
 vi.mock('../hooks/useDeviceSessions', () => ({ useDeviceSessions: () => sessions.on }))
 vi.mock('../store', () => ({}))
-vi.mock('react-redux', () => ({ useDispatch: () => ({ devices: { cloudUpdateService, updateService } }) }))
+vi.mock('react-redux', () => ({
+  useDispatch: () => ({ devices: { cloudUpdateService, updateService } }),
+  useSelector: (select: any) => select({}),
+}))
 vi.mock('./Notice', () => ({
   Notice: ({ children, button }: any) => (
     <div data-notice>

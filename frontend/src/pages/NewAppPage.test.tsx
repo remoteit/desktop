@@ -11,9 +11,10 @@ const { read, state, build } = vi.hoisted(() => ({
 vi.mock('../helpers/appRelease', async importOriginal => ({ ...(await importOriginal<any>()), buildRelease: build }))
 // Review and sign stands in: a click publishes.
 vi.mock('../components/NewAppPublish', () => ({
-  NewAppPublish: ({ built, onPublished }: any) => (
+  NewAppPublish: ({ built, account, onPublished }: any) => (
     <button
       data-new-app-review={built.manifest.app}
+      data-new-app-account={account ?? ''}
       onClick={() => onPublished({ manifest: 'https://d/m', devices: 1 })}
     />
   ),
@@ -216,10 +217,38 @@ describe('New app, files to Done', () => {
     expect(page.querySelector('[data-location]')?.getAttribute('data-location')).toBe('/apps/acme.panel/add')
   })
 
+  // An organization's publisher authorizes the uploads only when they name its account (services/graphQLAppRelease).
+  it('an organization’s release is published as that account’s; the person’s own names none', async () => {
+    const reviewOf = async () => {
+      const page = await render()
+      await describePanel(page)
+      await act(async () => (page.querySelector('[data-platform-chosen="linux-arm64"]') as HTMLElement).click())
+      const input = page.querySelector('[data-platform-input="linux-arm64"]') as HTMLInputElement
+      Object.defineProperty(input, 'files', { value: [new File(['#!/bin/sh'], 'panel')], configurable: true })
+      await act(async () => input.dispatchEvent(new Event('change', { bubbles: true })))
+      build.mockResolvedValue({
+        manifest: { app: 'acme.panel', version: '1.0.0' },
+        text: '',
+        bytes: new Uint8Array(),
+        archives: [],
+      })
+      await act(async () => (page.querySelector('[data-new-app-pack]') as HTMLElement).click())
+      return page.querySelector('[data-new-app-review="acme.panel"]')?.getAttribute('data-new-app-account')
+    }
+    state.value = { user: { id: 'U1' }, active: 'ORG2' }
+    expect(await reviewOf()).toBe('ORG2')
+    expect(read).toHaveBeenLastCalledWith('ORG2')
+    act(() => root.unmount())
+    container.remove()
+    state.value = { user: { id: 'U1' }, active: 'U1' }
+    expect(await reviewOf()).toBe('')
+  })
+
   it('an icon chosen is checked at once by the contract’s rule, and packed with the release', async () => {
     const { readFileSync } = await import('fs')
     const { join } = await import('path')
-    const fixture = (name: string) => new File([readFileSync(join(__dirname, '../vendor/remoteit-apps/fixtures/icons', name))], name)
+    const fixture = (name: string) =>
+      new File([readFileSync(join(__dirname, '../vendor/remoteit-apps/fixtures/icons', name))], name)
     const page = await render()
     await describePanel(page)
     const input = page.querySelector('[data-icon-input]') as HTMLInputElement

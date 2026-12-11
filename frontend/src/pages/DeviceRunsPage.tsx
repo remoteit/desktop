@@ -1,4 +1,5 @@
-import React, { useContext, useState } from 'react'
+import React, { useContext, useEffect, useState } from 'react'
+import { useReadOf } from '../hooks/useReadOf'
 import { useTranslation } from 'react-i18next'
 import type { TFunction } from 'i18next'
 import { useSelector } from 'react-redux'
@@ -24,7 +25,6 @@ import { Icon } from '../components/Icon'
 import { DeviceSection } from '../components/DeviceSection'
 import { DeviceExitFlows } from './DeviceExitFlowsPage'
 import { setDeviceCarries } from '../hooks/useDeviceCarries'
-import { useReadCallback, useReadEffect } from '../hooks/useReadAgain'
 
 /* What this device runs (graphql-api docs/PROXY-GROUPS.md §13): at most one exit and one proxy, each with the device's
    state in it — in service, draining, retired, or joining with what it waits for — and a link to it, and the actions on
@@ -37,31 +37,24 @@ import { useReadCallback, useReadEffect } from '../hooks/useReadAgain'
    (components/RunActionDialog.tsx). The exit its own traffic goes out through is chosen on Configure. A proxy's device
    listens only once told to (its proxy setting, turned on as it joins): where it disagrees, it says why; and who has
    visited it. Behind the device-sessions flag. */
+// What the device runs, and with it whether it carries anything, for the tab's own label (hooks/useDeviceCarries).
+async function readRuns(deviceId: string) {
+  const read = await graphQLDeviceRuns(deviceId)
+  if (read !== 'ERROR' && read !== UNSUPPORTED) setDeviceCarries(deviceId, read)
+  return read
+}
+
 export const DeviceRunsPage: React.FC = () => {
   const { t } = useTranslation()
   const { device } = useContext(DeviceContext)
   const admin = useSelector(getUserAdmin)
-  const [runs, setRuns] = useState<DeviceRuns | null | 'ERROR' | typeof UNSUPPORTED>()
+  const [runs, load] = useReadOf(device?.id, readRuns)
   const [notice, setNotice] = useState<{ severity: 'error' | 'info'; text: string }>()
   const [making, setMaking] = useState<'proxy' | 'exit'>()
   const settings = useDeviceSettings(device?.id)
   const listening = settings.setting('proxy')
 
-  const load = useReadCallback(async () => {
-    if (!device?.id) return
-    const read = await graphQLDeviceRuns(device.id)
-    setRuns(read)
-    if (read !== 'ERROR' && read !== UNSUPPORTED) setDeviceCarries(device.id, read)
-  }, [device?.id])
-
-  useReadEffect(
-    again => {
-      if (!again) setRuns(undefined)
-      if (!again) setNotice(undefined)
-      load()
-    },
-    [load]
-  )
+  useEffect(() => setNotice(undefined), [device?.id])
 
   if (!device) return null
   const manage = device.permissions.includes('MANAGE') && !device.shared

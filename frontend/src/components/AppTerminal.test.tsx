@@ -1,6 +1,11 @@
 import React, { act } from 'react'
 import { createRoot, Root } from 'react-dom/client'
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+// No store here: no account is locked (hooks/useAccountLocked).
+vi.mock('react-redux', async importOriginal => ({
+  ...(await importOriginal<typeof import('react-redux')>()),
+  useSelector: (select: any) => select({}),
+}))
 
 const { apps, name, openTerminal, env } = vi.hoisted(() => ({
   apps: { value: {} as any },
@@ -59,24 +64,24 @@ const device = (permissions = ['CONNECT', 'MANAGE', 'SCRIPTING']) =>
   ({ id: 'D1', name: 'Pi', permissions, services: [shellService, sshService] } as unknown as IDevice)
 const app = (state: string, extra: Partial<DeviceApp> = {}): DeviceApp =>
   withServices({
-  id: 'acme.shell',
-  name: 'Shell',
-  publisher: 'Acme',
-  root: true,
-  enabled: state !== 'disabled',
-  channel: 'stable',
-  state: state as any,
-  detail: null,
-  // graphql names no service while it is disabled: it is found by its host.
-  serviceId: state === 'disabled' ? null : 'S1',
-  protocol: 'ssh',
-  capabilities: ['person-certificates'],
-  hostKey: null,
-  sessions: [],
-  sessionsOpen: 0,
-  version: null,
-  settings: [],
-  ...extra,
+    id: 'acme.shell',
+    name: 'Shell',
+    publisher: 'Acme',
+    root: true,
+    enabled: state !== 'disabled',
+    channel: 'stable',
+    state: state as any,
+    detail: null,
+    // graphql names no service while it is disabled: it is found by its host.
+    serviceId: state === 'disabled' ? null : 'S1',
+    protocol: 'ssh',
+    capabilities: ['person-certificates'],
+    hostKey: null,
+    sessions: [],
+    sessionsOpen: 0,
+    version: null,
+    settings: [],
+    ...extra,
   })
 const turn = vi.fn()
 

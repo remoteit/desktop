@@ -4,25 +4,35 @@ import { Redirect } from 'react-router-dom'
 import { useHistory } from 'react-router-dom'
 import { Dispatch, State } from '../store'
 import { selectOrganization } from '../selectors/organizations'
-import { selectActiveUser } from '../selectors/accounts'
 import { Box, TextField, Typography, Button } from '@mui/material'
 import { useSelector, useDispatch } from 'react-redux'
 import { spacing } from '../styling'
 import { Gutters } from '../components/Gutters'
 import { Body } from '../components/Body'
+import { selectActiveAccountId } from '../selectors/accounts'
 
 export const OrganizationEmptyPage: React.FC = () => {
   const { t } = useTranslation()
-  // The selected account's person: the organization is theirs, which may be another sign-in's than the page's own.
-  const username = useSelector(
-    (state: State) => (selectActiveUser(state).email || state.auth.user?.email || '').split('@')[0]
-  )
+  const username = useSelector((state: State) => (state.auth.user?.email || '').split('@')[0])
+  const userId = useSelector((state: State) => state.auth.user?.id)
   const hasOrganization = useSelector((state: State) => selectOrganization(state)?.id && state.organization.initialized)
   const [name, setName] = React.useState<string>(`${username}'s org`)
   const history = useHistory()
   const dispatch = useDispatch<Dispatch>()
+  const accountId = useSelector(selectActiveAccountId)
 
   if (hasOrganization) return <Redirect to={{ pathname: '/organization', state: { isRedirect: true } }} />
+
+  // An organization is created only as the person's own account. Another account selected here is one whose details
+  // are missing (locked, or not read yet): it is an organization already, and Create would rename it.
+  if (accountId !== userId)
+    return (
+      <Body center>
+        <Typography variant="body2" align="center" color="textSecondary">
+          {t('organizationEmptyPage.unread', 'This organization could not be read.')}
+        </Typography>
+      </Body>
+    )
 
   return (
     <Body center>
@@ -44,7 +54,7 @@ export const OrganizationEmptyPage: React.FC = () => {
           }}
           onSubmit={async event => {
             event.preventDefault()
-            await dispatch.organization.setOrganization({ name })
+            await dispatch.organization.setOrganization({ name, accountId })
             history.push('/organization')
           }}
         >

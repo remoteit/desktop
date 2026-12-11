@@ -1,10 +1,13 @@
 import { createModel } from '@rematch/core'
 import { graphQLGetLogs, graphQLGetDeviceLogs, graphQLGetUrl, graphQLGetDeviceUrl } from '../services/graphQLLogs'
-import { selectActiveAccountId } from '../selectors/accounts'
 import { RootModel } from '.'
 import { store } from '../store'
 
 export const DAY_MS = 24 * 60 * 60 * 1000
+
+// Every read numbered across resets: the list shows only the answer to the latest, and a reset (accounts.select) leaves
+// none latest, so an answer for the account left lands nowhere.
+let requests = 0
 
 type ILogState = {
   size: number
@@ -44,12 +47,11 @@ const defaultState: ILogState = {
 export default createModel<RootModel>()({
   state: { ...defaultState },
   effects: dispatch => ({
-    async fetch({ deviceId }: { deviceId?: string }, state) {
+    async fetch({ deviceId, accountId }: { deviceId?: string; accountId: string }, state) {
       const { set } = dispatch.logs
       const { size, after, maxDate, minDate, events, eventTypes } = state.logs
-      const accountId = selectActiveAccountId(state)
       const existingItems = after ? events.items : []
-      const requestId = state.logs.requestId + 1
+      const requestId = ++requests
 
       after ? set({ fetchingMore: true, requestId }) : set({ fetching: true, requestId })
 
@@ -93,9 +95,11 @@ export default createModel<RootModel>()({
       })
     },
 
-    async fetchUrl(deviceId: string | undefined, state): Promise<string | undefined> {
+    async fetchUrl(
+      { deviceId, accountId }: { deviceId?: string; accountId: string },
+      state
+    ): Promise<string | undefined> {
       const { minDate, maxDate, eventTypes } = state.logs
-      const accountId = selectActiveAccountId(state)
 
       let result
       let response: Awaited<ReturnType<typeof graphQLGetUrl>>

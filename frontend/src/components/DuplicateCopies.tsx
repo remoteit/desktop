@@ -45,7 +45,7 @@ export const DuplicateCopies: React.FC<Props> = ({ original, copies, accountId, 
   const keepAll = async () => {
     setKeeping(false)
     setReason(undefined)
-    const refused = await dispatch.devices.keepDuplicates({ ids: copies.map(copy => copy.id) })
+    const refused = await dispatch.devices.keepDuplicates({ ids: copies.map(copy => copy.id), accountId })
     if (refused !== undefined) setReason(refused || t('duplicateCopies.notKept', 'The copies could not be kept.'))
   }
 
@@ -131,7 +131,6 @@ export const DuplicateCopies: React.FC<Props> = ({ original, copies, accountId, 
       <DecommissionDialog
         open={removing}
         devices={copies}
-        accountId={accountId}
         onClose={() => setRemoving(false)}
         onDone={() => requestDuplicateCopies(accountId, true)}
       />

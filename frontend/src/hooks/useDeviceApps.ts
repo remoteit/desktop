@@ -1,4 +1,4 @@
-import { useCallback, useState } from 'react'
+import { useCallback, useEffect, useState, useSyncExternalStore } from 'react'
 import { useDispatch } from 'react-redux'
 import type { Dispatch } from '../store'
 import {
@@ -17,12 +17,25 @@ import {
   refused,
 } from '../services/graphQLDeviceApps'
 import { appServiceOf, isAppService, serviceApp } from '../helpers/appsHelper'
-import { useReadCallback, useReadEffect } from './useReadAgain'
-import { sharedRead } from '../services/accountCaches'
+import { useAccountLocked, useLetIn } from './useAccountLocked'
+import { forgettings, readSince, subscribeForgettings } from '../models/accountScope'
+
+type Read = ReturnType<typeof graphQLDeviceApps>
 
 // One read per device for every part of a page that asks in the same moment: its Apps section, and an app's service's
 // row in its services and connect panel.
-const read = sharedRead(graphQLDeviceApps)
+// One asked once an account is let in (letIn), or after one is forgotten (models/accountScope), is a new read, not the
+// one still out from before.
+const reading = new Map<string, Read>()
+function read(deviceId: string, letIn = 0): Read {
+  const key = `${deviceId} ${letIn} ${forgettings()}`
+  let answer = reading.get(key)
+  if (!answer) {
+    answer = graphQLDeviceApps(deviceId).finally(() => reading.delete(key))
+    reading.set(key, answer)
+  }
+  return answer
+}
 
 // Every part of a page showing a device's apps, told what the device said after one was changed here.
 const watchers = new Set<(deviceId: string, apps: DeviceApp[] | null) => void>()
@@ -64,51 +77,61 @@ export function useDeviceApps(
   const [switching, setSwitching] = useState<string>()
   const [available, setAvailable] = useState<AvailableApp[]>()
   const ids = apps?.map(app => app.id).join(',')
+  // Read again once its account is let in: refused while it was locked, the read said it had none.
+  const locked = useAccountLocked(accountId)
+  const letIn = useLetIn()
 
-  useReadEffect(
-    again => {
-      if (!again) setAvailable(undefined)
-      if (!offers || !deviceId || apps === undefined || apps === null) return
-      let current = true
-      graphQLAvailableApps(deviceId).then(result => current && setAvailable(result))
-      return () => {
-        current = false
-      }
-    },
-    [offers, deviceId, ids, apps === null]
-  )
+  useEffect(() => {
+    setAvailable(undefined)
+    if (!offers || !deviceId || apps === undefined || apps === null) return
+    let current = true
+    graphQLAvailableApps(deviceId).then(result => current && setAvailable(result))
+    return () => {
+      current = false
+    }
+  }, [offers, deviceId, ids, apps === null, locked])
 
-  useReadEffect(
-    again => {
-      if (!again) setApps(undefined)
-      if (!deviceId) return
-      let current = true
-      read(deviceId).then(result => {
-        if (current) setApps(result)
-      })
-      const watcher = (changed: string, now: DeviceApp[] | null) => changed === deviceId && setApps(now)
-      watchers.add(watcher)
-      return () => {
-        current = false
-        watchers.delete(watcher)
-      }
-    },
-    [deviceId]
-  )
+  // An account forgotten (models/accountScope): what was read may have been under access that ended — none shown, and
+  // read anew; a read out from before lands nowhere.
+  const forgets = useSyncExternalStore(subscribeForgettings, forgettings)
 
-  const readDevice = useReadCallback(async () => {
-    if (deviceId) await dispatch.devices.fetchSingleFull({ id: deviceId, accountId, hidden: true, silent: true })
+  useEffect(() => {
+    setApps(undefined)
+  }, [deviceId, forgets])
+
+  // Those shown stay while read again for its account let in.
+  useEffect(() => {
+    if (!deviceId) return
+    let current = true
+    read(deviceId, letIn).then(result => {
+      if (current) setApps(result)
+    })
+    const watcher = (changed: string, now: DeviceApp[] | null) => changed === deviceId && setApps(now)
+    watchers.add(watcher)
+    return () => {
+      current = false
+      watchers.delete(watcher)
+    }
+  }, [deviceId, locked, forgets])
+
+  const readDevice = useCallback(async () => {
+    // Read again in the account it is listed in; a device no list here holds (this one's own, unlisted) is not read.
+    if (deviceId && accountId)
+      await dispatch.devices.fetchSingleFull({ id: deviceId, accountId, hidden: true, silent: true })
   }, [dispatch, deviceId, accountId])
 
   // A change, then what the device says of it, every part of the page told; then the device, its services as they are.
-  const change = useReadCallback(
+  const change = useCallback(
     async (app: DeviceApp, call: () => Promise<AppChange<unknown>>): Promise<AppChange<true>> => {
       if (!deviceId) return { reason: '' }
       setSwitching(app.id)
       const answer = await call()
       if (!refused(answer)) {
         for (let waited = 0; waited < 30_000; waited += 2_000) {
+          // A device's read is of whichever account lists it: one out as any account is forgotten answers nothing.
+          const current = readSince()
           const now = await graphQLDeviceApps(deviceId)
+          if (!current()) break
           tell(deviceId, now)
           if (!waiting(now?.find(a => a.id === app.id))) break
           await new Promise(resolve => setTimeout(resolve, 2_000))
@@ -141,11 +164,14 @@ export function useDeviceApps(
     [change, deviceId]
   )
 
-  const setSetting = useReadCallback(
+  const setSetting = useCallback(
     async (app: DeviceApp, name: string, value: any) => {
       if (!deviceId) return false
+      const current = readSince()
       const setting = await graphQLSetDeviceAppSetting(deviceId, app.id, name, value)
       if (!setting) return false
+      // The apps shown as the save began are of a reach since forgotten: read anew rather than told.
+      if (!current()) return true
       const now = (apps ?? []).map(a =>
         a.id === app.id ? { ...a, settings: a.settings.map(s => (s.name === name ? setting : s)) } : a
       )

@@ -7,12 +7,14 @@ import { useHistory } from 'react-router-dom'
 import { Body } from '../components/Body'
 import { Dispatch } from '../store'
 import { FileEditorForm } from '../components/FileEditorForm'
+import { selectActiveAccountId } from '../selectors/accounts'
 
 type Props = { center?: boolean }
 
 export const FileAddPage: React.FC<Props> = ({ center }) => {
   const { t } = useTranslation()
   const dispatch = useDispatch<Dispatch>()
+  const accountId = useSelector(selectActiveAccountId)
   const history = useHistory()
   const role = useSelector(selectRole)
   const manager = role.permissions.includes('MANAGE')
@@ -38,7 +40,7 @@ export const FileAddPage: React.FC<Props> = ({ center }) => {
 
     const uploadForm = { ...form, executable: false }
     setLoading(true)
-    const fileId = await dispatch.files.upload(uploadForm)
+    const fileId = await dispatch.files.upload({ form: uploadForm, accountId })
     setLoading(false)
 
     if (fileId) {

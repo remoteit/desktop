@@ -1,8 +1,6 @@
 import { State } from '../store'
 import { createModel } from '@rematch/core'
-import { getAccountIds, accountIdsByReach } from './accounts'
-import { selectAccountRoutes, subOf } from '../selectors/signIns'
-import { selectLookedAtSessions, selectSessions } from '../selectors/connections'
+import { getAccountIds } from './accounts'
 import { graphQLFetchSessions } from '../services/graphQLRequest'
 import { setConnection, getManufacturerType, getManufacturerUser } from '../helpers/connectionHelper'
 import { graphQLDisconnect } from '../services/graphQLMutation'
@@ -10,6 +8,7 @@ import { isReverseProxy } from './applicationTypes'
 import { AxiosResponse } from 'axios'
 import { combinedName } from '@common/nameHelper'
 import { RootModel } from '.'
+import { accountReached, forgetsAccounts, readFor } from './accountScope'
 
 type ISessionsState = ILookup<ISession[]> & {
   all: ISession[]
@@ -19,44 +18,46 @@ const sessionsState: ISessionsState = {
   all: [],
 }
 
+// The sessions reads made: only the latest one's answer is taken.
+let sessionReads = 0
+
 export default createModel<RootModel>()({
   state: sessionsState,
   effects: dispatch => ({
     async fetch(_: void, state) {
       const ids: string[] = getAccountIds(state)
-      // One request per sign-in, each about every account it reaches: a session is kept as the sign-in that was given
-      // it (`sub`) — with its account, the ROW it is of (helpers/rowKey) — so an organization two people here belong
-      // to has each one's. A sign-in that could not be asked this time keeps the sessions known for it: a failed
-      // read says nothing of them, least of all that they ended.
-      const unanswered: string[] = []
-      const answers = await Promise.all(
-        accountIdsByReach(state, ids).map(async ([sub, own]) => {
-          const result = await graphQLFetchSessions(own, { sub, about: own, row: true })
-          if (result !== 'ERROR') return dispatch.sessions.parse({ result, ids: own, sub })
-          unanswered.push(sub)
-        })
-      )
-      if (answers.every(answer => !answer)) return
+      const current = new Map(ids.map(id => [id, readFor(id)]))
+      // Only the latest read writes: one an earlier sync made, answering after, says what is no longer so.
+      const reading = ++sessionReads
+      const result = await graphQLFetchSessions(ids)
+      if (result === 'ERROR' || reading !== sessionReads) return
 
-      const routes = selectAccountRoutes(state)
-      const kept = state.sessions.all.filter(session =>
-        unanswered.includes(subOf(routes, session.target.accountId, session.sub))
-      )
-      const all = [...answers.flatMap(answer => answer || []), ...kept]
-      console.log('SESSIONS', all)
+      // The accounts this read answers for: an account forgotten meanwhile is of a reach that ended (accountScope), and
+      // what a read made since says of it stays. So does what was read of one whose sessions it could not read —
+      // refused (locked) or an error, no list: a refusal is no answer, and its sessions are read again once it is let in
+      // (accounts.letIn). One answered with nothing and no error (no longer visible) has none.
+      const parsed = await dispatch.sessions.parse({ result, ids })
+      const login = result.data?.data?.login
+      const erred = new Set<unknown>((result.data?.errors || []).map((error: { path?: unknown[] }) => error?.path?.[1]))
+      const unread = (index: number) => erred.has(`_${index}`) && !Array.isArray(login?.[`_${index}`]?.sessions)
+      // Asked once parsed, just before it is written.
+      const stale = ids.filter((id, index) => !current.get(id)?.() || unread(index))
+      if (reading !== sessionReads) return
+      const read = parsed.filter(s => !stale.includes(s.target.accountId))
+      console.log('SESSIONS', read)
+      await dispatch.sessions.setAll({ read, stale })
+    },
+    // Sessions as read, in place of those before but those of the `stale` accounts — forgotten while it was read, whose
+    // sessions are what a read made since says; each kept while its account is reached (accountScope), so an answer
+    // read before an account was forgotten never puts its sessions back.
+    async setAll({ read, stale = [] }: { read: ISession[]; stale?: string[] }, state) {
+      const kept = state.sessions.all.filter(session => stale.includes(session.target.accountId))
+      const all = [...kept, ...read].filter(session => accountReached(state, session.target.accountId))
       dispatch.sessions.updatePublicConnections(all)
       dispatch.sessions.set({ all })
     },
 
-    async parse({
-      result,
-      ids,
-      sub,
-    }: {
-      result: AxiosResponse<any>
-      ids: string[]
-      sub?: string
-    }): Promise<ISession[]> {
+    async parse({ result, ids }: { result: AxiosResponse<any>; ids: string[] }): Promise<ISession[]> {
       const data = result.data?.data?.login
       let all: ISession[] = []
       for (let index = 0; index < ids.length; index++) {
@@ -64,7 +65,7 @@ export default createModel<RootModel>()({
         if (!data?.[`_${index}`]) continue
         const { sessions } = data[`_${index}`]
         const parsed = await dispatch.sessions.parseSessions({ data: sessions, accountId })
-        all = all.concat(sub === undefined ? parsed : parsed.map(session => ({ ...session, sub })))
+        all = all.concat(parsed)
       }
       return all
     },
@@ -119,32 +120,20 @@ export default createModel<RootModel>()({
       const publicConnections = state.connections.all.filter(c => c.public && !c.connectLink)
       console.log('PUBLIC CONNECTIONS', publicConnections)
       publicConnections.forEach(connection => {
-        // Its own sign-in's session: one two rows hold is one for each, as a connection to its service is.
-        const session =
-          all.find(s => s.id === connection.sessionId && (s.sub ?? '') === (connection.sub ?? '')) ||
-          (connection.sub === undefined ? all.find(s => s.id === connection.sessionId) : undefined)
+        const session = all.find(s => s.id === connection.sessionId)
         if (connection.connecting !== false || connection.enabled !== !!session || connection.connected !== !!session) {
           setConnection({ ...connection, connecting: false, enabled: !!session, connected: !!session })
         }
       })
     },
 
-    async disconnect({ id, sessionId }: { id: string; sessionId?: string }, state) {
+    async disconnect({ id, sessionId }: { id: string; sessionId?: string }) {
       if (!sessionId) {
         console.warn('No sessionId for disconnect')
         return
       }
 
-      // As the sign-in the session is of: the selected row's where two rows hold it.
-      const session =
-        selectSessions(state).find(session => session.id === sessionId) ||
-        state.sessions.all.find(session => session.id === sessionId)
-      const accountId = session?.target.accountId
-      const result = await graphQLDisconnect(
-        id,
-        sessionId,
-        accountId ? { sub: subOf(selectAccountRoutes(state), accountId, session?.sub) } : undefined
-      )
+      const result = await graphQLDisconnect(id, sessionId)
 
       if (result === 'ERROR') {
         return false
@@ -155,17 +144,16 @@ export default createModel<RootModel>()({
     },
   }),
   reducers: {
-    // One of a session for each row that holds it: its sign-in (`sub`) and the account it is under — one sign-in may
-    // hold the device under two accounts, each with its own.
+    ...forgetsAccounts('sessions'),
+    // One of a session for each account that holds its device: each account's list has its own (fetch reads them
+    // account by account), and the active account's is the one shown.
     setSession(state, session: ISession) {
-      const index = state.all.findIndex(
-        s => s.id === session.id && s.sub === session.sub && s.target.accountId === session.target.accountId
-      )
+      const index = state.all.findIndex(s => s.id === session.id && s.target.accountId === session.target.accountId)
       if (index > -1) state.all[index] = session
       else state.all.push(session)
       return state
     },
-    // Ended: out of every row that holds it.
+    // Ended: out of every account's list. A session not held (already ended, or gone with a refresh) changes nothing.
     removeSession(state, sessionId: string) {
       state.all = state.all.filter(s => s.id !== sessionId)
       return state
@@ -182,6 +170,6 @@ export default createModel<RootModel>()({
 })
 
 export function selectSessionsByService(state: State, id?: string) {
-  const sessions = selectLookedAtSessions(state).filter(s => s.target.id === id)
+  const sessions = state.sessions.all.filter(s => s.target.id === id)
   return sessions
 }

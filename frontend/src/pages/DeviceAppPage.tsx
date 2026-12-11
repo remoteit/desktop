@@ -1,4 +1,4 @@
-import React, { useContext, useState } from 'react'
+import React, { useContext, useEffect, useState } from 'react'
 import { AppIcon } from '../components/AppIcon'
 import { useTranslation } from 'react-i18next'
 import type { TFunction } from 'i18next'
@@ -44,7 +44,7 @@ import {
 } from '../helpers/appsHelper'
 import { opensTerminal } from '../helpers/sshHelper'
 import { LIST_ITEM_ICON_WIDTH, radius, spacing } from '../styling'
-import { useReadEffect } from '../hooks/useReadAgain'
+import { useAccountLocked } from '../hooks/useAccountLocked'
 
 type Move = { channel?: string; version?: string } // a channel ("" its account's) or a pin ("" none)
 
@@ -94,19 +94,17 @@ export const DeviceAppPage: React.FC = () => {
   const { flip, reconsent, consent } = useAppSwitch(deviceApps, failed, undefined, device?.accountId)
 
   const accountId = device?.accountId
-  useReadEffect(
-    again => {
-      let current = true
-      if (!again) setCatalog(undefined)
-      graphQLCatalogApp(appID, { accountId, releases: 100 }).then(
-        answer => current && setCatalog(typeof answer === 'object' ? answer : null)
-      )
-      return () => {
-        current = false
-      }
-    },
-    [appID, accountId]
-  )
+  const locked = useAccountLocked(accountId)
+  useEffect(() => {
+    let current = true
+    setCatalog(undefined)
+    graphQLCatalogApp(appID, { accountId, releases: 100 }).then(
+      answer => current && setCatalog(typeof answer === 'object' ? answer : null)
+    )
+    return () => {
+      current = false
+    }
+  }, [appID, accountId, locked])
 
   if (!device || apps === undefined) return <LoadingMessage />
   const app = apps?.find(a => a.id === appID)
@@ -639,9 +637,13 @@ export const DeviceAppPage: React.FC = () => {
 /* The settings that are a service's ports, each with the words it is edited under there: a service of one port's
    (portSetting), the port people connect to; a listener's, where it listens — a multi-port service's ports are its
    listeners' own, so each is named by its listener. */
-function portSettingsOf(t: TFunction, service: DeviceAppService): [string, { service: DeviceAppService; label: string }][] {
+function portSettingsOf(
+  t: TFunction,
+  service: DeviceAppService
+): [string, { service: DeviceAppService; label: string }][] {
   const out: [string, { service: DeviceAppService; label: string }][] = []
-  if (service.portSetting) out.push([service.portSetting, { service, label: t('apps.servicePort', 'Port people connect to') }])
+  if (service.portSetting)
+    out.push([service.portSetting, { service, label: t('apps.servicePort', 'Port people connect to') }])
   for (const listener of service.listeners) {
     if (!listener.portSetting || out.some(([name]) => name === listener.portSetting)) continue
     const label = listener.name

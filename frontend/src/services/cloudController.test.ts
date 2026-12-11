@@ -1,27 +1,48 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { DEFAULT_CONNECTION } from '@common/constants'
 
-const { setConnection, setSession, selectById, fetchSingleFull } = vi.hoisted(() => ({
+const {
+  setConnection,
+  setSession,
+  selectById,
+  fetchSingleFull,
+  fetchDevices,
+  setDevice,
+  patch,
+  sortByState,
+  cleanupFor,
+  state,
+} = vi.hoisted(() => ({
+  cleanupFor: vi.fn(),
   setConnection: vi.fn(),
   setSession: vi.fn(),
   selectById: vi.fn(),
   fetchSingleFull: vi.fn(),
+  fetchDevices: vi.fn(),
+  setDevice: vi.fn(),
+  patch: vi.fn(),
+  sortByState: vi.fn(),
+  state: { current: {} as any },
 }))
 
 vi.mock('./Network', () => ({ default: {} }))
 vi.mock('../selectors/scripting', () => ({}))
-vi.mock('../models/accounts', () => ({}))
+vi.mock('../models/accounts', () => ({ getAccountIds: (s: any) => s.accountIds || [] }))
 vi.mock('../helpers/apiHelper', () => ({}))
 vi.mock('./oidc', () => ({}))
 vi.mock('../constants', () => ({}))
 vi.mock('../store', () => ({
   store: {
-    getState: () => ({}),
-    dispatch: { sessions: { setSession, removeSession: vi.fn() }, devices: { fetchSingleFull } },
+    getState: () => state.current,
+    dispatch: {
+      sessions: { setSession, removeSession: vi.fn() },
+      devices: { fetchSingleFull, fetchDevices, sortByState, cleanupFor, patch },
+      accounts: { setDevice },
+    },
   },
 }))
 vi.mock('./Notifications', () => ({}))
-vi.mock('../selectors/devices', () => ({ selectById, deviceRows: (devices: object) => Object.keys(devices) }))
+vi.mock('../selectors/devices', () => ({ selectById }))
 vi.mock('../helpers/connectionHelper', () => ({ setConnection }))
 vi.mock('../selectors/accounts', () => ({}))
 vi.mock('./graphQL', () => ({}))
@@ -29,6 +50,7 @@ vi.mock('./browser', () => ({}))
 vi.mock('./Controller', () => ({ emit: vi.fn() }))
 
 import cloudController from './cloudController'
+import { heldRows, listOf } from '../test/cacheState'
 
 const event = (type: string, state: string, connection: IConnection) =>
   ({
@@ -40,7 +62,10 @@ const event = (type: string, state: string, connection: IConnection) =>
   } as unknown as ICloudEvent)
 
 describe('cloudController — local connection updates', () => {
-  beforeEach(() => vi.clearAllMocks())
+  beforeEach(() => {
+    vi.clearAllMocks()
+    state.current = {}
+  })
 
   it('leaves an in-flight public connect to proxyConnect but still records the session', () => {
     cloudController.update(
@@ -81,7 +106,10 @@ describe('cloudController — local connection updates', () => {
 })
 
 describe('cloudController — a service state for a service not here yet', () => {
-  beforeEach(() => vi.clearAllMocks())
+  beforeEach(() => {
+    vi.clearAllMocks()
+    state.current = {}
+  })
 
   const serviceEvent = (state: string) =>
     ({
@@ -125,5 +153,101 @@ describe('cloudController — frames that are not events', () => {
 
     expect(warn).toHaveBeenCalledWith('Event parsing error', expect.anything(), expect.anything())
     warn.mockRestore()
+  })
+})
+
+// A device the user owns and shares with their organization is in both accounts' lists; an event about it comes once.
+describe('cloudController — every account copy of a device', () => {
+  const device = (accountId: string) => ({ id: 'MAC', accountId, state: 'inactive', services: [{ id: 'VNC' }] })
+  beforeEach(() => {
+    vi.clearAllMocks()
+    state.current = {
+      accountIds: ['me', 'org'],
+      devices: {
+        me: heldRows([device('me')]),
+        org: heldRows([device('org')]),
+        gone: heldRows([device('gone')]),
+      },
+    }
+  })
+
+  it('applies a device state event to the copy in each account that holds it', () => {
+    cloudController.update({
+      type: 'DEVICE_STATE',
+      state: 'active',
+      timestamp: 10,
+      target: [{ id: 'MAC', deviceId: 'MAC', accountId: 'me', device: device('me') }],
+    } as unknown as ICloudEvent)
+
+    // Its presence alone, in each copy: a read of the whole device out now still lands (models/itemCache).
+    expect(patch).toHaveBeenCalledTimes(2)
+    for (const accountId of ['me', 'org'])
+      expect(patch).toHaveBeenCalledWith(
+        expect.objectContaining({ accountId, id: 'MAC', paths: { state: 'active', onlineSince: 10 } })
+      )
+    expect(sortByState).toHaveBeenCalledWith('org')
+  })
+
+  it('records a new session in each account that holds the device', () => {
+    cloudController.update({
+      type: 'DEVICE_CONNECT',
+      state: 'connected',
+      timestamp: 11,
+      sessionId: 'session-9',
+      target: [{ id: 'VNC', deviceId: 'MAC', accountId: 'me' }],
+    } as unknown as ICloudEvent)
+
+    expect(setSession.mock.calls.map(([s]) => s.target.accountId).sort()).toEqual(['me', 'org'])
+  })
+
+  it('reads a refreshed device again in each account, every one of several', () => {
+    const target = (id: string) => ({ id, deviceId: id, typeID: 35, accountId: 'me', device: { id } })
+    state.current.devices.org = heldRows([...listOf(state.current.devices.org), { id: 'PI', services: [] }])
+    cloudController.update({
+      type: 'DEVICE_REFRESH',
+      timestamp: 12,
+      target: [target('MAC'), target('PI')],
+    } as unknown as ICloudEvent)
+
+    expect(fetchDevices).toHaveBeenCalledWith({ ids: ['MAC'], accountId: 'me' })
+    expect(fetchDevices).toHaveBeenCalledWith({ ids: ['MAC', 'PI'], accountId: 'org' })
+  })
+})
+
+describe('cloudController — a share ended', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    state.current = { accountIds: ['me', 'org-a', 'org-b'] }
+  })
+
+  it('takes the device from the accounts the share was with, here, and no others', () => {
+    cloudController.update({
+      type: 'DEVICE_SHARE',
+      action: 'remove',
+      authUserId: 'me',
+      actor: { id: 'owner' },
+      timestamp: 13,
+      users: [{ id: 'org-a' }, { id: 'someone-elsewhere' }],
+      target: [{ id: 'MAC', deviceId: 'MAC', typeID: 35, accountId: 'owner' }],
+    } as unknown as ICloudEvent)
+
+    expect(cleanupFor).toHaveBeenCalledWith({ ids: ['MAC'], accountIds: ['org-a'] })
+  })
+
+  it('and a share made reads the device into each account it was made with, not the one being looked at', () => {
+    cloudController.update({
+      type: 'DEVICE_SHARE',
+      action: 'add',
+      authUserId: 'me',
+      actor: { id: 'owner' },
+      timestamp: 14,
+      users: [{ id: 'org-a' }, { id: 'org-b' }],
+      target: [{ id: 'MAC', deviceId: 'MAC', typeID: 35, accountId: 'owner' }],
+    } as unknown as ICloudEvent)
+
+    expect(fetchSingleFull.mock.calls.map(([call]) => call)).toEqual([
+      { id: 'MAC', newDevice: true, accountId: 'org-a' },
+      { id: 'MAC', newDevice: true, accountId: 'org-b' },
+    ])
   })
 })

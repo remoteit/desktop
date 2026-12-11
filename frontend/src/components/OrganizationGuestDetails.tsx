@@ -1,4 +1,5 @@
-import React, { useState } from 'react'
+import React, { useEffect, useState, useSyncExternalStore } from 'react'
+import { accountGeneration, subscribeForgettings } from '../models/accountScope'
 import { useTranslation } from 'react-i18next'
 import { getAllDevices } from '../selectors/devices'
 import { selectNetworks } from '../selectors/networks'
@@ -10,7 +11,7 @@ import { TargetPlatform } from './TargetPlatform'
 import { ShareDetails } from './ShareDetails'
 import { Gutters } from './Gutters'
 import { Icon } from './Icon'
-import { useReadEffect } from '../hooks/useReadAgain'
+import { selectActiveAccountId } from '../selectors/accounts'
 
 type Props = {
   guest?: IGuest
@@ -20,6 +21,9 @@ type Props = {
 export const OrganizationGuestDetails: React.FC<Props> = ({ guest, loaded }) => {
   const { t } = useTranslation()
   const dispatch = useDispatch<Dispatch>()
+  const accountId = useSelector(selectActiveAccountId)
+  // A read voided as the account is forgotten or let in never says it is loaded: read again.
+  const generation = useSyncExternalStore(subscribeForgettings, () => accountGeneration(accountId))
   const [fetched, setFetched] = useState<boolean>(false)
 
   const networks = useSelector((state: State) => selectNetworks(state))
@@ -27,20 +31,20 @@ export const OrganizationGuestDetails: React.FC<Props> = ({ guest, loaded }) => 
     guest?.deviceIds.includes(device.id)
   )
 
-  useReadEffect(() => {
+  useEffect(() => {
     setFetched(false)
     const missing = guest?.deviceIds.filter(id => !devices.find(device => device.id === id))
     if (missing?.length && !fetched) {
       ;(async () => {
-        await dispatch.devices.fetchDevices({ ids: missing, hidden: true })
+        await dispatch.devices.fetchDevices({ ids: missing, hidden: true, accountId })
         setFetched(true)
       })()
     }
   }, [guest])
 
-  useReadEffect(() => {
-    if (!loaded) dispatch.organization.fetchGuests()
-  }, [guest, loaded])
+  useEffect(() => {
+    if (!loaded) dispatch.organization.fetchGuests(accountId)
+  }, [guest, loaded, generation])
 
   if (!loaded) return <LinearProgress color="info" sx={{ marginTop: 5, marginX: 5, width: 150, height: '1px' }} />
 
@@ -102,7 +106,11 @@ export const OrganizationGuestDetails: React.FC<Props> = ({ guest, loaded }) => 
                   to={`/networks/${id}`}
                   icon={network ? <Icon name={network.icon} size="md" /> : <Icon name="spinner-third" spin />}
                   title={
-                    network ? network.name : <Box sx={{ opacity: 0.3 }}>{t('organizationGuestDetails.loading', 'loading...')}</Box>
+                    network ? (
+                      network.name
+                    ) : (
+                      <Box sx={{ opacity: 0.3 }}>{t('organizationGuestDetails.loading', 'loading...')}</Box>
+                    )
                   }
                 />
               )

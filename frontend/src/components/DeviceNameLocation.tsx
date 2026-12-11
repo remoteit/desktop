@@ -33,7 +33,11 @@ export const DeviceNameLocation: React.FC<Props> = props => {
         disabled={!props.device.permissions.includes('MANAGE')}
         DisplayComponent={<DisplayComponent {...props} icon={icon} />}
         onSave={name => {
-          dispatch.accounts.setDevice({ id: props.device.id, device: { ...props.device, name: name.toString() } })
+          dispatch.accounts.setDevice({
+            id: props.device.id,
+            device: { ...props.device, name: name.toString() },
+            accountId: props.device.accountId,
+          })
           dispatch.devices.rename({ id: props.device.id, name: name.toString() })
         }}
         fieldProps={{

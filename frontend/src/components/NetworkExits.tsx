@@ -1,4 +1,4 @@
-import React, { useState } from 'react'
+import React, { useCallback, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { TFunction } from 'i18next'
 import { Box, Button, ListItem, ListItemIcon, ListItemText, ListSubheader, MenuItem, TextField, Typography } from '@mui/material'
@@ -15,7 +15,7 @@ import { IconButton } from '../buttons/IconButton'
 import { Gutters } from './Gutters'
 import { Icon } from './Icon'
 import { Notice } from './Notice'
-import { useReadCallback, useReadEffect } from '../hooks/useReadAgain'
+import { useAccountLocked } from '../hooks/useAccountLocked'
 
 /* A network's exits (graphql-api docs/PROXY-GROUPS.md §13): the exits its devices that can reach may route through,
    whichever of the exit's devices takes the traffic. Its managers add one of the account's own exits, and remove one;
@@ -28,19 +28,25 @@ export const NetworkExits: React.FC<{ network: DeviceNetwork; accountId: string 
   const [busy, setBusy] = useState(false)
   const [refusal, setRefusal] = useState<string>()
   const manage = network.permissions.includes('MANAGE')
+  const locked = useAccountLocked(accountId)
 
-  const load = useReadCallback(async () => {
+  // Only the last read asked for lands: one made while the account was locked may answer after it was let in.
+  const reads = useRef(0)
+  const load = useCallback(async () => {
+    const read = ++reads.current
     const all = await graphQLNetworkExits(accountId)
+    if (read !== reads.current) return
     setExits(all instanceof Map ? all.get(network.id) ?? [] : null)
     if (!(all instanceof Map) || !manage) return
     // The account's own exits, for whoever manages them: each may be made available, offered now or not.
     const own = await graphQLAccountExits(accountId)
+    if (read !== reads.current) return
     setChoices(own && typeof own === 'object' ? own.own : [])
   }, [accountId, network.id, manage])
 
-  useReadEffect(() => {
+  useEffect(() => {
     load()
-  }, [load])
+  }, [load, locked])
 
   if (!exits || network.kind === 'LINK') return null
 

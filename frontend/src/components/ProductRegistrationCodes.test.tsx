@@ -4,7 +4,11 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 
 vi.mock('../services/browser', () => ({ default: {}, getLocalStorage: vi.fn(), setLocalStorage: vi.fn() }))
 vi.mock('./Icon', () => ({ Icon: () => null }))
-vi.mock('react-redux', () => ({ useSelector: () => ['ADMIN'] }))
+vi.mock('react-redux', () => ({ useSelector: (select: any) => (select.active ? 'A1' : ['ADMIN']) }))
+vi.mock('../selectors/accounts', async importOriginal => ({
+  ...(await importOriginal<object>()),
+  selectActiveAccountId: Object.assign(() => 'A1', { active: true }),
+}))
 
 import { dispatch } from '../store'
 import { ThemeProvider, createTheme } from '@mui/material/styles'
@@ -89,7 +93,7 @@ describe('ProductRegistrationCodes', () => {
     expect(document.body.textContent).toContain('2 codes will be revoked')
     await act(async () => button('Replace and revoke').click())
 
-    expect(rotateCode).toHaveBeenCalledWith({ productId: 'P1', revokePrevious: true })
+    expect(rotateCode).toHaveBeenCalledWith({ productId: 'P1', revokePrevious: true, accountId: 'A1' })
   })
 
   it('starts each confirm unchecked, so a box ticked and then cancelled does not revoke on the next replace', async () => {
@@ -105,7 +109,7 @@ describe('ProductRegistrationCodes', () => {
     act(() => button('Replace').click())
     await act(async () => button('Replace code', true).click())
 
-    expect(rotateCode).toHaveBeenCalledWith({ productId: 'P1', revokePrevious: false })
+    expect(rotateCode).toHaveBeenCalledWith({ productId: 'P1', revokePrevious: false, accountId: 'A1' })
   })
 
   it('replaces once when the confirm is clicked twice before the first replace returns', () => {

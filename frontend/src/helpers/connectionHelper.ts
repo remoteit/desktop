@@ -4,11 +4,9 @@ import { DEFAULT_CONNECTION } from '@common/constants'
 import { Application, getApplicationType } from '@common/applications'
 import { State, store } from '../store'
 import { selectEnabledConnections } from '../selectors/connections'
-import { selectActiveUser, selectRow } from '../selectors/accounts'
-import { rowAccount, rowSub } from './rowKey'
-import { pickRecord, recordSub, rowHolds } from './connectionRecords'
-import { RequestFor, selectAccountRoutes, selectActiveRowKey, subOf } from '../selectors/signIns'
-import { getAllDevices, getDeviceModelFn } from '../selectors/devices'
+import { selectActiveUser } from '../selectors/accounts'
+import { cacheGoneAt, cacheItems } from '../models/itemCache'
+import { CONNECTIONS_ACCOUNT } from '../models/accountScope'
 import { selectById } from '../selectors/devices'
 import browser from '../services/browser'
 
@@ -59,35 +57,10 @@ export function saveLaunchTokens(serviceId: string | undefined, tokens: ILookup<
   store.dispatch.user.setAttribute({ launch: { ...launch, [serviceId]: { ...launch[serviceId], ...kept } } })
 }
 
-/* The record an event about a service's connection is for: the one that has its session; else the one of the person
-   who connected (`sub`, where they are signed in here); else the one the row looked at sees. */
-export function findLocalConnection(state: State, id: string, sessionId: string | undefined, sub?: string) {
-  const { all } = state.connections
-  const routes = selectAccountRoutes(state)
-  return (
-    (sessionId ? all.find(c => c.sessionId === sessionId) : undefined) ||
-    (sub !== undefined
-      ? all.find(c => c.id === id && recordSub(routes, c) === (browser.hasBackend ? '' : sub))
-      : undefined) ||
-    lookedRecord(state, id)
-  )
-}
-
-/** How a record says its sign-in: by its sub, and for the page's own person by saying none. */
-export const subSaid = (sub?: string): { sub?: string } => (sub ? { sub } : {})
-
-/** Whose a request about a connection is: the sign-in its record is of (helpers/connectionRecords) — the one it
- *  says, and for one that says none the page's own person where they belong to its account. */
-export function connectionAs(connection: IConnection): RequestFor | undefined {
-  if (!connection.accountId && connection.sub === undefined) return undefined
-  return { sub: subOf(selectAccountRoutes(store.getState()), connection.accountId, connection.sub) }
-}
-
-/** A service's connection as the row looked at has it (helpers/connectionRecords pickRecord). */
-export function lookedRecord(state: State, id?: string): IConnection | undefined {
-  const active = selectActiveRowKey(state)
-  const holds = rowHolds(getDeviceModelFn(state.devices, active).all, id)
-  return pickRecord(selectAccountRoutes(state), state.connections.all, id, rowAccount(active), rowSub(active), holds)
+/** The connection an event is about: its service, or the session it names — only when it names one, or every connection
+ *  that has no session yet would match an event that has none. */
+export function findLocalConnection(state: State, id: string, sessionId: string | undefined) {
+  return state.connections.all.find(c => c.id === id || (!!sessionId && c.sessionId === sessionId))
 }
 
 export function newConnection(service?: IService | null): IConnection {
@@ -107,17 +80,13 @@ export function newConnection(service?: IService | null): IConnection {
 
   if (service) {
     const [_, device] = selectById(state, undefined, service.deviceID)
-    const accountId = device?.accountId || user.id
     connection = {
       ...connection,
       name: service.subdomain,
       id: service.id,
       deviceID: service.deviceID,
       owner: device?.owner || connection.owner,
-      accountId,
-      // Made from the row its account is looked at through: that row's sign-in's (helpers/rowKey). The page's own
-      // person's says none, as a connection always has: one account's stored connections are as they ever were.
-      ...subSaid(rowSub(selectRow(state, accountId))),
+      accountId: device?.accountId || user.id,
       online: service.state === 'active',
       typeID: service.typeID,
       targetHost: service.attributes.targetHost,
@@ -234,9 +203,8 @@ export function getConnectionSessionIds() {
 
 export function getConnectionLookup(state: State) {
   const { all } = state.connections
-  // By service, each as the row looked at has it: its own record where two rows have one.
   return all.reduce((result: ConnectionLookup, c: IConnection) => {
-    result[c.id] ??= lookedRecord(state, c.id) || c
+    result[c.id] = c
     return result
   }, {})
 }
@@ -258,18 +226,51 @@ export function sanitizeUrl(name: string) {
   return name?.toLowerCase().replace(REGEX_CONNECTION_NAME, '-').replace(REGEX_CONNECTION_TRIM, '')
 }
 
-export function cleanOrphanConnections(expectedIds?: IService['id'][]) {
+/** When the server said a saved connection's target is gone, as the cache holds it (models/itemCache): its device found
+ *  gone, or left out of a complete read of the saved connections' devices, or read without its service. None while that
+ *  is not known — the connection is shown — nor where any cache holds the service from a read newer than that. */
+export function connectionGoneAt(state: State, connection: IConnection): number | undefined {
+  const cache = state.devices?.[CONNECTIONS_ACCOUNT]?.items
+  const deviceId = connection.deviceID
+  // No device known (a connection restored from the CLI): gone where a complete read left out every device holding it.
+  if (!deviceId) {
+    if (cacheItems(cache).some(device => device.services?.some(service => service.id === connection.id))) return
+    const mark = cache?.['']
+    return mark && foundSince(state, connection.id, mark.at) ? undefined : mark?.at
+  }
+  const entry = cache?.[deviceId]
+  const goneAt = entry?.item
+    ? entry.item.services?.some(service => service.id === connection.id)
+      ? undefined
+      : entry.at
+    : cacheGoneAt(cache, deviceId)
+  if (goneAt === undefined) return
+  return foundSince(state, connection.id, goneAt) ? undefined : goneAt
+}
+
+// Whether any cache holds this service from a read no older than `at` — the very read that left its device out
+// included: a service moved to another device (a jump service made a virtual device) is found under its new one.
+const foundSince = (state: State, serviceId: string, at: number) =>
+  Object.values(state.devices || {}).some(model =>
+    Object.values(model?.items || {}).some(
+      held => held.item && held.at >= at && held.item.services?.some(service => service.id === serviceId)
+    )
+  )
+
+/** The saved connections (of these ids, or all) whose target the cache says is gone (connectionGoneAt). */
+export function goneConnections(state: State, ids?: IService['id'][]): IService['id'][] {
+  return state.connections.all
+    .filter(connection => (!ids || ids.includes(connection.id)) && connectionGoneAt(state, connection) !== undefined)
+    .map(connection => connection.id)
+}
+
+/** Saved connections whose target the cache says is gone, dropped. Never while an account is locked: what only it reaches
+ *  is left out of every answer (services/accessNeeds), so not finding a connection's device is not that it is gone. */
+export function cleanOrphanConnections(ids?: IService['id'][]) {
   const state = store.getState()
-  if (!expectedIds?.length || state.ui.offline) return
-
-  const loadedIds = getAllDevices(state)
-    .map(d => d.services.map(s => s.id))
-    .flat()
-
-  expectedIds.forEach(id => {
-    if (!loadedIds.includes(id)) {
-      store.dispatch.connections.forget({ id, every: true })
-      console.log('FORGET ORPHANED CONNECTION', id)
-    }
+  if (state.ui.offline || Object.keys(state.accounts?.locks || {}).length) return
+  goneConnections(state, ids).forEach(id => {
+    store.dispatch.connections.forget(id)
+    console.log('FORGET ORPHANED CONNECTION', id)
   })
 }

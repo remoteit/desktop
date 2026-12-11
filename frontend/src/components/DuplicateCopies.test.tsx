@@ -116,7 +116,7 @@ describe('DuplicateCopies', () => {
       'Each copy becomes its own device, set up like Pump'
     )
     await act(async () => button('Keep copies').click())
-    expect(keepDuplicates).toHaveBeenCalledWith({ ids: ['Y1', 'Y2'] })
+    expect(keepDuplicates).toHaveBeenCalledWith({ ids: ['Y1', 'Y2'], accountId: 'A1' })
   })
 
   it("shows graphql's refusal", async () => {

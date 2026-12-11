@@ -12,6 +12,7 @@ import { dispatch } from '../../store'
 import { graphQLPlatformTypes } from '../../services/graphQLDeviceProducts'
 import { selectPermissions } from '../../selectors/organizations'
 import { byName } from '../../helpers/utilHelper'
+import { selectActiveAccountId } from '../../selectors/accounts'
 
 interface IPlatformType {
   id: number
@@ -21,6 +22,7 @@ interface IPlatformType {
 
 export const ProductAddPage: React.FC = () => {
   const { t } = useTranslation()
+  const accountId = useSelector(selectActiveAccountId)
   const history = useHistory()
   const admin = useSelector(selectPermissions).includes('ADMIN')
   const [name, setName] = useState('')
@@ -55,6 +57,7 @@ export const ProductAddPage: React.FC = () => {
     setCreating(true)
 
     const product = await dispatch.products.create({
+      accountId,
       name: name.trim(),
       platform,
     })

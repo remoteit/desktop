@@ -1,4 +1,4 @@
-import React, { useState } from 'react'
+import React, { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useDispatch, useSelector } from 'react-redux'
 import { useHistory, useLocation } from 'react-router-dom'
@@ -14,7 +14,6 @@ import {
 import { Container } from '../components/Container'
 import { Timestamp } from '../components/Timestamp'
 import { Icon } from '../components/Icon'
-import { useReadEffect } from '../hooks/useReadAgain'
 import { AGENT_CHAT_PATH } from '../constants'
 
 export const AgentPage: React.FC = () => {
@@ -31,7 +30,7 @@ export const AgentPage: React.FC = () => {
     if (pathname !== AGENT_CHAT_PATH) history.push(AGENT_CHAT_PATH)
   }
 
-  useReadEffect(() => {
+  useEffect(() => {
     dispatch.chat.loadConversations()
   }, [])
 

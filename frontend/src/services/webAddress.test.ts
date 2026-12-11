@@ -43,16 +43,12 @@ vi.mock('@common/applications', () => ({
 }))
 vi.mock('../helpers/apiHelper', () => ({ getApiURL: () => state.api }))
 vi.mock('../hooks/useDeviceSessions', () => ({ selectDeviceSessions: () => state.deviceSessions }))
-vi.mock('../selectors/signIns', () => ({
-  requestSignIn: (_state: unknown, { about }: any) => (about[0] === 'D-work' ? 'work' : undefined),
-}))
 vi.mock('../selectors/devices', () => ({
   selectById: () => [
     { id: 'S1', typeID: 7, port: 8123 },
     { id: 'D1', services: [] },
   ],
 }))
-vi.mock('./accountCaches', () => ({ accountCache: vi.fn() }))
 vi.mock('./deviceSessionInfo', () => ({
   deviceSessionInfo: info,
   deviceSessionName: name,
@@ -352,7 +348,7 @@ describe('opening a service at its web address', () => {
     answer(answered(ADDRESS))
     expect(await opening).toBe(true)
     expect(post.mock.calls[0][0].variables).toEqual({ serviceId: 'S1' })
-    expect(post.mock.calls[0].at(-1)).toEqual({ about: ['S1'] }) // as the sign-in that serves the service
+    expect(post.mock.calls[0]).toHaveLength(1) // as the page's own person
     expect(tab.location.href).toBe(ADDRESS)
     expect(tab.opener).toBeNull()
     expect(tab.close).not.toHaveBeenCalled()
@@ -513,7 +509,7 @@ describe('the addresses there are', () => {
     await settled()
     off()
     expect(asked('webAddress }')).toBe(1)
-    expect(basic.mock.calls.at(-1)!.slice(1)).toEqual([{ ids: ['D1'] }, true, { sub: '', about: ['D1'] }])
+    expect(basic.mock.calls.at(-1)!.slice(1)).toEqual([{ ids: ['D1'] }, true])
     expect([knownWebAddress('S1'), knownWebAddress('S2'), knownWebAddress('S3')]).toEqual([
       ADDRESS,
       undefined,
@@ -523,18 +519,6 @@ describe('the addresses there are', () => {
     requestWebAddress(target({ id: 'S2' }))
     await settled()
     expect(asked('webAddress }')).toBe(1)
-  })
-
-  it('are asked of each device’s own sign-in', async () => {
-    api.addresses = services()
-    await decideWebAddress(target())
-    requestWebAddress(target())
-    requestWebAddress(target({ id: 'S9', deviceID: 'D-work' }))
-    await settled()
-    expect(basic.mock.calls.slice(-2).map(call => call[3])).toEqual([
-      { sub: '', about: ['D1'] },
-      { sub: 'work', about: ['D-work'] },
-    ])
   })
 
   it('are never asked of an API without them, nor before that is known; one that failed is asked again', async () => {

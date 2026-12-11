@@ -21,7 +21,7 @@ export const RestoreModal: React.FC<Props> = ({ device }) => {
   useEffect(() => {
     if (!showRestoreModal) return
     let open = true
-    dispatch.devices.getRestoreCommand(device.id).then(fetched => {
+    dispatch.devices.getRestoreCommand({ deviceId: device.id, accountId: device.accountId }).then(fetched => {
       if (open) setResult(fetched)
     })
     return () => {

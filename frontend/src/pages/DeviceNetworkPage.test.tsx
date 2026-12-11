@@ -34,7 +34,6 @@ vi.mock('@mui/material', async () => {
 })
 vi.mock('../services/graphQLMutation', () => ({}))
 vi.mock('../hooks/useDeviceNetworks', () => ({}))
-vi.mock('../hooks/useNetworkElsewhere', () => ({}))
 vi.mock('../hooks/useLabel', () => ({}))
 vi.mock('../selectors/devices', () => ({}))
 vi.mock('../selectors/tags', () => ({}))
@@ -68,7 +67,6 @@ const member = (extra: Partial<NetworkMember> = {}): NetworkMember => ({
   deviceId: 'D1',
   role: 'TARGET',
   scope: 'LISTED',
-  anyPort: false,
   ...extra,
 })
 
@@ -105,9 +103,9 @@ async function render(props: Partial<React.ComponentProps<typeof MemberRow>> = {
 
 describe('a network member row', () => {
   it('shows the stored membership as the two controls', async () => {
-    let row = await render({ member: member({ role: 'BOTH', scope: 'ALL', anyPort: true }) })
+    let row = await render({ member: member({ role: 'BOTH', scope: 'ALL' }) })
     expect(row.value('Can reach')).toBe('ALL')
-    expect(row.value('Can be reached')).toBe('ALL_ANY_PORT')
+    expect(row.value('Can be reached')).toBe('ALL')
     row = await render({ member: member({ role: 'INITIATOR' }) })
     expect(row.value('Can reach')).toBe('ALL')
     expect(row.value('Can be reached')).toBe('NOTHING')

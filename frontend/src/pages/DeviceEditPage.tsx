@@ -5,7 +5,6 @@ import { DeviceContext } from '../services/Context'
 import { DeviceDescriptionSetting } from '../components/DeviceDescriptionSetting'
 import { DevicePresenceSetting } from '../components/DevicePresenceSetting'
 import { DeviceAccessSetting } from '../components/DeviceAccessSetting'
-import { DeviceAnyPortSetting } from '../components/DeviceAnyPortSetting'
 import { DeviceWebsocketSetting } from '../components/DeviceWebsocketSetting'
 import { DeviceServicesSetting } from '../components/DeviceServicesSetting'
 import { DeviceScriptsSetting } from '../components/DeviceScriptsSetting'
@@ -80,7 +79,6 @@ export const DeviceEditPage: React.FC = () => {
             <DeviceSection id="access" title={t('deviceSettings.accessTraffic', 'Reaching devices and traffic')}>
               <DeviceAccessSetting />
               <DeviceExitChoice device={device} />
-              <DeviceAnyPortSetting />
               <DeviceWebsocketSetting />
             </DeviceSection>
             <DeviceSection id="services" title={t('deviceSettings.servicesSharing', 'Services and sharing')}>

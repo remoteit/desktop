@@ -1,6 +1,11 @@
 import React, { act } from 'react'
 import { createRoot } from 'react-dom/client'
 import { describe, it, expect, vi, beforeEach } from 'vitest'
+// No store here: no account is locked (hooks/useAccountLocked).
+vi.mock('react-redux', async importOriginal => ({
+  ...(await importOriginal<typeof import('react-redux')>()),
+  useSelector: (select: any) => select({}),
+}))
 
 const { field, read, available, choose } = vi.hoisted(() => ({
   field: { props: undefined as any },
@@ -12,7 +17,10 @@ vi.mock('../services/graphQLDaemon', () => ({ UNSUPPORTED: 'UNSUPPORTED' }))
 // What subnetNames calls through; its rules are its own.
 vi.mock('../services/post', () => ({ post: vi.fn() }))
 vi.mock('../services/graphQL', () => ({ graphQLBasicRequest: vi.fn(), graphQLGetErrors: vi.fn() }))
-vi.mock('../services/deviceSessionInfo', () => ({ refreshDeviceSessionInfo: vi.fn(), requestDeviceSessionInfo: vi.fn() }))
+vi.mock('../services/deviceSessionInfo', () => ({
+  refreshDeviceSessionInfo: vi.fn(),
+  requestDeviceSessionInfo: vi.fn(),
+}))
 vi.mock('../services/subnetNames', async importOriginal => ({
   ...(await importOriginal<typeof import('../services/subnetNames')>()),
   graphQLAccountSlug: read,
@@ -34,7 +42,6 @@ vi.mock('react-i18next', () => ({
 }))
 
 import { AccountSlugSetting } from './AccountSlugSetting'
-import { forgetAccountCaches } from '../services/accountCaches'
 ;(globalThis as any).IS_REACT_ACT_ENVIRONMENT = true
 
 async function render(accountId?: string) {
@@ -52,19 +59,6 @@ beforeEach(() => {
 })
 
 describe('AccountSlugSetting', () => {
-  // Another sign-in comes to serve the account (hooks/useReadAgain): the slug is read again where it is.
-  it('reads the slug again as another sign-in, showing it meanwhile — and nothing of it if that read fails', async () => {
-    const container = await render('ORG')
-    let answer!: (value: unknown) => void
-    read.mockReturnValueOnce(new Promise(resolve => (answer = resolve)))
-    await act(async () => forgetAccountCaches(['ORG']))
-    expect(read).toHaveBeenCalledTimes(2)
-    // Still up while the new read is out: nothing under it is taken down.
-    expect(container.querySelector('[data-value]')!.textContent).toBe('acme')
-    await act(async () => answer('ERROR'))
-    expect(container.querySelector('[data-value]')?.textContent || '').not.toContain('acme')
-  })
-
   it("shows the account's slug and that the old one keeps working for 30 days", async () => {
     const container = await render('ORG')
     expect(read).toHaveBeenCalledWith('ORG')

@@ -3,8 +3,13 @@ import { getDevices } from '../selectors/devices'
 import { byName } from './utilHelper'
 import { State } from '../store'
 
-export function eachSelectedDevice(state: State, selected: IDevice['id'][], callback: (device: IDevice) => void) {
-  getDevices(state).forEach(device => {
+export function eachSelectedDevice(
+  state: State,
+  accountId: string,
+  selected: IDevice['id'][],
+  callback: (device: IDevice) => void
+) {
+  getDevices(state, accountId).forEach(device => {
     if (selected.includes(device.id)) callback(structuredClone(device))
   })
 }

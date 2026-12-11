@@ -130,6 +130,16 @@ describe('Review and sign', () => {
     root = createRoot(container) // for afterEach
   })
 
+  it('publishes an organization’s release as its account', async () => {
+    publish.mockResolvedValue({ ok: { manifest: 'https://d/m', devices: 0 } })
+    const page = await render(
+      <NewAppPublish built={built() as any} publisher="acme" account="ORG2" keys={KEYS} onPublished={vi.fn()} />
+    )
+    await click(page.querySelector('[data-sign-publish]'))
+    await click(document.querySelector('[data-signer="sign"]'))
+    expect(publish.mock.calls[0][6]).toBe('ORG2')
+  })
+
   it('without a standing key, nothing can be signed', async () => {
     const page = await render(<NewAppPublish built={built() as any} publisher="acme" keys={[]} onPublished={vi.fn()} />)
     expect((page.querySelector('[data-sign-publish]') as HTMLButtonElement).disabled).toBe(true)

@@ -1,6 +1,11 @@
 import React, { act } from 'react'
 import { createRoot, Root } from 'react-dom/client'
 import { describe, it, expect, vi, beforeEach } from 'vitest'
+// No store here: no account is locked (hooks/useAccountLocked).
+vi.mock('react-redux', async importOriginal => ({
+  ...(await importOriginal<typeof import('react-redux')>()),
+  useSelector: (select: any) => select({}),
+}))
 import type { Exit } from '../services/graphQLExits'
 import type { ExitDevice } from '../services/graphQLDeviceRuns'
 
@@ -601,7 +606,7 @@ describe('who it is shared with, its tags, and its networks', () => {
     expect(networks.map(each => each.getAttribute('data-location'))).toEqual(['/networks/N1', '/networks/N2'])
     expect(networks[1].textContent).toContain('Shop')
     await click(button('Remove from Shop'))
-    expect(setNetworkExit).toHaveBeenCalledWith('N2', 'xoffice', false, 'exit')
+    expect(setNetworkExit).toHaveBeenCalledWith('N2', 'xoffice', false)
     expect(readExit).toHaveBeenCalledTimes(2)
     expect(reload).toHaveBeenCalledTimes(1)
   })

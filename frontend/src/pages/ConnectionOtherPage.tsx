@@ -24,7 +24,7 @@ export const ConnectionOtherPage: React.FC = () => {
     return {
       service,
       device,
-      connection: state.connections.all.find(c => c.sessionId === sessionID) || newConnection(service),
+      connection: (sessionID && state.connections.all.find(c => c.sessionId === sessionID)) || newConnection(service),
       session: state.sessions.all.find(s => s.id === sessionID),
     }
   })

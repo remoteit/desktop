@@ -1,8 +1,8 @@
-import { useSyncExternalStore } from 'react'
+import { useEffect, useSyncExternalStore } from 'react'
 import { graphQLDeviceRuns, DeviceRuns } from '../services/graphQLDeviceRuns'
 import { useDeviceSessions } from './useDeviceSessions'
-import { useReadEffect } from './useReadAgain'
-import { accountCache } from '../services/accountCaches'
+import { useLetIn } from './useAccountLocked'
+import { accountCache } from '../models/accountScope'
 
 const carried = new Map<string, boolean>()
 const asked = new Set<string>()
@@ -47,9 +47,11 @@ export function useDeviceCarries(device?: Pick<IDevice, 'id' | 'virtual'>): bool
     },
     () => (id ? carried.get(id) : undefined)
   )
-  useReadEffect(() => {
+  // Asked again once an account is let in: the cache was dropped with it (models/accountScope).
+  const letIn = useLetIn()
+  useEffect(() => {
     if (id) ask(id)
-  }, [id])
+  }, [id, letIn])
   if (!device) return undefined
   return id ? value : false
 }

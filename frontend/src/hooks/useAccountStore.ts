@@ -1,30 +1,22 @@
 import { useCallback, useEffect, useSyncExternalStore } from 'react'
 import { useSelector } from 'react-redux'
-import { selectActiveAccountId, selectRow } from '../selectors/accounts'
-import { accountCache, forgotten, rowNow } from '../services/accountCaches'
-import { RowKey } from '../helpers/rowKey'
-import { RequestFor, asRow } from '../selectors/signIns'
-import { State } from '../store'
+import { selectActiveAccountId } from '../selectors/accounts'
+import { useAccountLocked } from './useAccountLocked'
+import { accountCache, accountGeneration, isForgotten, readFor, subscribeForgettings } from '../models/accountScope'
 
 /* Something of the active account read once and shared — by a list and the page beside it, where a change made on the
-   page is read again for the list (reload) — as hooks/useDeviceNetworks.ts shares the networks. undefined while it is
-   first read. A reload asked for during a read reads again once that read is done, so the last change is never
-   missed. Kept by ROW (services/accountCaches): the account as the sign-in whose row is looked at sees it, each row
-   of an organization keeping its own. A read is made for a row — asked as its sign-in — and its answer is kept under
-   that row whichever row is looked at by the time it answers; not one whose row is gone by then. */
-export function accountStore<T>(read: (accountId: string, requestFor?: RequestFor) => Promise<T>) {
-  const byRow = new Map<string, T>()
-  const reading = new Set<string>()
+   page is read again for the list (reload). undefined while it is first read. A reload asked for during a read reads
+   again once that read is done, so the last change is never missed. A failed read ('ERROR') is shown, not kept: it is
+   read again when next asked for, and when the account is let in (accounts.letIn forgets it). An account no longer
+   reached (models/accountScope) is dropped, and an answer to a read made before is not kept. */
+export function accountStore<T>(read: (accountId: string) => Promise<T>) {
+  const byAccount = new Map<string, T>()
+  const reading = new Map<string, Promise<void>>()
   const again = new Set<string>()
-  const dropped = new Set<string>()
   const listeners = new Set<() => void>()
 
-  accountCache((accountIds, rows) => {
-    for (const row of new Set([...byRow.keys(), ...reading])) {
-      if (!forgotten(row, accountIds, rows)) continue
-      byRow.delete(row)
-      if (reading.has(row)) dropped.add(row)
-    }
+  accountCache(forgotten => {
+    for (const id of [...byAccount.keys()]) if (isForgotten(forgotten, id)) byAccount.delete(id)
     listeners.forEach(listener => listener())
   })
 
@@ -35,41 +27,55 @@ export function accountStore<T>(read: (accountId: string, requestFor?: RequestFo
     }
   }
 
-  async function load(accountId: string, row: RowKey): Promise<void> {
-    if (reading.has(row)) {
-      again.add(row)
-      return
+  // Reads by account and generation: one asked after the account was forgotten starts apart from one still out from
+  // before, whose answer lands nowhere. A reload asked for during a read is answered once a read begun after it has
+  // landed, so whoever awaits it (a page opened on what was just made) finds the change in the list.
+  function load(accountId: string): Promise<void> {
+    const key = `${accountId} ${accountGeneration(accountId)}`
+    const out = reading.get(key)
+    if (out) {
+      again.add(key)
+      return out
     }
-    reading.add(row)
-    const value = await read(accountId, asRow(row))
-    reading.delete(row)
-    // Dropped while it was read: read again where it is the row looked at still (its account's data was dropped, not
-    // the row), and not kept.
-    if (dropped.delete(row)) rowNow(accountId) === row ? again.add(row) : again.delete(row)
-    else {
-      byRow.set(row, value)
-      listeners.forEach(listener => listener())
-    }
-    if (again.delete(row)) await load(accountId, row)
+    const reads = (async () => {
+      try {
+        do {
+          again.delete(key)
+          const current = readFor(accountId)
+          const value = await read(accountId)
+          if (current()) byAccount.set(accountId, value)
+          listeners.forEach(listener => listener())
+        } while (again.has(key))
+      } finally {
+        again.delete(key)
+        reading.delete(key)
+      }
+    })()
+    reading.set(key, reads)
+    return reads
   }
 
+  /** What the store already holds of the active account, without reading it: undefined until some page has. */
   function useCached() {
-    const row = useSelector((state: State) => selectRow(state))
-    return useSyncExternalStore(subscribe, () => byRow.get(row))
+    const accountId = useSelector(selectActiveAccountId)
+    return useSyncExternalStore(subscribe, () => byAccount.get(accountId))
   }
 
   function useAccountStore() {
     const accountId = useSelector(selectActiveAccountId)
-    const row = useSelector((state: State) => selectRow(state))
-    const value = useCached()
+    const locked = useAccountLocked(accountId)
+    const value = useSyncExternalStore(subscribe, () => byAccount.get(accountId))
+    // Forgotten while shown (another role, say): read again.
+    const generation = useSyncExternalStore(subscribeForgettings, () => accountGeneration(accountId))
 
     useEffect(() => {
-      if (!byRow.has(row) && !reading.has(row)) load(accountId, row)
-    }, [row, value])
+      const kept = byAccount.get(accountId)
+      if (kept === undefined || kept === 'ERROR') load(accountId)
+    }, [accountId, locked, generation])
 
-    const reload = useCallback(() => load(accountId, row), [row])
+    const reload = useCallback(() => load(accountId), [accountId])
     return { value, reload }
   }
 
-  return Object.assign(useAccountStore, { useCached })
+  return Object.assign(useAccountStore, { useCached, reload: load })
 }

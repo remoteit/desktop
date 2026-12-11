@@ -30,7 +30,7 @@ const theme = createTheme({
 })
 
 const SECRET = 'r3dk_AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA.c2VlZA'
-const device = { id: 'X1', name: 'Kiosk' }
+const device = { id: 'X1', name: 'Kiosk', accountId: 'A1' }
 
 let root: Root
 let onClose: Mock<() => void>
@@ -77,8 +77,8 @@ describe('AddDuplicateDeviceDialog', () => {
     expect(nameInput().value).toBe('Kiosk (copy)')
     await act(async () => button('Make Device and Key').click())
     expect(addDuplicateDevice).toHaveBeenCalledWith('X1', 'Kiosk (copy)')
-    expect(fetchSingleFull).toHaveBeenCalledWith({ id: 'D2', newDevice: true, silent: true })
-    expect(fetchSingleFull).toHaveBeenCalledWith({ id: 'X1', silent: true })
+    expect(fetchSingleFull).toHaveBeenCalledWith({ id: 'D2', newDevice: true, silent: true, accountId: 'A1' })
+    expect(fetchSingleFull).toHaveBeenCalledWith({ id: 'X1', silent: true, accountId: 'A1' })
     expect(body()).toContain(
       'Install this key on the copy — the other machine — and restart it: it then boots as Kiosk (copy)'
     )

@@ -120,12 +120,12 @@ describe('DuplicateCopyNotice', () => {
     const tick = container.querySelector('[data-confirm] input[type="checkbox"]') as HTMLInputElement
     expect(tick.checked).toBe(true)
     await act(async () => button('Keep').click())
-    expect(keepDuplicates).toHaveBeenCalledWith({ ids: ['Y1'], fromOriginal: true })
+    expect(keepDuplicates).toHaveBeenCalledWith({ ids: ['Y1'], fromOriginal: true, accountId: 'A1' })
 
     await act(async () => button('Keep as new device').click())
     await act(async () => (container.querySelector('[data-confirm] input[type="checkbox"]') as HTMLElement).click())
     await act(async () => button('Keep').click())
-    expect(keepDuplicates).toHaveBeenLastCalledWith({ ids: ['Y1'], fromOriginal: false })
+    expect(keepDuplicates).toHaveBeenLastCalledWith({ ids: ['Y1'], fromOriginal: false, accountId: 'A1' })
   })
 
   it('makes it the original, explaining the swap', async () => {
@@ -136,7 +136,7 @@ describe('DuplicateCopyNotice', () => {
     expect(confirm).toContain('the machine that is Pump now becomes Pump (copy), disabled until you decide')
     expect(confirm).toContain('at once where both are online, otherwise as each next signs in')
     await act(async () => button('Swap').click())
-    expect(makeOriginal).toHaveBeenCalledWith({ id: 'Y1', originalId: 'X1' })
+    expect(makeOriginal).toHaveBeenCalledWith({ id: 'Y1', originalId: 'X1', accountId: 'A1' })
   })
 
   it("shows graphql's refusal", async () => {

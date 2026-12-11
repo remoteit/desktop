@@ -7,7 +7,7 @@ import { useSelector, useDispatch } from 'react-redux'
 import { State, Dispatch } from '../store'
 import { DEMO_DEVICE_CLAIM_CODE } from '../constants'
 import { Typography, Stack, Button, Box } from '@mui/material'
-import { isUserAccount } from '../selectors/accounts'
+import { isUserAccount, selectActiveAccountId } from '../selectors/accounts'
 import { Notice } from './Notice'
 import { Icon } from './Icon'
 import { Body } from './Body'
@@ -15,6 +15,7 @@ import { useDeviceDisable, useDisabledDevicesAccess } from '../hooks/useDeviceDi
 
 export const DeviceListEmpty: React.FC = () => {
   const { devices } = useDispatch<Dispatch>()
+  const accountId = useSelector(selectActiveAccountId)
   const { t } = useTranslation()
   const isFiltered = useSelector(selectIsFiltered)
   const deviceModel = useSelector(selectDeviceModelAttributes)
@@ -38,7 +39,7 @@ export const DeviceListEmpty: React.FC = () => {
         brand.name === 'remoteit' ? (
           <>
             <Button
-              onClick={() => devices.claimDevice({ code: DEMO_DEVICE_CLAIM_CODE })}
+              onClick={() => devices.claimDevice({ code: DEMO_DEVICE_CLAIM_CODE, accountId })}
               variant="contained"
               color="primary"
               size="medium"

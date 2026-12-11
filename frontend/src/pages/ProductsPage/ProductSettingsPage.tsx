@@ -1,4 +1,4 @@
-import React, { useRef } from 'react'
+import React, { useEffect, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useParams } from 'react-router-dom'
 import { useSelector } from 'react-redux'
@@ -15,16 +15,17 @@ import { ProductLifecycle } from '../../components/ProductLifecycle'
 import { ProductMaxDevices } from '../../components/ProductMaxDevices'
 import { ProductOneTimeCodes } from '../../components/ProductOneTimeCodes'
 import { ProductRegistrationCodes, ProductRevokedCodes } from '../../components/ProductRegistrationCodes'
-import { getProductModel } from '../../selectors/products'
+import { selectProductById } from '../../selectors/products'
+import { listState } from '../../models/lists'
+import { productKey } from '../../models/products'
+import { State } from '../../store'
 import { selectActiveAccountId } from '../../selectors/accounts'
 import { dispatch } from '../../store'
-import { useReadEffect } from '../../hooks/useReadAgain'
 
 export const ProductSettingsPage: React.FC = () => {
   const { t } = useTranslation()
   const { productId } = useParams<{ productId: string }>()
-  const { all: products } = useSelector(getProductModel)
-  const product = products.find(p => p.id === productId)
+  const product = useSelector((state: State) => selectProductById(state, productId))
 
   const registrationCommand = product?.registrationCommand
 
@@ -34,21 +35,22 @@ export const ProductSettingsPage: React.FC = () => {
   // read that keeps failing is not retried in a loop.
   const accountId = useSelector(selectActiveAccountId)
   const detailed = product?.joinKeys !== undefined
+  // Its own read let go of (models/lists: its account forgotten or let in): read again.
+  const voids = useSelector((state: State) => listState(state, 'products', productKey(accountId, productId)).voids)
   const fetched = useRef<string>()
-  useReadEffect(
-    again => {
-      if (!productId) return
-      // Read as another sign-in now: the product is read whole again, as when the page was opened.
-      if (again) fetched.current = undefined
-      if (fetched.current !== productId) {
-        fetched.current = productId
-        dispatch.products.fetchSingle(productId)
-      } else if (product && !detailed) {
-        dispatch.products.refreshCredentials({ productId, accountId })
-      }
-    },
-    [productId, product]
-  )
+  const listReads = useSelector((state: State) => listState(state, 'products', accountId).reads)
+  const credentialsChecked = useRef(listReads)
+  useEffect(() => {
+    if (!productId) return
+    if (fetched.current !== `${productId} ${voids}`) {
+      fetched.current = `${productId} ${voids}`
+      dispatch.products.fetchSingle({ id: productId, accountId })
+    } else if (product && (!detailed || listReads !== credentialsChecked.current)) {
+      // A list read carries no credentials: those kept from before are checked again after each.
+      credentialsChecked.current = listReads
+      dispatch.products.refreshCredentials({ productId, accountId })
+    }
+  }, [productId, product, voids, listReads])
 
   if (!product) {
     return (

@@ -1,7 +1,7 @@
-import React, { useEffect, useState } from 'react'
+import React, { useCallback, useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useSelector } from 'react-redux'
-import { useReadCallback, useReadEffect } from '../hooks/useReadAgain'
+import { useAccountLocked } from '../hooks/useAccountLocked'
 import { Box, List, ListItem, ListItemIcon, ListItemText, Typography } from '@mui/material'
 import { selectActiveAccountId } from '../selectors/accounts'
 import { UNSUPPORTED } from '../services/graphQLDaemon'
@@ -38,17 +38,16 @@ export const PublicAddressesPage: React.FC = () => {
   const [busy, setBusy] = useState(false)
   const [failed, setFailed] = useState(false)
 
-  const load = useReadCallback(async () => {
+  const load = useCallback(async () => {
     setRead(await graphQLPublicAddresses(accountId))
   }, [accountId])
 
-  useReadEffect(
-    again => {
-      if (!again) setRead(undefined)
-      load()
-    },
-    [load]
-  )
+  // Read again once the account is let in: refused while it was locked, the read said what it could not see.
+  const locked = useAccountLocked(accountId)
+  useEffect(() => {
+    setRead(undefined)
+    load()
+  }, [load, locked])
 
   const addresses = read && typeof read === 'object' ? read.addresses : []
 
@@ -62,9 +61,9 @@ export const PublicAddressesPage: React.FC = () => {
     addresses.some(address => address.proxy.remoteit)
   )
 
-  const remove = async (id: string, serviceId: string) => {
+  const remove = async (id: string) => {
     setBusy(true)
-    const result = await graphQLRemoveEndpoint(id, { about: [serviceId] })
+    const result = await graphQLRemoveEndpoint(id)
     setFailed(result === 'ERROR')
     await load()
     setBusy(false)
@@ -127,7 +126,7 @@ export const PublicAddressesPage: React.FC = () => {
                   key={address.id}
                   address={address}
                   busy={busy}
-                  onRemove={() => remove(address.id, address.service.id)}
+                  onRemove={() => remove(address.id)}
                 />
               ))}
             </List>

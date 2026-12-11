@@ -16,16 +16,9 @@ vi.mock('../services/productPolicy', () => ({
 }))
 vi.mock('./useDeviceSessions', () => ({ useDeviceSessions: () => sessions.on }))
 vi.mock('react-redux', () => ({ useSelector: (select: any) => select({}) }))
-vi.mock('../selectors/accounts', () => ({
-  selectActiveAccountId: () => 'A1',
-  // One sign-in: a row is its account's own id.
-  selectRow: (_state: unknown, accountId?: string) => accountId || 'A1',
-  rowSaid: (_state: unknown, of?: any) => {
-    const accountId = (typeof of === 'string' ? of : of?.accountId) || 'A1'
-    return { accountId, row: of?.row ?? accountId }
-  },
-}))
+vi.mock('../selectors/accounts', () => ({ selectActiveAccountId: () => 'A1' }))
 
+import { forgetAccounts } from '../models/accountScope'
 import { resetProductPolicyReads, useDeviceProduct, useProductPolicy, useProductPolicyServed } from './useProductPolicy'
 ;(globalThis as any).IS_REACT_ACT_ENVIRONMENT = true
 
@@ -85,7 +78,7 @@ describe('product policy’s reads', () => {
       </>
     )
     expect(productPolicy).toHaveBeenCalledTimes(1)
-    expect(productPolicy).toHaveBeenCalledWith('P1', 'A1', { sub: '', row: true })
+    expect(productPolicy).toHaveBeenCalledWith('P1', 'A1')
     expect(seen.a.policy).toEqual({ sync: 'synced' })
     expect(seen.b.policy).toEqual({ sync: 'synced' })
   })
@@ -118,9 +111,45 @@ describe('product policy’s reads', () => {
       </>
     )
     expect(deviceProduct).toHaveBeenCalledTimes(1)
-    expect(deviceProduct).toHaveBeenCalledWith('D1', 'A2', { sub: '', row: true })
+    expect(deviceProduct).toHaveBeenCalledWith('D1', 'A2')
     expect(seen.d.state).toEqual({ product: null, origin: null, tags: [], services: [] })
     expect(seen.v.state).toBeNull()
+  })
+
+  it('an account forgotten takes its reads with it, one still out then lands nowhere, and what is shown reads anew', async () => {
+    await render(<Product id="P1" name="a" />)
+    expect(seen.a.policy).toEqual({ sync: 'synced' })
+    let late: (value: any) => void = () => {}
+    let anew: (value: any) => void = () => {}
+    productPolicy
+      .mockReturnValueOnce(new Promise(resolve => (late = resolve)))
+      .mockReturnValueOnce(new Promise(resolve => (anew = resolve)))
+    act(() => {
+      seen.a.reload()
+    })
+    await act(async () => forgetAccounts(['A1']))
+    expect(seen.a.policy).toBeUndefined()
+    expect(productPolicy).toHaveBeenCalledTimes(3)
+    await act(async () => late({ sync: 'template' }))
+    expect(seen.a.policy).toBeUndefined()
+    await act(async () => anew({ sync: 'manual' }))
+    expect(seen.a.policy).toEqual({ sync: 'manual' })
+  })
+
+  it('a failed read is not kept: asked for again, it is read again', async () => {
+    productPolicy.mockResolvedValue('ERROR')
+    await render(<Product id="P1" name="a" />)
+    expect(seen.a.policy).toBeNull()
+    await act(() => root.unmount())
+
+    productPolicy.mockResolvedValue({ sync: 'synced' })
+    await render(<Product id="P1" name="a" />)
+    expect(productPolicy).toHaveBeenCalledTimes(2)
+    expect(seen.a.policy).toEqual({ sync: 'synced' })
+    await act(() => root.unmount())
+
+    await render(<Product id="P1" name="a" />)
+    expect(productPolicy).toHaveBeenCalledTimes(2)
   })
 
   it('nothing read where the API serves no side of it', async () => {

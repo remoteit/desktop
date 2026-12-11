@@ -2,19 +2,20 @@ import React from 'react'
 import isEqual from 'lodash.isequal'
 import { useTranslation } from 'react-i18next'
 import { Dispatch } from '../store'
-import { defaultState } from '../models/devices'
 import { useSelector, useDispatch } from 'react-redux'
 import { selectApplicationTypesGrouped } from '../selectors/applications'
 import { selectDeviceModelAttributes } from '../selectors/devices'
 import { Stack, Tabs, Tab } from '@mui/material'
 import { MasterTab } from './MasterTab'
 import { Icon } from './Icon'
+import { selectActiveAccountId } from '../selectors/accounts'
 
 const SCREEN_VIEW_ID = 48
 
 export const DevicesApplicationsTabs: React.FC = () => {
   const { t } = useTranslation()
   const dispatch = useDispatch<Dispatch>()
+  const accountId = useSelector(selectActiveAccountId)
   const allTypes = [...useSelector(selectApplicationTypesGrouped)]
   const { applicationTypes } = useSelector(selectDeviceModelAttributes)
 
@@ -23,8 +24,8 @@ export const DevicesApplicationsTabs: React.FC = () => {
   let selection = allTypes.findIndex(type => isEqual(applicationTypes, type.ids))
 
   const update = async (updated?: number[]) => {
-    await dispatch.devices.set({ applicationTypes: updated, from: defaultState.from })
-    await dispatch.devices.fetchList()
+    await dispatch.devices.set({ applicationTypes: updated, accountId })
+    await dispatch.devices.fetchList({ accountId })
   }
 
   return (

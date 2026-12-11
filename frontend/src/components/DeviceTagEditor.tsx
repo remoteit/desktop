@@ -33,8 +33,8 @@ export const DeviceTagEditor: React.FC<Props> = ({ device, button }) => {
         locked={hold.product && { names: hold.tags, title: managedBy(t, hold.product.name, hold.product.sync) }}
         onDelete={canEdit ? tag => dispatch.tags.removeDevice({ tag, device, accountId }) : undefined}
         onClick={tag => {
-          dispatch.devices.set({ tag: { values: [tag.name], operator: tag.operator } })
-          dispatch.devices.fetchList()
+          dispatch.devices.set({ tag: { values: [tag.name], operator: tag.operator }, accountId })
+          dispatch.devices.fetchList({ accountId })
           history.push('/devices')
         }}
       />

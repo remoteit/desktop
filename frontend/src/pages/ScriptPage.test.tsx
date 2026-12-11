@@ -4,7 +4,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 
 const { state, dispatch } = vi.hoisted(() => ({
   state: { value: {} as any },
-  dispatch: { jobs: { fetchByFileIds: vi.fn() } },
+  dispatch: { jobs: { fetch: vi.fn() } },
 }))
 vi.mock('react-redux', () => ({ useSelector: (select: any) => select(state.value), useDispatch: () => dispatch }))
 vi.mock('react-router-dom', () => ({
@@ -12,7 +12,16 @@ vi.mock('react-router-dom', () => ({
   useHistory: () => ({ push: vi.fn() }),
   useParams: () => ({ fileID: 'F1' }),
 }))
-vi.mock('../selectors/accounts', () => ({ selectRow: (s: any) => s.active }))
+vi.mock('../selectors/accounts', () => ({ selectActiveAccountId: (s: any) => s.active }))
+// The files list as the store stood in for holds it: read once its account has an entry; the runs list never due.
+vi.mock('../models/lists', () => ({
+  listState: (s: any, list: string, key: string) =>
+    list === 'files'
+      ? { loaded: !!s.files.all[key], loading: !!s.files.fetching, voids: 0 }
+      : { loaded: true, loading: false, voids: 0 },
+  loadsNow: () => false,
+}))
+vi.mock('../models/jobs', () => ({ jobsKey: (accountId: string, fileID: string) => `${accountId}/${fileID}` }))
 vi.mock('../selectors/scripting', () => ({
   selectFile: (s: any, _: any, id: string) => s.files.all[s.active]?.find((f: any) => f.id === id),
   selectJobs: () => [],
@@ -67,7 +76,7 @@ afterEach(() => {
   container.remove()
 })
 beforeEach(() => {
-  dispatch.jobs.fetchByFileIds.mockReset()
+  dispatch.jobs.fetch.mockReset()
 })
 
 describe('a script’s page, opened by its address (a reload)', () => {

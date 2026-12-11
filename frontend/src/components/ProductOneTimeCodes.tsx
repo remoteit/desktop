@@ -28,6 +28,7 @@ import { Notice } from './Notice'
 import { Gutters } from './Gutters'
 import { Icon } from './Icon'
 import { dispatch } from '../store'
+import { selectActiveAccountId } from '../selectors/accounts'
 
 type Props = { product: IDeviceProduct }
 
@@ -98,6 +99,7 @@ const OneTimeCodeDialog: React.FC<{ product: IDeviceProduct; code: IDeviceProduc
 // key a one-time code stays readable, so a live one can be copied again from the list.
 export const ProductOneTimeCodes: React.FC<Props> = ({ product }) => {
   const { t } = useTranslation()
+  const accountId = useSelector(selectActiveAccountId)
   const admin = useSelector(selectPermissions).includes('ADMIN')
   const [minting, setMinting] = useState(false)
   const [revoking, setRevoking] = useState<string>()
@@ -107,14 +109,14 @@ export const ProductOneTimeCodes: React.FC<Props> = ({ product }) => {
 
   const mint = async () => {
     setMinting(true)
-    const code = await dispatch.products.createOneTimeCode(product.id)
+    const code = await dispatch.products.createOneTimeCode({ productId: product.id, accountId })
     setMinting(false)
     if (code) setShown(code)
   }
 
   const revoke = async (code: string) => {
     setRevoking(code)
-    await dispatch.products.revokeCode({ productId: product.id, code })
+    await dispatch.products.revokeCode({ productId: product.id, code, accountId })
     setRevoking(undefined)
   }
 

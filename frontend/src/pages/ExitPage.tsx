@@ -1,4 +1,4 @@
-import React, { useRef, useState } from 'react'
+import React, { useCallback, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useSelector } from 'react-redux'
 import { useHistory, useParams } from 'react-router-dom'
@@ -54,7 +54,7 @@ import { Confirm } from '../components/Confirm'
 import { Notice } from '../components/Notice'
 import { Title } from '../components/Title'
 import { Icon } from '../components/Icon'
-import { useReadCallback, useReadEffect } from '../hooks/useReadAgain'
+import { useLetIn } from '../hooks/useAccountLocked'
 
 /* One exit. For whoever manages it: its exit devices, each with Pause, Resume and Remove, and Add device; who can use
    it (sharing, networks, local networks, tags); its name and how new devices start; deleting it. For someone it is
@@ -83,8 +83,9 @@ const OneExit: React.FC<{ exitID: string }> = ({ exitID }) => {
 
   const { reload: reloadList } = useAccountExits()
   const reads = useRef(0)
+  const letIn = useLetIn()
 
-  const load = useReadCallback(async () => {
+  const load = useCallback(async () => {
     const read = ++reads.current
     const answer = await graphQLExit(exitID)
     if (read === reads.current) setExit(answer)
@@ -94,24 +95,24 @@ const OneExit: React.FC<{ exitID: string }> = ({ exitID }) => {
     await load()
   }
 
-  useReadEffect(() => {
+  useEffect(() => {
     load()
-  }, [load])
+  }, [load, letIn])
 
   // Remote.It's own exits are not read by id: they come from the exits offered to you.
-  useReadEffect(() => {
+  useEffect(() => {
     if (exit !== null) return
     graphQLOfferedExits().then(offered =>
       setRemoteit(Array.isArray(offered) ? offered.find(each => each.id === exitID && each.remoteit) ?? null : null)
     )
-  }, [exit, exitID])
+  }, [exit, exitID, letIn])
 
-  useReadEffect(() => {
+  useEffect(() => {
     if (!thisId) return
     graphQLDeviceExit(thisId).then(read =>
       setThisRoutes(!!read && typeof read === 'object' && read.usesExit?.id === exitID)
     )
-  }, [thisId, exitID])
+  }, [thisId, exitID, letIn])
 
   if (exit === undefined || (exit === null && remoteit === undefined)) return <LoadingMessage />
   if (exit === null && remoteit) return <RemoteitExit exit={remoteit} />
@@ -305,7 +306,6 @@ const OneExit: React.FC<{ exitID: string }> = ({ exitID }) => {
                 kind="exit"
                 run={device}
                 name={exit.name}
-                of={exit.id}
                 activation={exit.activation}
                 manage
                 onChanged={async (runs, which) => {
@@ -354,7 +354,7 @@ const OneExit: React.FC<{ exitID: string }> = ({ exitID }) => {
                   disabled={busy}
                   onClick={event => {
                     event.stopPropagation()
-                    change(() => graphQLSetNetworkExit(network.id, exit.id, false, 'exit'), failed)
+                    change(() => graphQLSetNetworkExit(network.id, exit.id, false), failed)
                   }}
                 />
               </ListItemLocation>
@@ -612,7 +612,7 @@ const MoveExitUsers: React.FC<{ exit: Exit; onClose: () => void; onMoved: () => 
   const [busy, setBusy] = useState(false)
   const chosen = useRef('')
 
-  useReadEffect(() => {
+  useEffect(() => {
     if (!exit.owner) return
     graphQLAccountExits(exit.owner.id).then(read =>
       setTargets(

@@ -162,13 +162,13 @@ describe('a device’s settings', () => {
     expect(servicesClosed(undefined)).toBe(false)
   })
 
-  it('on: the control first, then the value — a boolean, exit_node’s on, any_port’s lists', () => {
+  it('on: the control first, then the value — a boolean, exit_node’s on, another object', () => {
     const as = (control: string, value: any) => ({ ...subnet, control, value } as any)
     expect(settingOn(as('off', true))).toBe(false)
     expect(settingOn(as('on', false))).toBe(true)
     expect(settingOn(as('cloud+local', { on: true, lan: false }))).toBe(true)
     expect(settingOn(as('cloud+local', { on: false, lan: true }))).toBe(false)
-    expect(settingOn(as('cloud', { tcp: '*', udp: '' }))).toBe(true)
+    expect(settingOn(as('cloud', { via: 'xoffice' }))).toBe(true)
     expect(settingOn(as('cloud', null))).toBe(false)
     expect(settingOn(undefined)).toBe(false)
     expect(['cloud+local', 'cloud', 'local', 'off', 'on', 'auto'].map(c => settingLocked(as(c, true)))).toEqual([

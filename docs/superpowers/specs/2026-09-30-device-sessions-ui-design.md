@@ -33,15 +33,9 @@ devices belong to, and a device's **user mode**. All of it hidden behind one tes
 11. **No cross-owner membership.** A device joins a network only when the person adding it can manage **both** the
     device (owner, admin or manager) and the network. No invites. Another owner's machine reaches your services by
     joining your organization; a person's devices, through what is shared with them and user mode.
-12. **"All services" and "any port" are special states, not services.** Services are licensed, counted and listed
-    everywhere; a pseudo-service would have to be excluded from all of it.
-    - A **device setting, Any port** (TCP/UDP ranges, off by default) — the ceiling; the daemon enforces it.
-    - A grant — a network target membership — exposes **chosen services**, plus two independent switches: **All
-      services** (every defined service, including ones added later) and **Any port** (any port of the device itself,
-      within its ranges; only when the device setting is on). They do not overlap: all services reaches LAN hosts behind
-      the device, any port only the device.
-    - A person reaches any port of a device when the setting is on and they manage the device (so user mode covers it);
-      a share with an any-port switch can come later.
+12. **Everything a session reaches is a service.** A grant — a network target membership — exposes **chosen
+    services**, or **All services** (every defined service, including ones added later). A device's every port is
+    an "All ports" service (1-65535), listed like any other.
 13. **People are initiators too.** Who may connect to or manage a network is what graphql already decides
     (`network-authorization.ts`): an organization member's role gives VIEW / CONNECT / MANAGE on its networks (all, or
     by tag), and a network share gives a non-member VIEW + CONNECT. A person with **connect** on a network reaches what
@@ -101,11 +95,11 @@ It lists networks of devices, and a network's page has two views of the same thi
 **List view** — built first:
 
 - Members: each device with its **role** (initiator, target, both) and, for a target, what it exposes: **chosen
-  services**, **All services**, **Any port** (decision 12). Only devices the user manages can be added.
+  services** or **All services** (decision 12). Only devices the user manages can be added.
 - Add a device (`addNetworkDevice`), change its role or exposure, remove it (`removeNetworkDevice`) — removal closes
   its connections at once.
 - **Devices by tag** — a group per tag rule (several per network; account admins): its tags, Initiator / All
-  services / Any port, the devices it matches under it. A device also added on its own is set by its own row.
+  services, the devices it matches under it. A device also added on its own is set by its own row.
 - **Links** — a direct device-to-device link is a two-member network (`createDeviceLink`); listed, members fixed.
 - **People** (decision 13): who can connect and who can manage, by role or share — each with their devices in user
   mode under them ("full access": they reach everything their person can, not only this network). Managing who is
@@ -129,14 +123,12 @@ It lists networks of devices, and a network's page has two views of the same thi
   2. **Initiator side only** — already so: user mode changes what the device may reach (`DevicePrincipal.permissions`,
      `subnetPlan`); whether others reach it is still its target memberships.
   3. **Add to, not replace, its own grants** (decision 8): today user mode *replaces* them — `DevicePrincipal`
-     returns early for an acts-for device, and `subnetPlan` / `anyPortReach` skip its memberships. It becomes the
+     returns early for an acts-for device, and `subnetPlan` skips its memberships. It becomes the
      union: the user's rights, and the device's own initiator grants.
   4. An organization's device acts for the member who switched it on (decision 9).
 - **Backend changes for networks** (decisions 11, 12): drop the invites (`r3_NetworkDeviceInvites`, invite / accept /
-  decline); `addNetworkDevice` requires manage on the device and the network; the device-level Any port setting;
-  membership exposure = chosen + `allServices` + `anyPort` switches (replacing the per-membership `anyTcp`/`anyUdp`
-  ranges); one authorization path for a port (grant + device setting) in place of `anyPortGrant` / `anyPortReach`;
-  a person managing a device reaches its any port; a person's reach includes the device targets of every network they
+  decline); `addNetworkDevice` requires manage on the device and the network;
+  membership exposure = chosen services or `allServices`; a person's reach includes the device targets of every network they
   can connect to (decision 13).
 
 ## Names and addresses on demand (backend, its own project)
@@ -183,7 +175,7 @@ Each step lands behind the flag and is testable against r3-local (Test page → 
 | 1. The flag; the device agent | 3a950150, bff5a1ab | — |
 | 2. The DNS name | df548434 | graphql 9cd408b5 (`Device.subnetName`, batched) |
 | 3. User mode | 2a347896 | graphql a3f90ff9 (`setDeviceUserMode`, the union) |
-| 4. Networks, list view; Any port setting | bfa1f9e1 | graphql a900df7e (no invites, any-port setting + switch, people reach targets) |
+| 4. Networks, list view | bfa1f9e1 | graphql a900df7e (no invites, people reach targets) |
 | 5. The graph view | be8c1f2d | — |
 
 Then, the same day:

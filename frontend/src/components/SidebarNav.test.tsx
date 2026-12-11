@@ -21,6 +21,7 @@ const pick = vi.hoisted(
       Object.fromEntries(keys.map(key => [key, source[key]])) as Pick<T, K>
 )
 
+vi.mock('../selectors/accounts', () => ({ selectActiveAccountId: () => 'A1' }))
 vi.mock('react-i18next', () => ({
   useTranslation: () => ({ t: (key: string, text?: unknown) => (typeof text === 'string' ? text : key) }),
 }))

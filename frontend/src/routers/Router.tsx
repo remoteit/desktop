@@ -78,6 +78,7 @@ import { AgentPage } from '../pages/AgentPage'
 import { useChatEnabled } from '../hooks/useChatEnabled'
 import { AccessKeyPage } from '../pages/AccessKeyPage'
 import { ConnectedAppsPage } from '../pages/ConnectedAppsPage'
+import { JoinedAccountsPage } from '../pages/JoinedAccountsPage'
 import { ConnectedAppDetailPage } from '../pages/ConnectedAppDetailPage'
 import { NotificationsPage } from '../pages/NotificationsPage'
 import { AdminUsersWithDetailPage } from '../pages/AdminUsersPage/AdminUsersWithDetailPage'
@@ -559,6 +560,9 @@ export const Router: React.FC<{ layout: ILayout }> = ({ layout }) => {
               </Route>
               <Route path="/account/connected">
                 <ConnectedAppsPage />
+              </Route>
+              <Route path="/account/joined">
+                <JoinedAccountsPage />
               </Route>
               <Route path={['/account', '/account/overview']}>
                 <ProfilePage />

@@ -40,6 +40,12 @@ export const AccountPage: React.FC = () => {
           dense
         />
         <ListItemLocation title={t('settings.security', 'Security')} to="/account/security" icon="lock" dense />
+        <ListItemLocation
+          title={t('settings.joinedAccounts', 'Joined accounts')}
+          to="/account/joined"
+          icon="link"
+          dense
+        />
         <BillingUI>
           <ListItemLocation title={t('settings.subscription', 'Subscription')} to="/account/plans" icon="shopping-cart" dense>
             {!browser.hasBilling && <Icon name="launch" size="sm" color="grayDark" inlineLeft fixedWidth />}

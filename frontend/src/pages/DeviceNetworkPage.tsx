@@ -34,7 +34,6 @@ import { getAllDevices } from '../selectors/devices'
 import { selectTags } from '../selectors/tags'
 import { selectActiveAccountId } from '../selectors/accounts'
 import { reloadDeviceNetworks, useDeviceNetworks } from '../hooks/useDeviceNetworks'
-import { useDeviceNetworkElsewhere } from '../hooks/useNetworkElsewhere'
 import { graphQLDeleteNetwork, graphQLRemoveNetworkShare } from '../services/graphQLMutation'
 import { Link } from '../components/Link'
 import { LoadingMessage } from '../components/LoadingMessage'
@@ -79,9 +78,7 @@ export const DeviceNetworkPage: React.FC = () => {
   }, [networkID])
 
   const network = Array.isArray(networks) ? networks.find(n => n.id === networkID) : undefined
-  // Opened at its address, and not this row's: looked for in the other rows here, whose row is then selected.
-  const elsewhere = useDeviceNetworkElsewhere(networkID, networks)
-  if (networks === undefined || (!network && elsewhere)) return <LoadingMessage />
+  if (networks === undefined) return <LoadingMessage />
   if (!network)
     return (
       <Container gutterBottom header={<Typography variant="h1">{t('deviceNetwork.title', 'Network')}</Typography>}>
@@ -156,7 +153,7 @@ export const DeviceNetworkPage: React.FC = () => {
       if (member.fromProduct) return
       const count = listedOf(member) + (listing ? 1 : -1)
       const next = membershipFor(canReach(member), count > 0 ? 'CHOSEN' : 'NOTHING')
-      if (next.role !== member.role || next.scope !== member.scope || next.anyPort !== member.anyPort)
+      if (next.role !== member.role || next.scope !== member.scope)
         await graphQLAddNetworkDevice(network.id, member.deviceId, next)
     })
 
@@ -178,7 +175,7 @@ export const DeviceNetworkPage: React.FC = () => {
   const memberShown = (member: NetworkMember) =>
     show === 'ALL' || (show === 'REACH' ? canReach(member) : exposes(network, member))
   const ruleShown = (rule: NetworkRule) =>
-    show === 'ALL' || (show === 'REACH' ? rule.initiator : rule.allServices || rule.anyPort)
+    show === 'ALL' || (show === 'REACH' ? rule.initiator : rule.allServices)
   const accounts = accountIds
     .map(id => {
       const members = network.devices
@@ -274,7 +271,7 @@ export const DeviceNetworkPage: React.FC = () => {
                 onDelete={async () => {
                   await graphQLDeleteNetwork(network.id)
                   await reloadDeviceNetworks(accountId)
-                  dispatch.networks.fetch()
+                  dispatch.networks.fetch({ accountId })
                   history.push('/networks')
                 }}
               />
@@ -424,8 +421,8 @@ export const DeviceNetworkPage: React.FC = () => {
                       nameOf={nameOf}
                       editable={rule.editable && !link && !busy}
                       removable={admin && !link && !busy}
-                      onChange={set => act(() => graphQLUpdateNetworkDeviceRule(rule.id, set, { about: [network.id] }))}
-                      onRemove={() => act(() => graphQLRemoveNetworkDeviceRule(rule.id, { about: [network.id] }))}
+                      onChange={set => act(() => graphQLUpdateNetworkDeviceRule(rule.id, set))}
+                      onRemove={() => act(() => graphQLRemoveNetworkDeviceRule(rule.id))}
                     />
                   ))}
                   {!!account.rules.length && !!account.members.length && (
@@ -756,7 +753,6 @@ const ReachedSelect: React.FC<{
     >
       <MenuItem value="NOTHING">{t('deviceNetwork.nothing', 'Nothing')}</MenuItem>
       <MenuItem value="ALL">{t('deviceNetwork.allServices', 'All services')}</MenuItem>
-      <MenuItem value="ALL_ANY_PORT">{t('deviceNetwork.allAnyPort', 'All services and any port')}</MenuItem>
       {chosen && <MenuItem value="CHOSEN">{t('deviceNetwork.chosen', 'Chosen services')}</MenuItem>}
     </TextField>
   )
