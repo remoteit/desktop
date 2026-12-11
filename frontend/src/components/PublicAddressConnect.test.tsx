@@ -3,13 +3,15 @@ import { createRoot, Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { DEFAULT_CONNECTION, DEFAULT_SERVICE } from '@common/constants'
 
-// The public route with its own Connect button, as the service page shows it: what a connection asked for on arrival
-// at the page (a /connect/:serviceID link) does there.
-const { env, ui, dispatch, listed, create } = vi.hoisted(() => {
+// The public route with its own Connect button, as the service page shows it, and what a connection asked for on
+// arrival at the page does there. Whether a connection is asked about first is what connects it's to say
+// (models/connections connect), for this button as for any other.
+const { env, ui, asks, dispatch, listed, create } = vi.hoisted(() => {
   const ui = { autoConnect: undefined as string | undefined }
   return {
     env: { hasBackend: false, isNative: false, isPortal: true },
     ui,
+    asks: { value: true },
     dispatch: {
       ui: { set: vi.fn((values: object) => void Object.assign(ui, values)) },
       connections: { connect: vi.fn(), disconnect: vi.fn(), onClose: vi.fn(), setConnectLink: vi.fn() },
@@ -36,6 +38,7 @@ vi.mock('../helpers/connectionHelper', () => ({
     connection?.enabled ? 'connected' : 'disconnected',
   newConnection: (service: IService) => ({ id: service.id, isNew: true }),
   launchDisabled: () => false,
+  opensToAnyone: () => asks.value,
 }))
 vi.mock('./LicenseChip', () => ({ getLicenseChip: () => undefined }))
 vi.mock('../hooks/useWebAddress', () => ({
@@ -56,15 +59,6 @@ vi.mock('../buttons/ErrorButton', () => ({ ErrorButton: () => null }))
 vi.mock('../buttons/CopyIconButton', () => ({ CopyIconButton: () => null }))
 vi.mock('./Notice', () => ({ Notice: () => null }))
 vi.mock('./Icon', () => ({ Icon: () => null }))
-vi.mock('./Confirm', () => ({
-  Confirm: ({ open, onConfirm, children }: any) =>
-    open ? (
-      <div data-testid="confirm">
-        {children}
-        <button data-testid="confirm-action" onClick={onConfirm} />
-      </div>
-    ) : null,
-}))
 
 import { PublicAddressConnect } from './PublicAddressConnect'
 import { ConnectButton } from '../buttons/ConnectButton'
@@ -82,6 +76,7 @@ beforeEach(() => {
   vi.clearAllMocks()
   Object.assign(env, { hasBackend: false, isNative: false })
   ui.autoConnect = undefined
+  asks.value = true
   dispatch.connections.connect.mockResolvedValue(undefined)
   open = vi.spyOn(window, 'open').mockReturnValue(null)
   container = document.createElement('div')
@@ -108,33 +103,24 @@ const render = (props: Partial<Props> = {}) =>
       />
     )
   )
-const confirmation = () => container.querySelector('[data-testid="confirm"]')
+const asked = { ...connection, connectOnReady: true }
 const click = (id: string) => act(async () => container.querySelector<HTMLElement>(`[data-testid="${id}"]`)!.click())
 
 describe('a web service whose address anyone could open', () => {
-  it('asks first on Connect, and connects once that is confirmed', async () => {
+  it('asks for its connection on Connect, as any other does', async () => {
     await render()
-    expect(confirmation()).toBeNull()
     await click('connect')
-    expect(confirmation()!.textContent).toContain('Anyone who has the address can open Web')
-    expect(dispatch.connections.connect).not.toHaveBeenCalled()
-    await click('confirm-action')
-    expect(confirmation()).toBeNull()
-    expect(dispatch.connections.connect).toHaveBeenCalledExactlyOnceWith({ ...connection, connectOnReady: true })
-    expect(dispatch.networks.join).toHaveBeenCalledExactlyOnceWith('S1')
+    expect(dispatch.connections.connect).toHaveBeenCalledExactlyOnceWith(asked)
   })
 
-  it('asked for on arrival, asks the same: nothing is made until it is confirmed, and the request is not dropped', async () => {
+  it('asked for on arrival, asks for it the same, once: the request is not dropped', async () => {
     ui.autoConnect = 'S1'
     await render()
     expect(ui.autoConnect).toBeUndefined()
-    expect(confirmation()).not.toBeNull()
-    expect(dispatch.connections.connect).not.toHaveBeenCalled()
-    await click('confirm-action')
-    expect(dispatch.connections.connect).toHaveBeenCalledExactlyOnceWith({ ...connection, connectOnReady: true })
+    expect(dispatch.connections.connect).toHaveBeenCalledExactlyOnceWith(asked)
   })
 
-  it('its row in the device’s list, beside the page, connects nothing meanwhile: declining leaves no address', async () => {
+  it('its row in the device’s list, beside the page, leaves the request to the page: asked for once', async () => {
     ui.autoConnect = 'S1'
     await act(async () =>
       root.render(
@@ -152,23 +138,21 @@ describe('a web service whose address anyone could open', () => {
         </>
       )
     )
-    expect(confirmation()).not.toBeNull()
-    expect(dispatch.connections.connect).not.toHaveBeenCalled()
+    expect(dispatch.connections.connect).toHaveBeenCalledExactlyOnceWith(asked)
   })
 
   it('asks nothing on arrival of someone who may not connect: Connect is not theirs to click either', async () => {
     ui.autoConnect = 'S1'
     await render({ permissions: [] })
     expect(ui.autoConnect).toBeUndefined()
-    expect(confirmation()).toBeNull()
     expect(dispatch.connections.connect).not.toHaveBeenCalled()
   })
 
   it('asks nothing for another service’s request', async () => {
     ui.autoConnect = 'OTHER'
     await render()
-    expect(confirmation()).toBeNull()
     expect(ui.autoConnect).toBe('OTHER')
+    expect(dispatch.connections.connect).not.toHaveBeenCalled()
   })
 })
 
@@ -178,11 +162,12 @@ describe('a public address that is not asked about', () => {
     ['a connection from this computer', {}, true],
   ])('connects on arrival, as ever: %s', async (_what, props, hasBackend) => {
     env.hasBackend = hasBackend
+    asks.value = false
     ui.autoConnect = 'S1'
     await render(props)
-    expect(confirmation()).toBeNull()
     expect(ui.autoConnect).toBeUndefined()
-    expect(dispatch.connections.connect).toHaveBeenCalledExactlyOnceWith({ ...connection, connectOnReady: true })
+    expect(dispatch.connections.connect).toHaveBeenCalledExactlyOnceWith(asked)
+    expect(dispatch.networks.join).toHaveBeenCalledExactlyOnceWith('S1')
   })
 })
 

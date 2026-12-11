@@ -3,7 +3,7 @@ import browser from '../services/browser'
 import { Stack } from '@mui/material'
 import { useSelector, useDispatch } from 'react-redux'
 import { State, Dispatch } from '../store'
-import { connectionState, newConnection, launchDisabled } from '../helpers/connectionHelper'
+import { connectionState, newConnection, launchDisabled, opensToAnyone } from '../helpers/connectionHelper'
 import { DynamicButton, DynamicButtonProps } from './DynamicButton'
 import { getLicenseChip } from '../components/LicenseChip'
 import { useHistory } from 'react-router-dom'
@@ -13,14 +13,12 @@ export type ConnectButtonProps = Omit<DynamicButtonProps, 'title' | 'onClick'> &
   connection?: IConnection
   service?: IService
   permissions?: IPermission[]
-  preventDefault?: boolean // onClick answers in place of connecting: a click, or a connection asked for on arrival
   // The service page's own Connect, which takes up a connection asked for on arrival there (ui.autoConnect). No other
   // does: a row beside the page would connect what the page asks about first.
   arrival?: boolean
   all?: boolean
   hold?: boolean // not to start a connection yet: how the service is opened is not known
-  // With no event: a connection asked for on arrival, which only preventDefault passes on.
-  onClick?: (event?: React.MouseEvent<HTMLButtonElement | HTMLDivElement>) => void
+  onClick?: (event: React.MouseEvent<HTMLButtonElement | HTMLDivElement>) => void
 }
 
 export const ConnectButton: React.FC<ConnectButtonProps> = ({
@@ -29,7 +27,6 @@ export const ConnectButton: React.FC<ConnectButtonProps> = ({
   permissions,
   color = 'primary',
   disabled,
-  preventDefault,
   arrival,
   all,
   hold,
@@ -46,10 +43,11 @@ export const ConnectButton: React.FC<ConnectButtonProps> = ({
   // started; nor is one before that is known.
   const starts = !connection?.connectLink && !connection?.connecting && !connection?.enabled && !connection?.starting
   const target = useWebTarget(service, connection)
-  const webAddress = useWebAddress(starts && !preventDefault ? target : undefined)
+  const webAddress = useWebAddress(starts ? target : undefined)
   const web = useOpenWebService(target)
   const [checking, setChecking] = useState(false)
-  const held = starts && !preventDefault && (!!hold || webAddress === undefined)
+  const held = starts && (!!hold || webAddress === undefined)
+  const asks = useSelector((state: State) => opensToAnyone(state, service, connection))
 
   useEffect(() => {
     if (!connection?.id) return
@@ -78,12 +76,6 @@ export const ConnectButton: React.FC<ConnectButtonProps> = ({
     event?.stopPropagation()
     event?.preventDefault()
 
-    if (preventDefault) {
-      // A request on arrival is its owner's as a click is, and no more: not where the button could not be clicked.
-      if (event || !disabled) onClick?.(event)
-      return
-    }
-
     if (connection?.connectLink) {
       await dispatch.connections.setConnectLink({ ...connection, enabled: false })
     } else if (connection?.connecting || connection?.enabled || connection?.starting) {
@@ -109,7 +101,9 @@ export const ConnectButton: React.FC<ConnectButtonProps> = ({
   useEffect(() => {
     if (arrival && autoConnect && autoConnect === service?.id && !held) {
       dispatch.ui.set({ autoConnect: undefined })
-      clickHandler()
+      // What is asked about first (helpers/connectionHelper opensToAnyone), or may be, is not asked where Connect
+      // could not be clicked.
+      if (!(asks !== false && disabled)) clickHandler()
     }
   }, [arrival, autoConnect, service, held])
 

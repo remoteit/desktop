@@ -3,13 +3,11 @@ import { useTranslation } from 'react-i18next'
 import { useDispatch, useSelector } from 'react-redux'
 import { Dispatch, State } from '../store'
 import browser, { openServiceURL } from '../services/browser'
-import { newConnection } from '../helpers/connectionHelper'
 import { Endpoint, graphQLCreateEndpoint, graphQLServiceEndpoints } from '../services/graphQLProxy'
 import { UNSUPPORTED } from '../services/graphQLDaemon'
 import { ComboButton } from '../buttons/ComboButton'
 import { ErrorButton } from '../buttons/ErrorButton'
 import { ConnectRoute, ConnectRouteVariant } from './ConnectRoute'
-import { Confirm } from './Confirm'
 
 type Props = {
   variant: ConnectRouteVariant
@@ -29,7 +27,7 @@ export const signedInAddress = (endpoints: Endpoint[]) =>
 
 /** Connecting through a public address. A web service from a browser opens at a public address that asks visitors to
  *  sign in. Otherwise the connection's own address, which anyone with it can open while it is on for a web service:
- *  said first, and only then made. */
+ *  asked about first, as it is wherever it is started (components/PublicAddressConfirm), and only then made. */
 export const PublicAddressConnect: React.FC<Props> = ({
   variant,
   device,
@@ -47,14 +45,12 @@ export const PublicAddressConnect: React.FC<Props> = ({
   const [failed, setFailed] = useState(false)
   const [address, setAddress] = useState<string>()
   const [unsupported, setUnsupported] = useState(false)
-  const [confirming, setConfirming] = useState(false)
   const label = t('publicConnect.label', 'Connect through a public address')
 
   const viaSignedIn =
     reverseProxy && signedInAddresses && !unsupported && !browser.hasBackend && !!device && !connection.enabled
 
-  // A connection asked for on arrival at the page is Connect's to take up (buttons/ConnectButton), which asks first
-  // where this does. There is no Connect for an address that asks visitors to sign in, where no tab opens without a
+  // A connection asked for on arrival at the page is Connect's to take up (buttons/ConnectButton). There is no Connect for an address that asks visitors to sign in, where no tab opens without a
   // click, nor for a peer-to-peer service in a browser (buttons/ComboButton): the page shows what there is, and the
   // request is not left to connect on a later visit.
   const arrived = useSelector((state: State) => state.ui.autoConnect === service.id)
@@ -118,18 +114,11 @@ export const PublicAddressConnect: React.FC<Props> = ({
     )
 
   const isPublic = !browser.hasBackend || connection.public
-  const askFirst = isPublic && reverseProxy && !connection.enabled && !connection.connecting && !connection.connectLink
   const how = !isPublic
     ? t('publicConnect.desktopHow', 'Starts a connection from this computer.')
     : reverseProxy
     ? t('publicConnect.openLine', 'Anyone with the address can open it while it is on.')
     : t('publicConnect.latchLine', 'Only the first device to connect can use it.')
-
-  const connect = async () => {
-    setConfirming(false)
-    await dispatch.connections.connect({ ...(connection || newConnection(service)), connectOnReady: true })
-    await dispatch.networks.join(service.id)
-  }
 
   return (
     <ConnectRoute
@@ -152,23 +141,9 @@ export const PublicAddressConnect: React.FC<Props> = ({
             permissions={permissions}
             fullWidth={variant === 'primary'}
             arrival
-            preventDefault={askFirst}
-            onClick={askFirst ? () => setConfirming(true) : undefined}
           />
         </>
       }
-    >
-      <Confirm
-        open={confirming}
-        title={t('publicConnect.confirmTitle', 'Open to anyone with the address?')}
-        action={t('publicConnect.confirmAction', 'Create public address')}
-        onConfirm={connect}
-        onDeny={() => setConfirming(false)}
-      >
-        {t('publicConnect.confirmBody', 'Anyone who has the address can open {{service}} until the connection ends.', {
-          service: service.name,
-        })}
-      </Confirm>
-    </ConnectRoute>
+    />
   )
 }

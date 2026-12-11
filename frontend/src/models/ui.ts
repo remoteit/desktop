@@ -141,6 +141,9 @@ export type UIState = {
   confirm?: { id: string; callback: () => void }
   accordion: ILookup<boolean>
   autoConnect?: string // the service a connection was asked for on arrival at its page
+  // A connection whose address anyone who has it could open, asked about before it is started
+  // (components/PublicAddressConfirm), and the service's name as the question says it.
+  publicAddressAsked?: { connection: IConnection; name: string }
   autoLaunch?: string
   autoCopy: boolean
   updateNoticeCleared?: number
@@ -247,6 +250,7 @@ export const defaultState: UIState = {
   accordion: { config: false, configConnected: false, options: false, service: false, networks: false, logs: false },
   confirm: undefined,
   autoConnect: undefined,
+  publicAddressAsked: undefined,
   autoLaunch: undefined,
   autoCopy: false,
   updateNoticeCleared: undefined,

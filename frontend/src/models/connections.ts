@@ -24,6 +24,7 @@ import {
   setConnection,
   getConnectionLookup,
   updateImmutableData,
+  opensToAnyone,
 } from '../helpers/connectionHelper'
 import {
   graphQLConnect,
@@ -33,14 +34,15 @@ import {
   graphQLRemoveLink,
 } from '../services/graphQLMutation'
 import { graphQLFetchConnections, graphQLDeviceAdaptor } from '../services/graphQLDevice'
-import { decideWebAddress, readyWebAddress, webTarget } from '../services/webAddress'
+import { WEB_ADDRESS_WAIT_MS, decideWebAddress, readyWebAddress, webTarget } from '../services/webAddress'
+import { within } from '../helpers/within'
 import { UNSUPPORTED } from '../services/graphQLDaemon'
 import { selectApplication } from '../selectors/applications'
 import { accountFromDevice } from './accounts'
 import { selectConnection } from '../selectors/connections'
 import { selectById } from '../selectors/devices'
 import { RootModel } from '.'
-import { State } from '../store'
+import { State, store } from '../store'
 import { emit } from '../services/Controller'
 import heartbeat from '../services/Heartbeat'
 import i18n from '../i18n'
@@ -519,7 +521,8 @@ export default createModel<RootModel>()({
       await dispatch.devices.fetchSingleFull({ id: connection.id, isService: true, accountId })
     },
 
-    async connect(connection: IConnection, state) {
+    // `asked`: the person said yes to an address anyone can open (components/PublicAddressConfirm).
+    async connect({ asked, ...connection }: IConnection & { asked?: boolean }, state) {
       connection = structuredClone(connection)
       const [service] = selectById(state, undefined, connection.id)
       // A web service opened at its web address (services/webAddress) has no connection. One of a network's started
@@ -556,6 +559,36 @@ export default createModel<RootModel>()({
         } else {
           if (!window.location.hash.includes(target.id))
             dispatch.ui.set({ redirect: `/devices/${target.deviceID}/${target.id}/connect` })
+          return false
+        }
+      }
+      // An address anyone who has it can open is asked about first, whatever asked for the connection: a page, a row, a
+      // chip, a request on arrival. The yes comes back here. A network's started together are not asked about.
+      if (asked) {
+        // Started meanwhile by something else, as it is now: not a second time, which would leave an address nothing
+        // shows.
+        const now = store.getState().connections?.all?.find(c => c.id === connection.id)
+        if (now?.enabled || now?.connecting || now?.starting) return false
+      } else if (!connection.autoStart) {
+        // By the types as they are now, read where they are not yet, and waited on no longer than a person would.
+        let anyone = opensToAnyone(store.getState(), service, connection)
+        if (anyone === undefined) {
+          await within(dispatch.applicationTypes.fetchAll(), WEB_ADDRESS_WAIT_MS)
+          anyone = opensToAnyone(store.getState(), service, connection)
+        }
+        // Where whether it is could not be read nothing is connected: it may be anyone's to open, with nothing asked.
+        if (anyone === undefined) {
+          dispatch.ui.set({
+            errorMessage: i18n.t('webAddress.unchecked', {
+              defaultValue: 'Could not check how this service opens, so it was not connected. Try again.',
+            }),
+          })
+          return false
+        }
+        if (anyone) {
+          // One question at a time: what is being asked is not replaced under the person's hand.
+          if (!store.getState().ui?.publicAddressAsked)
+            dispatch.ui.set({ publicAddressAsked: { connection, name: service?.name || connection.name || '' } })
           return false
         }
       }

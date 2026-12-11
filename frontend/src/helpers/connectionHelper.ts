@@ -23,6 +23,19 @@ export function connectionState(instance?: IService | IDevice, connection?: ICon
   return 'online'
 }
 
+/** Whether starting this connection makes an address anyone who has it can open: a web service's, through a public
+ *  address, not on yet. The one rule for it. Such a connection is asked about first, wherever it is started from
+ *  (models/connections connect, components/PublicAddressConfirm). Undefined where it cannot be said: a web service is
+ *  one the cloud proxies as web (models/applicationTypes isReverseProxy), which is not known until its types are read. */
+export function opensToAnyone(state: State, service?: IService, connection?: IConnection): boolean | undefined {
+  const isPublic = !browser.hasBackend || !!connection?.public
+  if (!isPublic || connection?.enabled || connection?.connecting || connection?.connectLink) return false
+  const typeID = service?.typeID ?? connection?.typeID
+  const types = state.applicationTypes.all
+  if (!typeID) return false
+  return types?.length ? !!types.find(type => type.id === typeID)?.proxy : undefined
+}
+
 export function getManufacturerType(code?: number, reverseProxy?: boolean): ISession['manufacturer'] {
   if (code === ANONYMOUS_MANUFACTURER_CODE) {
     return reverseProxy ? 'ANONYMOUS' : 'KEY'
