@@ -292,6 +292,41 @@ describe('with a sign-in older than the app', () => {
     expect(heard[0]).toBe('token-for:sub-person:' + API + ':grant-1')
   })
 
+  it('keeps the newer word: an accounts read asked before the renewal does not land over the one after it', async () => {
+    const { oidc, bridge } = await boot({ accounts: STALE, renew: 'renewed' })
+    const call = bridge!.transport.call
+    let late: () => void = () => {}
+    let held = false
+    // The menu's refresh: answered by the shell while stale, delivered after the renewal.
+    bridge!.transport.call = (async (method: any, args: any) => {
+      const made = await call(method, args)
+      if (method === 'auth.accounts' && !held) {
+        held = true
+        await new Promise<void>(resolve => (late = resolve))
+      }
+      return made
+    }) as typeof call
+    const refresh = oidc.oidcRefreshBrowserAccounts()
+    await new Promise(r => setTimeout(r))
+    const renewal = oidc.oidcRenewShellGrant()
+    await new Promise(r => setTimeout(r))
+    late()
+    await refresh
+    expect(await renewal).toBe('renewed')
+    await new Promise(r => setTimeout(r))
+    expect(oidc.oidcShellGrantStale()).toBe(false)
+  })
+
+  it('holds no token from before the shell said its sign-in changed, even while the accounts are being read', async () => {
+    const { oidc, bridge } = await boot({ accounts: STALE, renew: 'renewed' })
+    expect(await oidc.oidcAccessToken(API)).toBe('token-for:sub-person:' + API)
+    const emit = bridge!.emit
+    bridge!.emit = () => {}
+    await bridge!.transport.call('auth.renew', {}) // another window's
+    emit('auth', { active: bridge!.accounts[0] })
+    expect(await oidc.oidcAccessToken(API)).toBe('token-for:sub-person:' + API + ':grant-1')
+  })
+
   it('is current after a renewal whose read of the accounts failed: the shell’s answer is enough', async () => {
     const { oidc, bridge } = await boot({ accounts: STALE, renew: 'renewed' })
     expect(await oidc.oidcAccessToken(API)).toBe('token-for:sub-person:' + API)

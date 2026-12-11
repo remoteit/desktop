@@ -309,12 +309,13 @@ const activeKey = (accounts: AuthAccount[]) => {
   const a = accounts.find(x => x.active)
   return a ? `${a.sub} ${!!a.grantStale}` : ''
 }
+const dropShellTokens = () => {
+  shellEpoch++
+  access = {}
+}
 /** `changed`: the shell said its sign-in changed (its auth event, a renewal), whatever the accounts show of it. */
 function publishShellAccounts(s: Shell, accounts: AuthAccount[], changed = false) {
-  if (changed || activeKey(accounts) !== activeKey(s.accounts)) {
-    shellEpoch++
-    access = {}
-  }
+  if (changed || activeKey(accounts) !== activeKey(s.accounts)) dropShellTokens()
   s.accounts = accounts
   shellAccountsRead()
 }
@@ -324,23 +325,31 @@ const shellSignedOut = (s: Shell) =>
     s.accounts.map(a => ({ ...a, active: false }))
   )
 /** The shell's accounts read again; the error's code when it gave none. `said`: the shell just told of a change to its
- *  sign-in and who is active after it — the auth event's payload, a renewal's answer; where the read then fails, that
- *  much is published rather than the state before it left up. */
-async function readShellAccounts(s: Shell, said?: { active?: AuthAccount }): Promise<string | undefined> {
-  try {
-    const accounts = await s.device.call('auth.accounts', {})
-    s.pending = false
-    publishShellAccounts(s, accounts, !!said)
-  } catch (error: any) {
-    if (error?.code === 'unavailable') s.pending = true
-    console.warn('AUTH: the app did not list its accounts —', error?.message)
-    if (said) {
-      const active = said.active && { ...said.active, active: true }
-      const others = s.accounts.filter(a => a.sub !== active?.sub).map(a => ({ ...a, active: false }))
-      publishShellAccounts(s, active ? [...others, active] : others, true)
+ *  sign-in and who is active after it — the auth event's payload, a renewal's answer: the tokens held are the sign-in's
+ *  before it from that moment, not from when the accounts are in; and where the read then fails, that much is
+ *  published rather than the state before it left up.
+ *  One read at a time, in the order asked: an answer from before a change never lands over the one from after it. */
+let shellReads: Promise<unknown> = Promise.resolve()
+function readShellAccounts(s: Shell, said?: { active?: AuthAccount }): Promise<string | undefined> {
+  if (said) dropShellTokens()
+  const read = shellReads.then(async () => {
+    try {
+      const accounts = await s.device.call('auth.accounts', {})
+      s.pending = false
+      publishShellAccounts(s, accounts, !!said)
+    } catch (error: any) {
+      if (error?.code === 'unavailable') s.pending = true
+      console.warn('AUTH: the app did not list its accounts —', error?.message)
+      if (said) {
+        const active = said.active && { ...said.active, active: true }
+        const others = s.accounts.filter(a => a.sub !== active?.sub).map(a => ({ ...a, active: false }))
+        publishShellAccounts(s, active ? [...others, active] : others, true)
+      }
+      return (error?.code ?? 'failed') as string
     }
-    return error?.code ?? 'failed'
-  }
+  })
+  shellReads = read.catch(() => {})
+  return read
 }
 /** Use the shell's sign-in when there is one: thisDevice present, its bridge's major version this page's, and `auth`
  *  offered. Once, at boot (models/auth init), before anything asks for a token. False: the browser's own sign-in. */
