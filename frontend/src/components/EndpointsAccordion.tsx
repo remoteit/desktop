@@ -24,15 +24,11 @@ import { EndpointLocalAddresses } from './EndpointLocalAddresses'
 import { TransferUsageHintText, useTransferUsageHint } from './TransferUsage'
 import { Timestamp } from './Timestamp'
 import { Icon } from './Icon'
+import { endpointsRead, followEndpoints } from '../services/endpointChanges'
 
 const KIND_ICON: Record<EndpointKind, string> = { https: 'globe', tcp: 'arrow-right-arrow-left', udp: 'wave-pulse' }
 
 type Props = { device: IDevice; service: IService }
-
-const changed = new Set<(serviceId: string) => void>()
-
-/** A public address made elsewhere on the page (the Connect button's): the section lists it at once. */
-export const refreshEndpoints = (serviceId: string) => changed.forEach(listener => listener(serviceId))
 
 /* A service's endpoints on proxies (presence-server docs/proxy-plan.md): its addresses through remote.it's proxies or
    one of yours — a name for https, a port for tcp and udp, at graphql's address for each, under its proxy's own name
@@ -58,13 +54,8 @@ export const EndpointsAccordion: React.FC<Props> = ({ device, service }) => {
     Array.isArray(endpoints) && endpoints.some(endpoint => endpoint.proxy.remoteit)
   )
 
-  useEffect(() => {
-    const listener = (id: string) => id === service.id && load()
-    changed.add(listener)
-    return () => {
-      changed.delete(listener)
-    }
-  }, [load, service.id])
+  // A public address made, removed or moved — here, by the Connect button, on another page — is listed at once.
+  useEffect(() => followEndpoints(load), [load])
 
   useEffect(() => {
     if (adding && !proxies.length)
@@ -77,7 +68,8 @@ export const EndpointsAccordion: React.FC<Props> = ({ device, service }) => {
 
   const remove = async (id: string) => {
     setBusy(true)
-    if ((await graphQLRemoveEndpoint(id)) !== 'ERROR') await load()
+    await graphQLRemoveEndpoint(id)
+    await endpointsRead()
     setBusy(false)
   }
 
@@ -217,10 +209,11 @@ export const EndpointsAccordion: React.FC<Props> = ({ device, service }) => {
           onCreate={async endpoint => {
             setBusy(true)
             const result = await graphQLCreateEndpoint(service.id, endpoint)
+            // Busy until the list has it: the form is not sent again for an address already made.
+            await endpointsRead()
             setBusy(false)
             if (result === 'ERROR') return
             setAdding(false)
-            await load()
           }}
           busy={busy}
         />

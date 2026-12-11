@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useSelector } from 'react-redux'
 import { useAccountLocked } from '../hooks/useAccountLocked'
+import { useLastRead } from '../hooks/useLastRead'
 import { useHistory, useLocation } from 'react-router-dom'
 import {
   Button,
@@ -52,11 +53,15 @@ export const PublicAddressAddPage: React.FC = () => {
   const [busy, setBusy] = useState(false)
   const [refusal, setRefusal] = useState<string>()
 
+  // Read again once the account is let in; an answer from a read made before — another account's, or one refused
+  // while this one was locked — lands nowhere (hooks/useLastRead).
   const locked = useAccountLocked(accountId)
+  const latestServices = useLastRead(accountId)
+  const latestProxies = useLastRead(accountId)
   useEffect(() => {
-    graphQLServiceChoices(accountId).then(setServices)
-    graphQLProxies().then(list => Array.isArray(list) && setProxies(list))
-  }, [accountId, locked])
+    latestServices(() => graphQLServiceChoices(accountId), setServices)
+    latestProxies(graphQLProxies, list => Array.isArray(list) && setProxies(list))
+  }, [latestServices, latestProxies, accountId, locked])
 
   const list = Array.isArray(services) ? services : []
   const service = list.find(each => each.id === serviceId)

@@ -24,12 +24,13 @@ import { Notice } from '../components/Notice'
 import { Icon } from '../components/Icon'
 import { DeviceSection } from '../components/DeviceSection'
 import { DeviceExitFlows } from './DeviceExitFlowsPage'
-import { setDeviceCarries } from '../hooks/useDeviceCarries'
+import { deviceRunsRead } from '../services/deviceCarries'
 
-// What the device runs, and with it whether it carries anything, for the tab's own label (hooks/useDeviceCarries).
+// What the device runs, and with it whether it carries anything, for the tab's own label (services/deviceCarries).
 async function readRuns(deviceId: string) {
+  const tell = deviceRunsRead(deviceId)
   const read = await graphQLDeviceRuns(deviceId)
-  if (read !== 'ERROR' && read !== UNSUPPORTED) setDeviceCarries(deviceId, read)
+  if (read !== 'ERROR' && read !== UNSUPPORTED) tell(read)
   return read
 }
 

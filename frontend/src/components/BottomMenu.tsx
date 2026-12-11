@@ -44,9 +44,16 @@ export const BottomMenu: React.FC<Props> = ({ layout }) => {
   const rest = nav.sections.filter(section => !TABS.includes(section.id))
   const value = nav.section && TABS.includes(nav.section.id) ? nav.section.id : MORE
 
+  // Every way from the bottom menu to a page — a tab, a section or a link under More — leaves through here: an open
+  // chat is closed, or it stays over the page gone to with no way to close it (the menu hides its close button).
+  const leave = () => {
+    if (chat.open) chat.toggle()
+    setMore(false)
+  }
+
   const select = (id: string) => {
     if (id === MORE) return setMore(true)
-    if (chat.open) chat.toggle()
+    leave()
     const section = tabs.find(section => section.id === id)
     if (section) list.open(section)
   }
@@ -84,9 +91,11 @@ export const BottomMenu: React.FC<Props> = ({ layout }) => {
         anchor="bottom"
         open={more}
         onClose={() => setMore(false)}
-        PaperProps={{ sx: { borderTopLeftRadius: 12, borderTopRightRadius: 12, paddingBottom: layout.insets.bottomPx } }}
+        PaperProps={{
+          sx: { borderTopLeftRadius: 12, borderTopRightRadius: 12, paddingBottom: layout.insets.bottomPx },
+        }}
       >
-        <List onClick={() => setMore(false)} aria-label={t('nav.more', 'More')}>
+        <List onClick={leave} aria-label={t('nav.more', 'More')}>
           {rest.map(section => (
             <ListItemButton
               key={section.id}
@@ -114,7 +123,11 @@ export const BottomMenu: React.FC<Props> = ({ layout }) => {
               icon="message"
             />
           ) : (
-            <ListItemLink title={t('nav.supportForum', 'Support Forum')} href="https://link.remote.it/forum" icon="comments" />
+            <ListItemLink
+              title={t('nav.supportForum', 'Support Forum')}
+              href="https://link.remote.it/forum"
+              icon="comments"
+            />
           )}
           <ListItemLocation title={t('nav.settings', 'Settings')} icon="sliders-h" to="/settings" match="/settings" />
         </List>

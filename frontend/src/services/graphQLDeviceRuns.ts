@@ -1,6 +1,7 @@
 import { post } from './post'
 import { graphQLGetErrors, graphQLRequestWithReason } from './graphQL'
 import { UNSUPPORTED, withoutDeviceSessions } from './graphQLDaemon'
+import { deviceCarriesSince, setDeviceCarries } from './deviceCarries'
 
 /* What a device runs (graphql-api docs/PROXY-GROUPS.md §13): at most one proxy and one exit, its state in each — in
    service, draining or retired, and joining while it waits to go into service, with its checks. The actions on a device
@@ -135,10 +136,16 @@ export const graphQLActionEffects = (deviceId: string, action: DeviceAction, for
 export type RunsChange = { runs: DeviceRuns } | { reason: string }
 
 async function change(field: string, mutation: string, variables: ILookup<any>): Promise<RunsChange> {
+  const current = deviceCarriesSince()
   const result = await graphQLRequestWithReason(mutation, variables)
   if (result === 'ERROR') return { reason: '' }
   if ('reason' in result) return { reason: result.reason }
-  return { runs: result.data?.data?.[field] ?? { proxy: null, exit: null } }
+  const runs: DeviceRuns = result.data?.data?.[field] ?? { proxy: null, exit: null }
+  // Every change to what a device runs is answered here: whether it carries anything now is told at once
+  // (services/deviceCarries), wherever the change was made — unless the cache was dropped while it was out (signed
+  // out, another role): what it says is then as the sign-in before saw it, and the device is asked again.
+  if (current()) setDeviceCarries(variables.deviceId, runs)
+  return { runs }
 }
 
 // drain, undrain, retire and remove: on every proxy and exit a device runs, or on one of them alone.
@@ -191,11 +198,9 @@ export function graphQLRunAction(
       }`,
       { deviceId, force: !!force }
     )
-  return change(
-    field,
-    ` mutation ${field}($deviceId: String!) { ${field}(deviceId: $deviceId) { ${RUNS_FIELDS} } }`,
-    { deviceId }
-  )
+  return change(field, ` mutation ${field}($deviceId: String!) { ${field}(deviceId: $deviceId) { ${RUNS_FIELDS} } }`, {
+    deviceId,
+  })
 }
 
 // A device added to a proxy: it joins out of service and goes into service as the proxy's activation says. A local
@@ -235,7 +240,9 @@ export async function graphQLRunCandidates(
 ): Promise<RunCandidate[] | { reason: string }> {
   const field = kind === 'proxy' ? 'proxyCandidates' : 'exitCandidates'
   const result = await graphQLRequestWithReason(
-    `query ${kind === 'proxy' ? 'ProxyCandidates' : 'ExitCandidates'}($id: String, $accountId: String, $deviceIds: [String!]) {
+    `query ${
+      kind === 'proxy' ? 'ProxyCandidates' : 'ExitCandidates'
+    }($id: String, $accountId: String, $deviceIds: [String!]) {
       ${field}(${kind}: $id, accountId: $accountId, deviceIds: $deviceIds) { id name fit refusal runs { ${RUNS_FIELDS} } }
     }`,
     { id: of.id, accountId: of.accountId, deviceIds }
@@ -244,4 +251,3 @@ export async function graphQLRunCandidates(
   if ('reason' in result) return result
   return result.data?.data?.[field] ?? []
 }
-

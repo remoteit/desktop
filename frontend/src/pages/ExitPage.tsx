@@ -55,6 +55,7 @@ import { Notice } from '../components/Notice'
 import { Title } from '../components/Title'
 import { Icon } from '../components/Icon'
 import { useLetIn } from '../hooks/useAccountLocked'
+import { useLastRead } from '../hooks/useLastRead'
 
 /* One exit. For whoever manages it: its exit devices, each with Pause, Resume and Remove, and Add device; who can use
    it (sharing, networks, local networks, tags); its name and how new devices start; deleting it. For someone it is
@@ -82,14 +83,15 @@ const OneExit: React.FC<{ exitID: string }> = ({ exitID }) => {
   const [thisRoutes, setThisRoutes] = useState<boolean>()
 
   const { reload: reloadList } = useAccountExits()
-  const reads = useRef(0)
   const letIn = useLetIn()
+  // Each of its reads shows only the last one asked for (hooks/useLastRead).
+  const latest = useLastRead(exitID)
+  const latestOffered = useLastRead(exitID)
+  const latestRoutes = useLastRead(`${thisId} ${exitID}`)
 
   const load = useCallback(async () => {
-    const read = ++reads.current
-    const answer = await graphQLExit(exitID)
-    if (read === reads.current) setExit(answer)
-  }, [exitID])
+    await latest(() => graphQLExit(exitID), setExit)
+  }, [latest, exitID])
   const refresh = async () => {
     reloadList()
     await load()
@@ -100,19 +102,21 @@ const OneExit: React.FC<{ exitID: string }> = ({ exitID }) => {
   }, [load, letIn])
 
   // Remote.It's own exits are not read by id: they come from the exits offered to you.
+  // Each read again once an account is let in.
   useEffect(() => {
     if (exit !== null) return
-    graphQLOfferedExits().then(offered =>
+    latestOffered(graphQLOfferedExits, offered =>
       setRemoteit(Array.isArray(offered) ? offered.find(each => each.id === exitID && each.remoteit) ?? null : null)
     )
-  }, [exit, exitID, letIn])
+  }, [latestOffered, exit, exitID, letIn])
 
   useEffect(() => {
     if (!thisId) return
-    graphQLDeviceExit(thisId).then(read =>
-      setThisRoutes(!!read && typeof read === 'object' && read.usesExit?.id === exitID)
+    latestRoutes(
+      () => graphQLDeviceExit(thisId),
+      read => setThisRoutes(!!read && typeof read === 'object' && read.usesExit?.id === exitID)
     )
-  }, [thisId, exitID, letIn])
+  }, [latestRoutes, thisId, exitID, letIn])
 
   if (exit === undefined || (exit === null && remoteit === undefined)) return <LoadingMessage />
   if (exit === null && remoteit) return <RemoteitExit exit={remoteit} />
@@ -308,6 +312,7 @@ const OneExit: React.FC<{ exitID: string }> = ({ exitID }) => {
                 name={exit.name}
                 activation={exit.activation}
                 manage
+                lan={own}
                 onChanged={async (runs, which) => {
                   setNotice({ severity: 'info', text: afterActionLine(t, 'exit', exit, which.name, runs) })
                   await refresh()

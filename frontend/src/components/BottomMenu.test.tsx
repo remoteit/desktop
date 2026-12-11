@@ -15,14 +15,16 @@ const push = vi.hoisted(() => vi.fn())
 const toggle = vi.hoisted(() => vi.fn())
 const set = vi.hoisted(() => vi.fn())
 
-vi.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string, text?: unknown) => (typeof text === 'string' ? text : key) }) }))
+vi.mock('react-i18next', () => ({
+  useTranslation: () => ({ t: (key: string, text?: unknown) => (typeof text === 'string' ? text : key) }),
+}))
 vi.mock('react-redux', () => ({
   useSelector: (select: (s: any) => any) => select({ ui: { layout: { hideSidebar: true, showBottomMenu: true } } }),
   useDispatch: () => ({ feedback: { reset: vi.fn() }, ui: { set } }),
 }))
 vi.mock('react-router-dom', async importOriginal => ({
   ...(await importOriginal<typeof import('react-router-dom')>()),
-  useHistory: () => ({ push }),
+  useHistory: () => ({ push, location: { pathname: flags.pathname } }),
   useLocation: () => ({ pathname: flags.pathname }),
 }))
 vi.mock('@common/brand/config', () => ({ default: { name: 'remoteit' } }))
@@ -132,7 +134,7 @@ describe('BottomMenu', () => {
     expect(set).toHaveBeenCalledWith({ sectionList: { section: 'network', pathname: '/networks' } })
   })
 
-  it("opens the list of the section you are in over the page you are on", () => {
+  it('opens the list of the section you are in over the page you are on', () => {
     render({ pathname: '/connections' })
     act(() => action('Devices').click())
     expect(push).not.toHaveBeenCalled()
@@ -156,13 +158,17 @@ describe('BottomMenu', () => {
   it("opens Fleet's list from More, over Scripts until the account has a product", () => {
     render()
     act(() => action('More').click())
-    act(() => (Array.from(document.querySelectorAll('.MuiDrawer-root .MuiListItemButton-root'))[0] as HTMLElement).click())
+    act(() =>
+      (Array.from(document.querySelectorAll('.MuiDrawer-root .MuiListItemButton-root'))[0] as HTMLElement).click()
+    )
     expect(push).toHaveBeenCalledWith('/scripts')
     expect(set).toHaveBeenLastCalledWith({ sectionList: { section: 'fleet', pathname: '/scripts' } })
 
     render({ products: 3 })
     act(() => action('More').click())
-    act(() => (Array.from(document.querySelectorAll('.MuiDrawer-root .MuiListItemButton-root'))[0] as HTMLElement).click())
+    act(() =>
+      (Array.from(document.querySelectorAll('.MuiDrawer-root .MuiListItemButton-root'))[0] as HTMLElement).click()
+    )
     expect(push).toHaveBeenLastCalledWith('/products')
     expect(set).toHaveBeenLastCalledWith({ sectionList: { section: 'fleet', pathname: '/products' } })
   })
@@ -170,7 +176,9 @@ describe('BottomMenu', () => {
   it('opens AI from More at Connect AI when it has no other page', () => {
     render()
     act(() => action('More').click())
-    act(() => (Array.from(document.querySelectorAll('.MuiDrawer-root .MuiListItemButton-root'))[2] as HTMLElement).click())
+    act(() =>
+      (Array.from(document.querySelectorAll('.MuiDrawer-root .MuiListItemButton-root'))[2] as HTMLElement).click()
+    )
     expect(push).toHaveBeenCalledWith('/connect-ai')
     expect(set).not.toHaveBeenCalled()
   })
@@ -187,5 +195,32 @@ describe('BottomMenu', () => {
     act(() => action('Network').click())
     expect(toggle).toHaveBeenCalledTimes(1)
     expect(push).toHaveBeenCalledWith('/networks')
+  })
+
+  it('closes an open chat when a section or a link is picked from More, as when a tab is', () => {
+    render({ chat: true, chatOpen: true })
+    act(() => action('More').click())
+    expect(toggle).not.toHaveBeenCalled()
+    act(() =>
+      (Array.from(document.querySelectorAll('.MuiDrawer-root .MuiListItemButton-root'))[0] as HTMLElement).click()
+    )
+    expect(toggle).toHaveBeenCalledTimes(1)
+    expect(push).toHaveBeenCalledWith('/scripts')
+
+    act(() => action('More').click())
+    const settings = Array.from(
+      document.querySelectorAll<HTMLElement>('.MuiDrawer-root .MuiListItemText-primary')
+    ).find(item => item.textContent === 'Settings')!
+    act(() => settings.click())
+    expect(toggle).toHaveBeenCalledTimes(2)
+  })
+
+  it('leaves a closed chat alone when a page is picked from More', () => {
+    render({ chat: true })
+    act(() => action('More').click())
+    act(() =>
+      (Array.from(document.querySelectorAll('.MuiDrawer-root .MuiListItemButton-root'))[0] as HTMLElement).click()
+    )
+    expect(toggle).not.toHaveBeenCalled()
   })
 })
