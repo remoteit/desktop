@@ -222,26 +222,99 @@ describe('with a sign-in older than the app', () => {
     expect(oidc.oidcClaims()).toMatchObject({ sub: 'sub-person' })
   })
 
-  it('never keeps a token the shell answered across the renewal: it is the old grant’s', async () => {
-    const { oidc, bridge } = await boot({ accounts: STALE, renew: 'renewed' })
-    const call = bridge!.transport.call
-    let late: () => void = () => {}
+  // The first token the shell makes is answered late: after whatever the case does meanwhile.
+  const holdFirstToken = (bridge: NonNullable<Awaited<ReturnType<typeof boot>>['bridge']>) => {
+    const call = bridge.transport.call
+    const hold = { release: () => {} }
     let held = false
-    // The first token is made before the renewal and answered after it.
-    bridge!.transport.call = (async (method: any, args: any) => {
+    bridge.transport.call = (async (method: any, args: any) => {
       const made = await call(method, args)
       if (method === 'auth.accessToken' && !held) {
         held = true
-        await new Promise<void>(resolve => (late = resolve))
+        await new Promise<void>(resolve => (hold.release = resolve))
       }
       return made
     }) as typeof call
-    const asked = oidc.oidcAccessToken(API)
+    return hold
+  }
+  const failAccounts = (bridge: NonNullable<Awaited<ReturnType<typeof boot>>['bridge']>) => {
+    const call = bridge.transport.call
+    bridge.transport.call = (async (method: any, args: any) => {
+      if (method === 'auth.accounts') throw new Error('not now')
+      return call(method, args)
+    }) as typeof call
+  }
+
+  it('never keeps or hands out a token the shell answered across the renewal: asked again on the new grant', async () => {
+    const { oidc, bridge } = await boot({ accounts: STALE, renew: 'renewed', tokenType: 'DPoP' })
+    const hold = holdFirstToken(bridge!)
+    const asked = headersFor(oidc)
     await new Promise(r => setTimeout(r))
     expect(await oidc.oidcRenewShellGrant()).toBe('renewed')
-    late()
-    expect(await asked).toBe('token-for:sub-person:' + API) // its own request's, made before
+    hold.release()
+    // Whole: the new grant's token, bound, with its proof — never the old one, and never as Bearer.
+    expect(await asked).toEqual({
+      authorization: 'DPoP token-for:sub-person:' + API + ':grant-1',
+      DPoP: 'proof:POST:' + API + '/graphql',
+    })
     expect(await oidc.oidcAccessToken(API)).toBe('token-for:sub-person:' + API + ':grant-1')
+  })
+
+  it('gives a caller no token of another person’s: one asked as the shell switched is not asked again', async () => {
+    const { oidc, bridge, reload } = await boot({
+      accounts: [
+        { sub: 'sub-person', email: 'person@example.com', active: true },
+        { sub: 'sub-other', email: 'other@example.com', active: false },
+      ],
+    })
+    const hold = holdFirstToken(bridge!)
+    const asked = oidc.oidcAccessToken(API)
+    await new Promise(r => setTimeout(r))
+    bridge!.accounts = bridge!.accounts.map(a => ({ ...a, active: a.sub === 'sub-other' }))
+    bridge!.emit('auth', { active: bridge!.accounts[1] })
+    await new Promise(r => setTimeout(r))
+    hold.release()
+    expect(await asked).toBe('')
+    expect(bridge!.calls.filter(c => c.method === 'auth.accessToken')).toHaveLength(1)
+    expect(reload).toHaveBeenCalledTimes(1)
+  })
+
+  it('drops its tokens before saying the sign-in is current, whichever read of the accounts found it so', async () => {
+    const { oidc, bridge } = await boot({ accounts: STALE, renew: 'renewed' })
+    expect(await oidc.oidcAccessToken(API)).toBe('token-for:sub-person:' + API)
+    // Renewed from another window; the menu's refresh reads the accounts before the auth event lands here.
+    await bridge!.transport.call('auth.renew', {})
+    const heard: string[] = []
+    oidc.oidcShellSubscribe(() => void oidc.oidcAccessToken(API).then(token => heard.push(token)))
+    await oidc.oidcRefreshBrowserAccounts()
+    expect(oidc.oidcShellGrantStale()).toBe(false)
+    await new Promise(r => setTimeout(r))
+    expect(heard[0]).toBe('token-for:sub-person:' + API + ':grant-1')
+  })
+
+  it('is current after a renewal whose read of the accounts failed: the shell’s answer is enough', async () => {
+    const { oidc, bridge } = await boot({ accounts: STALE, renew: 'renewed' })
+    expect(await oidc.oidcAccessToken(API)).toBe('token-for:sub-person:' + API)
+    failAccounts(bridge!)
+    expect(await oidc.oidcRenewShellGrant()).toBe('renewed')
+    expect(oidc.oidcShellGrantStale()).toBe(false)
+    expect(oidc.oidcClaims()).toMatchObject({ sub: 'sub-person', email: 'person@example.com' })
+    expect(await oidc.oidcAccessToken(API)).toBe('token-for:sub-person:' + API + ':grant-1')
+  })
+
+  it('takes the auth event’s word for the active account where the accounts cannot be read', async () => {
+    const { oidc, bridge, reload } = await boot({ accounts: STALE, renew: 'renewed' })
+    await bridge!.transport.call('auth.accessToken', { resource: API })
+    expect(await oidc.oidcAccessToken(API)).toBe('token-for:sub-person:' + API)
+    failAccounts(bridge!)
+    const emit = bridge!.emit
+    bridge!.emit = () => {} // the renewal is another window's: its event reaches this one below
+    await bridge!.transport.call('auth.renew', {})
+    emit('auth', { active: { sub: 'sub-person', email: 'person@example.com', active: true, grantStale: false } })
+    await new Promise(r => setTimeout(r))
+    expect(oidc.oidcShellGrantStale()).toBe(false)
+    expect(await oidc.oidcAccessToken(API)).toBe('token-for:sub-person:' + API + ':grant-1')
+    expect(reload).not.toHaveBeenCalled()
   })
 
   it('says the app is still waiting on an earlier sign-in, apart from a failure', async () => {
