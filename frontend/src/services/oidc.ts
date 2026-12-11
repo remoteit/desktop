@@ -344,13 +344,10 @@ export async function oidcUseShell(): Promise<boolean> {
 /** The shell's sign-in is no longer what this page's tokens were made from — another person, or the same one's grant
  *  written again: the tokens held are dropped and the accounts read again. The error's code when it gave none. */
 let shellEpoch = 0
-let shellRead: Promise<unknown> = Promise.resolve()
 function shellChanged(s: Shell): Promise<string | undefined> {
   shellEpoch++
   access = {}
-  const read = readShellAccounts(s)
-  shellRead = read
-  return read
+  return readShellAccounts(s)
 }
 /* A SIGN-IN OLDER THAN THE APP (thisDevice 1.15.0). The shell's grant was written from what its build declared when the
    person signed in; an update that declares more is refused what it added (403 from the resource server) until an
@@ -435,21 +432,14 @@ async function shellAccessToken(s: Shell, resource: string): Promise<string> {
     if (again) return again
     try {
       const stale = staleShellTokens.delete(resource)
-      // A token answered across a change of the shell's sign-in (shellChanged) is of the sign-in before it: asked again,
-      // never kept — or it would be the page's token for as long as it lasts, refused as the old grant was.
-      // Asked again only for the same person: another's token is never this caller's, whose page is reloading.
-      for (;;) {
-        const asked = shellEpoch
-        const who = shellActive()?.sub
-        const r = await s.device.call('auth.accessToken', { resource, ...(stale && { fresh: true }) })
-        if (asked !== shellEpoch) {
-          await shellRead
-          if (shellActive()?.sub !== who) return ''
-          continue
-        }
+      // A token answered across a change of the shell's sign-in (shellChanged) is of the sign-in before it: its caller's,
+      // for the request made then, and never kept — or it would be the page's token for as long as it lasts, refused
+      // as the old grant was.
+      const asked = shellEpoch
+      const r = await s.device.call('auth.accessToken', { resource, ...(stale && { fresh: true }) })
+      if (asked === shellEpoch)
         access[resource] = { token: r.accessToken, exp: expirySeconds(r.expiresAt), type: r.tokenType }
-        return r.accessToken
-      }
+      return r.accessToken
     } catch (error: any) {
       // Signed out in the app (by its code: a BridgeError, whichever copy of the class threw it): no token, and the page is signed out with it. Anything else is this call's alone.
       if (error?.code === 'notSignedIn') shellSignedOut(s)
