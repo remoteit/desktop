@@ -2,7 +2,10 @@ import React, { act } from 'react'
 import { createRoot, Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-const { joins, dispatch } = vi.hoisted(() => ({
+const { joins, dispatch, grant, renew } = vi.hoisted(() => ({
+  // The app's sign-in, as hooks/useShellGrant says it: current unless a case says otherwise.
+  grant: { stale: false, renewing: false } as { stale: boolean; renewing: boolean; problem?: string },
+  renew: vi.fn(),
   joins: {
     readJoins: vi.fn(),
     unjoin: vi.fn(),
@@ -12,6 +15,9 @@ const { joins, dispatch } = vi.hoisted(() => ({
   dispatch: { accounts: { fetch: vi.fn() }, organization: { fetch: vi.fn() } },
 }))
 vi.mock('../services/joins', () => joins)
+vi.mock('../hooks/useShellGrant', () => ({ useShellGrant: () => ({ ...grant }) }))
+vi.mock('../hooks/useMobile', () => ({ useMobile: () => false }))
+vi.mock('../services/shellGrant', () => ({ renewShellGrant: renew }))
 vi.mock('react-redux', () => ({ useDispatch: () => dispatch }))
 vi.mock('react-i18next', () => ({
   useTranslation: () => ({
@@ -30,6 +36,15 @@ vi.mock('../components/Container', () => ({
 }))
 vi.mock('../components/Title', () => ({ Title: ({ children }: any) => <span>{children}</span> }))
 vi.mock('../components/Icon', () => ({ Icon: () => null }))
+// Its colours are the app theme's, which nothing here provides.
+vi.mock('../components/Notice', () => ({
+  Notice: ({ children, button }: any) => (
+    <div>
+      {children}
+      {button}
+    </div>
+  ),
+}))
 
 import { JoinedAccountsPage } from './JoinedAccountsPage'
 ;(globalThis as any).IS_REACT_ACT_ENVIRONMENT = true
@@ -57,6 +72,8 @@ beforeEach(() => {
   document.body.appendChild(container)
   root = createRoot(container)
   Object.values(joins).forEach(f => f.mockReset())
+  Object.assign(grant, { stale: false, renewing: false, problem: undefined })
+  renew.mockReset()
   Object.values(dispatch).forEach(m => Object.values(m).forEach(f => f.mockReset()))
 })
 afterEach(() => {
@@ -112,6 +129,48 @@ describe('JoinedAccountsPage', () => {
     joins.readJoins.mockResolvedValue(undefined)
     await render()
     expect(text()).toContain('Joined accounts could not be read.')
+  })
+
+  it('points at updating the app’s sign-in where that is why they were refused, and reads again once it is', async () => {
+    grant.stale = true
+    joins.readJoins.mockResolvedValue('refused')
+    await render()
+    expect(text()).toContain('Joined accounts need this app’s sign-in updated')
+    expect(text()).not.toContain('Try again later')
+    await act(async () => button('Update sign-in').click())
+    expect(renew).toHaveBeenCalledTimes(1)
+
+    // Renewed: no longer stale, and the list read again with the new sign-in.
+    joins.readJoins.mockResolvedValue({ joined: [ACME], joinedTo: null })
+    grant.stale = false
+    await render()
+    expect(joins.readJoins).toHaveBeenCalledTimes(2)
+    expect(text()).toContain('evan@acme.test')
+    expect(button('Update sign-in')).toBeUndefined()
+  })
+
+  it('says only that they could not be read where the sign-in is current, or the read failed otherwise', async () => {
+    joins.readJoins.mockResolvedValue('refused')
+    await render()
+    expect(text()).toContain('Joined accounts could not be read. Try again later.')
+    expect(button('Update sign-in')).toBeUndefined()
+
+    grant.stale = true
+    joins.readJoins.mockResolvedValue(undefined)
+    await act(async () => window.dispatchEvent(new Event('focus')))
+    expect(text()).toContain('Joined accounts could not be read. Try again later.')
+    expect(button('Update sign-in')).toBeUndefined()
+  })
+
+  it('shows the latest read, not one made before it that answers after', async () => {
+    let early: (answer: any) => void = () => {}
+    joins.readJoins.mockReturnValueOnce(new Promise(resolve => (early = resolve)))
+    await render()
+    joins.readJoins.mockResolvedValue({ joined: [ACME], joinedTo: null })
+    await act(async () => window.dispatchEvent(new Event('focus')))
+    expect(text()).toContain('evan@acme.test')
+    await act(async () => early(undefined))
+    expect(text()).toContain('evan@acme.test')
   })
 
   it('reads them again when the page is looked at again, and the switcher where a join was made', async () => {

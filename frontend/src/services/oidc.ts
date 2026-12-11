@@ -293,17 +293,63 @@ export const oidcShellHooks = { reload: () => window.location.reload() }
 /** The shell signs in for this page (oidcUseShell found one). */
 export const oidcShell = (): boolean => !!shell
 const shellActive = (): AuthAccount | undefined => shell?.accounts.find(a => a.active)
-const shellSignedOut = (s: Shell) => (s.accounts = s.accounts.map(a => ({ ...a, active: false })))
-/** The shell's accounts read again; the error's code when it gave none. */
-async function readShellAccounts(s: Shell): Promise<string | undefined> {
-  try {
-    s.accounts = await s.device.call('auth.accounts', {})
-    s.pending = false
-  } catch (error: any) {
-    if (error?.code === 'unavailable') s.pending = true
-    console.warn('AUTH: the app did not list its accounts —', error?.message)
-    return error?.code ?? 'failed'
-  }
+const shellListeners = new Set<() => void>()
+const shellAccountsRead = () => shellListeners.forEach(listener => listener())
+/** Hear when the shell's accounts are published again (useSyncExternalStore's subscribe). */
+export function oidcShellSubscribe(listener: () => void): () => void {
+  shellListeners.add(listener)
+  return () => shellListeners.delete(listener)
+}
+/* WHAT THE SHELL SAYS OF ITS ACCOUNTS reaches the page in one place, whoever asked — the auth event, the menu's
+   refresh, a renewal, a token refused as signed out. A change of who is active, or of the active account's grant, makes
+   every token the page holds the sign-in's before it: they are dropped (and any still on their way never kept,
+   shellEpoch) BEFORE the accounts are published, so nothing that hears of the change reads on an old token. */
+let shellEpoch = 0
+const activeKey = (accounts: AuthAccount[]) => {
+  const a = accounts.find(x => x.active)
+  return a ? `${a.sub} ${!!a.grantStale}` : ''
+}
+const dropShellTokens = () => {
+  shellEpoch++
+  access = {}
+}
+/** `changed`: the shell said its sign-in changed (its auth event, a renewal), whatever the accounts show of it. */
+function publishShellAccounts(s: Shell, accounts: AuthAccount[], changed = false) {
+  if (changed || activeKey(accounts) !== activeKey(s.accounts)) dropShellTokens()
+  s.accounts = accounts
+  shellAccountsRead()
+}
+const shellSignedOut = (s: Shell) =>
+  publishShellAccounts(
+    s,
+    s.accounts.map(a => ({ ...a, active: false }))
+  )
+/** The shell's accounts read again; the error's code when it gave none. `said`: the shell just told of a change to its
+ *  sign-in and who is active after it — the auth event's payload, a renewal's answer: the tokens held are the sign-in's
+ *  before it from that moment, not from when the accounts are in; and where the read then fails, that much is
+ *  published rather than the state before it left up.
+ *  One read at a time, in the order asked: an answer from before a change never lands over the one from after it. */
+let shellReads: Promise<unknown> = Promise.resolve()
+function readShellAccounts(s: Shell, said?: { active?: AuthAccount }): Promise<string | undefined> {
+  if (said) dropShellTokens()
+  const read = shellReads.then(async () => {
+    try {
+      const accounts = await s.device.call('auth.accounts', {})
+      s.pending = false
+      publishShellAccounts(s, accounts, !!said)
+    } catch (error: any) {
+      if (error?.code === 'unavailable') s.pending = true
+      console.warn('AUTH: the app did not list its accounts —', error?.message)
+      if (said) {
+        const active = said.active && { ...said.active, active: true }
+        const others = s.accounts.filter(a => a.sub !== active?.sub).map(a => ({ ...a, active: false }))
+        publishShellAccounts(s, active ? [...others, active] : others, true)
+      }
+      return (error?.code ?? 'failed') as string
+    }
+  })
+  shellReads = read.catch(() => {})
+  return read
 }
 /** Use the shell's sign-in when there is one: thisDevice present, its bridge's major version this page's, and `auth`
  *  offered. Once, at boot (models/auth init), before anything asks for a token. False: the browser's own sign-in. */
@@ -315,10 +361,10 @@ export async function oidcUseShell(): Promise<boolean> {
   const s: Shell = { device, accounts: [] }
   await readShellAccounts(s)
   shell = s
-  device.on('auth', async ({ active }) => {
-    access = {}
+  device.on('auth', async said => {
+    const { active } = said
     // No longer offered (the stage turned out to have no sign-in of the shell's): a reload reads what the shell offers.
-    if ((await readShellAccounts(s)) === 'unsupported') return oidcShellHooks.reload()
+    if ((await readShellAccounts(s, said)) === 'unsupported') return oidcShellHooks.reload()
     if (s.expected !== ANY_ACCOUNT && active?.sub === s.expected) return
     console.log('AUTH: the app’s sign-in changed — reloading as', active?.email ?? 'no one')
     oidcShellHooks.reload()
@@ -327,7 +373,38 @@ export async function oidcUseShell(): Promise<boolean> {
   // listening would be told to no one.
   if (s.pending) await readShellAccounts(s)
   s.expected = s.accounts.find(a => a.active)?.sub
+  // The sign-in is the shell's from here: told to whoever listened before that was decided.
+  shellAccountsRead()
   return true
+}
+/* A SIGN-IN OLDER THAN THE APP (thisDevice 1.15.0). The shell's grant was written from what its build declared when the
+   person signed in; an update that declares more is refused what it added (403 from the resource server) until an
+   authorize round writes the grant again — a refresh never widens one. The browser's own sign-in heals with a silent
+   round (oidcGrantStale); a shell opens no browser by itself, so it says its active account is grantStale and the
+   person asks for the round (components/ShellGrantNotice). */
+/** The shell's sign-in for the account in use predates its build, and the shell can renew it. */
+export const oidcShellGrantStale = (): boolean =>
+  !!shell && shell.device.since('1.15.0') && shellActive()?.grantStale === true
+/** Whether a renewal replaced the grant; left it as it was ('unchanged': the round was not finished in the browser, or
+ *  the browser answered as another account — the shell does not say which); could not start because a sign-in the
+ *  shell opened earlier is still waiting in the browser ('busy'); was cancelled; or failed. */
+export type ShellRenewal = 'renewed' | 'unchanged' | 'busy' | 'cancelled' | 'failed'
+/** The shell's authorize round for the account in use. Renewed, this page is on the new grant before this answers —
+ *  the same account, no longer stale, as the shell's auth event says it too — so what is read next is read with it. */
+export async function oidcRenewShellGrant(): Promise<ShellRenewal> {
+  const s = shell
+  if (!s) return 'failed'
+  try {
+    if (!(await s.device.call('auth.renew', {})).renewed) return 'unchanged'
+  } catch (error: any) {
+    if (error?.code === 'cancelled') return 'cancelled'
+    if (error?.code === 'busy') return 'busy'
+    console.warn('AUTH: the app did not renew its sign-in —', error?.message)
+    return 'failed'
+  }
+  const active = shellActive()
+  await readShellAccounts(s, { active: active && { ...active, grantStale: false } })
+  return 'renewed'
 }
 /* Whose sign-in this page is — the shell's or the browser's — is decided once, at boot, from what the shell offered
    then. What it offers can change while the page runs (thisDevice 1.7.0's info event: 'auth' offered once the stage's
@@ -384,9 +461,20 @@ async function shellAccessToken(s: Shell, resource: string): Promise<string> {
     if (again) return again
     try {
       const stale = staleShellTokens.delete(resource)
-      const r = await s.device.call('auth.accessToken', { resource, ...(stale && { fresh: true }) })
-      access[resource] = { token: r.accessToken, exp: expirySeconds(r.expiresAt), type: r.tokenType }
-      return r.accessToken
+      // A token answered across a change of the shell's sign-in (publishShellAccounts) is of the sign-in before it:
+      // never kept or handed out. The same person's is asked again, on the sign-in as it is now; another's is no one's
+      // here — the page is reloading as them.
+      for (;;) {
+        const asked = shellEpoch
+        const who = shellActive()?.sub
+        const r = await s.device.call('auth.accessToken', { resource, ...(stale && { fresh: true }) })
+        if (asked !== shellEpoch) {
+          if (shellActive()?.sub !== who) return ''
+          continue
+        }
+        access[resource] = { token: r.accessToken, exp: expirySeconds(r.expiresAt), type: r.tokenType }
+        return r.accessToken
+      }
     } catch (error: any) {
       // Signed out in the app (by its code: a BridgeError, whichever copy of the class threw it): no token, and the page is signed out with it. Anything else is this call's alone.
       if (error?.code === 'notSignedIn') shellSignedOut(s)

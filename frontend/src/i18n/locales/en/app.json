@@ -2484,6 +2484,7 @@
     "notifyPrimary": "This account only",
     "reaches": "Reaches {{orgs}}",
     "reachesNone": "Reaches no organization",
+    "signInStale": "Joined accounts need this app’s sign-in updated",
     "title": "Joined accounts",
     "unavailable": "Joined accounts could not be read. Try again later.",
     "unjoin": "Unjoin",
@@ -4707,6 +4708,14 @@
     "allowScriptExecutionHelp": "Give the user the ability to run scripts on this device.",
     "chooseServices": "Choose the services you'd like to provide access to.",
     "services": "Services"
+  },
+  "shellGrant": {
+    "body": "This version of the app can do more than your sign-in allows. Update it to use everything — you stay signed in.",
+    "busy": "A sign-in is already open in your browser. Finish it there, or try again in a few minutes.",
+    "failed": "The sign-in could not be updated. Try again.",
+    "title": "Update this app’s sign-in",
+    "unchanged": "Nothing changed: the sign-in was not finished in the browser, or the browser answered as another account.",
+    "update": "Update sign-in"
   },
   "signer": {
     "again": "Passphrase again",

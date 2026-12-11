@@ -82,6 +82,12 @@ describe('readJoins', () => {
     graphql.mockResolvedValue('ERROR')
     expect(await readJoins()).toBeUndefined()
   })
+
+  it('says refused where Permitteer would not let this sign-in read them', async () => {
+    resource.mockResolvedValue({ status: 403, body: { error: 'insufficient_scope' } })
+    graphql.mockResolvedValue('ERROR')
+    expect(await readJoins()).toBe('refused')
+  })
 })
 
 describe('changes', () => {

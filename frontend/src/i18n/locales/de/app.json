@@ -2484,6 +2484,7 @@
     "notifyPrimary": "",
     "reaches": "",
     "reachesNone": "",
+    "signInStale": "",
     "title": "",
     "unavailable": "",
     "unjoin": "",
@@ -4707,6 +4708,14 @@
     "allowScriptExecutionHelp": "Ermöglicht dem Benutzer, Skripte auf diesem Gerät auszuführen.",
     "chooseServices": "Wählen Sie die Dienste aus, für die Sie Zugriff gewähren möchten.",
     "services": "Dienste"
+  },
+  "shellGrant": {
+    "body": "",
+    "busy": "",
+    "failed": "",
+    "title": "",
+    "unchanged": "",
+    "update": ""
   },
   "signer": {
     "again": "",

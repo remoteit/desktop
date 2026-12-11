@@ -33,12 +33,14 @@ type PermitteerJoins = {
 
 const same = (a?: string, b?: string) => !!a && !!b && a.toLowerCase() === b.toLowerCase()
 
-/** Both read and put together; undefined where Permitteer could not be read (graphql's half is optional). */
-export async function readJoins(): Promise<Joins | undefined> {
+/** Both read and put together; where Permitteer could not be read, 'refused' when it would not let this sign-in (403:
+ *  the grant lacks the permission) and undefined otherwise (graphql's half is optional). */
+export async function readJoins(): Promise<Joins | 'refused' | undefined> {
   const [permitteer, reached] = await Promise.all([
     unreached(oidcResourceRequest<PermitteerJoins>(OAUTH_ACCOUNT_RESOURCE, '/joins')),
     graphQLJoinedAccounts(),
   ])
+  if (permitteer.status === 403) return 'refused'
   if (permitteer.status !== 200 || !permitteer.body) return undefined
   const joined = (permitteer.body.primaryOf ?? []).map(join => {
     const there = reached.find(account => same(account.email, join.email))
