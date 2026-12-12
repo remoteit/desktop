@@ -3,7 +3,9 @@ import { useTranslation } from 'react-i18next'
 import { Box, Link, Typography } from '@mui/material'
 import type { CandidateWhy } from '../helpers/exitWords'
 
-// Why a device cannot carry an exit or run a proxy server, with "How to allow it" where the cause is known.
+// Why a device cannot carry an exit or run a proxy server, with "How to allow it" where the cause is known. It is
+// shown in a row that cannot be chosen (components/RunDevicePicker.tsx), which takes no pointer: the way to allow it
+// does all the same.
 export const CarrierWhy: React.FC<{ why: CandidateWhy }> = ({ why }) => {
   const { t } = useTranslation()
   const [open, setOpen] = useState(false)
@@ -19,7 +21,7 @@ export const CarrierWhy: React.FC<{ why: CandidateWhy }> = ({ why }) => {
             component="button"
             variant="caption"
             underline="always"
-            sx={{ verticalAlign: 'baseline' }}
+            sx={{ verticalAlign: 'baseline', pointerEvents: 'auto' }}
             onClick={(event: React.MouseEvent) => {
               event.stopPropagation()
               setOpen(!open)
