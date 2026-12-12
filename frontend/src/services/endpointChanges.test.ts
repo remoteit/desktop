@@ -16,6 +16,7 @@ import {
   graphQLMoveLocationEndpoints,
   graphQLRemoveLocationOwnName,
   graphQLSetLocationProxy,
+  graphQLSetLocationSettings,
   graphQLVerifyLocationOwnName,
 } from './graphQLLocations'
 import { endpointsChanged, endpointsRead, followEndpoints } from './endpointChanges'
@@ -70,15 +71,17 @@ describe('every list of endpoints reads again when one is made, removed or moved
     expect(read).toHaveBeenCalledTimes(1)
   })
 
-  it('a location deleted or its proxy server turned off with those it had: read again; asked without, nothing changes', async () => {
+  it('a location deleted, its proxy server turned off, or its public addresses turned off with those it had: read again; asked without, nothing changes', async () => {
     withReason.mockResolvedValue({ data: { data: {} } })
     await graphQLDeleteLocation('L1')
     await graphQLSetLocationProxy('L1', false)
-    await graphQLSetLocationProxy('L1', true, { publicEndpoints: false })
+    await graphQLSetLocationSettings('L1', { publicEndpoints: false })
+    await graphQLSetLocationSettings('L1', { publicEndpoints: false }, false)
     expect(read).not.toHaveBeenCalled()
     await graphQLDeleteLocation('L1', true)
     await graphQLSetLocationProxy('L1', false, { confirm: true })
-    expect(read).toHaveBeenCalledTimes(2)
+    await graphQLSetLocationSettings('L1', { publicEndpoints: false }, true)
+    expect(read).toHaveBeenCalledTimes(3)
   })
 
   it('an own name verified or given up: its addresses move, so every list reads again', async () => {

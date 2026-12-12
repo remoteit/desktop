@@ -37,6 +37,12 @@ export function expiresLine(t: TFunction, endpoint: Pick<Endpoint, 'lifetime' | 
   })
 }
 
+// Who made it, for a list's line: their email, or their id where they have none to show (an organization, or one gone).
+export function madeBy(t: TFunction, endpoint: Pick<Endpoint, 'createdBy'>): string {
+  const maker = endpoint.createdBy
+  return maker ? t('publicAddress.madeBy', 'Made by {{who}}', { who: maker.email || maker.id }) : ''
+}
+
 export function kindLabel(t: TFunction, kind: Endpoint['kind']): string {
   return { https: t('publicAddress.https', 'Web (HTTPS)'), tcp: 'TCP', udp: 'UDP' }[kind]
 }

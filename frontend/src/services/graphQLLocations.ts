@@ -364,30 +364,38 @@ export const graphQLSetLocationPlace = (location: string, place: Partial<Locatio
     { location, place }
   )
 
-// Only the settings named change. Some values are Remote.It staff's to set: graphql refuses them to anyone else.
-export const graphQLSetLocationSettings = (location: string, settings: LocationSettingsInput) =>
-  change<{ id: string; settings: LocationSettings }>(
-    'setLocationSettings',
-    ` mutation SetLocationSettings($location: ID!, $settings: LocationSettingsInput!) {
-      setLocationSettings(location: $location, settings: $settings) { id settings { ${SETTINGS_FIELDS} } }
-    }`,
-    { location, settings }
-  )
+// What setLocationSettings takes besides: publicEndpoints, the proxy role's (LocationProxy.publicEndpoints), set only
+// while the role is on — it never turns it on. A location is made without it.
+export type LocationSettingsChange = LocationSettingsInput & { publicEndpoints?: boolean }
 
-/* The proxy role on or off. On: local (Local network, for good) chosen as it is first turned on; publicEndpoints
-   changed while it is on. Off with public addresses on it, or public addresses turned off with some, is refused unless
-   confirmed: confirmed, they are removed — a change to endpoints then. */
+/* Only the settings named change. Some values are Remote.It staff's to set: graphql refuses them to anyone else.
+   publicEndpoints turned off where the proxy has public addresses is refused unless confirmed: confirmed, they are
+   removed — a change to endpoints then. */
+export const graphQLSetLocationSettings = (location: string, settings: LocationSettingsChange, confirm?: boolean) => {
+  const request = change<{ id: string; settings: LocationSettings }>(
+    'setLocationSettings',
+    ` mutation SetLocationSettings($location: ID!, $settings: LocationSettingsInput!, $confirm: Boolean) {
+      setLocationSettings(location: $location, settings: $settings, confirm: $confirm) {
+        id settings { ${SETTINGS_FIELDS} }
+      }
+    }`,
+    { location, settings, confirm }
+  )
+  return confirm ? changingEndpoints(request) : request
+}
+
+/* The proxy role on or off. On: local (Local network, for good) chosen as it is first turned on; it takes public
+   addresses as it is turned on, changed after with graphQLSetLocationSettings (publicEndpoints). Off with public
+   addresses on it is refused unless confirmed: confirmed, they are removed — a change to endpoints then. */
 export const graphQLSetLocationProxy = (
   location: string,
   on: boolean,
-  options: { publicEndpoints?: boolean; local?: boolean; confirm?: boolean } = {}
+  options: { local?: boolean; confirm?: boolean } = {}
 ) => {
   const request = change<{ id: string }>(
     'setLocationProxy',
-    ` mutation SetLocationProxy($location: ID!, $on: Boolean!, $publicEndpoints: Boolean, $local: Boolean,
-      $confirm: Boolean) {
-      setLocationProxy(location: $location, on: $on, publicEndpoints: $publicEndpoints, local: $local,
-        confirm: $confirm) { id }
+    ` mutation SetLocationProxy($location: ID!, $on: Boolean!, $local: Boolean, $confirm: Boolean) {
+      setLocationProxy(location: $location, on: $on, local: $local, confirm: $confirm) { id }
     }`,
     { location, on, ...options }
   )

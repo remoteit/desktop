@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { locationChoice, openable, whoMayUse } from './publicAddressWords'
+import { locationChoice, madeBy, openable, whoMayUse } from './publicAddressWords'
 
 const t = ((_key: string, text: string, values?: any) => text.replace(/{{(\w+)}}/g, (_, k) => values?.[k] ?? '')) as any
 
@@ -29,5 +29,13 @@ describe('a public address said', () => {
     expect(whoMayUse(t, { access: 'cidr', lockedIp: null, allow: ['203.0.113.0/24'] })).toBe('Only 203.0.113.0/24')
     expect(openable({ kind: 'https', url: 'https://pi.example.com' })).toBe(true)
     expect(openable({ kind: 'tcp', url: 'tcp://gw.example.com:30001' })).toBe(false)
+  })
+})
+
+describe('who made a public address', () => {
+  it('by email; by id where there is none to show; nothing where graphql names no one', () => {
+    expect(madeBy(t, { createdBy: { id: 'U1', email: 'pat@example.com' } })).toBe('Made by pat@example.com')
+    expect(madeBy(t, { createdBy: { id: 'ORG-1', email: null } })).toBe('Made by ORG-1')
+    expect(madeBy(t, { createdBy: null })).toBe('')
   })
 })

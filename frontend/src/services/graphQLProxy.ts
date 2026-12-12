@@ -2,7 +2,7 @@ import { post } from './post'
 import { graphQLBasicRequest, graphQLGetErrors, graphQLRequestWithReason } from './graphQL'
 import { UNSUPPORTED, withoutDeviceSessions } from './graphQLDaemon'
 import { endpointsChanged } from './endpointChanges'
-import type { AddressMove, LocationPolicy } from './graphQLLocations'
+import type { AddressMove, LocationPolicy, UserRef } from './graphQLLocations'
 
 /* Public addresses (endpoints) and the names they are under (graphql-api docs/PROXY-GROUPS.md §14, docs/LOCATIONS.md):
    each is made on a location with its proxy role on (services/graphQLLocations) — its tcp and udp ones at the proxy's
@@ -75,6 +75,8 @@ export type Endpoint = {
   // device tells which endpoint a visitor wants by the name asked for. None on an Internet proxy.
   localAddresses: string[]
   created: string
+  // Who made it: the person who asked, or — one the cloud made for a connect link or a web address — its owner.
+  createdBy: UserRef | null
   expires: string | null
   webAddress: boolean // its service's web address (services/webAddress): made again when removed
 }
@@ -90,7 +92,7 @@ export type NewEndpoint = {
 
 export const ENDPOINT_FIELDS = `id serviceId location { id name remoteit settings { policy } proxy { host local } } kind
   lifetime access
-  lockedIp allow host port url localAddresses created expires webAddress`
+  lockedIp allow host port url localAddresses created createdBy { id email } expires webAddress`
 const RECORD_FIELDS = 'records { name type value found seen }'
 
 async function read<T>(query: string, variables: ILookup<any>, marker: string, pick: (data: any) => T) {

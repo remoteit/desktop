@@ -25,7 +25,7 @@ import { TransferUsageHintText, useTransferUsageHint } from './TransferUsage'
 import { Timestamp } from './Timestamp'
 import { Icon } from './Icon'
 import { endpointsRead, followEndpoints } from '../services/endpointChanges'
-import { locationChoice } from '../helpers/publicAddressWords'
+import { locationChoice, madeBy } from '../helpers/publicAddressWords'
 
 const KIND_ICON: Record<EndpointKind, string> = { https: 'globe', tcp: 'arrow-right-arrow-left', udp: 'wave-pulse' }
 
@@ -190,6 +190,7 @@ export const EndpointsAccordion: React.FC<Props> = ({ device, service }) => {
                     )}
                     {` · ${t('endpoints.atLocation', 'at {{location}}', { location: endpoint.location.name })}`}
                     {endpoint.location.proxy?.local && ` · ${t('proxies.localOnlyNone', 'Local network only')}`}
+                    {endpoint.createdBy && ` · ${madeBy(t, endpoint)}`}
                     <EndpointLocalAddresses endpoint={endpoint} />
                   </>
                 }

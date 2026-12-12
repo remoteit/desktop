@@ -14,7 +14,13 @@ import { graphQLPublicAddresses, publicAddressesOf } from './graphQLPublicAddres
 const endpoint = (id: string, created: string) => ({
   id,
   serviceId: 'S',
-  location: { id: 'L', name: 'Portland', remoteit: true, settings: { policy: 'STAGE' as const }, proxy: { host: 'pdx1a-r3.example', local: false } },
+  location: {
+    id: 'L',
+    name: 'Portland',
+    remoteit: true,
+    settings: { policy: 'STAGE' as const },
+    proxy: { host: 'pdx1a-r3.example', local: false },
+  },
   kind: 'https' as const,
   lifetime: 'permanent' as const,
   access: 'signed-in' as const,
@@ -25,6 +31,7 @@ const endpoint = (id: string, created: string) => ({
   url: `https://${id}.example`,
   localAddresses: [],
   created,
+  createdBy: null,
   expires: null,
   webAddress: false,
 })

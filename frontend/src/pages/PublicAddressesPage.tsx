@@ -9,7 +9,7 @@ import { selectActiveAccountId } from '../selectors/accounts'
 import { UNSUPPORTED } from '../services/graphQLDaemon'
 import { endpointAddress, graphQLRemoveEndpoint } from '../services/graphQLProxy'
 import { PublicAddress, PublicAddresses, graphQLPublicAddresses } from '../services/graphQLPublicAddresses'
-import { expiresLine, kindLabel, openable, whoMayUse } from '../helpers/publicAddressWords'
+import { expiresLine, kindLabel, madeBy, openable, whoMayUse } from '../helpers/publicAddressWords'
 import { TransferUsageHintText, useTransferUsageHint } from '../components/TransferUsage'
 import { ConfirmIconButton } from '../buttons/ConfirmIconButton'
 import { CopyIconButton } from '../buttons/CopyIconButton'
@@ -212,6 +212,7 @@ const AddressRow: React.FC<{ address: PublicAddress; busy: boolean; onRemove: ()
                 whoMayUse(t, address),
                 !address.webAddress && expiresLine(t, address),
                 t('publicAddresses.at', 'At {{location}}', { location: address.location.name }),
+                madeBy(t, address),
               ]
                 .filter(Boolean)
                 .join(' · ')}

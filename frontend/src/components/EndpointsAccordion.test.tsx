@@ -215,6 +215,7 @@ describe('a public address on a local network proxy server', () => {
     // An https one at its .local name alone: at an IP, no name tells its devices which endpoint is asked for.
     localAddresses: kind === 'https' ? ['https://ipp-acme.local'] : ['printers-acme.local:40001', '192.168.1.20:40001'],
     created: '2026-11-01T00:00:00.000Z',
+    createdBy: kind === 'https' ? { id: 'U1', email: 'pat@example.com' } : null,
     expires: null,
   })
 
@@ -233,7 +234,11 @@ describe('a public address on a local network proxy server', () => {
     await act(async () => {})
     const [https, tcp] = [...container.querySelectorAll('li.MuiListItem-root')]
     expect(https.querySelector('.MuiListItemText-primary')?.textContent).toBe('https://ipp-acme.solo.r3proxy.com')
-    expect(https.querySelector('.MuiListItemText-secondary')?.textContent).toContain('at Printers · Local network only')
+    expect(https.querySelector('.MuiListItemText-secondary')?.textContent).toContain(
+      'at Printers · Local network only · Made by pat@example.com'
+    )
+    // One graphql names no maker of says nothing of it.
+    expect(tcp.querySelector('.MuiListItemText-secondary')?.textContent).not.toContain('Made by')
     expect([...https.querySelectorAll('[data-local-address]')].map(line => line.textContent)).toEqual([
       'https://ipp-acme.local · the browser warns about the certificate here',
     ])

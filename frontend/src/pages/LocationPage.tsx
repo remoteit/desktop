@@ -22,7 +22,7 @@ import {
   isRefused,
 } from '../services/graphQLLocations'
 import { ProxyOwnName as ProxyOwnNameRead, endpointAddress } from '../services/graphQLProxy'
-import { expiresLine, kindLabel, whoMayUse } from '../helpers/publicAddressWords'
+import { expiresLine, kindLabel, madeBy, whoMayUse } from '../helpers/publicAddressWords'
 import { nameTooLong, nameTooLongWords, placeOf, rolesLine } from '../helpers/locationWords'
 import { useLetIn } from '../hooks/useAccountLocked'
 import { useLastRead } from '../hooks/useLastRead'
@@ -176,18 +176,14 @@ const OneLocation: React.FC<{ locationID: string }> = ({ locationID }) => {
           action: t('locationPage.turnOff', 'Turn off'),
         })
 
-  // Its kind is sent as it is, so a role turned off meanwhile is never made again as the other kind.
+  // The proxy role's setting, set among the location's settings: it never turns the role on.
   const setPublic = (on: boolean) =>
     on
-      ? change(() => graphQLSetLocationProxy(location.id, true, { publicEndpoints: true, local: !!proxy?.local }))
-      : confirmable(
-          confirm =>
-            graphQLSetLocationProxy(location.id, true, { publicEndpoints: false, local: !!proxy?.local, confirm }),
-          {
-            title: t('locationPage.publicOffTitle', 'Stop allowing public addresses anyone can open?'),
-            action: t('locationPage.publicOff', 'Remove them'),
-          }
-        )
+      ? change(() => graphQLSetLocationSettings(location.id, { publicEndpoints: true }))
+      : confirmable(confirm => graphQLSetLocationSettings(location.id, { publicEndpoints: false }, confirm), {
+          title: t('locationPage.publicOffTitle', 'Stop allowing public addresses anyone can open?'),
+          action: t('locationPage.publicOff', 'Remove them'),
+        })
 
   const exitOn = () => change(() => graphQLSetLocationExit(location.id, true))
   const setExit = (on: boolean) =>
@@ -526,7 +522,14 @@ const OneLocation: React.FC<{ locationID: string }> = ({ locationID }) => {
                   secondaryTypographyProps={{ component: 'div' }}
                   secondary={
                     <>
-                      {[kindLabel(t, endpoint.kind), whoMayUse(t, endpoint), expiresLine(t, endpoint)].join(' · ')}
+                      {[
+                        kindLabel(t, endpoint.kind),
+                        whoMayUse(t, endpoint),
+                        expiresLine(t, endpoint),
+                        madeBy(t, endpoint),
+                      ]
+                        .filter(Boolean)
+                        .join(' · ')}
                       <EndpointLocalAddresses endpoint={endpoint} />
                     </>
                   }

@@ -100,6 +100,7 @@ const address = (id: string, more: any = {}) => ({
   url: `https://${id}.example`,
   localAddresses: [],
   created: '2026-11-01',
+  createdBy: null,
   expires: null,
   device: { id: 'D1', name: 'lab-printer' },
   service: { id: `S-${id}`, name: 'web' },
@@ -142,11 +143,12 @@ describe('public addresses', () => {
     expect(row.querySelector('[data-copy]')).not.toBeNull()
   })
 
-  it('lists every address with its service, device, who may use it and when it expires', async () => {
+  it('lists every address with its service, device, who may use it, when it expires and who made it', async () => {
     read.mockResolvedValue({
       addresses: [
-        address('a'),
+        address('a', { createdBy: { id: 'U1', email: 'pat@example.com' } }),
         address('b', {
+          createdBy: { id: 'ORG-1', email: null },
           kind: 'tcp',
           host: 'pdx1a-r3.example',
           port: 30001,
@@ -175,10 +177,12 @@ describe('public addresses', () => {
     expect(rows[0].textContent).toContain('https://a.example')
     expect(rows[0].textContent).toContain('web')
     expect(rows[0].textContent).toContain('lab-printer')
-    expect(rows[0].textContent).toContain('People who may connect, signed in · Never expires · At Portland')
+    expect(rows[0].textContent).toContain(
+      'People who may connect, signed in · Never expires · At Portland · Made by pat@example.com'
+    )
     expect(rows[0].querySelector('a')?.getAttribute('data-to')).toBe('/devices/D1/S-a')
     expect(rows[1].textContent).toContain('pdx1a-r3.example:30001')
-    expect(rows[1].textContent).toContain('Anyone with the address · Expires when unused · At Office')
+    expect(rows[1].textContent).toContain('Anyone with the address · Expires when unused · At Office · Made by ORG-1')
   })
 
   it('copies any address, opens only a web one, and removes one after confirming, then reads them again', async () => {

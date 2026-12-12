@@ -4419,6 +4419,7 @@
     "https": "Web (HTTPS)",
     "ipLocked": "Only {{ip}}",
     "latch": "Only its first user",
+    "madeBy": "Made by {{who}}",
     "permanent": "Never expires",
     "signedIn": "People who may connect, signed in",
     "temporary": "Expires when unused"

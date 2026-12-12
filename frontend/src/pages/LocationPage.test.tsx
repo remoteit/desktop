@@ -7,7 +7,7 @@ const api = vi.hoisted(() => ({
   read: vi.fn(async (_id: string) => null as any),
   rename: vi.fn(async (_location: string, _name: string) => ({ id: 'L1' } as any)),
   place: vi.fn(async (_location: string, _place: any) => ({ id: 'L1' } as any)),
-  settings: vi.fn(async (_location: string, _settings: any) => ({ id: 'L1' } as any)),
+  settings: vi.fn(async (_location: string, _settings: any, _confirm?: boolean) => ({ id: 'L1' } as any)),
   proxy: vi.fn(async (_location: string, _on: boolean, _options?: any) => ({ id: 'L1' } as any)),
   exit: vi.fn(async (_location: string, _on: boolean, _confirm?: boolean) => ({ id: 'L1' } as any)),
   remove: vi.fn(async (_location: string, _confirm?: boolean) => true as any),
@@ -46,6 +46,7 @@ vi.mock('../helpers/publicAddressWords', () => ({
   kindLabel: (_t: any, kind: string) => kind.toUpperCase(),
   whoMayUse: () => 'Anyone',
   expiresLine: () => 'Permanent',
+  madeBy: (_t: any, endpoint: any) => (endpoint.createdBy ? `Made by ${endpoint.createdBy.email}` : ''),
 }))
 // The list beside the page is the store's (hooks/useAccountStore.ts): here, its being read again.
 vi.mock('./LocationsPage', () => ({ LocationTitle: ({ location }: any) => <>{location.name}</> }))
@@ -225,7 +226,15 @@ const PROXY = {
   endpointCount: 1,
   certificate: 'ready',
   ownName: null,
-  endpoints: [{ id: 'E1', url: 'https://pi-acme.r3proxy.com', kind: 'https', localAddresses: [] }],
+  endpoints: [
+    {
+      id: 'E1',
+      url: 'https://pi-acme.r3proxy.com',
+      kind: 'https',
+      localAddresses: [],
+      createdBy: { id: 'U2', email: 'pat@example.com' },
+    },
+  ],
 }
 const EXIT = {
   since: '2026-11-01T00:00:00Z',
@@ -380,17 +389,23 @@ describe('its roles, for whoever manages it', () => {
     await click($('[data-confirm-action]'))
     expect(api.proxy).toHaveBeenLastCalledWith('L1', false, { confirm: true })
 
-    api.proxy.mockResolvedValueOnce({
+    // Public addresses are the proxy role's setting: set among the location's settings, never by turning it on.
+    const publicRefusal = {
       reason: 'Office’s proxy has 1 public endpoint: taking no public endpoints removes it — do it with confirm',
-    })
+    }
+    api.settings.mockResolvedValueOnce(publicRefusal)
     await click(toggle('public'))
-    expect(api.proxy).toHaveBeenCalledWith('L1', true, { publicEndpoints: false, local: false, confirm: false })
-    expect($('[data-asking]')?.textContent).toBe(
-      'Office’s proxy has 1 public endpoint: taking no public endpoints removes it — do it with confirm'
-    )
+    expect(api.settings).toHaveBeenCalledWith('L1', { publicEndpoints: false }, false)
+    expect($('[data-asking]')?.textContent).toBe(publicRefusal.reason)
     await click($('[data-deny]'))
     expect(confirm()).toBeNull()
-    expect(api.proxy).toHaveBeenCalledTimes(3)
+    expect(api.settings).toHaveBeenCalledTimes(1)
+
+    api.settings.mockResolvedValueOnce(publicRefusal)
+    await click(toggle('public'))
+    await click($('[data-confirm-action]'))
+    expect(api.settings).toHaveBeenLastCalledWith('L1', { publicEndpoints: false }, true)
+    expect(api.proxy).toHaveBeenCalledTimes(2)
   })
 
   it('confirmed and refused again: graphql’s words said, or that it was not changed', async () => {
@@ -563,7 +578,7 @@ describe('its proxy server’s own name, public addresses and visitors', () => {
     await render()
     expect($('[data-own-name]')).not.toBeNull()
     expect($('[data-endpoint="E1"]')?.textContent).toContain('https://pi-acme.r3proxy.com')
-    expect($('[data-endpoint="E1"]')?.textContent).toContain('HTTPS · Anyone · Permanent')
+    expect($('[data-endpoint="E1"]')?.textContent).toContain('HTTPS · Anyone · Permanent · Made by pat@example.com')
     expect($('[data-location="/public-addresses/new"]')).not.toBeNull()
     expect($('[data-visitors-of]')?.getAttribute('data-visitors-of')).toBe('L1')
     expect($('[data-visitors-of]')?.getAttribute('data-devices')).toBe('Device D1|Device D2')
