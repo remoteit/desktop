@@ -332,6 +332,8 @@ describe('ServiceConnectButton', () => {
 
     await act(async () => answer.release!({ data: { data: { createEndpoint: { url: 'https://made.example' } } } }))
     expect(tab.location.href).toBe('https://made.example')
+    // The page come back to shows it.
+    expect(container.querySelector('[data-testid="route-address"]')?.textContent).toBe('https://made.example')
     // Made: the next click opens it again.
     listed.mockResolvedValue([{ kind: 'https', access: 'signed-in', url: 'https://made.example' }])
     await act(async () => primary().querySelector('button')!.click())

@@ -92,24 +92,29 @@ export const PublicAddressConnect: React.FC<Props> = ({
     if (noConnect && arrived) dispatch.ui.set({ autoConnect: undefined })
   }, [noConnect, arrived])
 
+  // What was found or made: shown here, the tab asked for given it. A page come back to while it is out is told it too.
+  const took = (url: string | undefined | typeof UNSUPPORTED) => {
+    if (url === UNSUPPORTED) setUnsupported(true)
+    else if (!url) setFailed(true)
+    else setAddress(url)
+  }
+  useEffect(() => {
+    let shown = true
+    opening.get(service.id)?.then(url => shown && took(url))
+    return () => {
+      shown = false
+    }
+  }, [])
+
   const openSignedIn = async () => {
     if (!device || opening.has(service.id)) return
     setFailed(false)
     // Reserved on the click: the popup blocker allows no tab opened after the requests.
     const tab = browser.isNative ? null : window.open('', '_blank')
     const url = await openSignedInAddress(device.id, service.id)
-    if (url === UNSUPPORTED) {
-      tab?.close()
-      setUnsupported(true)
-      return
-    }
-    if (!url) {
-      tab?.close()
-      setFailed(true)
-      return
-    }
-    setAddress(url)
-    if (tab) {
+    took(url)
+    if (url === UNSUPPORTED || !url) tab?.close()
+    else if (tab) {
       tab.opener = null
       tab.location.href = url
     } else openServiceURL(url)
