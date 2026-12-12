@@ -9,6 +9,8 @@ class CloudSync {
   // changes at each sign-out: what a sign-in before left out is never joined.
   reaching?: Promise<void>
   syncing = new Map<string, { sync: Promise<void>; current: () => boolean }>()
+  // The one sync more that follows what was out when a reconnect asked (all, `fresh`), until it begins.
+  following?: Promise<void>
   session = 0
 
   log(...args) {
@@ -25,6 +27,7 @@ class CloudSync {
     this.initialized = false
     this.session++
     this.reaching = undefined
+    this.following = undefined
     this.syncing.clear()
     network.off('active', this.onNetworkActive)
   }
@@ -33,9 +36,10 @@ class CloudSync {
   // front - sockets reconnect on 'connect' regardless, so nothing is missed.
   // Named so reset() can actually remove it: an inline closure left a listener
   // behind on every sign out, stacking a full sync per sign in cycle.
+  // The network tick has taken its debt by now (services/Network connect): this ask is the sync the reconnect is owed.
   onNetworkActive = async () => {
     await dispatch.devices.expire()
-    this.all()
+    this.all({ fresh: true })
   }
 
   async call(methods: Methods, parallel?: boolean, spinner: boolean = true) {
@@ -103,11 +107,31 @@ class CloudSync {
      `prune`: whether a saved connection no device answered for is dropped (connections.fetch) — not where the sync is
      to read again what an account's lock left out (accounts.reopen): a lock elsewhere may still hide one. That sync is
      always its own, memberships and all: one already out began while the account was locked, and its answer leaves
-     out what the lock hid. */
-  all = async ({ prune = true }: { prune?: boolean } = {}): Promise<void> => {
+     out what the lock hid.
+     `fresh`: the sync a reconnect is owed, every read of which begins after it. What is out began before — a read of
+     it may have failed offline, or answered with what was — so it is not joined but followed: once nothing is out,
+     one sync more is made. One, for however many reconnects ask while it waits; one that asks once it has begun is
+     followed in turn. */
+  all = async ({ prune = true, fresh = false }: { prune?: boolean; fresh?: boolean } = {}): Promise<void> => {
     if (!prune) {
       await this.memberships(false, true)
       return this.sync(selectActiveAccountId(store.getState()), prune)
+    }
+    if (fresh) {
+      if (this.following) return this.following
+      if (this.out().length) {
+        const session = this.session
+        // Until nothing is out: the account's sync an ask out now begins once its memberships are read is of it too.
+        const ended = async () => {
+          for (let out = this.out(); out.length; out = this.out()) await Promise.allSettled(out)
+        }
+        const following: Promise<void> = ended().then(() => {
+          if (this.following === following) this.following = undefined
+          if (session === this.session) return this.all()
+        })
+        this.following = following
+        return following
+      }
     }
     const session = this.session
     const joined = this.joinable(selectActiveAccountId(store.getState()))
@@ -140,6 +164,13 @@ class CloudSync {
     })
     this.syncing.set(accountId, { sync, current })
     return sync
+  }
+
+  /** What is out now that an ask would join: the memberships read, and the sync of the account in use. Another
+   *  account's sync is not waited on: it reads nothing of this one. */
+  out() {
+    const sync = this.joinable(selectActiveAccountId(store.getState()))
+    return [...(this.reaching ? [this.reaching] : []), ...(sync ? [sync] : [])]
   }
 
   /** The account's sync out now, where its answers still land. */

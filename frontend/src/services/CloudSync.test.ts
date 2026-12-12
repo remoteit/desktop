@@ -16,7 +16,7 @@ const { dispatch, state } = vi.hoisted(() => {
       applicationTypes: { fetch: fetch() },
       files: { fetch: fetch() },
       jobs: { fetch: fetch() },
-      devices: { set: vi.fn(), fetchList: fetch() },
+      devices: { set: vi.fn(), fetchList: fetch(), expire: vi.fn(async () => {}) },
       networks: { fetch: fetch() },
       connections: { fetch: fetch() },
       products: { fetch: fetch() },
@@ -131,6 +131,85 @@ describe('CloudSync.all, asked for more than once', () => {
     await Promise.all([out, joining])
     expect(fetches(dispatch.files).filter(id => id === 'B')).toHaveLength(1)
     expect((network as any).shouldSync).toBe(true)
+  })
+
+  // As it happens (services/Network connect): the tick clears what it owes, then says 'active', which asks.
+  const reconnected = async () => {
+    ;(network as any).shouldSync = false
+    await cloudSync.onNetworkActive()
+  }
+
+  it('a reconnect while a sync is out is not paid by it: one sync more follows, every read begun after', async () => {
+    const listed = held(dispatch.files.fetch)
+    const first = cloudSync.all()
+    await vi.waitFor(() => expect(dispatch.files.fetch).toHaveBeenCalled())
+    await reconnected()
+    // Nothing is read beside the sync out.
+    expect(dispatch.accounts.fetch).toHaveBeenCalledTimes(1)
+    listed()
+    await first
+    await vi.waitFor(() => expect(fetches(dispatch.files)).toEqual(['A', 'A']))
+    expect(dispatch.accounts.fetch).toHaveBeenCalledTimes(2)
+    expect(fetches(dispatch.tags)).toEqual(['A', 'A'])
+  })
+
+  it('nor by the memberships read out when it came: they are read again too', async () => {
+    const reached = held(dispatch.accounts.fetch)
+    const first = cloudSync.all()
+    await reconnected()
+    reached()
+    await first
+    await vi.waitFor(() => expect(fetches(dispatch.files)).toEqual(['A', 'A']))
+    expect(dispatch.accounts.fetch).toHaveBeenCalledTimes(2)
+  })
+
+  it('reconnects while one waits to follow are that one sync, and one after it has begun is followed in turn', async () => {
+    const listed = held(dispatch.files.fetch)
+    const first = cloudSync.all()
+    await vi.waitFor(() => expect(dispatch.files.fetch).toHaveBeenCalled())
+    await reconnected()
+    await reconnected()
+    await reconnected()
+    const again = held(dispatch.files.fetch)
+    listed()
+    await first
+    await vi.waitFor(() => expect(dispatch.files.fetch).toHaveBeenCalledTimes(2))
+    // The following sync is out now: a reconnect during it owes one more, and no more than one.
+    await reconnected()
+    await reconnected()
+    again()
+    await vi.waitFor(() => expect(fetches(dispatch.files)).toEqual(['A', 'A', 'A']))
+    await vi.waitFor(() => expect(cloudSync.syncing.size).toBe(0))
+    await new Promise(resolve => setTimeout(resolve, 20))
+    expect(fetches(dispatch.files)).toEqual(['A', 'A', 'A'])
+    expect(dispatch.accounts.fetch).toHaveBeenCalledTimes(3)
+  })
+
+  it('a reconnect with nothing out is one sync, and one signed out of while it waits follows nothing', async () => {
+    await reconnected()
+    await vi.waitFor(() => expect(fetches(dispatch.files)).toEqual(['A']))
+    await vi.waitFor(() => expect(cloudSync.syncing.size).toBe(0))
+
+    const listed = held(dispatch.files.fetch)
+    const out = cloudSync.all()
+    await vi.waitFor(() => expect(dispatch.files.fetch).toHaveBeenCalledTimes(2))
+    await reconnected()
+    const waiting = cloudSync.following
+    cloudSync.reset()
+    listed()
+    await Promise.all([out, waiting])
+    expect(dispatch.accounts.fetch).toHaveBeenCalledTimes(2)
+  })
+
+  it('a reconnect does not wait on another account’s sync: the account in use is read at once', async () => {
+    const listed = held(dispatch.files.fetch)
+    const first = cloudSync.all()
+    await vi.waitFor(() => expect(dispatch.files.fetch).toHaveBeenCalledWith('A'))
+    state.active = 'B'
+    await reconnected()
+    await vi.waitFor(() => expect(fetches(dispatch.files)).toEqual(['A', 'B']))
+    listed()
+    await first
   })
 
   it('another account chosen and the first chosen back mid-sync: each account is read by its own sync', async () => {
