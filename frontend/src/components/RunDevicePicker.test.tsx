@@ -1,14 +1,19 @@
 import React, { act } from 'react'
-import { createRoot, Root } from 'react-dom/client'
+import { createRoot } from 'react-dom/client'
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 
-const { state, candidates } = vi.hoisted(() => ({
+const { state, candidates, addDevice } = vi.hoisted(() => ({
   state: { devices: [] as IDevice[] },
-  candidates: vi.fn(async (_kind: string, _of: any, _deviceIds?: string[]) => [] as any),
+  candidates: vi.fn(async (_location: string, _deviceIds?: string[]) => [] as any),
+  addDevice: vi.fn(async (_location: string, _deviceId: string) => ({} as any)),
 }))
 vi.mock('react-redux', () => ({ useSelector: (select: (state: any) => any) => select(state) }))
 vi.mock('../selectors/devices', () => ({ getAllDevices: (store: { devices: IDevice[] }) => store.devices }))
-vi.mock('../services/graphQLDeviceRuns', () => ({ graphQLRunCandidates: candidates }))
+vi.mock('../services/graphQLLocations', () => ({
+  graphQLLocationCandidates: candidates,
+  graphQLAddLocationDevice: addDevice,
+  isRefused: (value: unknown) => !!value && typeof value === 'object' && 'reason' in (value as object),
+}))
 vi.mock('./LoadingMessage', () => ({ LoadingMessage: () => <div data-loading /> }))
 vi.mock('./Notice', () => ({
   Notice: ({ children, severity }: any) => <div data-notice={severity}>{children}</div>,
@@ -23,39 +28,45 @@ vi.mock('react-i18next', () => {
   }
 })
 
-import { RunDevicePicker, addEach } from './RunDevicePicker'
+import { RunDevicePicker } from './RunDevicePicker'
+import { member } from '../test/locationMember'
+import type { Location } from '../services/graphQLLocations'
 ;(globalThis as any).IS_REACT_ACT_ENVIRONMENT = true
 
-type Props = React.ComponentProps<typeof RunDevicePicker>
+const OWNER = { id: 'OWNER', email: 'owner@example.com' }
+const OFFICE = {
+  id: 'L1',
+  name: 'Office',
+  owner: OWNER,
+  settings: { lan: false },
+  proxy: null,
+  exit: { dormant: false },
+} as unknown as Location
 
-const NONE = { proxy: null, exit: null }
-// A device weighed: fit, or why not; and what it runs now.
-const candidate = (id: string, name: string, fields: any = {}) => ({ id, name, fit: true, refusal: null, runs: NONE, ...fields })
-const runsExit = (id: string, name: string) => ({ proxy: null, exit: { state: 'ACTIVE', exit: { id, name } } })
+// A device weighed: fit, or why not in graphql's words; and the location it serves now.
+const candidate = (id: string, name: string, fields: any = {}) => ({
+  device: { id, name },
+  fit: true,
+  refusal: null,
+  location: null,
+  ...fields,
+})
 
-const onAdd = vi.fn()
-let root: Root
-const picker = (props: Partial<Props>) => (
-  <RunDevicePicker kind="exit" target="xoffice" ownerId="OWNER" onAdd={onAdd} {...props} />
-)
-async function render(props: Partial<Props> = {}) {
+const onAdded = vi.fn()
+async function render(props: Partial<React.ComponentProps<typeof RunDevicePicker>> = {}) {
   document.body.innerHTML = ''
   const container = document.createElement('div')
   document.body.appendChild(container)
-  root = createRoot(container)
-  await act(async () => root.render(picker(props)))
+  await act(async () =>
+    createRoot(container).render(<RunDevicePicker location={OFFICE} onAdded={onAdded} {...props} />)
+  )
   return container
 }
-const rerender = (props: Partial<Props>) => act(async () => root.render(picker(props)))
 const click = async (element: Element | null | undefined) => act(async () => (element as HTMLElement).click())
 const listed = (page: HTMLElement) =>
   [...page.querySelectorAll('[data-candidate]')].map(each => each.getAttribute('data-candidate'))
 const row = (page: HTMLElement, id: string) => page.querySelector(`[data-candidate="${id}"]`) as HTMLElement
-const chosen = (page: HTMLElement, id: string) =>
-  (row(page, id)?.querySelector('input[type="checkbox"]') as HTMLInputElement).checked
 const add = (page: HTMLElement) => page.querySelector('[data-add]') as HTMLButtonElement
-const button = (page: HTMLElement, text: string) =>
-  [...page.querySelectorAll('button')].find(each => each.textContent === text) as HTMLButtonElement | undefined
 const search = (page: HTMLElement) => page.querySelector('input[type="text"]') as HTMLInputElement | null
 async function type(input: HTMLInputElement, value: string) {
   const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!
@@ -64,322 +75,123 @@ async function type(input: HTMLInputElement, value: string) {
     input.dispatchEvent(new Event('input', { bubbles: true }))
   })
 }
-const OWNER = { id: 'OWNER', email: 'owner@example.com' }
-const device = (id: string, name: string, fields: Partial<IDevice> = {}) =>
-  ({ id, name, state: 'active', permissions: ['VIEW', 'MANAGE'], owner: OWNER, ...fields } as IDevice)
+const device = (id: string, fields: Partial<IDevice> = {}) =>
+  ({ id, name: id, state: 'active', permissions: ['VIEW', 'MANAGE'], owner: OWNER, ...fields } as IDevice)
 
 beforeEach(() => {
-  onAdd.mockReset()
+  onAdded.mockReset()
   state.devices = []
-  candidates
-    .mockReset()
-    .mockResolvedValue([
-      candidate('B1', 'Pi'),
-      candidate('A1', 'Mac'),
-      candidate('C1', 'Router', { fit: false, refusal: 'its daemon is not online to say whether it can be an exit' }),
-      candidate('R1', 'Running', { fit: false, refusal: 'It runs it already', runs: runsExit('xoffice', 'Office') }),
-    ])
+  addDevice.mockReset().mockImplementation(async (_location, id) => member(id))
+  candidates.mockReset().mockResolvedValue([
+    candidate('B1', 'Pi'),
+    candidate('A1', 'Mac'),
+    candidate('C1', 'Router', {
+      fit: false,
+      refusal: 'the exit role: its administrator’s policy forbids exits on this machine',
+    }),
+    candidate('P1', 'Phone', { fit: false, refusal: 'it cannot serve a location (a client only)' }),
+    candidate('M1', 'Member', {
+      fit: false,
+      refusal: 'it serves Office already',
+      location: { id: 'L1', name: 'Office' },
+    }),
+    candidate('H1', 'Home Mac', { location: { id: 'L2', name: 'Home' } }),
+  ])
 })
 
-describe('choosing devices to run a proxy or an exit', () => {
-  it('weighs the devices for its exit or proxy: those fit first by name, those running it already left out', async () => {
+describe('choosing devices to add to a location', () => {
+  it('weighs its owner’s devices: those fit first by name; no client only, no member already', async () => {
     const page = await render()
-    expect(candidates).toHaveBeenCalledWith('exit', { id: 'xoffice' })
-    expect(listed(page)).toEqual(['A1', 'B1'])
+    expect(candidates).toHaveBeenCalledWith('L1')
+    expect(listed(page)).toEqual(['H1', 'A1', 'B1'])
     await click(page.querySelector('[data-show-unfit]'))
-    expect(listed(page)).toEqual(['A1', 'B1', 'C1'])
-    await render({ kind: 'proxy', target: 'P1' })
-    expect(candidates).toHaveBeenLastCalledWith('proxy', { id: 'P1' })
+    expect(listed(page)).toEqual(['H1', 'A1', 'B1', 'C1'])
   })
 
-  it('one not fit is said by why, in words a person can act on, and cannot be chosen', async () => {
+  it('one that can’t be added says why in graphql’s words, with how to allow it where its machine forbids it', async () => {
     const page = await render()
     await click(page.querySelector('[data-show-unfit]'))
-    expect(row(page, 'C1').textContent).toContain('This device is offline. Bring it online to add it.')
-    expect(row(page, 'C1').getAttribute('data-fit')).toBe('no')
-    await click(row(page, 'C1'))
-    expect(chosen(page, 'C1')).toBe(false)
-    expect(add(page).disabled).toBe(true)
+    const router = row(page, 'C1')
+    expect(router.getAttribute('data-fit')).toBe('no')
+    expect(router.textContent).toContain('the exit role: its administrator’s policy forbids exits on this machine')
+    expect(router.querySelector('[data-how-to]')).not.toBeNull()
   })
 
-  it('one fit says nothing more, or what it leaves to carry this one', async () => {
-    candidates.mockResolvedValue([candidate('A1', 'Mac'), candidate('B1', 'Pi', { runs: runsExit('xold', 'Old exit') })])
+  it('one serving another location says adding it moves it', async () => {
     const page = await render()
-    expect(row(page, 'A1').textContent).toBe('Mac')
-    expect(row(page, 'B1').textContent).toContain('Stops being an exit device for Old exit when added')
+    expect(row(page, 'H1').textContent).toContain('Serves Home now. Adding it moves it here.')
   })
 
-  it('adds those chosen, several at once; one chosen again is no longer chosen', async () => {
+  it('adds those chosen one after another, hands on each member, and weighs again', async () => {
     const page = await render()
     expect(add(page).disabled).toBe(true)
     await click(row(page, 'A1'))
     await click(row(page, 'B1'))
     expect(add(page).textContent).toBe('Add 2 devices')
-    await click(row(page, 'A1'))
-    expect(add(page).textContent).toBe('Add 1 device')
     await click(add(page))
-    expect(onAdd).toHaveBeenCalledWith(['B1'])
-  })
-
-  it('names its action as the caller does, and adds nothing while busy', async () => {
-    const page = await render({ action: 'Run it', busy: true })
-    await click(row(page, 'A1'))
-    expect(add(page).textContent).toBe('Run it')
-    expect(add(page).disabled).toBe(true)
-  })
-
-  it('may be skipped where the caller allows: named as it says, or “Not now”, and not while busy', async () => {
-    const onSkip = vi.fn()
-    let page = await render({ onSkip })
-    await click(button(page, 'Not now'))
-    expect(onSkip).toHaveBeenCalled()
-    page = await render({ onSkip, skip: 'Later', busy: true })
-    expect(button(page, 'Later')?.disabled).toBe(true)
-    page = await render()
-    expect(button(page, 'Not now')).toBeUndefined()
-  })
-
-  it('more than eight: a search narrows them by name, whatever its case, those chosen staying chosen', async () => {
-    candidates.mockResolvedValue(Array.from({ length: 8 }, (_, n) => candidate(`D${n + 1}`, `Desk ${n + 1}`)))
-    let page = await render()
-    expect(search(page)).toBeNull()
-    candidates.mockResolvedValue([
-      ...Array.from({ length: 8 }, (_, n) => candidate(`D${n + 1}`, `Desk ${n + 1}`)),
-      candidate('R9', 'Raspberry Pi'),
+    expect(addDevice.mock.calls).toEqual([
+      ['L1', 'A1'],
+      ['L1', 'B1'],
     ])
-    page = await render()
-    await click(row(page, 'D1'))
-    await type(search(page)!, ' PI ')
-    expect(listed(page)).toEqual(['R9'])
-    await click(row(page, 'R9'))
-    await type(search(page)!, '')
-    expect(listed(page)).toHaveLength(9)
-    expect(chosen(page, 'D1')).toBe(true)
-    await click(add(page))
-    expect(onAdd).toHaveBeenCalledWith(['D1', 'R9'])
-  })
-
-  it('a search set stays shown while it narrows the list, eight or fewer left too, until it is cleared', async () => {
-    const nine = [...Array.from({ length: 8 }, (_, n) => candidate(`D${n + 1}`, `Desk ${n + 1}`)), candidate('R9', 'Pi')]
-    candidates.mockResolvedValue(nine)
-    const page = await render()
-    await type(search(page)!, 'desk')
-    expect(listed(page)).toHaveLength(8)
-    // Two added meanwhile: read again, they run it, and are left out; the search stays shown to clear.
-    candidates.mockResolvedValue([
-      ...nine.slice(2),
-      ...nine.slice(0, 2).map(each => ({ ...each, fit: false, runs: runsExit('xoffice', 'Office') })),
-    ])
-    await rerender({ refusals: {} })
-    expect(search(page)?.value).toBe('desk')
-    expect(listed(page)).toEqual(['D3', 'D4', 'D5', 'D6', 'D7', 'D8'])
-    await type(search(page)!, '')
-    expect(search(page)).toBeNull()
-    expect(listed(page)).toHaveLength(7)
-  })
-
-  it('says each refusal by its device’s name, in plain words, or that it was not added; and reads them again', async () => {
-    const page = await render()
-    expect(page.querySelector('[data-notice="warning"]')).toBeNull()
-    expect(candidates).toHaveBeenCalledTimes(1)
-    await rerender({ refusals: { B1: 'Its administrator forbids exits on the machine', A1: '', Z9: 'Not a device' } })
-    expect([...page.querySelectorAll('[data-refused]')].map(each => each.textContent)).toEqual([
-      'Pi: Exits are turned off on this device.',
-      'Mac: Couldn’t add it. Try again.',
-      'Z9: Can’t use this device: Not a device',
-    ])
+    expect(onAdded.mock.calls.map(call => call[0].device.id)).toEqual(['A1', 'B1'])
     expect(candidates).toHaveBeenCalledTimes(2)
   })
 
-  it('a chosen device no longer fit when read again is not added, nor chosen should it be fit again', async () => {
+  it('a device refused is said by name in graphql’s words; the others are added', async () => {
+    addDevice.mockImplementation(async (_location, id) =>
+      id === 'A1' ? { reason: 'the device and the location are in different accounts' } : member(id)
+    )
     const page = await render()
     await click(row(page, 'A1'))
     await click(row(page, 'B1'))
-    // Mac was added and runs it now; Pi was refused, and is left chosen to try again.
-    candidates.mockResolvedValue([
-      candidate('B1', 'Pi'),
-      candidate('A1', 'Mac', { fit: false, refusal: 'It runs it already', runs: runsExit('xoffice', 'Office') }),
-    ])
-    await rerender({ refusals: { B1: 'Not online' } })
-    expect(listed(page)).toEqual(['B1'])
-    expect(add(page).textContent).toBe('Add 1 device')
     await click(add(page))
-    expect(onAdd).toHaveBeenCalledWith(['B1'])
-    candidates.mockResolvedValue([candidate('B1', 'Pi'), candidate('A1', 'Mac')])
-    await rerender({ refusals: {} })
-    expect(chosen(page, 'A1')).toBe(false)
+    expect(page.querySelector('[data-refused="A1"]')!.textContent).toBe(
+      'Mac: the device and the location are in different accounts'
+    )
+    expect(onAdded).toHaveBeenCalledTimes(1)
+    expect(onAdded.mock.calls[0][0].device.id).toBe('B1')
   })
 
-  it('an account with too many devices to weigh whole: weighed by those the app has listed of it that you manage', async () => {
+  it('an account too large to weigh whole is weighed by the devices listed here that you manage', async () => {
     state.devices = [
-      device('A1', 'Mac'),
-      device('B1', 'Pi', { permissions: ['VIEW'] }),
-      device('C1', 'Router', { owner: { id: 'OTHER', email: 'other@example.com' } }),
-      device('A1', 'Mac'),
+      device('A1'),
+      device('B1'),
+      device('V1', { permissions: ['VIEW'] }),
+      device('X1', { owner: { id: 'X', email: '' } }),
     ]
-    candidates
-      .mockReset()
-      .mockResolvedValueOnce({ reason: 'The account has 1,200 devices: name those to weigh (deviceIds), at most 1000' })
-      .mockResolvedValueOnce([candidate('A1', 'Mac')])
-    const page = await render()
-    expect(candidates).toHaveBeenLastCalledWith('exit', { id: 'xoffice' }, ['A1'])
-    expect(listed(page)).toEqual(['A1'])
+    candidates.mockResolvedValueOnce({ reason: 'more than 1000 devices: name them' } as any)
+    await render()
+    expect(candidates).toHaveBeenLastCalledWith('L1', ['A1', 'B1'])
   })
 
-  it('a refusal with none to name instead: said in graphql’s words', async () => {
-    candidates.mockReset().mockResolvedValue({ reason: 'No access' })
-    const page = await render()
-    expect(page.querySelector('[data-notice="error"]')?.textContent).toBe('No access')
-    expect(add(page).disabled).toBe(true)
-  })
-
-  it('none to choose: says so, and adds nothing', async () => {
+  it('a read refused is said; none to add is said', async () => {
+    candidates.mockResolvedValue({ reason: 'you do not manage this location' } as any)
+    let page = await render()
+    expect(page.querySelector('[data-notice="error"]')!.textContent).toBe('you do not manage this location')
     candidates.mockResolvedValue([])
-    const page = await render()
-    expect(page.textContent).toContain('You have no device that can be an exit device yet. Add a device first.')
-    expect(add(page).disabled).toBe(true)
-  })
-})
-
-describe('what is offered, and how', () => {
-  it('never lists a client-only entry, such as a browser', async () => {
-    candidates.mockResolvedValue([
-      candidate('A1', 'Mac'),
-      candidate('W1', 'browser', { fit: false, refusal: 'it cannot be an exit (a client only)' }),
-    ])
-    const page = await render()
-    expect(listed(page)).toEqual(['A1'])
-    expect(page.querySelector('[data-show-unfit]')).toBeNull()
-  })
-
-  it('folds the devices that can’t be used behind a toggle while some can; with none that can, lists them', async () => {
-    let page = await render()
-    expect(page.querySelector('[data-show-unfit]')?.textContent).toBe('Show 1 device that can’t be used')
-    await click(page.querySelector('[data-show-unfit]'))
-    expect(listed(page)).toContain('C1')
-    expect(page.querySelector('[data-show-unfit]')?.textContent).toBe('Hide devices that can’t be used')
-    candidates.mockResolvedValue([
-      candidate('N1', 'nas', {
-        fit: false,
-        refusal: "its administrator's policy forbids exits on this machine: it would never go into service",
-      }),
-    ])
     page = await render()
-    expect(listed(page)).toEqual(['N1'])
-    expect(page.querySelector('[data-show-unfit]')).toBeNull()
-    expect(row(page, 'N1').textContent).toContain('Exits are turned off on this device.')
-    await click(row(page, 'N1').querySelector('[data-how-to]'))
-    expect(row(page, 'N1').textContent).toContain('--cap-add NET_ADMIN --device /dev/net/tun')
+    expect(page.querySelector('[data-none]')).not.toBeNull()
   })
 
-  it('one device at a time when single: radios, each choice said through onChoose, and no add button', async () => {
-    const onChoose = vi.fn()
-    const page = await render({ single: true, onChoose, onAdd: undefined })
-    expect(row(page, 'A1').querySelector('input[type="radio"]')).not.toBeNull()
-    expect(add(page)).toBeNull()
+  it('a search narrows a long list by name', async () => {
+    candidates.mockResolvedValue(Array.from({ length: 10 }, (_, i) => candidate(`D${i}`, `Device ${i}`)))
+    const page = await render()
+    await type(search(page)!, 'device 3')
+    expect(listed(page)).toEqual(['D3'])
+  })
+
+  it('a location whose exit’s users reach its members’ networks says so, naming those chosen', async () => {
+    const page = await render({ location: { ...OFFICE, settings: { ...OFFICE.settings, lan: true } } })
+    expect(page.querySelector('[data-lan-warning]')!.textContent).toContain('Each device you add opens its network')
     await click(row(page, 'A1'))
-    expect(onChoose).toHaveBeenLastCalledWith('A1')
-    await click(row(page, 'B1'))
-    expect(onChoose).toHaveBeenLastCalledWith('B1')
-    expect((row(page, 'A1').querySelector('input') as HTMLInputElement).checked).toBe(false)
-    await click(row(page, 'B1'))
-    expect(onChoose).toHaveBeenLastCalledWith(undefined)
+    expect(page.querySelector('[data-lan-warning]')!.textContent).toContain('Adding Mac opens its network to them.')
   })
 
-  it('weighs the account’s devices for one not made yet', async () => {
-    await render({ target: undefined, ownerId: 'ACCOUNT' })
-    expect(candidates).toHaveBeenCalledWith('exit', { accountId: 'ACCOUNT' })
-  })
-})
-
-describe('adding devices to a local network proxy', () => {
-  const OTHER = 'Laptop is on another network (10.0.0.0/24) than Office (192.168.1.0/24)'
-
-  it('a device on another network than its own: not addable, said why with graphql’s words', async () => {
-    candidates.mockResolvedValue([
-      candidate('A1', 'Printer Pi'),
-      candidate('L1', 'Laptop', { fit: false, refusal: OTHER }),
-    ])
-    const page = await render({ kind: 'proxy', target: 'P-LAN' })
-    expect(candidates).toHaveBeenCalledWith('proxy', { id: 'P-LAN' })
-    expect(listed(page)).toEqual(['A1'])
-    await click(page.querySelector('[data-show-unfit]'))
-    expect(listed(page)).toEqual(['A1', 'L1'])
-    expect(row(page, 'L1').getAttribute('data-fit')).toBe('no')
-    expect(row(page, 'L1').textContent).toBe(`LaptopCan’t use this device: ${OTHER}`)
-    await click(row(page, 'L1'))
-    expect(chosen(page, 'L1')).toBe(false)
-    expect(add(page).disabled).toBe(true)
-  })
-
-  it('one refused as it is added — the first added set another network —: said by its name in graphql’s words', async () => {
-    candidates.mockResolvedValue([candidate('A1', 'Printer Pi'), candidate('L1', 'Laptop')])
-    const page = await render({ kind: 'proxy', target: 'P-LAN' })
-    await rerender({ kind: 'proxy', target: 'P-LAN', refusals: { L1: OTHER } })
-    expect([...page.querySelectorAll('[data-refused]')].map(each => each.textContent)).toEqual([
-      `Laptop: Can’t use this device: ${OTHER}`,
-    ])
-  })
-})
-
-describe('adding devices to an exit whose users reach its devices’ local networks', () => {
-  const warning = (page: HTMLElement) => page.querySelector('[data-lan-warning]')?.textContent
-
-  it('says so plainly before any is added, naming those chosen as they are chosen', async () => {
-    const page = await render({ lan: true })
-    expect(page.querySelector('[data-notice="warning"] [data-lan-warning]')).not.toBeNull()
-    expect(warning(page)).toBe(
-      'People using this exit can reach its devices’ local networks. Each device you add opens its network to them.'
-    )
-    await click(row(page, 'A1'))
-    expect(warning(page)).toBe(
-      'People using this exit can reach its devices’ local networks. Adding Mac opens its network to them.'
-    )
-    await click(row(page, 'B1'))
-    expect(warning(page)).toBe(
-      'People using this exit can reach its devices’ local networks. Adding Mac, Pi opens their networks to them.'
-    )
-    expect(onAdd).not.toHaveBeenCalled()
-    await click(add(page))
-    expect(onAdd).toHaveBeenCalledWith(['A1', 'B1'])
-  })
-
-  it('nothing said for an exit whose users do not reach them, or for a proxy', async () => {
-    let page = await render()
-    await click(row(page, 'A1'))
-    expect(warning(page)).toBeUndefined()
-    page = await render({ kind: 'proxy', target: 'P1', lan: true })
-    await click(row(page, 'A1'))
-    expect(warning(page)).toBeUndefined()
-  })
-})
-
-describe('adding devices one after another', () => {
-  it('adds each in turn, the next once the one before is answered', async () => {
-    const answers: ((result: { runs: unknown } | { reason: string }) => void)[] = []
-    const each = vi.fn(
-      (_id: string) => new Promise<{ runs: unknown } | { reason: string }>(resolve => answers.push(resolve))
-    )
-    const done = addEach(['A1', 'B1'], each)
-    await new Promise(resolve => setTimeout(resolve, 0))
-    expect(each.mock.calls.map(call => call[0])).toEqual(['A1'])
-    answers[0]({ runs: {} })
-    await new Promise(resolve => setTimeout(resolve, 0))
-    expect(each.mock.calls.map(call => call[0])).toEqual(['A1', 'B1'])
-    answers[1]({ runs: {} })
-    expect(await done).toEqual({})
-  })
-
-  it('answers each refusal by device id, in graphql’s words — or none said —, and nothing for those added', async () => {
-    const each = vi.fn(async (id: string) =>
-      id === 'A1' ? { runs: {} } : id === 'B1' ? { reason: 'Its daemon cannot be a proxy' } : { reason: '' }
-    )
-    expect(await addEach(['A1', 'B1', 'C1'], each)).toEqual({ B1: 'Its daemon cannot be a proxy', C1: '' })
-  })
-
-  it('none to add: nothing asked', async () => {
-    const each = vi.fn(async (_id: string) => ({ runs: {} }))
-    expect(await addEach([], each)).toEqual({})
-    expect(each).not.toHaveBeenCalled()
+  it('Done closes it', async () => {
+    const onClose = vi.fn()
+    const page = await render({ onClose })
+    await click(page.querySelector('[data-close]'))
+    expect(onClose).toHaveBeenCalled()
+    expect((await render()).querySelector('[data-close]')).toBeNull()
   })
 })

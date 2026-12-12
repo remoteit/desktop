@@ -10,10 +10,10 @@ type Props = {
   onChange: (local: boolean) => void
 }
 
-/* Internet or Local network (graphql-api docs/PROXY-GROUPS.md §14, decision 44): an own proxy is one or the other,
-   chosen as it is made and never changed. An Internet proxy is reached from wherever its devices can be reached; a
-   Local network one only on its devices' own network — every device of it on that one network —, where printers, PCs
-   and anything without remote.it reach endpoints by it. */
+/* Internet or Local network (graphql-api docs/LOCATIONS.md, LocationProxy.local): a location's proxy server is one or the
+   other, chosen as the role is first turned on and never changed. An Internet one is reached from wherever its members
+   can be reached; a Local network one only on its members' own network, where printers, PCs and anything without
+   Remote.It reach its public addresses. */
 export const ProxyKindChoice: React.FC<Props> = ({ local, disabled, onChange }) => {
   const { t } = useTranslation()
   const value = local ? 'local' : 'internet'

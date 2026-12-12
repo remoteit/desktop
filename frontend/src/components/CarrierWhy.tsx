@@ -1,11 +1,11 @@
 import React, { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Box, Link, Typography } from '@mui/material'
-import type { CandidateWhy } from '../helpers/exitWords'
+import type { CandidateWhy } from '../helpers/memberWords'
 
-// Why a device cannot carry an exit or run a proxy server, with "How to allow it" where the cause is known. It is
-// shown in a row that cannot be chosen (components/RunDevicePicker.tsx), which takes no pointer: the way to allow it
-// does all the same.
+// Why a device cannot be added to a location, or cannot serve one of its roles, with "How to allow it" where its machine
+// forbids it. It is shown in a row that cannot be chosen (components/RunDevicePicker.tsx), which takes no pointer: the
+// way to allow it does all the same.
 export const CarrierWhy: React.FC<{ why: CandidateWhy }> = ({ why }) => {
   const { t } = useTranslation()
   const [open, setOpen] = useState(false)
@@ -28,7 +28,7 @@ export const CarrierWhy: React.FC<{ why: CandidateWhy }> = ({ why }) => {
             }}
             data-how-to
           >
-            {t('carry.howToAllow', 'How to allow it')}
+            {t('member.howToAllow', 'How to allow it')}
           </Link>
           {open &&
             why.howTo.map(line => (

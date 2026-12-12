@@ -9,7 +9,10 @@ import { CarrierWhy } from './CarrierWhy'
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true })
 
-const why = { reason: 'Exits are turned off on this device.', howTo: ['Turn on exits:', 'remoteit-device exit on'] }
+const why = {
+  reason: 'Can’t serve the exit: its administrator’s policy forbids exits on this machine',
+  howTo: ['Turn on exits:', 'remoteit-device exit on'],
+}
 let container: HTMLDivElement
 let root: Root
 beforeEach(() => {

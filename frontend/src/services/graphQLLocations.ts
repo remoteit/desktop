@@ -245,11 +245,8 @@ export const graphQLOfferedLocations = (deviceId?: string) =>
 
 // One location, as its page shows it: none for one you do not see.
 export const graphQLLocation = (id: string) =>
-  read<Location | null>(
-    `query Location($id: ID!) { location(id: $id) { ${PAGE_FIELDS} } }`,
-    { id },
-    'location',
-    data => (data?.location ? parseLocation(data.location) : null)
+  read<Location | null>(`query Location($id: ID!) { location(id: $id) { ${PAGE_FIELDS} } }`, { id }, 'location', data =>
+    data?.location ? parseLocation(data.location) : null
   )
 
 // A device's membership, for whoever manages it: none where it serves no location.
@@ -699,7 +696,3 @@ export const graphQLKeepDeviceRoute = (deviceId: string) =>
 
 export const rolesOn = (location: Pick<Location, 'proxy' | 'exit'>): LocationRole[] =>
   [location.proxy && ('PROXY' as const), location.exit && ('EXIT' as const)].filter(Boolean) as LocationRole[]
-
-// Whether a member carries traffic now: serving some role, in service, not disabled.
-export const memberCarrying = (member: Pick<LocationMember, 'serves' | 'state' | 'disabled' | 'joining'>) =>
-  !!member.serves.length && member.state === 'ACTIVE' && !member.disabled && !member.joining

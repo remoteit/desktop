@@ -2,7 +2,7 @@ import { post } from './post'
 import { graphQLBasicRequest, graphQLGetErrors, graphQLRequestWithReason } from './graphQL'
 import { UNSUPPORTED, withoutDeviceSessions } from './graphQLDaemon'
 import { endpointsChanged } from './endpointChanges'
-import type { AddressMove } from './graphQLLocations'
+import type { AddressMove, LocationPolicy } from './graphQLLocations'
 
 /* Public addresses (endpoints) and the names they are under (graphql-api docs/PROXY-GROUPS.md §14, docs/LOCATIONS.md):
    each is made on a location with its proxy role on (services/graphQLLocations) — its tcp and udp ones at the proxy's
@@ -53,8 +53,15 @@ export type EndpointLifetime = 'temporary' | 'permanent'
 export type Endpoint = {
   id: string
   serviceId: string
-  // The location it is on, and that location's proxy where you may see it: its host and whether it is local.
-  location: { id: string; name: string; remoteit: boolean; proxy: { host: string; local: boolean } | null }
+  // The location it is on: its policy (STAGE: public transfer charged as the stage's), and its proxy where you may see
+  // it — its host and whether it is local.
+  location: {
+    id: string
+    name: string
+    remoteit: boolean
+    settings: { policy: LocationPolicy }
+    proxy: { host: string; local: boolean } | null
+  }
   kind: EndpointKind
   lifetime: EndpointLifetime
   access: EndpointAccess
@@ -81,7 +88,8 @@ export type NewEndpoint = {
   allow?: string[]
 }
 
-export const ENDPOINT_FIELDS = `id serviceId location { id name remoteit proxy { host local } } kind lifetime access
+export const ENDPOINT_FIELDS = `id serviceId location { id name remoteit settings { policy } proxy { host local } } kind
+  lifetime access
   lockedIp allow host port url localAddresses created expires webAddress`
 const RECORD_FIELDS = 'records { name type value found seen }'
 

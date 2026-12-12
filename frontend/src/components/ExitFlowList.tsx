@@ -21,7 +21,7 @@ import { Icon } from './Icon'
 // The API refuses with this when the back end keeps no flow log at all: not an error the person can act on.
 const NO_LOG = /keeps no (exit )?flow log/i
 
-// carrier: the device whose page this is — a flow it carried as an exit says so, rather than the exit's name.
+// carrier: the device whose page this is — a flow it carried as an exit's member says so, rather than its location.
 type Props = { scope: ExitFlowsScope; carrier?: string }
 
 export function windowLabel(t: TFunction, hours: number): string {
@@ -31,9 +31,9 @@ export function windowLabel(t: TFunction, hours: number): string {
   return t('exitFlows.window.days', 'Last {{days}} days', { days: Math.round(hours / 24) })
 }
 
-/* Connections through exits (services/exitFlows.ts): a device's or an exit's, those the person may see — graphql
+/* Connections through exits (services/exitFlows.ts): a device's or a location's, those the person may see — graphql
    decides —, newest first, over a window, a page at a time. Each: where it went, when, how long, how much, through which
-   exit, and who on the computer opened it. A page may come back empty with more to read (the log is read a part at a
+   location, and who on the computer opened it. A page may come back empty with more to read (the log is read a part at a
    time): "Look further" goes on. Device-session API only: on an API without it, nothing shows. */
 export const ExitFlowList: React.FC<Props> = ({ scope, carrier }) => {
   const { t } = useTranslation()
@@ -143,8 +143,8 @@ const ExitFlowItem: React.FC<{ flow: UserExitFlow; carrier?: string }> = ({ flow
   const lasted = new Date(flow.end).getTime() - new Date(flow.start).getTime()
   const carried = !!carrier && flow.exitId.toUpperCase() === carrier.toUpperCase()
   const through = carried
-    ? t('exitFlows.carried', 'as an exit device')
-    : t('exitFlows.through', 'through {{exit}}', { exit: flow.exitName || flow.exit || flow.exitId })
+    ? t('exitFlows.carriedHere', 'carried by this device')
+    : t('exitFlows.throughLocation', 'through {{name}}', { name: flow.location?.name || flow.exitId })
   return (
     <ListItem data-flow={flow.id}>
       <ListItemIcon>

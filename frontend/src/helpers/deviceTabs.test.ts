@@ -1,21 +1,21 @@
 import { describe, it, expect } from 'vitest'
-import { deviceTabs, legacyTarget, LEGACY_PAGES } from './deviceTabs'
+import { deviceTabs, legacyTarget, tabLabel, LEGACY_PAGES } from './deviceTabs'
 
 const MANAGER = { virtual: false, permissions: ['VIEW', 'MANAGE'] as IPermission[] }
 const VIEWER = { virtual: false, permissions: ['VIEW', 'CONNECT'] as IPermission[] }
 const VIRTUAL = { virtual: true, permissions: ['VIEW', 'MANAGE'] as IPermission[] }
 
 describe('deviceTabs', () => {
-  it('an ordinary device: five tabs, no Exit', () => {
+  it('an ordinary device: five tabs, no Location', () => {
     expect(deviceTabs(MANAGER, false)).toEqual(['overview', 'services', 'sharing', 'settings', 'activity'])
   })
 
-  it('Exit only on a device that carries an exit or a proxy', () => {
-    expect(deviceTabs(MANAGER, true)).toEqual(['overview', 'services', 'sharing', 'settings', 'activity', 'exit'])
-    expect(deviceTabs(MANAGER, undefined)).not.toContain('exit')
+  it('Location only on a device that serves a location', () => {
+    expect(deviceTabs(MANAGER, true)).toEqual(['overview', 'services', 'sharing', 'settings', 'activity', 'location'])
+    expect(deviceTabs(MANAGER, undefined)).not.toContain('location')
   })
 
-  it('a virtual device never shows Exit', () => {
+  it('a virtual device never shows Location', () => {
     expect(deviceTabs(VIRTUAL, true)).toEqual(['overview', 'services', 'sharing', 'settings', 'activity'])
   })
 
@@ -28,7 +28,7 @@ describe('deviceTabs', () => {
       'settings',
       'activity',
     ])
-    expect(deviceTabs(VIEWER, true, true)).toEqual(['overview', 'services', 'apps', 'settings', 'activity', 'exit'])
+    expect(deviceTabs(VIEWER, true, true)).toEqual(['overview', 'services', 'apps', 'settings', 'activity', 'location'])
     expect(deviceTabs(MANAGER, false, false)).not.toContain('apps')
     expect(deviceTabs(MANAGER, false, undefined)).not.toContain('apps')
   })
@@ -39,6 +39,10 @@ describe('deviceTabs', () => {
 
   it('Sharing only for someone who manages the device', () => {
     expect(deviceTabs(VIEWER, false)).toEqual(['overview', 'services', 'settings', 'activity'])
+  })
+
+  it('the tab is labelled Location', () => {
+    expect(tabLabel(((_key: string, text: string) => text) as any, 'location')).toBe('Location')
   })
 })
 
@@ -51,18 +55,18 @@ describe('legacyTarget', () => {
     expect(legacyTarget('agent', false)).toBe('settings/agent')
   })
 
-  it('runs and exit flows go to Exit on a device that carries one', () => {
-    expect(legacyTarget('runs', true)).toBe('exit')
-    expect(legacyTarget('exit-flows', true)).toBe('exit/flows')
+  it('runs and the Exit tab land on Location, its flows section kept', () => {
+    for (const carries of [true, false, undefined]) {
+      expect(legacyTarget('runs', carries)).toBe('location')
+      expect(legacyTarget('exit', carries)).toBe('location')
+      expect(legacyTarget('exit', carries, 'runs')).toBe('location')
+      expect(legacyTarget('exit', carries, 'flows')).toBe('location/flows')
+    }
   })
 
-  it('elsewhere, runs goes to Advanced settings and exit flows to Activity', () => {
-    expect(legacyTarget('runs', false)).toBe('settings/advanced')
+  it('exit flows go to Location on a member, to Activity elsewhere, and wait while it is not known', () => {
+    expect(legacyTarget('exit-flows', true)).toBe('location/flows')
     expect(legacyTarget('exit-flows', false)).toBe('activity/flows')
-  })
-
-  it('waits while it is not known whether the device carries one', () => {
-    expect(legacyTarget('runs', undefined)).toBeUndefined()
     expect(legacyTarget('exit-flows', undefined)).toBeUndefined()
     expect(legacyTarget('edit', undefined)).toBe('settings')
   })

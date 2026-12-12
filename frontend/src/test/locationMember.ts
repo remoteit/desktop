@@ -1,0 +1,30 @@
+import type { LocationMember } from '../services/graphQLLocations'
+
+// A member of a location as graphql reads it: in service, serving both roles, nothing wrong.
+export const member = (id: string, more: Partial<LocationMember> = {}): LocationMember => ({
+  device: { id, name: id },
+  serves: ['PROXY', 'EXIT'],
+  refusals: [],
+  state: 'ACTIVE',
+  joining: false,
+  disabled: false,
+  activeSince: null,
+  drainingSince: null,
+  drainMaxWaitMinutes: null,
+  checks: [],
+  health: null,
+  privateAddress: null,
+  publicAddress: null,
+  network: null,
+  reachable: null,
+  reachReason: null,
+  certificate: null,
+  openConnections: null,
+  drain: null,
+  established: null,
+  offering: true,
+  refusal: null,
+  lan: false,
+  lanReason: null,
+  ...more,
+})

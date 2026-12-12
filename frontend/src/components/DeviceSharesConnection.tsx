@@ -4,15 +4,17 @@ import { useHistory } from 'react-router-dom'
 import { Box, Button } from '@mui/material'
 import { useDeviceCarries } from '../hooks/useDeviceCarries'
 import { ListItemSetting } from './ListItemSetting'
-import { MakeRunDialog } from './MakeRunDialog'
+import { AddToLocationDialog } from './AddToLocationDialog'
 import { StateWord } from './DeviceSettingRow'
 
+// Whether the device serves a location — opened on its Location tab —, or, for whoever manages it, adding it to one.
 export const DeviceSharesConnection: React.FC<{ device: IDevice }> = ({ device }) => {
   const { t } = useTranslation()
   const history = useHistory()
   const carries = useDeviceCarries(device)
-  const [making, setMaking] = useState<'exit' | 'proxy'>()
+  const [adding, setAdding] = useState(false)
   const manage = device.permissions.includes('MANAGE') && !device.shared
+  const tab = `/devices/${device.id}/location`
 
   if (carries === undefined || device.virtual) return null
 
@@ -21,11 +23,11 @@ export const DeviceSharesConnection: React.FC<{ device: IDevice }> = ({ device }
       <ListItemSetting
         icon="door-open"
         label={t('deviceShares.label', 'Shares its connection')}
-        subLabel={t('deviceShares.onNote', 'This device is an exit device or runs a proxy server.')}
+        subLabel={t('deviceShares.memberNote', 'This device serves a location.')}
         secondaryContent={<StateWord on />}
         secondaryContentWidth="130px"
         button={t('deviceShares.open', 'Open')}
-        onButtonClick={() => history.push(`/devices/${device.id}/exit`)}
+        onButtonClick={() => history.push(tab)}
       />
     )
 
@@ -39,11 +41,8 @@ export const DeviceSharesConnection: React.FC<{ device: IDevice }> = ({ device }
             {t('deviceShares.offNote', 'Other devices could send traffic out through this one.')}
             {manage && (
               <Box component="span" sx={{ display: 'flex', flexWrap: 'wrap', marginTop: 0.5, marginLeft: -1 }}>
-                <Button size="small" onClick={() => setMaking('exit')} data-make="exit">
-                  {t('deviceRuns.setUpExit', 'Set up exit')}
-                </Button>
-                <Button size="small" onClick={() => setMaking('proxy')} data-make="proxy">
-                  {t('deviceRuns.setUpProxy', 'Set up proxy server')}
+                <Button size="small" onClick={() => setAdding(true)} data-add-to-location>
+                  {t('deviceShares.add', 'Add to a location')}
                 </Button>
               </Box>
             )}
@@ -52,14 +51,14 @@ export const DeviceSharesConnection: React.FC<{ device: IDevice }> = ({ device }
         secondaryContent={<StateWord on={false} />}
         secondaryContentWidth="60px"
       />
-      {making && device.owner && (
-        <MakeRunDialog
-          kind={making}
+      {adding && device.owner && (
+        <AddToLocationDialog
           device={{ id: device.id, name: device.name, ownerId: device.owner.id }}
-          onClose={() => setMaking(undefined)}
-          onDone={() => {
-            setMaking(undefined)
-            history.push(`/devices/${device.id}/exit`)
+          onClose={() => setAdding(false)}
+          onDone={(_member, _location, warning) => {
+            setAdding(false)
+            // A role asked for and refused is said on the tab.
+            history.push(tab, warning ? { warning } : undefined)
           }}
         />
       )}

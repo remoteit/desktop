@@ -19,7 +19,7 @@ vi.mock('../pages/ServiceAddPage', () => ({}))
 vi.mock('../pages/DeviceDetailPage', () => ({}))
 vi.mock('../pages/DeviceUsersPage', () => ({}))
 vi.mock('../pages/DeviceEditPage', () => ({}))
-vi.mock('../pages/DeviceRunsPage', () => ({}))
+vi.mock('../pages/DeviceLocationPage', () => ({}))
 vi.mock('../pages/DeviceServicesPage', () => ({}))
 vi.mock('../pages/DeviceActivityPage', () => ({}))
 vi.mock('../hooks/useDeviceSessions', () => ({}))
@@ -32,8 +32,7 @@ vi.mock('../pages/DeviceTransferPage', () => ({}))
 vi.mock('../pages/DeviceAppCatalogPage', () => ({}))
 vi.mock('../pages/DeviceAppPage', () => ({}))
 
-import { LegacyRedirect } from './DeviceRouter'
-import { LEGACY_PAGES } from '../helpers/deviceTabs'
+import { LEGACY_PATH, LegacyRedirect } from './DeviceRouter'
 ;(globalThis as any).IS_REACT_ACT_ENVIRONMENT = true
 
 const Where: React.FC = () => <div data-where>{useLocation().pathname}</div>
@@ -44,7 +43,7 @@ async function land(path: string) {
     createRoot(el).render(
       <MemoryRouter initialEntries={[path]}>
         <Switch>
-          <Route path={`/devices/:deviceID/:page(${LEGACY_PAGES.join('|')})`}>
+          <Route path={LEGACY_PATH}>
             <LegacyRedirect />
           </Route>
           <Route>
@@ -57,6 +56,8 @@ async function land(path: string) {
   return el
 }
 
+const at = async (path: string) => (await land(path)).querySelector('[data-where]')!.textContent
+
 describe('old device addresses', () => {
   it.each([
     ['details', '/devices/D1/overview'],
@@ -64,23 +65,30 @@ describe('old device addresses', () => {
     ['users', '/devices/D1/sharing'],
     ['logs', '/devices/D1/activity'],
     ['agent', '/devices/D1/settings/agent'],
-    ['runs', '/devices/D1/settings/advanced'],
+    ['runs', '/devices/D1/location'],
+    ['exit', '/devices/D1/location'],
+    ['exit/runs', '/devices/D1/location'],
+    ['exit/flows', '/devices/D1/location/flows'],
     ['exit-flows', '/devices/D1/activity/flows'],
   ])('/devices/D1/%s lands on %s', async (page, target) => {
     carries.value = false
-    expect((await land(`/devices/D1/${page}`)).querySelector('[data-where]')!.textContent).toBe(target)
+    expect(await at(`/devices/D1/${page}`)).toBe(target)
   })
 
-  it.each([
-    ['runs', '/devices/D1/exit'],
-    ['exit-flows', '/devices/D1/exit/flows'],
-  ])('on a device that carries an exit, /devices/D1/%s lands on %s', async (page, target) => {
+  it('on a member, exit flows land on its Location tab', async () => {
     carries.value = true
-    expect((await land(`/devices/D1/${page}`)).querySelector('[data-where]')!.textContent).toBe(target)
+    expect(await at('/devices/D1/exit-flows')).toBe('/devices/D1/location/flows')
+    expect(await at('/devices/D1/runs')).toBe('/devices/D1/location')
   })
 
-  it('waits while it is not yet known whether the device carries one', async () => {
+  it('exit flows wait while it is not yet known whether the device is a member', async () => {
     carries.value = undefined
-    expect((await land('/devices/D1/runs')).querySelector('[data-loading]')).not.toBeNull()
+    expect((await land('/devices/D1/exit-flows')).querySelector('[data-loading]')).not.toBeNull()
+    expect(await at('/devices/D1/exit')).toBe('/devices/D1/location')
+  })
+
+  it('a service id is not taken for an old address', async () => {
+    carries.value = false
+    expect(await at('/devices/D1/80:00:00:00:01:00:00:01')).toBe('/devices/D1/80:00:00:00:01:00:00:01')
   })
 })
