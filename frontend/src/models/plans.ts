@@ -22,9 +22,13 @@ import { graphQLFetchPlans } from '../services/graphQLRequest'
 import { getDevices } from '../selectors/devices'
 import { RootModel } from '.'
 import cloudSync from '../services/CloudSync'
+import { newestReads, readSignedIn } from './accountScope'
 import { humanizeDuration as humanize } from '../helpers/dateHelper'
 
 type ILicenseLookup = { productId: string; platform?: number }
+
+// The plans as the newest read of them said, while the person who read them is signed in (accountScope newestReads).
+const reads = newestReads(readSignedIn)
 
 export const REMOTEIT_PRODUCT_ID = 'b999e047-5532-11eb-8872-063ce187bcd7'
 export const AWS_PRODUCT_ID = '55d9e884-05fd-11eb-bda8-021f403e8c27'
@@ -160,9 +164,10 @@ export default createModel<RootModel>()({
       dispatch.plans.set({ purchasing: undefined, updating: undefined })
     },
 
-    async fetch() {
+    async fetch(_: void, state) {
+      const current = reads(state.auth.user?.id || '')
       const result = await graphQLFetchPlans()
-      if (result === 'ERROR') return
+      if (result === 'ERROR' || !current()) return
       await dispatch.plans.parse(result)
     },
 
@@ -193,14 +198,18 @@ export default createModel<RootModel>()({
       console.log('PURCHASE', checkout)
       if (checkout?.url) window.location.href = checkout.url
       else {
-        dispatch.ui.set({ errorMessage: i18n.t('notices:plan.purchaseError', { defaultValue: 'Error purchasing license' }) })
+        dispatch.ui.set({
+          errorMessage: i18n.t('notices:plan.purchaseError', { defaultValue: 'Error purchasing license' }),
+        })
         dispatch.plans.set({ purchasing: undefined })
       }
     },
 
     async updateSubscription(form: IPurchase) {
       if (!form.priceId) {
-        dispatch.ui.set({ errorMessage: i18n.t('notices:plan.missingPrice', { defaultValue: 'Plan selection missing price' }) })
+        dispatch.ui.set({
+          errorMessage: i18n.t('notices:plan.missingPrice', { defaultValue: 'Plan selection missing price' }),
+        })
         return
       }
       dispatch.plans.set({ purchasing: form.planId })

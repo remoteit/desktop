@@ -16,7 +16,7 @@ import { graphQLFetchOrganizations, graphQLFetchGuests, graphQLGetResellerReport
 import { selectOrganization, selectOrganizationReseller } from '../selectors/organizations'
 import { AxiosResponse } from 'axios'
 import { RootModel } from '.'
-import { accountReached, forgetsAccounts, readFor } from './accountScope'
+import { accountReached, forgetsAccounts, newestReads, readFor } from './accountScope'
 import { State } from '../store'
 import i18n from '../i18n'
 import { selectDeviceSessionsSetting } from '../hooks/useDeviceSessions'
@@ -138,6 +138,10 @@ export const defaultState: IOrganizationState = {
   guestsLoaded: false,
 }
 
+// Each account's details, and its guests, as the newest read of them said (accountScope newestReads).
+const detailReads = newestReads()
+const guestReads = newestReads()
+
 type IOrganizationAccountState = {
   initialized: boolean
   updating: boolean
@@ -155,10 +159,11 @@ export default createModel<RootModel>()({
   effects: dispatch => ({
     async fetch(_: void, state) {
       const ids: string[] = getAccountIds(state)
-      const current = new Map(ids.map(id => [id, readFor(id)]))
+      const current = new Map(ids.map(id => [id, detailReads(id)]))
       const result = await graphQLFetchOrganizations(ids)
       if (result === 'ERROR') return
-      // An account forgotten meanwhile: what was read of it is of a reach that ended (accountScope).
+      // An account forgotten meanwhile, or answered since by a newer read: what this read says of it is no longer so
+      // (accountScope newestReads).
       const read = await dispatch.organization.parse({ result, ids })
       const accounts = Object.fromEntries(Object.entries(read).filter(([id]) => current.get(id)?.()))
       console.log('ORGANIZATION FETCH', accounts)
@@ -168,14 +173,16 @@ export default createModel<RootModel>()({
     },
 
     async fetchGuests(accountId: string) {
-      const current = readFor(accountId)
+      const current = guestReads(accountId)
+      const reached = readFor(accountId)
       const result = await graphQLFetchGuests(accountId)
-      if (!current()) return
       if (result === 'ERROR') {
-        // Without guestsLoaded, OrganizationGuestList shows its spinner until remount.
-        await dispatch.organization.setActive({ guestsLoaded: true, id: accountId })
+        // Without guestsLoaded, OrganizationGuestList shows its spinner until remount. No answer: the guests a read
+        // answered stay as they are, whichever started first.
+        if (reached()) await dispatch.organization.setActive({ guestsLoaded: true, id: accountId })
         return
       }
+      if (!current()) return
       const guests = parseGuests(result)
       console.log('LOAD GUESTS', accountId, guests)
       await dispatch.organization.setActive({ guests, guestsLoaded: true, id: accountId })

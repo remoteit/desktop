@@ -44,6 +44,55 @@ describe('CloudSync.call', () => {
   })
 })
 
+describe('the spinner', () => {
+  const fetching = () =>
+    dispatch.ui.set.mock.calls.filter(([set]: any) => 'fetching' in set).map(([set]: any) => set.fetching)
+  // A method held until answered, once it has started.
+  const held = () => {
+    let answer: (() => void) | undefined
+    const method = () => new Promise<void>(resolve => (answer = resolve))
+    return {
+      method,
+      answer: async () => {
+        await vi.waitFor(() => expect(answer).toBeDefined())
+        answer!()
+      },
+    }
+  }
+
+  it('stays on while any sync it covers is out: the first to finish does not clear it', async () => {
+    dispatch.ui.set.mockClear()
+    const first = held()
+    const second = held()
+    const a = cloudSync.call([first.method])
+    const b = cloudSync.call([second.method])
+    await vi.waitFor(() => expect(fetching()).toEqual([true, true]))
+    await first.answer()
+    await a
+    expect(fetching().at(-1)).toBe(true)
+    await second.answer()
+    await b
+    expect(fetching().at(-1)).toBe(false)
+  })
+
+  it('stopped, it is off, and a sync that was out does not turn it back on as it ends', async () => {
+    dispatch.ui.set.mockClear()
+    const out = held()
+    const sync = cloudSync.call([out.method])
+    await vi.waitFor(() => expect(fetching()).toEqual([true]))
+    await cloudSync.cancel()
+    await out.answer()
+    await sync
+    expect(fetching().at(-1)).toBe(false)
+    const after = held()
+    const next = cloudSync.call([after.method])
+    await vi.waitFor(() => expect(fetching().at(-1)).toBe(true))
+    await after.answer()
+    await next
+    expect(fetching().at(-1)).toBe(false)
+  })
+})
+
 describe('CloudSync.all', () => {
   it('reads every page loaded of the account it read again, in place, though another is chosen meanwhile', async () => {
     vi.spyOn(console, 'log').mockImplementation(() => {})

@@ -20,7 +20,7 @@ import { State } from '../store'
 import { findTagIndex, tagsInclude } from '../helpers/utilHelper'
 import { getNextLabel } from './labels'
 import { RootModel } from '.'
-import { accountReached, forgetsAccounts, readFor } from './accountScope'
+import { accountReached, forgetsAccounts, newestReads } from './accountScope'
 
 type ITagState = {
   all: { [accountId: string]: ITag[] }
@@ -35,11 +35,14 @@ const defaultState: ITagState = {
   all: {},
 }
 
+// Each account's tags as the newest read of them said (accountScope newestReads).
+const reads = newestReads()
+
 export default createModel<RootModel>()({
   state: { ...defaultState },
   effects: dispatch => ({
     async fetch(accountId: string) {
-      const current = readFor(accountId)
+      const current = reads(accountId)
       const result = await graphQLBasicRequest(
         ` query Tags($account: String) {
             login {
@@ -56,9 +59,10 @@ export default createModel<RootModel>()({
           account: accountId,
         }
       )
-      if (result === 'ERROR' || !current()) return
+      if (result === 'ERROR') return
       const tags = await dispatch.tags.parse(result)
-      if (tags) dispatch.tags.setTags({ tags, accountId })
+      // Asked again where it is written: read again, or forgotten, while it was parsed.
+      if (tags && current()) dispatch.tags.setTags({ tags, accountId })
     },
 
     async fetchIfEmpty(accountId: string, state) {

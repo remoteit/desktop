@@ -42,7 +42,7 @@ describe('standalone organization creation', () => {
     })
 
     await expect(
-      (accounts as any).effects(dispatch).createOrganization({ name: 'Field ops', submissionId: 'request' })
+      (accounts as any).effects(dispatch).createOrganization({ name: 'Field ops', submissionId: 'request' }, state)
     ).resolves.toBeUndefined()
     expect(create).toHaveBeenCalledWith('Field ops', 'request')
     expect(state.accounts.membership).toMatchObject([{ account: { id: 'ORG', email: '' }, roleName: 'Admin' }])
