@@ -7,13 +7,13 @@ import {
   EndpointAccess,
   EndpointKind,
   EndpointLifetime,
-  ProxyChoice,
+  NewEndpoint,
   endpointAddress,
   graphQLCreateEndpoint,
-  graphQLProxies,
   graphQLRemoveEndpoint,
   graphQLServiceEndpoints,
 } from '../services/graphQLProxy'
+import { Location, graphQLOfferedLocations } from '../services/graphQLLocations'
 import { UNSUPPORTED } from '../services/graphQLDaemon'
 import { AccordionMenuItem } from './AccordionMenuItem'
 import { SelectSetting } from './SelectSetting'
@@ -25,43 +25,45 @@ import { TransferUsageHintText, useTransferUsageHint } from './TransferUsage'
 import { Timestamp } from './Timestamp'
 import { Icon } from './Icon'
 import { endpointsRead, followEndpoints } from '../services/endpointChanges'
+import { locationChoice } from '../helpers/publicAddressWords'
 
 const KIND_ICON: Record<EndpointKind, string> = { https: 'globe', tcp: 'arrow-right-arrow-left', udp: 'wave-pulse' }
 
 type Props = { device: IDevice; service: IService }
 
-/* A service's endpoints on proxies (presence-server docs/proxy-plan.md): its addresses through remote.it's proxies or
-   one of yours — a name for https, a port for tcp and udp, at graphql's address for each, under its proxy's own name
-   once that is active; on a local network proxy (graphql-api docs/PROXY-GROUPS.md §14), said to be reached on its
-   devices' own network only, with its .local name and, a tcp or udp one, each device's IP and port after its public
-   name — and making one; and, for whoever manages the service, who used them (components/ProxyAccessList.tsx). Its web
-   address (services/webAddress) is said to be that, and is not removed here: its next visit makes it again.
-   Device-session API only: on an API without it, nothing shows. */
+/* A service's public addresses (presence-server docs/proxy-plan.md): each on a location's proxy server — a name for
+   https, a port for tcp and udp, at graphql's address for each, under its proxy's own name once that is active; on a
+   local network proxy (graphql-api docs/PROXY-GROUPS.md §14), said to be reached on its devices' own network only,
+   with its .local name and, a tcp or udp one, each device's IP and port after its public name — and making one, on a
+   location offered with its proxy server on, or on the nearest pool location where none is named; and, for whoever
+   manages the service, who used them (components/ProxyAccessList.tsx). Its web address (services/webAddress) is said
+   to be that, and is not removed here: its next visit makes it again. Device-session API only: on an API without it,
+   nothing shows. */
 export const EndpointsAccordion: React.FC<Props> = ({ device, service }) => {
   const { t } = useTranslation()
   const [endpoints, load] = useReadOf(`${device.id} ${service.id}`, () =>
     graphQLServiceEndpoints(device.id, service.id)
   )
-  const [proxies, setProxies] = useState<ProxyChoice[]>([])
+  const [locations, setLocations] = useState<Location[]>()
   const [adding, setAdding] = useState(false)
   const [open, setOpen] = useState(true)
   const [busy, setBusy] = useState(false)
   const manage = device.permissions.includes('MANAGE')
-  // Public-proxy transfer is charged to the account whose service it is, and only on remote.it's proxies.
+  const listed = Array.isArray(endpoints) && endpoints.length > 0
+  // Public transfer is charged to the account whose service it is, and only where the location keeps the stage's
+  // policy.
   const usage = useTransferUsageHint(
     device.owner?.id,
     'proxy',
-    Array.isArray(endpoints) && endpoints.some(endpoint => endpoint.proxy.remoteit)
+    listed && (endpoints as Endpoint[]).some(endpoint => endpoint.location.settings.policy === 'STAGE')
   )
 
   // A public address made, removed or moved — here, by the Connect button, on another page — is listed at once.
   useEffect(() => followEndpoints(load), [load])
 
+  // The locations offered: those to make one on. Read once something needs them.
   useEffect(() => {
-    if (adding && !proxies.length)
-      graphQLProxies().then(list => {
-        if (Array.isArray(list)) setProxies(list)
-      })
+    if (adding && !locations) graphQLOfferedLocations().then(list => setLocations(Array.isArray(list) ? list : []))
   }, [adding])
 
   if (endpoints === UNSUPPORTED || endpoints === undefined) return null
@@ -186,9 +188,8 @@ export const EndpointsAccordion: React.FC<Props> = ({ device, service }) => {
                     ) : (
                       t('endpoints.temporary', 'temporary')
                     )}
-                    {!endpoint.proxy.remoteit &&
-                      ` · ${t('endpoints.via', 'via {{host}}', { host: endpoint.proxy.host })}`}
-                    {endpoint.proxy.local && ` · ${t('proxies.localOnlyNone', 'Local network only')}`}
+                    {` · ${t('endpoints.atLocation', 'at {{location}}', { location: endpoint.location.name })}`}
+                    {endpoint.location.proxy?.local && ` · ${t('proxies.localOnlyNone', 'Local network only')}`}
                     <EndpointLocalAddresses endpoint={endpoint} />
                   </>
                 }
@@ -204,7 +205,7 @@ export const EndpointsAccordion: React.FC<Props> = ({ device, service }) => {
       )}
       {adding && (
         <EndpointForm
-          proxies={proxies}
+          locations={(locations ?? []).filter(location => location.proxy)}
           manage={manage}
           onCreate={async endpoint => {
             setBusy(true)
@@ -231,25 +232,18 @@ export const EndpointsAccordion: React.FC<Props> = ({ device, service }) => {
 }
 
 type FormProps = {
-  proxies: ProxyChoice[]
+  locations: Location[] // offered, with their proxy server on
   manage: boolean
   busy: boolean
-  onCreate: (endpoint: {
-    kind: EndpointKind
-    access: EndpointAccess
-    lifetime: EndpointLifetime
-    proxy?: string
-    lockedIp?: string
-    allow?: string[]
-  }) => void
+  onCreate: (endpoint: NewEndpoint) => void
 }
 
-const EndpointForm: React.FC<FormProps> = ({ proxies, manage, busy, onCreate }) => {
+const EndpointForm: React.FC<FormProps> = ({ locations, manage, busy, onCreate }) => {
   const { t } = useTranslation()
   const [kind, setKind] = useState<EndpointKind>('https')
   const [access, setAccess] = useState<EndpointAccess>('signed-in')
   const [lifetime, setLifetime] = useState<EndpointLifetime>('temporary')
-  const [proxyId, setProxyId] = useState('')
+  const [locationId, setLocationId] = useState('')
   const [lockedIp, setLockedIp] = useState('')
   const [allow, setAllow] = useState('')
 
@@ -265,25 +259,20 @@ const EndpointForm: React.FC<FormProps> = ({ proxies, manage, busy, onCreate }) 
     ...(manage ? [{ key: 'public' as const, name: t('endpoints.public', 'Anyone with the address') }] : []),
   ]
   const chosenAccess = accesses.some(a => a.key === access) ? access : accesses[0].key
-  const usable = proxies.filter(p => p.publicEndpoints || chosenAccess !== 'public')
+  const usable = locations.filter(location => location.proxy?.publicEndpoints || chosenAccess !== 'public')
 
   return (
     <Box paddingX={2} paddingBottom={2}>
       <List disablePadding>
         <SelectSetting
-          icon="server"
-          label={t('endpoints.proxyServer', 'Proxy server')}
-          value={proxyId}
+          icon="map-marker-alt"
+          label={t('endpoints.location', 'Location')}
+          value={locationId}
           values={[
-            { key: '', name: t('endpoints.nearestRemoteit', "Remote.It's, nearest the device") },
-            ...usable.map(p => ({
-              key: p.id,
-              name: p.remoteit
-                ? [p.name, p.provider].filter(Boolean).join(' · ')
-                : [p.name, p.host, p.local ? t('proxies.local', 'Local network') : ''].filter(Boolean).join(' · '),
-            })),
+            { key: '', name: t('endpoints.nearestPool', 'The nearest shared location') },
+            ...usable.map(location => ({ key: location.id, name: locationChoice(t, location) })),
           ]}
-          onChange={setProxyId}
+          onChange={setLocationId}
         />
         <SelectSetting
           icon="plug"
@@ -345,7 +334,7 @@ const EndpointForm: React.FC<FormProps> = ({ proxies, manage, busy, onCreate }) 
             kind,
             access: chosenAccess,
             lifetime,
-            proxy: proxyId || undefined,
+            location: locationId || undefined,
             lockedIp: chosenAccess === 'ip-locked' ? lockedIp : undefined,
             allow:
               chosenAccess === 'cidr'

@@ -51,7 +51,7 @@ async function render() {
 }
 const parts = (page: HTMLElement) => [...page.querySelectorAll('[data-part]')].map(p => p.getAttribute('data-part'))
 
-const SERVED = { device: true, product: true, settings: true, networks: true, proxies: true, devices: true }
+const SERVED = { device: true, product: true, settings: true, networks: true, devices: true }
 const POLICY = {
   sync: 'synced',
   settings: [{ name: 'subnet', value: true }],

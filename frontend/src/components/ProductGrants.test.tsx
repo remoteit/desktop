@@ -8,11 +8,11 @@ vi.mock('react-redux', async importOriginal => ({
   useSelector: (select: any) => select({}),
 }))
 
-const { addNetwork, removeNetwork, proxies, setProxy, networks } = vi.hoisted(() => ({
+const { addNetwork, removeNetwork, locations, setLocation, networks } = vi.hoisted(() => ({
   addNetwork: vi.fn(),
   removeNetwork: vi.fn(),
-  proxies: vi.fn(),
-  setProxy: vi.fn(),
+  locations: vi.fn(),
+  setLocation: vi.fn(),
   networks: { current: [] as any },
 }))
 vi.mock('../services/post', () => ({ post: vi.fn() }))
@@ -25,9 +25,12 @@ vi.mock('../services/productPolicy', async importOriginal => ({
   ...(await importOriginal<typeof import('../services/productPolicy')>()),
   graphQLAddDeviceProductNetwork: addNetwork,
   graphQLRemoveDeviceProductNetwork: removeNetwork,
-  graphQLProductProxies: proxies,
+  graphQLProductLocations: locations,
 }))
-vi.mock('../services/graphQLProxy', () => ({ graphQLSetProxyProduct: setProxy }))
+vi.mock('../services/graphQLLocations', () => ({
+  graphQLSetLocationProduct: setLocation,
+  isRefused: (value: any) => !!value && typeof value === 'object' && 'reason' in value,
+}))
 vi.mock('../hooks/useDeviceNetworks', () => ({ useDeviceNetworks: () => ({ networks: networks.current }) }))
 vi.mock('./Icon', () => ({ Icon: () => null }))
 // Confirmed at once: the question asked is the button's title.
@@ -38,7 +41,7 @@ vi.mock('../buttons/ConfirmIconButton', () => ({
 }))
 vi.mock('./ListItemSetting', () => ({
   ListItemSetting: ({ label, subLabel, toggle, disabled, onClick }: any) => (
-    <button data-proxy={label} data-on={String(toggle)} disabled={disabled} onClick={onClick}>
+    <button data-location={label} data-on={String(toggle)} disabled={disabled} onClick={onClick}>
       {label} — {subLabel}
     </button>
   ),
@@ -61,7 +64,7 @@ import { lightColors } from '../styling'
 const theme = createTheme({
   palette: Object.fromEntries(Object.entries(lightColors).map(([name, main]) => [name, { main }])) as any,
 })
-const ALL = { ...NOTHING_SERVED, product: true, networks: true, proxies: true }
+const ALL = { ...NOTHING_SERVED, product: true, networks: true }
 
 let root: Root
 const onChanged = vi.fn()
@@ -102,8 +105,8 @@ async function choose(page: HTMLElement, selector: string, value: string) {
 beforeEach(() => {
   addNetwork.mockReset().mockResolvedValue(true)
   removeNetwork.mockReset().mockResolvedValue(true)
-  setProxy.mockReset().mockResolvedValue({ data: {} })
-  proxies.mockReset().mockResolvedValue([
+  setLocation.mockReset().mockResolvedValue({ id: 'x2' })
+  locations.mockReset().mockResolvedValue([
     { id: 'x1', name: 'Office', joined: true },
     { id: 'x2', name: 'Lab', joined: false },
   ])
@@ -134,23 +137,28 @@ describe('what a product grants its devices', () => {
     expect(addNetwork).toHaveBeenCalledWith('P1', 'N2', 'BOTH')
   })
 
-  it('the account’s proxies, each joined or not: switched, the product joins or leaves it', async () => {
+  it('the account’s locations, each joined or not: switched, the product joins or leaves it', async () => {
     const page = await render()
-    expect(proxies).toHaveBeenCalledWith('P1', 'A1')
-    expect(page.querySelector('[data-proxy="Office"]')?.getAttribute('data-on')).toBe('true')
-    await click(page.querySelector('[data-proxy="Lab"]'))
-    expect(setProxy).toHaveBeenCalledWith('x2', 'P1', true)
-    expect(proxies).toHaveBeenCalledTimes(2)
+    expect(locations).toHaveBeenCalledWith('P1', 'A1')
+    expect(page.querySelector('[data-location="Office"]')?.getAttribute('data-on')).toBe('true')
+    expect(page.querySelector('[data-location="Office"]')?.textContent).toBe(
+      'Office — Its new devices join this location'
+    )
+    await click(page.querySelector('[data-location="Lab"]'))
+    expect(setLocation).toHaveBeenCalledWith('x2', 'P1', true)
+    expect(locations).toHaveBeenCalledTimes(2)
+    await click(page.querySelector('[data-location="Office"]'))
+    expect(setLocation).toHaveBeenCalledWith('x1', 'P1', false)
   })
 
   it('a refusal in graphql’s words, the product read again either way', async () => {
     removeNetwork.mockResolvedValue({ reason: 'You do not manage Plant' })
-    setProxy.mockResolvedValue({ reason: 'Lab is not yours' })
+    setLocation.mockResolvedValue({ reason: 'This product’s devices already join Office' })
     const page = await render()
     await click(page.querySelector('[data-remove]'))
     expect(page.querySelector('[data-notice]')?.textContent).toBe('You do not manage Plant')
-    await click(page.querySelector('[data-proxy="Lab"]'))
-    expect(page.querySelector('[data-notice]')?.textContent).toBe('Lab is not yours')
+    await click(page.querySelector('[data-location="Lab"]'))
+    expect(page.querySelector('[data-notice]')?.textContent).toBe('This product’s devices already join Office')
     expect(onChanged).toHaveBeenCalledTimes(2)
   })
 
@@ -160,15 +168,17 @@ describe('what a product grants its devices', () => {
     expect(page.textContent).toContain('Its network Plant is given to anyone holding a reusable code')
   })
 
-  it('only what the API serves; nothing to change for one who does not manage the product', async () => {
-    let page = await render({ served: { ...ALL, networks: false, proxies: false } })
+  it('only what the API serves, no locations where none is yours to manage; nothing to change for one who does not manage the product', async () => {
+    locations.mockResolvedValue([])
+    let page = await render({ served: { ...ALL, networks: false } })
     expect(page.querySelector('[data-product-networks]')).toBeNull()
-    expect(page.querySelector('[data-product-proxies]')).toBeNull()
+    expect(page.querySelector('[data-product-locations]')).toBeNull()
     // The exit a device goes out through is never a product's.
     expect(page.querySelector('[data-product-exit]')).toBeNull()
+    locations.mockResolvedValue([{ id: 'x2', name: 'Lab', joined: false }])
     page = await render({ manage: false })
     expect(page.querySelector('[data-remove]')).toBeNull()
     expect(page.querySelector('[data-add-network-button]')).toBeNull()
-    expect((page.querySelector('[data-proxy="Lab"]') as HTMLButtonElement).disabled).toBe(true)
+    expect((page.querySelector('[data-location="Lab"]') as HTMLButtonElement).disabled).toBe(true)
   })
 })

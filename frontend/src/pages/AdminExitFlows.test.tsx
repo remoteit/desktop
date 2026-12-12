@@ -3,21 +3,22 @@ import { createRoot } from 'react-dom/client'
 import { MemoryRouter } from 'react-router-dom'
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 
-// The Exit flows tab of Admin → Proxies & exits: an address, a port, or both and a time looked up only when asked, the
-// window passed to graphql as chosen; each flow with its exit by name, client device, account charged, who opened it,
-// destination, duration and bytes; the flows found narrowed by exit, account, device or person and paged; and the
-// unasked, empty, refused, failed, truncated and unserved states each said.
-const { served, flows, machines } = vi.hoisted(() => ({ served: vi.fn(), flows: vi.fn(), machines: vi.fn() }))
+// The Exit flows tab of Admin → Remote.It locations: an address, a port, or both and a time looked up only when asked,
+// the window passed to graphql as chosen; each flow with its location and exit device by name, client device, account
+// charged, who opened it, destination, duration and bytes; the flows found narrowed by location, exit device, account,
+// device or person and paged; and the unasked, empty, refused, failed and truncated states each said.
+const { flows, locations } = vi.hoisted(() => ({ flows: vi.fn(), locations: vi.fn() }))
 // The service's own calls are its own test's (services/adminExitFlows.test.ts): here, its bounds and words, real.
-vi.mock('../services/post', () => ({ post: vi.fn() }))
 vi.mock('../services/graphQL', () => ({ graphQLRequestWithReason: vi.fn() }))
-vi.mock('../services/graphQLDaemon', () => ({ UNSUPPORTED: 'UNSUPPORTED' }))
 vi.mock('../services/adminExitFlows', async importActual => ({
   ...(await importActual<typeof import('../services/adminExitFlows')>()),
-  adminExitFlowsServed: served,
   fetchAdminExitFlows: flows,
 }))
-vi.mock('../services/graphQLRemoteit', () => ({ graphQLRemoteitMachines: machines }))
+vi.mock('../services/adminRemoteitLocations', () => ({
+  remoteitLocations: locations,
+  memberNames: (all: any[]) =>
+    Object.fromEntries(all.flatMap(l => l.devices.map((m: any) => [m.device.id, m.device.name || m.device.id]))),
+}))
 vi.mock('../helpers/dateHelper', () => ({ humanizeDuration: (ms: number) => `${ms / 1000}s` }))
 vi.mock('../components/Timestamp', () => ({ Timestamp: ({ date }: any) => <>{date.toISOString()}</> }))
 vi.mock('../components/LoadingMessage', () => ({ LoadingMessage: () => <div data-testid="loading">loading</div> }))
@@ -27,8 +28,11 @@ vi.mock('../components/Notice', () => ({ Notice: ({ children }: any) => <div dat
 import { AdminExitFlows, PAGE_SIZE, localInputValue, lookupReady } from './AdminExitFlows'
 ;(globalThis as any).IS_REACT_ACT_ENVIRONMENT = true
 
+const PORTLAND = { id: 'L1', name: 'Portland' }
+
 const flow = (fields = {}) => ({
   exitId: 'X1',
+  location: PORTLAND,
   start: '2026-11-10T18:00:00.000Z',
   end: '2026-11-10T18:02:00.000Z',
   accountId: 'A1',
@@ -50,7 +54,15 @@ const flow = (fields = {}) => ({
 const FOUND = {
   flows: [
     flow(),
-    flow({ exitId: 'X2', accountId: 'A2', accountEmail: null, clientId: 'C2', personId: null, personEmail: null }),
+    flow({
+      exitId: 'X2',
+      location: null,
+      accountId: 'A2',
+      accountEmail: null,
+      clientId: 'C2',
+      personId: null,
+      personEmail: null,
+    }),
     flow({ localAccount: null, personId: 'P2', personEmail: 'sam@example.com', clientId: 'C3' }),
   ],
   truncated: false,
@@ -111,9 +123,8 @@ const cell = (row: HTMLElement, name: string) => row.querySelector(`[data-cell="
 const testId = (c: HTMLElement, id: string) => c.querySelector(`[data-testid="${id}"]`)
 
 beforeEach(() => {
-  served.mockReset().mockResolvedValue(true)
   flows.mockReset().mockResolvedValue(FOUND)
-  machines.mockReset().mockResolvedValue([{ id: 'X1', name: 'pdx1a-1' }])
+  locations.mockReset().mockResolvedValue([{ ...PORTLAND, devices: [{ device: { id: 'X1', name: 'pdx1a-1' } }] }])
 })
 
 describe('lookupReady', () => {
@@ -133,14 +144,6 @@ describe('lookupReady', () => {
 })
 
 describe('AdminExitFlows', () => {
-  it('says so where the API has no lookup, and looks nothing up', async () => {
-    served.mockResolvedValue(false)
-    const c = await render()
-    expect(c.textContent).toContain('This API has no exit flow lookup.')
-    expect(button(c)).toBeNull()
-    expect(flows).not.toHaveBeenCalled()
-  })
-
   it('looks up nothing until asked, and wants an address or a port first', async () => {
     const c = await render()
     expect(testId(c, 'flows-unasked')).not.toBeNull()
@@ -169,7 +172,7 @@ describe('AdminExitFlows', () => {
     })
   })
 
-  it('shows each flow: exit by name, client, account charged, who opened it, destination, duration, bytes', async () => {
+  it('shows each flow: location and exit device by name, client, account charged, who opened it, destination, duration, bytes', async () => {
     const c = await render()
     await type(c, 'port', '40123')
     await lookUp(c)
@@ -177,8 +180,11 @@ describe('AdminExitFlows', () => {
       '3 flows open between 2026-11-10T17:46:00.000Z and 2026-11-10T18:16:00.000Z'
     )
     const [first, second, third] = rows(c)
-    expect(cell(first, 'exit').textContent).toBe('pdx1a-1203.0.113.7:40123')
-    expect(cell(first, 'exit').querySelector('a')!.getAttribute('href')).toBe('/admin/devices/X1')
+    expect(cell(first, 'exit').textContent).toBe('Portlandpdx1a-1203.0.113.7:40123')
+    expect([...cell(first, 'exit').querySelectorAll('a')].map(a => a.getAttribute('href'))).toEqual([
+      '/locations/L1',
+      '/admin/devices/X1',
+    ])
     expect(cell(first, 'client').querySelector('a')!.getAttribute('href')).toBe('/admin/devices/C1')
     expect(cell(first, 'account').querySelector('a')!.getAttribute('href')).toBe('/admin/users/A1')
     expect(cell(first, 'account').textContent).toBe('owner@example.com')
@@ -187,14 +193,15 @@ describe('AdminExitFlows', () => {
     expect(cell(first, 'duration').textContent).toBe('120s')
     expect(cell(first, 'bytes').textContent).toBe('1.17 KB up · 33.2 KB down')
 
-    // A gone exit by its ID; an account without an email by its ID; the OS account alone; the person alone.
+    // A gone location left out, its device by its ID; an account without an email by its ID; the OS account alone; the person alone.
+    expect(cell(second, 'exit').querySelector('[data-flow-location]')).toBeNull()
     expect(cell(second, 'exit').querySelector('a')!.textContent).toBe('X2')
     expect(cell(second, 'account').textContent).toBe('A2')
     expect(cell(second, 'opener').textContent).toBe('OS account 501')
     expect(cell(third, 'opener').textContent).toBe('sam@example.com')
   })
 
-  it('narrows the flows found by exit, account, device and person', async () => {
+  it('narrows the flows found by exit device, account, device and person', async () => {
     const c = await render()
     await type(c, 'port', '40123')
     await lookUp(c)
@@ -216,6 +223,19 @@ describe('AdminExitFlows', () => {
     expect(rows(c)).toEqual([])
     expect(testId(c, 'flows-narrowed-empty')).not.toBeNull()
     expect(flows).toHaveBeenCalledTimes(1)
+  })
+
+  it('narrows by location where the flows found came through more than one', async () => {
+    flows.mockResolvedValue({
+      ...FOUND,
+      flows: [flow(), flow({ exitId: 'X9', location: { id: 'L2', name: 'Frankfurt' }, clientId: 'C9' })],
+    })
+    const c = await render()
+    await type(c, 'port', '40123')
+    await lookUp(c)
+    expect(c.querySelector('[data-narrow="location"]')).not.toBeNull()
+    await choose(c, '[data-narrow="location"]', 'Frankfurt')
+    expect(rows(c).map(r => cell(r, 'client').textContent)).toEqual(['C9'])
   })
 
   it('pages the flows found', async () => {

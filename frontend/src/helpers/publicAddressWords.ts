@@ -1,5 +1,6 @@
 import type { TFunction } from 'i18next'
 import type { Endpoint } from '../services/graphQLProxy'
+import type { Location } from '../services/graphQLLocations'
 
 export function whoMayUse(t: TFunction, endpoint: Pick<Endpoint, 'access' | 'lockedIp' | 'allow'>): string {
   switch (endpoint.access) {
@@ -43,3 +44,16 @@ export function kindLabel(t: TFunction, kind: Endpoint['kind']): string {
 // Where it can be opened in a browser: an HTTPS one only.
 export const openable = (endpoint: Pick<Endpoint, 'kind' | 'url'>) =>
   endpoint.kind === 'https' && /^https:\/\//.test(endpoint.url)
+
+// A location as a form offers it to make a public address on: its name, then Remote.It's badge or its proxy server's
+// host, its place, and whether it is reached on its devices' own network only.
+export function locationChoice(t: TFunction, location: Pick<Location, 'name' | 'remoteit' | 'proxy' | 'place'>) {
+  return [
+    location.name,
+    location.remoteit ? 'Remote.It' : location.proxy?.host,
+    location.place?.provider,
+    location.proxy?.local ? t('proxies.local', 'Local network') : '',
+  ]
+    .filter(Boolean)
+    .join(' · ')
+}

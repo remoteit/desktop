@@ -2,13 +2,10 @@ import React, { act } from 'react'
 import { createRoot } from 'react-dom/client'
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 
-const { machines, proxies } = vi.hoisted(() => ({
-  machines: vi.fn(async () => [] as any),
-  proxies: vi.fn(async () => [] as any),
-}))
-vi.mock('../services/graphQLRemoteit', () => ({
-  graphQLRemoteitMachines: machines,
-  graphQLRemoteitProxies: proxies,
+const { locations } = vi.hoisted(() => ({ locations: vi.fn(async () => [] as any) }))
+vi.mock('../services/adminRemoteitLocations', async importActual => ({
+  ...(await importActual<typeof import('../services/adminRemoteitLocations')>()),
+  remoteitLocations: locations,
 }))
 // The choice: each option a button that picks it.
 vi.mock('../components/SelectSetting', () => ({
@@ -44,37 +41,48 @@ async function render() {
   return container
 }
 
+const member = (id: string, name: string | null) => ({ device: { id, name } })
+
 beforeEach(() => {
-  machines.mockReset().mockResolvedValue([
-    { id: 'E1', name: 'e1', proxy: { proxy: { name: 'remote.it pdx1a' } } },
-    { id: 'E2', name: 'e2', proxy: null },
+  locations.mockReset().mockResolvedValue([
+    { id: 'L1', name: 'Portland', proxy: { host: 'pdx1a-r3.example.com' }, devices: [member('E1', 'e1')] },
+    { id: 'L2', name: 'Frankfurt', proxy: null, devices: [member('E2', 'e2')] },
+    { id: 'L3', name: 'Dublin', proxy: { host: 'dub1a-r3.example.com' }, devices: [member('E3', null)] },
   ])
-  proxies.mockReset().mockResolvedValue([{ id: 'P1', name: 'remote.it pdx1a' }])
 })
 
-describe('who visited remote.it’s proxies', () => {
-  it('all of them first, each visit saying the machine that served it', async () => {
+describe('who visited Remote.It’s proxy servers', () => {
+  it('all of them first, each visit saying the device that served it; locations without a proxy server left out', async () => {
     await render()
     expect([...document.body.querySelectorAll('[data-option]')].map(each => each.textContent)).toEqual([
       'All of them',
-      'remote.it pdx1a',
-      'e1 (remote.it pdx1a)',
+      'Portland',
+      'Dublin',
+      'e1 (Portland)',
+      'E3 (Dublin)',
     ])
     expect(scope()).toEqual({ admin: true })
-    expect(devices()).toEqual({ E1: 'e1' })
+    expect(devices()).toEqual({ E1: 'e1', E3: 'E3' })
   })
 
-  it('one proxy’s, whichever of its machines served them, each saying which', async () => {
+  it('one location’s, whichever of its devices served them, each saying which', async () => {
     await render()
-    await act(async () => find('[data-option="P1"]').click())
-    expect(scope()).toEqual({ admin: true, proxy: 'P1' })
-    expect(devices()).toEqual({ E1: 'e1' })
+    await act(async () => find('[data-option="L1"]').click())
+    expect(scope()).toEqual({ admin: true, location: 'L1' })
+    expect(devices()).toEqual({ E1: 'e1', E3: 'E3' })
   })
 
-  it('one machine’s, with no machine to say', async () => {
+  it('one device’s, with no device to say', async () => {
     await render()
     await act(async () => find('[data-option="device:E1"]').click())
     expect(scope()).toEqual({ admin: true, deviceId: 'E1' })
     expect(devices()).toBeNull()
+  })
+
+  it('all of them still where Remote.It’s locations could not be read', async () => {
+    locations.mockResolvedValue('ERROR')
+    await render()
+    expect([...document.body.querySelectorAll('[data-option]')].map(each => each.textContent)).toEqual(['All of them'])
+    expect(scope()).toEqual({ admin: true })
   })
 })

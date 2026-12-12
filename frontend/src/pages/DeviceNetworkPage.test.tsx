@@ -45,7 +45,7 @@ vi.mock('../components/Gutters', () => ({}))
 vi.mock('../components/Notice', () => ({}))
 vi.mock('../components/Title', () => ({}))
 vi.mock('../components/DeviceNetworkGraph', () => ({ DeviceNetworkGraph: () => null }))
-vi.mock('../components/NetworkExits', () => ({ NetworkExits: () => null }))
+vi.mock('../components/NetworkLocations', () => ({ NetworkLocations: () => null }))
 vi.mock('../components/Icon', () => ({ Icon: () => null }))
 vi.mock('../buttons/IconButton', () => ({
   IconButton: ({ title, onClick }: any) => (

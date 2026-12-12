@@ -4,7 +4,7 @@ import type { NetworkDeviceRole } from './graphQLDeviceNetworks'
 import { choiceOf } from './deviceAppsShared'
 
 /* Product policy for Control Link devices (graphql-api docs/PROXY-GROUPS.md §11, "Wave 4: product policy"). A product
-   holds settings and grants — networks, proxies, tags — and a sync level that says what its devices get of them:
+   holds settings and grants — networks, a location, tags — and a sync level that says what its devices get of them:
    template (copied at registration, then the device's own; the default), synced (locked and following the product, the
    device free to add its own) or enforced (the device exactly the product). The exit a device goes out through, and
    Protect, are never a product's: each device's own at every level. A device belongs to a product now
@@ -20,7 +20,7 @@ import { choiceOf } from './deviceAppsShared'
 export type ProductSync = 'template' | 'synced' | 'enforced'
 export const PRODUCT_SYNCS: ProductSync[] = ['template', 'synced', 'enforced']
 
-// tag, network, service, setting, proxy, exit (one its devices run), app or app_setting: as graphql names it, for the
+// tag, network, service, setting, location (the one its devices join), app or app_setting: as graphql names it, for the
 // preview to group by. An app's and an app setting's value where graphql gives it: whether the app is on, the setting's
 // value.
 export type ProductItem = { kind: string; name: string; value?: any }
@@ -144,7 +144,6 @@ export type ProductPolicyServed = {
   product: boolean
   settings: boolean
   networks: boolean
-  proxies: boolean
   devices: boolean
   bulk: boolean
   apps: boolean
@@ -155,7 +154,6 @@ export const NOTHING_SERVED: ProductPolicyServed = {
   product: false,
   settings: false,
   networks: false,
-  proxies: false,
   devices: false,
   bulk: false,
   apps: false,
@@ -234,7 +232,6 @@ const FIRST = [
   'DeviceTag',
   'NetworkDevice',
   'Service',
-  'Proxy',
   'DeviceApp',
   'DeviceProductApp',
   'DeviceProductAppSetting',
@@ -263,8 +260,6 @@ export function parseServed(schema: Schema): ProductPolicyServed {
       product &&
       has(schema, 'DeviceProduct', 'networks') &&
       has(schema, 'Mutation', 'addDeviceProductNetwork', 'removeDeviceProductNetwork'),
-    proxies:
-      product && has(schema, 'Proxy', 'products') && has(schema, 'Mutation', 'addProxyProduct', 'removeProxyProduct'),
     devices: product && has(schema, 'DeviceProduct', 'devices'),
     bulk: device && has(schema, 'Mutation', 'setDevicesProduct'),
     apps:
@@ -652,23 +647,27 @@ export const graphQLAddDeviceProductNetwork = (productId: string, networkId: str
 export const graphQLRemoveDeviceProductNetwork = (productId: string, networkId: string) =>
   ask<true>('Mutation', 'removeDeviceProductNetwork', { productId, networkId }, () => true)
 
-export type ProxyGrant = { id: string; name: string; joined: boolean }
+export type LocationGrant = { id: string; name: string; joined: boolean }
 
-// The account's own proxies you manage, and whether the product's devices are members of each.
-export async function graphQLProductProxies(productId: string, accountId?: string): Promise<ProxyGrant[] | 'ERROR'> {
-  const query = `query ProductProxies($accountId: String) {
-    login { id account(id: $accountId) { id proxies { id name manage products { id } } } }
+// The account's locations you manage, and whether the product's new devices join each. Its devices join one location
+// at most: graphql refuses a second.
+export async function graphQLProductLocations(
+  productId: string,
+  accountId?: string
+): Promise<LocationGrant[] | 'ERROR'> {
+  const query = `query ProductLocations($accountId: String) {
+    login { id account(id: $accountId) { id locations { id name manage products { id } } } }
   }`
   const variables = { accountId }
   const response = await post({ query, variables })
   if (response === 'ERROR') return 'ERROR'
   if (graphQLGetErrors(response, true, { query, variables })) return 'ERROR'
-  return (response.data?.data?.login?.account?.proxies || [])
-    .filter((proxy: any) => proxy.manage !== false)
-    .map((proxy: any) => ({
-      id: proxy.id,
-      name: proxy.name,
-      joined: (proxy.products || []).some((product: any) => product.id === productId),
+  return (response.data?.data?.login?.account?.locations || [])
+    .filter((location: any) => location.manage)
+    .map((location: any) => ({
+      id: location.id,
+      name: location.name,
+      joined: (location.products || []).some((product: any) => product.id === productId),
     }))
 }
 

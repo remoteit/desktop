@@ -3,9 +3,9 @@ import { createRoot, Root } from 'react-dom/client'
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 
 // A new public address is made for a service of the account shown, never for one of an account left meanwhile.
-const { choices, proxies, create, push, store } = vi.hoisted(() => ({
+const { choices, offered, create, push, store } = vi.hoisted(() => ({
   choices: vi.fn(async (_accountId?: string): Promise<any> => []),
-  proxies: vi.fn(async (): Promise<any> => []),
+  offered: vi.fn(async (): Promise<any> => []),
   create: vi.fn(async (_serviceId: string, _set: any): Promise<any> => ({ data: {} })),
   push: vi.fn(),
   store: { active: 'ACCOUNT' },
@@ -14,7 +14,8 @@ vi.mock('react-redux', () => ({ useSelector: (select: any) => select(store) }))
 vi.mock('../selectors/accounts', () => ({ selectActiveAccountId: () => store.active }))
 vi.mock('../hooks/useAccountLocked', () => ({ useAccountLocked: () => false }))
 vi.mock('react-router-dom', () => ({ useHistory: () => ({ push }), useLocation: () => ({ search: '' }) }))
-vi.mock('../services/graphQLProxy', () => ({ graphQLCreateEndpoint: create, graphQLProxies: proxies }))
+vi.mock('../services/graphQLProxy', () => ({ graphQLCreateEndpoint: create }))
+vi.mock('../services/graphQLLocations', () => ({ graphQLOfferedLocations: offered }))
 vi.mock('../services/graphQLPublicAddresses', () => ({ graphQLServiceChoices: choices }))
 vi.mock('../services/graphQL', () => ({ graphQLGetErrors: () => undefined }))
 vi.mock('../components/LoadingMessage', () => ({ LoadingMessage: () => <div data-loading /> }))
@@ -51,7 +52,7 @@ const render = () => act(async () => root.render(<PublicAddressAddPage />))
 
 beforeEach(() => {
   choices.mockReset().mockResolvedValue([service('MINE')])
-  proxies.mockReset().mockResolvedValue([])
+  offered.mockReset().mockResolvedValue([])
   create.mockReset().mockResolvedValue({ data: {} })
   push.mockReset()
   store.active = 'ACCOUNT'
@@ -117,5 +118,31 @@ describe('a new public address', () => {
     expect(make().disabled).toBe(false)
     expect(create).toHaveBeenCalledTimes(1)
     expect(push).not.toHaveBeenCalled()
+  })
+
+  it('names no location unless one is chosen: graphql makes it on the nearest pool location', async () => {
+    await render()
+    await click(find('[data-service="MINE"]'))
+    await click(make())
+    expect((create.mock.calls[0] as any[])[1].location).toBeUndefined()
+  })
+
+  it('is made on a location chosen among those offered with their proxy server on', async () => {
+    offered.mockResolvedValue([
+      { id: 'L1', name: 'Office', remoteit: false, place: null, proxy: { host: 'gw.example', local: false } },
+      { id: 'L2', name: 'Home exit', remoteit: false, place: null, proxy: null },
+    ])
+    await render()
+    expect(offered).toHaveBeenCalledTimes(1)
+    await click(find('[data-service="MINE"]'))
+    const input = find('[data-location]') as HTMLInputElement
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, 'L1')
+      input.dispatchEvent(new Event('change', { bubbles: true }))
+    })
+    expect(document.body.textContent).toContain('Office · gw.example')
+    expect(document.body.textContent).not.toContain('Home exit')
+    await click(make())
+    expect((create.mock.calls[0] as any[])[1].location).toBe('L1')
   })
 })

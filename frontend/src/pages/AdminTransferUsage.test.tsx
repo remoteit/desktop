@@ -3,7 +3,7 @@ import { createRoot } from 'react-dom/client'
 import { MemoryRouter } from 'react-router-dom'
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 
-// The Usage tab of Admin → Proxies & exits: the month's totals, each account's exit and proxy transfer against its
+// The Usage tab of Admin → Remote.It locations: the month's totals, each account's exit and proxy transfer against its
 // allowance with its status, the month, search, over-only and sort passed to graphql, a page more on Load more, what
 // each exit carried — and a read that fails saying so in its own section.
 const { usage, exits } = vi.hoisted(() => ({ usage: vi.fn(), exits: vi.fn() }))

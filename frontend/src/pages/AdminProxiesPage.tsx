@@ -23,11 +23,10 @@ import {
 } from '../services/graphQLExitPolicy'
 import { parsePorts } from '../helpers/portListHelper'
 import { AdminProxyLimits } from './AdminProxyLimits'
-import { AdminRemoteitExits, AdminRemoteitMachines, AdminRemoteitProxies } from './AdminRemoteit'
+import { AdminLocations } from './AdminLocations'
 import { AdminProxyAccess } from './AdminProxyAccess'
 import { AdminTransferUsage } from './AdminTransferUsage'
 import { AdminExitFlows } from './AdminExitFlows'
-import { adminExitFlowsServed } from '../services/adminExitFlows'
 import { ConfirmIconButton } from '../buttons/ConfirmIconButton'
 import { InlineTextFieldSetting } from '../components/InlineTextFieldSetting'
 import { LoadingMessage } from '../components/LoadingMessage'
@@ -39,31 +38,29 @@ import { Icon } from '../components/Icon'
 
 export const PROXIES_ROUTE = '/admin/proxies'
 
-export type ProxiesView = 'proxies' | 'exits' | 'machines' | 'access' | 'flows' | 'limits' | 'usage'
+export type ProxiesView = 'locations' | 'access' | 'flows' | 'limits' | 'usage'
 
 const VIEWS: { value: ProxiesView; label: string }[] = [
-  { value: 'proxies', label: 'Proxies' },
-  { value: 'exits', label: 'Exits' },
-  { value: 'machines', label: 'Machines' },
+  { value: 'locations', label: 'Locations' },
   { value: 'access', label: 'Access log' },
   { value: 'flows', label: 'Exit flows' },
   { value: 'limits', label: 'Limits & policy' },
   { value: 'usage', label: 'Usage' },
 ]
 
-// The tab is the URL's ?view=, so a link or a reload lands on it; the Proxies tab has none.
+// The tab is the URL's ?view=, so a link or a reload lands on it; the Locations tab has none.
 export const proxiesView = (search: string): ProxiesView => {
   const view = new URLSearchParams(search).get('view')
-  return VIEWS.find(v => v.value === view)?.value ?? 'proxies'
+  return VIEWS.find(v => v.value === view)?.value ?? 'locations'
 }
 
-/* remote.it's proxies and exits (graphql-api docs/PROXY-GROUPS.md §13, presence-server docs/proxy-plan.md §5, §8), a
-   tab each: the proxies, the exits, and the machines that run them (pages/AdminRemoteit.tsx); who used the proxies;
-   the flows through the exits, a complaint's address, port and time looked up (pages/AdminExitFlows.tsx), its tab
-   only where the API has the lookup; each plan's limits on them, the policy every exit keeps — what it refuses beyond
-   what every exit refuses, how fast one account may open flows, how long its flow log and the proxies' access log are
-   kept — and the accounts stopped from using exits; and each account's public transfer this month. A change takes effect at once. Admins only; English
-   only, as the rest of /admin. */
+/* Remote.It's locations and the stage-wide side of their roles, a tab each: the locations themselves, each linking to
+   its Location page, where the Remote.It account's members manage them (pages/AdminLocations.tsx); who used their
+   proxy servers; the flows through their exits, a complaint's address, port and time looked up
+   (pages/AdminExitFlows.tsx); each plan's limits, the policy every exit keeps — what it refuses beyond what every exit
+   refuses, how fast one account may open flows, how long its flow log and the access log are kept — and the accounts
+   stopped from using exits; and each account's public transfer this month. A change takes effect at once. Admins
+   only; English only, as the rest of /admin. */
 export const AdminProxiesPage: React.FC = () => {
   const history = useHistory()
   const location = useLocation()
@@ -71,19 +68,12 @@ export const AdminProxiesPage: React.FC = () => {
   const [policy, setPolicy] = useState<ExitPolicy | null | 'ERROR' | typeof UNSUPPORTED>()
   const [saving, setSaving] = useState(false)
   const [problem, setProblem] = useState<string>()
-  const [flows, setFlows] = useState(false)
 
   const load = useCallback(async () => setPolicy(await graphQLExitPolicy()), [])
 
   useEffect(() => {
     load()
   }, [load])
-
-  useEffect(() => {
-    adminExitFlowsServed().then(setFlows)
-  }, [])
-
-  const views = VIEWS.filter(v => v.value !== 'flows' || flows || view === 'flows')
 
   const save = async (change: ExitPolicyChange) => {
     setSaving(true)
@@ -115,12 +105,14 @@ export const AdminProxiesPage: React.FC = () => {
     // Its own reads, each failing quietly: nothing of the exit policy stands in its way.
     if (view === 'usage') return <AdminTransferUsage />
     if (view === 'flows') return <AdminExitFlows />
+    if (view === 'locations') return <AdminLocations />
+    if (view === 'access') return <AdminProxyAccess />
     if (policy === undefined) return <LoadingMessage />
     if (policy === UNSUPPORTED)
       return (
         <Notice severity="info" fullWidth>
-          This API does not serve Control Link devices, and so has no exit nodes. Point Test Settings → API Target at a
-          stage that does (local or dev).
+          This API does not serve Control Link devices, and so has no exits. Point Test Settings → API Target at a stage
+          that does (local or dev).
         </Notice>
       )
     if (policy === 'ERROR' || policy === null)
@@ -137,10 +129,6 @@ export const AdminProxiesPage: React.FC = () => {
             {problem}
           </Notice>
         )}
-        {view === 'proxies' && <AdminRemoteitProxies onProblem={setProblem} />}
-        {view === 'exits' && <AdminRemoteitExits onProblem={setProblem} />}
-        {view === 'machines' && <AdminRemoteitMachines onProblem={setProblem} />}
-        {view === 'access' && <AdminProxyAccess />}
         {view === 'limits' && (
           <>
             <List>
@@ -148,7 +136,7 @@ export const AdminProxiesPage: React.FC = () => {
             </List>
             <AdminProxyLimits />
             <List>
-              <ListSubheader>Exit nodes: refused</ListSubheader>
+              <ListSubheader>Exits: refused</ListSubheader>
               <InlineTextFieldSetting
                 icon="ban"
                 label="TCP ports"
@@ -170,12 +158,12 @@ export const AdminProxiesPage: React.FC = () => {
             </List>
             <Gutters>
               <Typography variant="caption" color="textSecondary">
-                Beyond what every exit node refuses: loopback, link-local, multicast, 100.64.0.0/10 and outbound mail
-                (TCP 25).
+                Beyond what every exit refuses: loopback, link-local, multicast, 100.64.0.0/10 and outbound mail (TCP
+                25).
               </Typography>
             </Gutters>
             <List>
-              <ListSubheader>Exit nodes: limits</ListSubheader>
+              <ListSubheader>Exits: limits</ListSubheader>
               <InlineTextFieldSetting
                 icon="gauge-high"
                 label="New flows an account may open a second (0, no cap)"
@@ -195,7 +183,7 @@ export const AdminProxiesPage: React.FC = () => {
             </List>
             {policy.accessLogDays !== undefined && (
               <List>
-                <ListSubheader>Proxies: access log</ListSubheader>
+                <ListSubheader>Proxy servers: access log</ListSubheader>
                 <InlineTextFieldSetting
                   icon="clock-rotate-left"
                   label="Days the access log is kept"
@@ -228,9 +216,9 @@ export const AdminProxiesPage: React.FC = () => {
       bodyProps={{ verticalOverflow: true }}
       header={
         <Gutters>
-          <Typography variant="h1">Proxies &amp; exits</Typography>
+          <Typography variant="h1">Remote.It locations</Typography>
           <Tabs value={view} TabIndicatorProps={{ sx: { display: 'none' } }} sx={{ minHeight: 0, marginTop: 1 }}>
-            {views.map(v => (
+            {VIEWS.map(v => (
               <Tab
                 key={v.value}
                 value={v.value}
@@ -238,7 +226,7 @@ export const AdminProxiesPage: React.FC = () => {
                 data-tab={v.value}
                 onClick={() =>
                   v.value !== view &&
-                  history.push(v.value === 'proxies' ? PROXIES_ROUTE : `${PROXIES_ROUTE}?view=${v.value}`)
+                  history.push(v.value === 'locations' ? PROXIES_ROUTE : `${PROXIES_ROUTE}?view=${v.value}`)
                 }
               />
             ))}
@@ -294,7 +282,7 @@ const Suspensions: React.FC<SuspensionsProps> = ({ policy, onChange, onProblem }
                 confirm
                 confirmProps={{
                   title: 'Let this account use exits again?',
-                  children: `${s.accountId} may use remote.it's exit nodes again, as its plan gives them.`,
+                  children: `${s.accountId} may use Remote.It's exits again, as its plan gives them.`,
                 }}
                 onClick={() => suspend(s.accountId, null)}
               />
