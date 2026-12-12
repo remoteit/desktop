@@ -55,7 +55,7 @@ describe('who visited Remote.It’s proxy servers', () => {
   it('all of them first, each visit saying the device that served it; locations without a proxy server left out', async () => {
     await render()
     expect([...document.body.querySelectorAll('[data-option]')].map(each => each.textContent)).toEqual([
-      'All of them',
+      'The pool’s devices',
       'Portland',
       'Dublin',
       'e1 (Portland)',
@@ -82,7 +82,9 @@ describe('who visited Remote.It’s proxy servers', () => {
   it('all of them still where Remote.It’s locations could not be read', async () => {
     locations.mockResolvedValue('ERROR')
     await render()
-    expect([...document.body.querySelectorAll('[data-option]')].map(each => each.textContent)).toEqual(['All of them'])
+    expect([...document.body.querySelectorAll('[data-option]')].map(each => each.textContent)).toEqual([
+      'The pool’s devices',
+    ])
     expect(scope()).toEqual({ admin: true })
   })
 })

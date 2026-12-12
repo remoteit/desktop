@@ -30,7 +30,7 @@ export const AdminProxyAccess: React.FC = () => {
         label="Location or device"
         value={chosen}
         values={[
-          { key: '', name: 'All of them' },
+          { key: '', name: 'The pool’s devices' },
           ...locations.map(location => ({ key: location.id, name: location.name })),
           ...locations.flatMap(location =>
             location.devices.map(member => ({

@@ -2837,7 +2837,7 @@
     "manualOn": "Yes, you approve each one",
     "moveButton": "Move",
     "moveEndpoints": "Move its public addresses to another location",
-    "moveEndpointsHint": "TCP and UDP addresses change. HTTPS addresses stay the same.",
+    "moveEndpointsAddresses": "Their addresses can change: the move shows each before it’s made.",
     "moveEndpointsMembers": "Remove its devices first.",
     "moveUsers": "Move the devices routing through it to another location",
     "name": "Name",

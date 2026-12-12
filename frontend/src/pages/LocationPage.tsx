@@ -176,13 +176,18 @@ const OneLocation: React.FC<{ locationID: string }> = ({ locationID }) => {
           action: t('locationPage.turnOff', 'Turn off'),
         })
 
+  // Its kind is sent as it is, so a role turned off meanwhile is never made again as the other kind.
   const setPublic = (on: boolean) =>
     on
-      ? change(() => graphQLSetLocationProxy(location.id, true, { publicEndpoints: true }))
-      : confirmable(confirm => graphQLSetLocationProxy(location.id, true, { publicEndpoints: false, confirm }), {
-          title: t('locationPage.publicOffTitle', 'Stop allowing public addresses anyone can open?'),
-          action: t('locationPage.publicOff', 'Remove them'),
-        })
+      ? change(() => graphQLSetLocationProxy(location.id, true, { publicEndpoints: true, local: !!proxy?.local }))
+      : confirmable(
+          confirm =>
+            graphQLSetLocationProxy(location.id, true, { publicEndpoints: false, local: !!proxy?.local, confirm }),
+          {
+            title: t('locationPage.publicOffTitle', 'Stop allowing public addresses anyone can open?'),
+            action: t('locationPage.publicOff', 'Remove them'),
+          }
+        )
 
   const exitOn = () => change(() => graphQLSetLocationExit(location.id, true))
   const setExit = (on: boolean) =>
@@ -576,8 +581,8 @@ const OneLocation: React.FC<{ locationID: string }> = ({ locationID }) => {
                   devices.length
                     ? t('locationPage.moveEndpointsMembers', 'Remove its devices first.')
                     : t(
-                        'locationPage.moveEndpointsHint',
-                        'TCP and UDP addresses change. HTTPS addresses stay the same.'
+                        'locationPage.moveEndpointsAddresses',
+                        'Their addresses can change: the move shows each before it’s made.'
                       )
                 }
                 button={t('locationPage.moveButton', 'Move')}

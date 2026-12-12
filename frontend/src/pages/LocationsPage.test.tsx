@@ -75,6 +75,7 @@ vi.mock('react-i18next', () => {
 })
 
 import { LocationsPage } from './LocationsPage'
+import { locationsChanged } from '../services/locationChanges'
 ;(globalThis as any).IS_REACT_ACT_ENVIRONMENT = true
 
 const ME = { id: 'ACCOUNT', email: 'me@example.com' }
@@ -220,6 +221,11 @@ describe('the Locations page', () => {
     expect(rows('remoteit')).toEqual([['R1', 'PortlandRemote.It', 'Exit · AWS us-west-2']])
     expect($('[data-row="R1"] [data-remoteit-badge]')).not.toBeNull()
     expect($('[data-row="S1"] [data-remoteit-badge]')).toBeNull()
+
+    // A change to locations, made anywhere: Remote.It's offered are read again, one no longer offered gone.
+    offered.mockResolvedValue([])
+    await act(async () => locationsChanged())
+    expect(rows('remoteit')).toEqual([])
   })
 
   it('links the account’s own domain to an admin of the account, at /locations/base', async () => {

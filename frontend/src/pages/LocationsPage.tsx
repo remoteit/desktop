@@ -17,6 +17,7 @@ import { Notice } from '../components/Notice'
 import { NetworkSectionIntro } from '../components/NetworkSectionIntro'
 import { Tags } from '../components/Tags'
 import { Icon } from '../components/Icon'
+import { followLocations } from '../services/locationChanges'
 
 /* Locations: the account's own first, each with its roles, how many devices serve it and its place; those shared with
    it; then Remote.It's offered to it, badged. Each opens on its page (pages/LocationPage.tsx). Last, for an admin of
@@ -30,8 +31,19 @@ export const LocationsPage: React.FC = () => {
   const [tagFilter, setTagFilter] = useState<ITag>()
 
   // Remote.It's, offered by plan: among the locations offered to you.
+  // Read again on every change to locations (services/locationChanges), as the account's list is.
   useEffect(() => {
-    graphQLOfferedLocations().then(read => setOffered(Array.isArray(read) ? read.filter(each => each.remoteit) : []))
+    let live = true
+    const read = () =>
+      graphQLOfferedLocations().then(
+        offered => live && setOffered(Array.isArray(offered) ? offered.filter(each => each.remoteit) : [])
+      )
+    read()
+    const stop = followLocations(read)
+    return () => {
+      live = false
+      stop()
+    }
   }, [])
 
   const read = locations && typeof locations === 'object' ? locations : undefined

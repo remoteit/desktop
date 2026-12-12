@@ -384,7 +384,7 @@ describe('its roles, for whoever manages it', () => {
       reason: 'Office’s proxy has 1 public endpoint: taking no public endpoints removes it — do it with confirm',
     })
     await click(toggle('public'))
-    expect(api.proxy).toHaveBeenCalledWith('L1', true, { publicEndpoints: false, confirm: false })
+    expect(api.proxy).toHaveBeenCalledWith('L1', true, { publicEndpoints: false, local: false, confirm: false })
     expect($('[data-asking]')?.textContent).toBe(
       'Office’s proxy has 1 public endpoint: taking no public endpoints removes it — do it with confirm'
     )
