@@ -284,13 +284,20 @@ export const parsedDeviceApp = (app: any): DeviceApp => ({
 // An app's fields, with its product's lock and its root consent where the API has them.
 const appFields = async () => [FIELDS, await appPolicyFields()].filter(Boolean).join(' ')
 
-// null: an API without apps, or a device this person cannot see.
-export async function graphQLDeviceApps(deviceId: string): Promise<DeviceApp[] | null> {
+// An API that does not serve a device's apps at all (the field named): the feature is not there, which is an answer.
+// Any other refusal, one of a field within them too, is a read that did not go through.
+const unserved = (errors: Error[], field: string) =>
+  errors.some(error => (error.message || '').startsWith(`Cannot query field "${field}"`))
+
+// null: an API without apps, or a device this person cannot see. ERROR: the read did not go through, which says
+// nothing of the device's apps.
+export async function graphQLDeviceApps(deviceId: string): Promise<DeviceApp[] | null | 'ERROR'> {
   const query = `query DeviceApps($id: [String!]!) { login { device(id: $id) { id apps { ${await appFields()} } } } }`
   const variables = { id: [deviceId] }
   const response = await post({ query, variables })
-  if (response === 'ERROR') return null
-  if (graphQLGetErrors(response, true, { query, variables })) return null
+  if (response === 'ERROR') return 'ERROR'
+  const errors = graphQLGetErrors(response, true, { query, variables })
+  if (errors) return unserved(errors, 'apps') ? null : 'ERROR'
   const apps = response.data?.data?.login?.device?.[0]?.apps
   return apps ? apps.map(parsedDeviceApp) : null
 }
@@ -322,13 +329,14 @@ export type AvailableApp = {
   services?: DeviceAppService[] // as the release declares them, the primary first; none on the device yet
 }
 
-// [] where the API has none, or the device is not this person's to manage.
-export async function graphQLAvailableApps(deviceId: string): Promise<AvailableApp[]> {
+// [] where the API has none, or the device is not this person's to manage. ERROR: the read did not go through.
+export async function graphQLAvailableApps(deviceId: string): Promise<AvailableApp[] | 'ERROR'> {
   const query = `query AvailableApps($id: [String!]!) { login { device(id: $id) { id availableApps { id name publisher publisherVerifiedDomain description root version refused adminControl needsNewer oldInstall conversion conversionDetail protocol icon capabilities contract services { ${DECLARED_SERVICE_FIELDS} } } } } }`
   const variables = { id: [deviceId] }
   const response = await post({ query, variables })
-  if (response === 'ERROR') return []
-  if (graphQLGetErrors(response, true, { query, variables })) return []
+  if (response === 'ERROR') return 'ERROR'
+  const errors = graphQLGetErrors(response, true, { query, variables })
+  if (errors) return unserved(errors, 'availableApps') ? [] : 'ERROR'
   return (response.data?.data?.login?.device?.[0]?.availableApps ?? []).map((app: any) => ({
     ...app,
     description: app.description ?? null,

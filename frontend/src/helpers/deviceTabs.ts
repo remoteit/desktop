@@ -10,8 +10,8 @@ export type ExitSection = 'runs' | 'flows'
 
 type TabDevice = Pick<IDevice, 'virtual' | 'permissions'>
 
-// apps: whether the device has an app or may add one (hooks/useDeviceApps useDeviceHasApps); a tab with nothing on
-// it is not shown.
+// apps: whether devices here run apps at all (device sessions). Apps then shows on every device that can run them,
+// whatever it has and whoever looks: its page says what there is.
 export function deviceTabs(device: TabDevice, carries?: boolean, apps?: boolean): DeviceTab[] {
   return DEVICE_TABS.filter(tab => {
     if (tab === 'apps') return !device.virtual && !!apps

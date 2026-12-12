@@ -19,7 +19,7 @@ describe('deviceTabs', () => {
     expect(deviceTabs(VIRTUAL, true)).toEqual(['overview', 'services', 'sharing', 'settings', 'activity'])
   })
 
-  it('Apps, after Services, only on a device with an app or one to add', () => {
+  it('Apps, after Services, wherever devices run apps, for a viewer as for a manager', () => {
     expect(deviceTabs(MANAGER, false, true)).toEqual([
       'overview',
       'services',

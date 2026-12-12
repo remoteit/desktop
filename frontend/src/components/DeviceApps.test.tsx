@@ -137,6 +137,7 @@ const device = (permissions = ['VIEW', 'CONNECT', 'MANAGE', 'SCRIPTING']) =>
     ],
   } as unknown as IDevice)
 
+const FILES = { id: 'remoteit.files', name: 'Files', version: '1.0.0', refused: null }
 const turn = vi.fn()
 const setRelease = vi.fn()
 const setSetting = vi.fn()
@@ -200,28 +201,82 @@ describe('the device’s Apps section', () => {
     expect(push).toHaveBeenCalledWith('/devices/D1/apps/acme.backup')
   })
 
-  it('nothing where the API has no apps, or the device none and nothing to add', async () => {
-    apps.value = { ...apps.value, apps: null }
-    let page = await render(<DeviceApps device={device()} />)
-    expect(page.querySelector('[data-device-apps]')).toBeNull()
-    expect(page.textContent).toBe('No apps yet.')
-    act(() => root.unmount())
-    apps.value = { ...apps.value, apps: [], available: [] }
-    page = await render(<DeviceApps device={device()} />)
-    expect(page.querySelector('[data-device-apps]')).toBeNull()
-    expect(page.textContent).toBe('No apps yet.')
-    act(() => root.unmount())
-    apps.value = { ...apps.value, apps: undefined }
-    page = await render(<DeviceApps device={device()} />)
-    expect(page.textContent).toBe('')
-    act(() => root.unmount())
-    // Not "No apps yet." before what it may add is read: that may be all it has to show.
-    apps.value = { ...apps.value, apps: [], available: undefined }
-    page = await render(<DeviceApps device={device()} />)
-    expect(page.textContent).toBe('')
+  describe('with no app', () => {
+    const none = (page: HTMLElement) => page.querySelector('[data-no-apps]')?.textContent
+    const shown = async (value: object, permissions?: string[]) => {
+      apps.value = { ...apps.value, ...value }
+      return render(<DeviceApps device={device(permissions)} />)
+    }
+    it('says so, with Add app, where its viewer can add one', async () => {
+      const page = await shown({ apps: [], available: [FILES] })
+      expect(none(page)).toBe('No apps yet.')
+      expect(page.querySelector('[data-add-app]')?.textContent).toBe('Add app')
+    })
+
+    it('says there is none to add where the device is offered none, or the API has no apps for it', async () => {
+      let page = await shown({ apps: [], available: [] })
+      expect(none(page)).toBe('No apps yet.There are no apps to add to this device.')
+      expect(page.querySelector('[data-add-app]')).toBeNull()
+      act(() => root.unmount())
+      page = await shown({ apps: null, available: undefined })
+      expect(none(page)).toBe('No apps yet.There are no apps to add to this device.')
+    })
+
+    it('says which permission adding takes, and offers no Add app, to one without it', async () => {
+      let page = await shown({ apps: [], available: [] }, ['VIEW', 'CONNECT'])
+      expect(none(page)).toBe('No apps yet.You need the Manage permission on this device to add an app.')
+      expect(page.querySelector('[data-add-app]')).toBeNull()
+      act(() => root.unmount())
+      page = await shown({ apps: [], available: [FILES] }, ['VIEW', 'MANAGE'])
+      expect(none(page)).toBe(
+        'No apps yet.Adding an app runs code on this device. You need the Scripting permission there.'
+      )
+      expect(page.querySelector('[data-add-app]')).toBeNull()
+    })
+
+    it('waits, saying nothing, until its apps are read, and with none, what it may add', async () => {
+      let page = await shown({ apps: undefined })
+      expect(page.querySelector('.MuiCircularProgress-root')).not.toBeNull()
+      expect(page.textContent).toBe('')
+      act(() => root.unmount())
+      page = await shown({ apps: [], available: undefined })
+      expect(page.querySelector('.MuiCircularProgress-root')).not.toBeNull()
+      expect(none(page)).toBeUndefined()
+    })
+
+    it('a read that did not go through says so, not "No apps yet.", and Try again reads again', async () => {
+      const retry = vi.fn()
+      const page = await shown({ apps: null, failed: true, retry })
+      expect(page.querySelector('[data-apps-failed]')?.textContent).toContain('Couldn’t load this device’s apps.')
+      expect(none(page)).toBeUndefined()
+      await click(page.querySelector('[data-apps-retry]'))
+      expect(retry).toHaveBeenCalled()
+    })
+
+    it('a failed read of what it may add leaves its apps shown, and says so with Try again to one who could add', async () => {
+      const retry = vi.fn()
+      let page = await shown({ offersFailed: true, available: [], retry })
+      expect(appRow(page, 'acme.backup')).not.toBeNull()
+      expect(page.querySelector('[data-offers-failed]')?.textContent).toContain('Couldn’t load the apps you can add.')
+      await click(page.querySelector('[data-apps-retry]'))
+      expect(retry).toHaveBeenCalled()
+      act(() => root.unmount())
+      page = await shown({ offersFailed: true, available: [] }, ['VIEW', 'CONNECT'])
+      expect(page.querySelector('[data-offers-failed]')).toBeNull()
+    })
+
+    it('with no app and what it may add not read: "No apps yet.", that failure for one who could add, the permission for one who could not', async () => {
+      let page = await shown({ apps: [], offersFailed: true, available: [] })
+      expect(none(page)).toBe('No apps yet.')
+      expect(page.querySelector('[data-offers-failed]')).not.toBeNull()
+      act(() => root.unmount())
+      page = await shown({ apps: [], offersFailed: true, available: [] }, ['VIEW'])
+      expect(none(page)).toBe('No apps yet.You need the Manage permission on this device to add an app.')
+      expect(page.querySelector('[data-offers-failed]')).toBeNull()
+    })
   })
 
-  it('Add opens the catalogue for this device, only where there is something it can add, for one who manages it', async () => {
+  it('Add opens the catalogue for this device, only where there is something it can add, for one who can add it', async () => {
     apps.value = {
       ...apps.value,
       available: [{ id: 'remoteit.files', name: 'Files', version: '1.0.0', refused: null }],
@@ -242,6 +297,10 @@ describe('the device’s Apps section', () => {
     }
     apps.value = { ...apps.value, available: [{ id: 'remoteit.files', version: '1.0.0', refused: null }] }
     page = await render(<DeviceApps device={device(['VIEW', 'CONNECT'])} />)
+    expect(page.querySelector('[data-add-app]')).toBeNull()
+    act(() => root.unmount())
+    // Adding takes Scripting too: no button that leads to a catalogue where nothing can be added.
+    page = await render(<DeviceApps device={device(['VIEW', 'MANAGE'])} />)
     expect(page.querySelector('[data-add-app]')).toBeNull()
   })
 

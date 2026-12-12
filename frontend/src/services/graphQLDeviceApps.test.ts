@@ -28,6 +28,18 @@ import {
   needsNewer,
 } from './graphQLDeviceApps'
 
+// A read that went through: what these tests are of, but for the one of a read that did not.
+async function readApps(deviceId: string) {
+  const apps = await graphQLDeviceApps(deviceId)
+  if (apps === 'ERROR') throw new Error('the read did not go through')
+  return apps
+}
+async function readOffers(deviceId: string) {
+  const offers = await graphQLAvailableApps(deviceId)
+  if (offers === 'ERROR') throw new Error('the read did not go through')
+  return offers
+}
+
 beforeEach(() => {
   post.mockReset()
   request.mockReset()
@@ -71,7 +83,7 @@ const consoleApp = {
 describe('Device.apps', () => {
   it('asks each app’s fields as the design names them, and its settings’ declaration and state', async () => {
     post.mockResolvedValue(answer({ login: { device: [{ id: 'D1', apps: [consoleApp] }] } }))
-    const apps = await graphQLDeviceApps('D1')
+    const apps = await readApps('D1')
     const { query, variables } = post.mock.calls[0][0]
     expect(variables).toEqual({ id: ['D1'] })
     for (const field of ['id', 'name', 'publisher', 'root', 'enabled', 'added', 'channel', 'pinned', 'version', 'release', 'latest', 'upToDate', 'grantUntil', 'adminControl', 'state', 'detail', 'serviceId'])
@@ -119,7 +131,7 @@ describe('Device.apps', () => {
     post.mockResolvedValue(
       answer({ login: { device: [{ id: 'D1', apps: [shell, { ...consoleApp, id: 'acme.files' }] }] } })
     )
-    const [app, files] = (await graphQLDeviceApps('D1'))!
+    const [app, files] = (await readApps('D1'))!
     expect(app).toMatchObject({
       protocol: 'ssh',
       capabilities: ['person-certificates'],
@@ -151,7 +163,7 @@ describe('Device.apps', () => {
       choices: [{ value: 'prohibit-password', label: 'Keys only' }, { value: ':0', label: null }, ':1'],
     }
     post.mockResolvedValue(answer({ login: { device: [{ id: 'D1', apps: [{ ...consoleApp, settings: [mode] }] }] } }))
-    const [app] = (await graphQLDeviceApps('D1'))!
+    const [app] = (await readApps('D1'))!
     expect(app.settings[0].choices).toEqual([
       { value: 'prohibit-password', label: 'Keys only' },
       { value: ':0', label: ':0' },
@@ -161,7 +173,7 @@ describe('Device.apps', () => {
 
   it('its administrator’s control as graphql says it', async () => {
     post.mockResolvedValue(answer({ login: { device: [{ id: 'D1', apps: [{ ...consoleApp, adminControl: 'local' }] }] } }))
-    expect((await graphQLDeviceApps('D1'))?.[0].adminControl).toBe('local')
+    expect((await readApps('D1'))?.[0].adminControl).toBe('local')
   })
 
   it('a setting’s lock only where it names a product or a level', async () => {
@@ -184,7 +196,7 @@ describe('Device.apps', () => {
         },
       })
     )
-    const [app] = (await graphQLDeviceApps('D1'))!
+    const [app] = (await readApps('D1'))!
     expect(app.settings[0].value).toBe(false)
     expect(app.settings[0].locked).toBeNull()
     expect(app.settings[1].locked).toEqual({ product: 'Acme', level: 'synced' })
@@ -206,7 +218,7 @@ describe('Device.apps', () => {
         },
       })
     )
-    const apps = (await graphQLDeviceApps('D1'))!
+    const apps = (await readApps('D1'))!
     expect(post.mock.calls[0][0].query).toMatch(
       /sessionsOpen features portSetting services \{[^}]*\{[^}]*}[^}]*} listen listeners \{ name listen } problems \{ name error detail } settings \{[^}]*\{[^}]*}[^}]*\{[^}]*} declaration } locked \{ product level }/
     )
@@ -214,7 +226,7 @@ describe('Device.apps', () => {
     expect(apps[1].locked).toBeNull()
 
     lockFields.mockResolvedValue('')
-    await graphQLDeviceApps('D1')
+    await readApps('D1')
     expect(post.mock.calls[1][0].query).not.toMatch(/} locked/)
   })
 
@@ -241,7 +253,7 @@ describe('Device.apps', () => {
         },
       })
     )
-    const apps = (await graphQLDeviceApps('D1'))!
+    const apps = (await readApps('D1'))!
     expect(post.mock.calls[0][0].query).toContain('rootConsent { by at version via user { email } } awaitingRoot')
     expect(apps[0]).toMatchObject({
       rootConsent: {
@@ -257,15 +269,29 @@ describe('Device.apps', () => {
     // An API that says neither: none.
     lockFields.mockResolvedValue('')
     post.mockResolvedValue(answer({ login: { device: [{ apps: [consoleApp] }] } }))
-    expect((await graphQLDeviceApps('D1'))![0]).toMatchObject({ rootConsent: null, awaitingRoot: null })
+    expect((await readApps('D1'))![0]).toMatchObject({ rootConsent: null, awaitingRoot: null })
   })
 
-  it('null where the API has no apps, or the request failed', async () => {
+  it('null where the device has no apps to say; ERROR where the read did not go through, which says nothing of them', async () => {
+    post.mockResolvedValue(answer({ login: { device: [{ id: 'D1' }] } }))
+    expect(await graphQLDeviceApps('D1')).toBeNull()
+    post.mockResolvedValue(answer({ login: { device: [] } }))
+    expect(await graphQLDeviceApps('D1')).toBeNull()
     post.mockResolvedValue('ERROR')
-    expect(await graphQLDeviceApps('D1')).toBeNull()
+    expect(await graphQLDeviceApps('D1')).toBe('ERROR')
     post.mockResolvedValue(answer({}))
-    errors.mockReturnValue([new Error('Cannot query field "apps"')])
+    errors.mockReturnValue([new Error('Internal server error')])
+    expect(await graphQLDeviceApps('D1')).toBe('ERROR')
+    expect(await graphQLAvailableApps('D1')).toBe('ERROR')
+    // An API that does not serve apps has answered: none, and nothing to try again.
+    errors.mockReturnValue([new Error('Cannot query field "apps" on type "Device".')])
     expect(await graphQLDeviceApps('D1')).toBeNull()
+    errors.mockReturnValue([new Error('Cannot query field "availableApps" on type "Device".')])
+    expect(await graphQLAvailableApps('D1')).toEqual([])
+    // One that serves apps and not a field within them has refused the read: its apps are not known.
+    errors.mockReturnValue([new Error('Cannot query field "icon" on type "DeviceAppInfo".')])
+    expect(await graphQLDeviceApps('D1')).toBe('ERROR')
+    expect(await graphQLAvailableApps('D1')).toBe('ERROR')
   })
 })
 
@@ -354,19 +380,19 @@ describe('build step 5: what a device may add, and a remote.it too old', () => {
     post.mockResolvedValue(
       answer({ login: { device: [{ availableApps: [{ id: 'remoteit.files', name: 'Files', publisher: 'remote.it', root: false, version: '1.0.0', needsNewer: true }] }] } })
     )
-    expect(await graphQLAvailableApps('D1')).toEqual([
+    expect(await readOffers('D1')).toEqual([
       { id: 'remoteit.files', name: 'Files', publisher: 'remote.it', publisherVerifiedDomain: null, description: null, root: false, version: '1.0.0', refused: null, adminControl: 'cloud+local', needsNewer: true, oldInstall: false,
         conversion: null, conversionDetail: null, protocol: null, icon: null, capabilities: [], contract: null, services: [] },
     ])
     expect(post.mock.calls[0][0].query).toContain('availableApps { id name publisher publisherVerifiedDomain description root version refused adminControl needsNewer oldInstall conversion conversionDetail protocol icon capabilities contract services { key name protocol multiPort port portSetting listeners { name type port portSetting ports } } }')
     // How its service opens and what it asks of remote.it, of the release its stage gives.
     post.mockResolvedValue(answer({ login: { device: [{ availableApps: [{ id: 'acme.shell', name: 'Shell', publisher: 'Acme', protocol: 'ssh', capabilities: ['person-certificates'], contract: 1 }] }] } }))
-    expect((await graphQLAvailableApps('D1'))[0]).toMatchObject({ protocol: 'ssh', capabilities: ['person-certificates'], contract: 1 })
+    expect((await readOffers('D1'))[0]).toMatchObject({ protocol: 'ssh', capabilities: ['person-certificates'], contract: 1 })
     // Its administrator's control, where it says one (none said: the default).
     post.mockResolvedValue(answer({ login: { device: [{ availableApps: [{ id: 'remoteit.files', name: 'Files', publisher: 'remote.it', adminControl: 'local' }] }] } }))
-    expect((await graphQLAvailableApps('D1'))[0].adminControl).toBe('local')
+    expect((await readOffers('D1'))[0].adminControl).toBe('local')
     post.mockResolvedValue('ERROR')
-    expect(await graphQLAvailableApps('D1')).toEqual([])
+    expect(await graphQLAvailableApps('D1')).toBe('ERROR')
   })
 
   it('its services, the primary first: each its listeners and, while served, its service on the device', async () => {
@@ -377,7 +403,7 @@ describe('build step 5: what a device may add, and a remote.it too old', () => {
         listeners: [{ name: 'rtsp', type: 'tcp', port: 8554 }, { name: 'rtp', type: 'udp', ports: '5004-5005' }], serviceId: 'S2' },
     ]
     post.mockResolvedValue(answer({ login: { device: [{ apps: [{ ...consoleApp, services, listeners: [{ name: 'web', listen: 'tcp:8080' }] }] }] } }))
-    const [app] = (await graphQLDeviceApps('D1'))!
+    const [app] = (await readApps('D1'))!
     expect(app.services).toEqual([
       services[0],
       { ...services[1], port: null, portSetting: null, listeners: [
@@ -388,12 +414,12 @@ describe('build step 5: what a device may add, and a remote.it too old', () => {
     expect(app.listeners).toEqual([{ name: 'web', listen: 'tcp:8080' }])
     // An app that serves nothing: none.
     post.mockResolvedValue(answer({ login: { device: [{ apps: [consoleApp] }] } }))
-    expect((await graphQLDeviceApps('D1'))![0].services).toEqual([])
+    expect((await readApps('D1'))![0].services).toEqual([])
   })
 
   it('a setting\'s declaration is read, for a string\'s max and pattern', async () => {
     post.mockResolvedValue(answer({ login: { device: [{ apps: [{ ...consoleApp, settings: [{ ...aiCommands, declaration: { string: { max: 8, pattern: null } } }] }] }] } }))
-    const [app] = (await graphQLDeviceApps('D1'))!
+    const [app] = (await readApps('D1'))!
     expect(app.settings[0].declaration).toEqual({ string: { max: 8, pattern: null } })
     expect(post.mock.calls[0][0].query).toContain('choices { value label } declaration')
   })

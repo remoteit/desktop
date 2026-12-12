@@ -588,17 +588,3 @@ export const canAddApp = (available?: AvailableApp[]): boolean =>
   (available ?? []).some(
     app => !app.refused && app.version && !(app.id === SCREENVIEW && app.oldInstall && app.conversion === 'refused')
   )
-
-/* Whether a device's Apps section has anything in it: an app, one its viewer may add, or what it says of ScreenView's
-   old install. undefined while what it may add is not read. */
-export function appsShown(
-  apps: DeviceApp[] | null,
-  available: AvailableApp[] | undefined,
-  canManage: boolean
-): boolean | undefined {
-  if (!apps) return false
-  if (apps.length) return true
-  if (!available) return undefined
-  const old = oldInstallOf(apps, available)
-  return (canManage && canAddApp(available)) || old?.conversion === 'switch' || old?.conversion === 'refused'
-}

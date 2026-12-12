@@ -4,7 +4,7 @@ import { MemoryRouter, Route } from 'react-router-dom'
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 
 const flags = vi.hoisted(() => ({
-  has: true as boolean | undefined,
+  sessions: true,
   carries: false,
   device: undefined as Partial<IDevice> | undefined,
 }))
@@ -13,10 +13,9 @@ vi.mock('react-i18next', () => ({
   useTranslation: () => ({ t: (key: string, text?: unknown) => (typeof text === 'string' ? text : key) }),
 }))
 vi.mock('react-redux', () => ({ useDispatch: () => ({ ui: {} }), useSelector: () => undefined }))
-vi.mock('../hooks/useDeviceApps', () => ({ useDeviceHasApps: () => flags.has }))
 vi.mock('../hooks/useDeviceCarries', () => ({ useDeviceCarries: () => flags.carries }))
 vi.mock('../hooks/useDeviceSettings', () => ({ useDeviceSettings: () => ({ setting: () => undefined }) }))
-vi.mock('../hooks/useDeviceSessions', () => ({ useDeviceSessions: () => true }))
+vi.mock('../hooks/useDeviceSessions', () => ({ useDeviceSessions: () => flags.sessions }))
 vi.mock('../hooks/useDeviceSessionInfo', () => ({ useDeviceSessionInfo: () => undefined }))
 vi.mock('../hooks/useVirtualDevices', () => ({ useVirtualDevices: () => false }))
 vi.mock('../services/graphQLDeviceSettings', () => ({ servicesClosed: () => false }))
@@ -70,7 +69,7 @@ describe('a device’s Apps tab', () => {
   let at = ''
 
   const render = (page: React.ReactNode, path: string, set: Partial<typeof flags> = {}) => {
-    Object.assign(flags, { has: true, carries: false, device: DEVICE, ...set })
+    Object.assign(flags, { sessions: true, carries: false, device: DEVICE, ...set })
     act(() =>
       root.render(
         <MemoryRouter key={Math.random()} initialEntries={[path]}>
@@ -117,13 +116,16 @@ describe('a device’s Apps tab', () => {
     expect(at).toBe('/devices/D1/apps')
   })
 
-  it('is not there for a device with no app and none to add; its address still answers, on no tab', () => {
-    render(<DeviceServicesPage />, '/devices/D1/services', { has: false })
+  it('is on every device that can run apps, whatever it has and whoever looks', () => {
+    render(<DeviceServicesPage />, '/devices/D1/services', { device: { ...DEVICE, permissions: ['VIEW'] } as any })
+    expect(tabs()).toEqual(['overview', 'services', 'apps', 'settings', 'activity'])
+  })
+
+  it('is not on a virtual device, nor where devices run no apps', () => {
+    render(<DeviceServicesPage />, '/devices/D1/services', { device: { ...DEVICE, virtual: true } as any })
     expect(tabs()).toEqual(['overview', 'services', 'sharing', 'settings', 'activity'])
-    render(<DeviceAppsPage />, '/devices/D1/apps', { has: false })
-    expect(at).toBe('/devices/D1/apps')
-    expect(selected()).toBe('false')
-    expect(container.querySelector('main [data-device-apps]')).not.toBeNull()
+    render(<DeviceServicesPage />, '/devices/D1/services', { sessions: false })
+    expect(tabs()).toEqual(['overview', 'services', 'sharing', 'settings', 'activity'])
   })
 
   it('leaves Services with the device’s services and no apps', () => {
