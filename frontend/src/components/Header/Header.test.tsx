@@ -4,7 +4,7 @@ import { MemoryRouter } from 'react-router-dom'
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 
 const flags = vi.hoisted(() => ({
-  pathname: '/exits',
+  pathname: '/locations',
   layout: { hideSidebar: true, singlePanel: true, showBottomMenu: true } as Record<string, boolean>,
 }))
 const navigateUp = vi.hoisted(() => vi.fn())
@@ -78,7 +78,15 @@ describe('Header on a phone', () => {
   })
 
   it("heads each of a section's pages with the menu, and no back arrow: they are peers", () => {
-    for (const pathname of ['/devices', '/connections', '/services', '/networks', '/exits', '/proxies', '/scripts']) {
+    for (const pathname of [
+      '/devices',
+      '/connections',
+      '/services',
+      '/networks',
+      '/locations',
+      '/public-addresses',
+      '/scripts',
+    ]) {
       render({ pathname })
       expect(back(), pathname).toBeNull()
       expect(menu(), pathname).not.toBeNull()
@@ -92,7 +100,7 @@ describe('Header on a phone', () => {
   })
 
   it("keeps an item's back arrow going up, in place of the menu, and Add device's going to Devices", () => {
-    render({ pathname: '/exits/e1', layout: { hideSidebar: true, singlePanel: true, showBottomMenu: false } })
+    render({ pathname: '/locations/l1', layout: { hideSidebar: true, singlePanel: true, showBottomMenu: false } })
     expect(menu()).toBeNull()
     act(() => back()!.click())
     expect(navigateUp).toHaveBeenCalled()

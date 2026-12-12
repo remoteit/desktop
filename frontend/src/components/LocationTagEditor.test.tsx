@@ -52,19 +52,21 @@ vi.mock('./TagEditor', () => ({
   ),
 }))
 
-import { ExitTagEditor } from './ExitTagEditor'
+import { LocationTagEditor } from './LocationTagEditor'
 ;(globalThis as any).IS_REACT_ACT_ENVIRONMENT = true
 
 const LAB = { name: 'lab', color: 1 }
 const PROD = { name: 'prod', color: 2 }
-const EXIT = { id: 'xaaa', tags: [LAB] }
+const LOCATION = { id: 'xaaa', tags: [LAB] }
 const find = (selector: string) => document.body.querySelector(selector) as HTMLElement
 
-async function render(props: Partial<React.ComponentProps<typeof ExitTagEditor>> = {}) {
+async function render(props: Partial<React.ComponentProps<typeof LocationTagEditor>> = {}) {
   const handlers = { onAdd: vi.fn(), onRemove: vi.fn(), onClick: vi.fn() }
   const container = document.createElement('div')
   document.body.appendChild(container)
-  await act(async () => createRoot(container).render(<ExitTagEditor exit={EXIT} {...handlers} {...props} />))
+  await act(async () =>
+    createRoot(container).render(<LocationTagEditor location={LOCATION} {...handlers} {...props} />)
+  )
   return handlers
 }
 
@@ -75,13 +77,13 @@ beforeEach(() => {
   create.mockClear()
 })
 
-describe('an exit’s tags', () => {
-  it('shows the exit’s tags, each to take off and to click; the account’s tags offered, those it carries apart', async () => {
+describe('a location’s tags', () => {
+  it('shows the location’s tags, each to take off and to click; the account’s tags offered, those it carries apart', async () => {
     const { onRemove, onClick, onAdd } = await render()
     expect(find('[data-chips]').getAttribute('data-chips')).toBe('lab')
     expect(find('[data-editor]').getAttribute('data-offered')).toBe('lab|prod')
     expect(find('[data-editor]').getAttribute('data-filtered')).toBe('lab')
-    // One editor an exit, so '#' opens none of them.
+    // One editor a location, so '#' opens none of them.
     expect(find('[data-editor]').getAttribute('data-shortcut')).toBe('no')
     await act(async () => find('[data-delete="lab"]').click())
     expect(onRemove).toHaveBeenCalledWith(LAB)
@@ -91,7 +93,7 @@ describe('an exit’s tags', () => {
     expect(onAdd).toHaveBeenCalledWith(LAB)
   })
 
-  it('a new tag is the account’s administrators’ to make: made first, then put on the exit', async () => {
+  it('a new tag is the account’s administrators’ to make: made first, then put on the location', async () => {
     const { onAdd } = await render()
     expect(find('[data-editor]').getAttribute('data-adding')).toBe('yes')
     await act(async () => find('[data-new]').click())

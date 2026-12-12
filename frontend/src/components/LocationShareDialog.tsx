@@ -16,25 +16,24 @@ import {
 import { State } from '../store'
 import { selectContacts } from '../selectors/contacts'
 import { selectOrganization } from '../selectors/organizations'
-import { refusalOf } from '../services/graphQL'
-import { Exit, graphQLShareExit, graphQLUnshareExit } from '../services/graphQLExits'
+import { Location, graphQLShareLocation, graphQLUnshareLocation, isRefused } from '../services/graphQLLocations'
 import { IconButton } from '../buttons/IconButton'
 import { ContactSelector } from './ContactSelector'
 import { Avatar } from './Avatar'
 import { Notice } from './Notice'
 
 type Props = {
-  exit: Pick<Exit, 'id' | 'name' | 'access'>
+  location: Pick<Location, 'id' | 'name' | 'access'>
   open: boolean
   onClose: () => void
   onChanged: () => void
 }
 
-/* Sharing one of the account's exits (graphql-api docs/PROXY-GROUPS.md §13): people, by email as a device is shared,
-   may then send a device of theirs out through the exit, whichever of its devices takes the traffic — nothing on those
-   devices themselves. Those it is shared with now, each removable; the organization's members are not offered, as for a
-   network: what they may use is their role's. A refusal is said in graphql's words. */
-export const ExitShareDialog: React.FC<Props> = ({ exit, open, onClose, onChanged }) => {
+/* Sharing one of the account's locations: people, by email as a device is shared, may then send a device of theirs
+   out through its exit while it is on — nothing on its devices themselves. Those it is shared with now, each removable;
+   the organization's members are not offered, as for a network: what they may use is their role's. A refusal is said
+   in graphql's words. */
+export const LocationShareDialog: React.FC<Props> = ({ location, open, onClose, onChanged }) => {
   const { t } = useTranslation()
   const contacts = useSelector((state: State) => {
     const organization = selectOrganization(state)
@@ -43,12 +42,12 @@ export const ExitShareDialog: React.FC<Props> = ({ exit, open, onClose, onChange
   const [emails, setEmails] = useState<string[]>([])
   const [busy, setBusy] = useState(false)
   const [refusal, setRefusal] = useState<string>()
-  const shares = exit.access
+  const shares = location.access
 
-  const done = async (result: Awaited<ReturnType<typeof graphQLShareExit>>) => {
+  const done = async (result: Awaited<ReturnType<typeof graphQLShareLocation>>) => {
     setBusy(false)
-    const refused = refusalOf(result)
-    if (refused !== undefined) return setRefusal(refused || t('exitShare.failed', 'Couldn’t change sharing. Try again.'))
+    if (isRefused(result))
+      return setRefusal(result.reason || t('locationShare.failed', 'Couldn’t change sharing. Try again.'))
     setRefusal(undefined)
     setEmails([])
     onChanged()
@@ -56,21 +55,21 @@ export const ExitShareDialog: React.FC<Props> = ({ exit, open, onClose, onChange
 
   const share = async () => {
     setBusy(true)
-    await done(await graphQLShareExit(exit.id, emails))
+    await done(await graphQLShareLocation(location.id, emails))
   }
 
   const remove = async (email: string) => {
     setBusy(true)
-    await done(await graphQLUnshareExit(exit.id, [email]))
+    await done(await graphQLUnshareLocation(location.id, [email]))
   }
 
   return (
     <Dialog open={open} maxWidth="sm" fullWidth onClose={onClose}>
-      <DialogTitle>{t('exitShare.title', 'Share {{exit}}', { exit: exit.name })}</DialogTitle>
+      <DialogTitle>{t('locationShare.title', 'Share {{location}}', { location: location.name })}</DialogTitle>
       <DialogContent>
         <Typography variant="body2" color="textSecondary" gutterBottom>
           {t(
-            'exitShare.description',
+            'locationShare.description',
             'People you share it with can route their devices through it. They get no access to your devices.'
           )}
         </Typography>
@@ -88,7 +87,7 @@ export const ExitShareDialog: React.FC<Props> = ({ exit, open, onClose, onChange
               secondaryAction={
                 <IconButton
                   icon="trash"
-                  title={t('exitShare.remove', 'Stop sharing with {{email}}', { email: user.email || user.id })}
+                  title={t('locationShare.remove', 'Stop sharing with {{email}}', { email: user.email || user.id })}
                   disabled={busy || !user.email}
                   onClick={() => user.email && remove(user.email)}
                 />
@@ -103,7 +102,7 @@ export const ExitShareDialog: React.FC<Props> = ({ exit, open, onClose, onChange
         </List>
         {!shares.length && (
           <Typography variant="body2" color="textSecondary">
-            {t('exitShare.none', 'Shared with no one yet.')}
+            {t('locationShare.none', 'Shared with no one yet.')}
           </Typography>
         )}
       </DialogContent>
@@ -112,7 +111,7 @@ export const ExitShareDialog: React.FC<Props> = ({ exit, open, onClose, onChange
           {t('common.close', 'Close')}
         </Button>
         <Button variant="contained" color="primary" disabled={busy || !emails.length} onClick={share}>
-          {busy ? t('exitShare.sharing', 'Sharing...') : t('exitShare.share', 'Share')}
+          {busy ? t('locationShare.sharing', 'Sharing...') : t('locationShare.share', 'Share')}
         </Button>
       </DialogActions>
     </Dialog>

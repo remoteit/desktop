@@ -34,7 +34,7 @@ const ROUTE_PARENTS: [string, string][] = [
   ['/devices/:deviceID/details', '/devices/:deviceID'],
   ['/devices/:deviceID/settings/:section', '/devices/:deviceID'],
   ['/devices/:deviceID/activity/:section', '/devices/:deviceID'],
-  ['/devices/:deviceID/exit/:section', '/devices/:deviceID'],
+  ['/devices/:deviceID/location/:section', '/devices/:deviceID'],
   ['/devices/:deviceID/:serviceID', '/devices/:deviceID'],
   // Devices — device page → devices list
   ['/devices/disabled', '/devices'],

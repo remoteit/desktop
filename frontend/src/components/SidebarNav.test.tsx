@@ -213,8 +213,8 @@ describe('SidebarNav', () => {
   })
 
   it('opens only the section you are in, its pages beneath it', () => {
-    render({ pathname: '/exits', deviceSessions: true })
-    expect(pages()).toEqual(['All', 'Exits', 'Public addresses', 'Proxy servers'])
+    render({ pathname: '/locations', deviceSessions: true })
+    expect(pages()).toEqual(['All', 'Locations', 'Public addresses'])
     render({ pathname: '/scripts' })
     expect(pages()).toEqual(['Products', 'Scripts', 'Apps', 'Logs'])
     render({ pathname: '/logs', partner: true })
@@ -224,11 +224,11 @@ describe('SidebarNav', () => {
   })
 
   it("shows each page's icon, in a list named for the section, set off by rules hidden from assistive tech", () => {
-    render({ pathname: '/exits', deviceSessions: true })
+    render({ pathname: '/locations', deviceSessions: true })
     const icons = () => [...container.querySelectorAll('[data-page] [data-icon]')].map(i => i.getAttribute('data-icon'))
-    expect(icons()).toEqual(['rectangle-list', 'door-open', 'globe', 'server'])
+    expect(icons()).toEqual(['rectangle-list', 'location-dot', 'globe'])
     const list = container.querySelector('ul[aria-label="Network"]')!
-    expect(list.querySelectorAll(':scope > li > [data-page]')).toHaveLength(4)
+    expect(list.querySelectorAll(':scope > li > [data-page]')).toHaveLength(3)
     const rule = list.parentElement!.querySelector(':scope > [aria-hidden="true"]')!
     expect(rule.querySelector('svg')).not.toBeNull()
     expect(rule.querySelector('[data-page]')).toBeNull()
@@ -238,7 +238,7 @@ describe('SidebarNav', () => {
   })
 
   it('does not indent the pages', () => {
-    render({ pathname: '/exits', deviceSessions: true })
+    render({ pathname: '/locations', deviceSessions: true })
     const group = container.querySelector('ul[aria-label="Network"]')!.closest('li')!
     expect(group.parentElement).toBe(item('Network').parentElement)
     expect(group.previousElementSibling).toBe(item('Network'))
@@ -246,7 +246,7 @@ describe('SidebarNav', () => {
 
   describe("a group's name", () => {
     it('is a button that says whether its pages are open, and names them when they are', () => {
-      render({ pathname: '/exits', deviceSessions: true })
+      render({ pathname: '/locations', deviceSessions: true })
       expect(item('Network').getAttribute('role')).toBe('button')
       expect(item('Network').tabIndex).toBe(0)
       expect(expanded('Network')).toBe('true')
@@ -260,18 +260,18 @@ describe('SidebarNav', () => {
     })
 
     it('opens its pages and goes nowhere', () => {
-      render({ pathname: '/settings', deviceSessions: true, sectionPage: { network: 'exits' } })
+      render({ pathname: '/settings', deviceSessions: true, sectionPage: { network: 'locations' } })
       expect(item('Network').hasAttribute('data-to')).toBe(false)
       click('Network')
       act(() => vi.runAllTimers())
       expect(expanded('Network')).toBe('true')
-      expect(pages()).toEqual(['All', 'Exits', 'Public addresses', 'Proxy servers'])
+      expect(pages()).toEqual(['All', 'Locations', 'Public addresses'])
       expect(push).not.toHaveBeenCalled()
       expect(container.querySelector('[aria-current="page"]')).toBeNull()
     })
 
     it('closes its pages when they are open, and goes nowhere', () => {
-      render({ pathname: '/exits/e1', deviceSessions: true, sectionPage: { network: 'exits' } })
+      render({ pathname: '/locations/l1', deviceSessions: true, sectionPage: { network: 'locations' } })
       click('Network')
       expect(expanded('Network')).toBe('false')
       act(() => vi.runAllTimers())
@@ -281,7 +281,7 @@ describe('SidebarNav', () => {
     })
 
     it('keeps one group open at a time, wherever you are', () => {
-      render({ pathname: '/exits', deviceSessions: true })
+      render({ pathname: '/locations', deviceSessions: true })
       click('Fleet')
       expect(expanded('Fleet')).toBe('true')
       expect(expanded('Network')).toBe('false')
@@ -296,7 +296,7 @@ describe('SidebarNav', () => {
 
     it('marks the section you are in: bold while open, selected while closed', () => {
       const selected = (title: string) => item(title).classList.contains('Mui-selected')
-      render({ pathname: '/exits', deviceSessions: true })
+      render({ pathname: '/locations', deviceSessions: true })
       expect(selected('Network')).toBe(false)
       click('Fleet')
       expect(selected('Network')).toBe(true)
@@ -318,7 +318,7 @@ describe('SidebarNav', () => {
     })
 
     it('follows you to the section of the page you go to', () => {
-      render({ pathname: '/exits', deviceSessions: true })
+      render({ pathname: '/locations', deviceSessions: true })
       click('Devices')
       flags.pathname = '/scripts'
       act(() => root.render(<SidebarNav />))
@@ -333,16 +333,16 @@ describe('SidebarNav', () => {
     })
 
     it('stays as you left it between pages of the same section', () => {
-      render({ pathname: '/exits', deviceSessions: true })
+      render({ pathname: '/locations', deviceSessions: true })
       click('Network')
-      flags.pathname = '/proxies'
+      flags.pathname = '/public-addresses'
       act(() => root.render(<SidebarNav />))
       expect(expanded('Network')).toBe('false')
       expect(item('Network').classList.contains('Mui-selected')).toBe(true)
     })
 
     it('closes when you go to a page outside every group', () => {
-      render({ pathname: '/exits', deviceSessions: true })
+      render({ pathname: '/locations', deviceSessions: true })
       click('Fleet')
       flags.pathname = '/settings'
       act(() => root.render(<SidebarNav />))
@@ -352,7 +352,7 @@ describe('SidebarNav', () => {
     })
 
     it('opens at a click that comes before it has followed you to its page, and stays open', () => {
-      render({ pathname: '/exits', deviceSessions: true })
+      render({ pathname: '/locations', deviceSessions: true })
       flags.pathname = '/scripts'
       act(() => root.render(<SidebarNav />))
       click('Fleet')
@@ -388,7 +388,7 @@ describe('SidebarNav', () => {
     })
 
     it('shows its pages in the same moment it says they are open, and names the section you are in while closed', () => {
-      render({ pathname: '/exits', deviceSessions: true })
+      render({ pathname: '/locations', deviceSessions: true })
       click('Fleet')
       expect(document.getElementById(item('Fleet').getAttribute('aria-controls')!)).not.toBeNull()
       expect(item('Network').getAttribute('aria-current')).toBe('true')
@@ -419,10 +419,10 @@ describe('SidebarNav', () => {
 
   it('marks the current page, and not the open section', () => {
     const selected = () => [...container.querySelectorAll('[data-selected="true"]')].map(i => i.textContent)
-    render({ pathname: '/exits/e1', deviceSessions: true })
-    expect(page('Exits').getAttribute('aria-current')).toBe('page')
+    render({ pathname: '/locations/l1', deviceSessions: true })
+    expect(page('Locations').getAttribute('aria-current')).toBe('page')
     expect(page('All').getAttribute('aria-current')).toBeNull()
-    expect(selected()).toEqual(['Exits'])
+    expect(selected()).toEqual(['Locations'])
     render({ pathname: '/add' })
     expect(page('All').getAttribute('aria-current')).toBe('page')
   })
@@ -443,7 +443,7 @@ describe('SidebarNav', () => {
   })
 
   it('opens a section with one page at that page, whatever page was last used in a group', () => {
-    render({ pathname: '/connections', sectionPage: { network: 'exits' } })
+    render({ pathname: '/connections', sectionPage: { network: 'locations' } })
     expect(item('Network').getAttribute('data-to')).toBe('/networks')
     click('Network')
     expect(push).toHaveBeenLastCalledWith('/networks')
@@ -460,14 +460,14 @@ describe('SidebarNav', () => {
     }
 
     it('shows the open section without animating on first render', () => {
-      render({ pathname: '/exits', deviceSessions: true })
+      render({ pathname: '/locations', deviceSessions: true })
       expect(group('Network')!.className).toContain('MuiCollapse-entered')
       expect(group('Network')!.style.transitionDuration).toBe('')
       expect(group('Network')!.hasAttribute('inert')).toBe(false)
     })
 
     it('closes the group you leave while the one you enter opens, then removes the closed one', () => {
-      render({ pathname: '/exits', deviceSessions: true })
+      render({ pathname: '/locations', deviceSessions: true })
       show('/scripts')
       expect(group('Fleet')).toBeFalsy()
       act(() => vi.advanceTimersByTime(60))
@@ -483,9 +483,9 @@ describe('SidebarNav', () => {
     })
 
     it('keeps the group still between pages of the same section', () => {
-      render({ pathname: '/exits', deviceSessions: true })
+      render({ pathname: '/locations', deviceSessions: true })
       const before = group('Network')
-      show('/proxies')
+      show('/public-addresses')
       expect(group('Network')).toBe(before)
       expect(before!.className).toContain('MuiCollapse-entered')
       expect(before!.style.transitionDuration).toBe('')
@@ -500,7 +500,7 @@ describe('SidebarNav', () => {
         addEventListener: () => {},
         removeEventListener: () => {},
       }))
-      render({ pathname: '/exits', deviceSessions: true })
+      render({ pathname: '/locations', deviceSessions: true })
       show('/scripts')
       expect(group('Fleet')!.style.transitionDuration).toBe('0ms')
       act(() => vi.runAllTimers())

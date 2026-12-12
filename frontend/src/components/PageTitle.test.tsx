@@ -5,7 +5,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 const flags = vi.hoisted(() => ({
   remoteUI: false,
   deviceSessions: true,
-  pathname: '/exits',
+  pathname: '/locations',
 }))
 
 vi.mock('react-i18next', () => ({
@@ -65,7 +65,7 @@ describe('the page title', () => {
 
   it("is the page's own name, not its section's", () => {
     render(<PageTitle />)
-    expect(title()).toBe('Exits')
+    expect(title()).toBe('Locations')
     render(<PageTitle />, { pathname: '/networks', deviceSessions: false })
     expect(title()).toBe('Networks')
     render(<PageTitle />, { pathname: '/connect-ai' })
@@ -77,7 +77,7 @@ describe('the page title', () => {
   })
 
   it("is left to an item's own page, Remote UI and pages outside the sections", () => {
-    render(<PageTitle />, { pathname: '/exits/new' })
+    render(<PageTitle />, { pathname: '/locations/new' })
     expect(title()).toBeUndefined()
     render(<PageTitle />, { pathname: '/logs', remoteUI: true })
     expect(title()).toBeUndefined()

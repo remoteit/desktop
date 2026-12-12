@@ -5,7 +5,7 @@ Rules for every string people read in the portal and the tray menu. Use the word
 1. Say what the user gets before how it works.
 2. Say "you" and name the thing. Never "it" or "its" for a device the sentence has not named.
 3. One idea per sentence, under 20 words. No clauses joined by a colon.
-4. Buttons are a verb and a noun: "Add device", "Create exit". Never "Make".
+4. Buttons are a verb and a noun: "Add device", "Create location". Never "Make".
 5. An error says what happened and what to do next.
 6. No internal words: stage, daemon, connectd, slot, bridge, policy keys. Commands go behind "How to fix".
 7. A state is one or two words: "On", "Off", "Waiting for exit".

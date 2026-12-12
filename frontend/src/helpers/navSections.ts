@@ -7,9 +7,8 @@ export type NavPageId =
   | 'connections'
   | 'services'
   | 'networks'
-  | 'exits'
+  | 'locations'
   | 'publicAddresses'
-  | 'proxies'
   | 'products'
   | 'scripting'
   | 'apps'
@@ -96,12 +95,12 @@ export const NAV_PAGES: Record<NavPageId, NavPage> = {
     roots: ['/networks'],
     remember: true,
   },
-  exits: {
-    label: t => t('nav.exits', 'Exits'),
-    icon: 'door-open',
-    to: '/exits',
-    segments: ['exits'],
-    roots: ['/exits'],
+  locations: {
+    label: t => t('nav.locations', 'Locations'),
+    icon: 'location-dot',
+    to: '/locations',
+    segments: ['locations'],
+    roots: ['/locations'],
     gate: 'deviceSessions',
   },
   publicAddresses: {
@@ -111,14 +110,6 @@ export const NAV_PAGES: Record<NavPageId, NavPage> = {
     segments: ['public-addresses'],
     roots: ['/public-addresses'],
     gate: 'publicAddresses',
-  },
-  proxies: {
-    label: t => t('navPage.proxyServers', 'Proxy servers'),
-    icon: 'server',
-    to: '/proxies',
-    segments: ['proxies'],
-    roots: ['/proxies'],
-    gate: 'deviceSessions',
   },
   products: {
     label: t => t('nav.products', 'Products'),
@@ -206,7 +197,7 @@ export const NAV_SECTIONS: NavSection[] = [
     id: 'network',
     label: t => t('navSection.network', 'Network'),
     icon: 'chart-network',
-    pages: ['networks', 'exits', 'publicAddresses', 'proxies'],
+    pages: ['networks', 'locations', 'publicAddresses'],
   },
   {
     id: 'fleet',
