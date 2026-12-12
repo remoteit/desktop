@@ -202,7 +202,7 @@ vi.mock('react-i18next', () => {
   }
 })
 
-import { LocationPage } from './LocationPage'
+import { LocationPage, coordinatesOf } from './LocationPage'
 ;(globalThis as any).IS_REACT_ACT_ENVIRONMENT = true
 
 const ME = { id: 'ACCOUNT', email: 'me@example.com' }
@@ -487,6 +487,23 @@ describe('its settings', () => {
     expect(api.place).toHaveBeenCalledWith('L1', { provider: 'AWS us-west-2', latitude: 45.5, longitude: -122.7 })
   })
 
+  it('its coordinates: read and set as latitude, longitude, the provider kept; cleared when emptied', async () => {
+    await render()
+    expect(inline.Coordinates.value).toBe('45.5, -122.7')
+    await act(async () => inline.Coordinates.onSave(' 50.11, 8.68 '))
+    expect(api.place).toHaveBeenLastCalledWith('L1', { provider: 'Portland', latitude: 50.11, longitude: 8.68 })
+    await act(async () => inline.Coordinates.onSave(''))
+    expect(api.place).toHaveBeenLastCalledWith('L1', { provider: 'Portland', latitude: null, longitude: null })
+  })
+
+  it('coordinates typed: two numbers in range, or none', () => {
+    expect(coordinatesOf('45.52, -122.68')).toEqual({ latitude: 45.52, longitude: -122.68 })
+    expect(coordinatesOf('')).toEqual({ latitude: null, longitude: null })
+    expect(coordinatesOf('91, 0')).toBeUndefined()
+    expect(coordinatesOf('45.52')).toBeUndefined()
+    expect(coordinatesOf('north, east')).toBeUndefined()
+  })
+
   it('one choice for each setting, each sent alone', async () => {
     await render()
     await click(choose('offeredTo', 'PLAN'))
@@ -558,12 +575,18 @@ describe('moving and deleting', () => {
     await render()
     await click(button('users'))
     expect($('[data-moving]')?.getAttribute('data-moving')).toBe('users')
-    await render()
+    await render(location({ devices: [] }))
     await click(button('endpoints'))
     expect($('[data-moving]')?.getAttribute('data-moving')).toBe('endpoints')
     await render(location({ exit: { ...EXIT, users: 0 }, proxy: { ...PROXY, endpointCount: 0 } }))
     expect(item('users')).toBeNull()
     expect(item('endpoints')).toBeNull()
+  })
+
+  it('its public addresses move only once it has no devices: said, and the button held', async () => {
+    await render()
+    expect(button('endpoints')?.disabled).toBe(true)
+    expect(item('endpoints')?.textContent).toContain('Remove its devices first.')
   })
 
   it('deleted once confirmed, and gone to the list', async () => {

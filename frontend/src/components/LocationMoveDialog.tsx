@@ -150,6 +150,15 @@ export const LocationMoveDialog: React.FC<Props> = ({ location, what, onClose, o
           )}
         </List>
       )}
+      {addresses && what === 'endpoints' && (
+        // graphql moves no web address: it removes each, and the other location makes it again at its next visit.
+        <Typography variant="caption" color="textSecondary" data-web-addresses>
+          {t(
+            'locationMove.webAddresses',
+            'Web addresses aren’t listed: each is removed here and made again on the other location at its next visit.'
+          )}
+        </Typography>
+      )}
       {refusal && (
         <Notice severity="error" fullWidth gutterTop>
           {refusal}

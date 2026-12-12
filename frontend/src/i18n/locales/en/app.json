@@ -2785,7 +2785,8 @@
     "usersNone": "You have no other location with its exit on.",
     "usersSaid_one": "{{count}} device will route through {{location}}.",
     "usersSaid_other": "{{count}} devices will route through {{location}}.",
-    "usersTitle": "Move the devices routing through {{location}}"
+    "usersTitle": "Move the devices routing through {{location}}",
+    "webAddresses": "Web addresses aren’t listed: each is removed here and made again on the other location at its next visit."
   },
   "locationPage": {
     "activation": "New devices start",
@@ -2799,6 +2800,9 @@
     "certificate": "HTTPS certificate",
     "certificatePending": "Not issued yet. HTTPS addresses work once it is.",
     "certificateReady": "Ready",
+    "coordinates": "Coordinates",
+    "coordinatesPlaceholder": "Latitude, longitude",
+    "coordinatesWrong": "Enter a latitude and a longitude, such as 45.52, -122.68.",
     "delete": "Delete location",
     "deleteAnyway": "Delete {{location}} anyway?",
     "deleteButton": "Delete",
@@ -2834,6 +2838,7 @@
     "moveButton": "Move",
     "moveEndpoints": "Move its public addresses to another location",
     "moveEndpointsHint": "TCP and UDP addresses change. HTTPS addresses stay the same.",
+    "moveEndpointsMembers": "Remove its devices first.",
     "moveUsers": "Move the devices routing through it to another location",
     "name": "Name",
     "networkHint": "Devices on this network can use it",

@@ -2830,7 +2830,8 @@
     "usersSaid_one": "",
     "usersSaid_many": "",
     "usersSaid_other": "",
-    "usersTitle": ""
+    "usersTitle": "",
+    "webAddresses": ""
   },
   "locationPage": {
     "activation": "",
@@ -2844,6 +2845,9 @@
     "certificate": "",
     "certificatePending": "",
     "certificateReady": "",
+    "coordinates": "",
+    "coordinatesPlaceholder": "",
+    "coordinatesWrong": "",
     "delete": "",
     "deleteAnyway": "",
     "deleteButton": "",
@@ -2879,6 +2883,7 @@
     "moveButton": "",
     "moveEndpoints": "",
     "moveEndpointsHint": "",
+    "moveEndpointsMembers": "",
     "moveUsers": "",
     "name": "",
     "networkHint": "",

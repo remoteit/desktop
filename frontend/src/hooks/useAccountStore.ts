@@ -84,5 +84,10 @@ export function accountStore<T>(read: (accountId: string) => Promise<T>) {
     return { value, reload }
   }
 
-  return Object.assign(useAccountStore, { useCached, reload: load })
+  /** Every account's kept answer but one's dropped: each is read again when next shown. */
+  function forgetOthers(accountId: string) {
+    for (const id of [...byAccount.keys()]) if (id !== accountId) byAccount.delete(id)
+  }
+
+  return Object.assign(useAccountStore, { useCached, reload: load, forgetOthers })
 }

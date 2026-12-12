@@ -230,6 +230,13 @@ const OneLocation: React.FC<{ locationID: string }> = ({ locationID }) => {
             longitude: location.place?.longitude ?? null,
           })
         )
+  // Its coordinates, "latitude, longitude": what the pool's nearest-first picks weigh (graphql never reads the provider
+  // line). Empty clears them.
+  const coordinates = (text: string) => {
+    const read = coordinatesOf(text)
+    if (read === undefined || coordinatesLine(location.place) === text) return
+    return change(() => graphQLSetLocationPlace(location.id, { provider: placeOf(location), ...read }))
+  }
 
   const underOwnName = proxy?.ownName?.state === 'active' || proxy?.ownName?.state === 'broken'
 
@@ -473,6 +480,19 @@ const OneLocation: React.FC<{ locationID: string }> = ({ locationID }) => {
               disabled={busy}
               onSave={provider => place(String(provider).trim())}
             />
+            <InlineTextFieldSetting
+              icon="globe"
+              label={t('locationPage.coordinates', 'Coordinates')}
+              value={coordinatesLine(location.place)}
+              placeholder={t('locationPage.coordinatesPlaceholder', 'Latitude, longitude')}
+              disabled={busy}
+              validate={value =>
+                coordinatesOf(value) === undefined
+                  ? t('locationPage.coordinatesWrong', 'Enter a latitude and a longitude, such as 45.52, -122.68.')
+                  : undefined
+              }
+              onSave={value => coordinates(String(value).trim())}
+            />
             <SettingsSelects
               location={location}
               busy={busy}
@@ -552,13 +572,18 @@ const OneLocation: React.FC<{ locationID: string }> = ({ locationID }) => {
               <ListItemSetting
                 icon="arrow-right-arrow-left"
                 label={t('locationPage.moveEndpoints', 'Move its public addresses to another location')}
-                subLabel={t(
-                  'locationPage.moveEndpointsHint',
-                  'TCP and UDP addresses change. HTTPS addresses stay the same.'
-                )}
+                subLabel={
+                  devices.length
+                    ? t('locationPage.moveEndpointsMembers', 'Remove its devices first.')
+                    : t(
+                        'locationPage.moveEndpointsHint',
+                        'TCP and UDP addresses change. HTTPS addresses stay the same.'
+                      )
+                }
                 button={t('locationPage.moveButton', 'Move')}
                 secondaryContentWidth={BUTTON_ROOM}
-                buttonDisabled={busy}
+                // graphql moves the public addresses only of a location with no devices.
+                buttonDisabled={busy || !!devices.length}
                 onButtonClick={() => setMoving('endpoints')}
                 data-move="endpoints"
               />
@@ -840,4 +865,17 @@ export function routedLine(t: TFunction, users: number): string {
     defaultValue_one: '{{count}} device routes through it',
     defaultValue_other: '{{count}} devices route through it',
   })
+}
+
+// A place's coordinates in a line, "45.52, -122.68"; none while it has none.
+export const coordinatesLine = (place: Location['place']) =>
+  place?.latitude != null && place?.longitude != null ? `${place.latitude}, ${place.longitude}` : ''
+
+// Coordinates typed: a latitude (-90 to 90) and a longitude (-180 to 180), or none at all; undefined for anything else.
+export function coordinatesOf(text: string): { latitude: number | null; longitude: number | null } | undefined {
+  if (!text.trim()) return { latitude: null, longitude: null }
+  const parts = text.split(',').map(part => part.trim())
+  if (parts.length !== 2 || parts.some(part => !/^-?\d+(\.\d+)?$/.test(part))) return undefined
+  const [latitude, longitude] = parts.map(Number)
+  return Math.abs(latitude) <= 90 && Math.abs(longitude) <= 180 ? { latitude, longitude } : undefined
 }

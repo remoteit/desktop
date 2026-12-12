@@ -52,6 +52,27 @@ describe('something of the active account, shared by a list and the page beside 
     expect(container.querySelector('[data-show="list"]')?.textContent).toBe('A:latest')
   })
 
+  it('every other account’s answer dropped: read again when that account is next shown, the one kept not', async () => {
+    const read = vi.fn(async (accountId: string) => `${accountId}:${read.mock.calls.length}`)
+    const useStore = accountStore(read)
+    const Show: React.FC = () => <div>{useStore().value ?? 'reading'}</div>
+    const container = document.createElement('div')
+    const root = createRoot(container)
+    account.id = 'A'
+    await act(async () => root.render(<Show key="A" />))
+    account.id = 'B'
+    await act(async () => root.render(<Show key="B" />))
+    expect(read).toHaveBeenCalledTimes(2)
+    useStore.forgetOthers('B')
+    account.id = 'A'
+    await act(async () => root.render(<Show key="A2" />))
+    expect(read).toHaveBeenCalledTimes(3)
+    account.id = 'B'
+    await act(async () => root.render(<Show key="B2" />))
+    expect(read).toHaveBeenCalledTimes(3)
+    account.id = 'A'
+  })
+
   it('can be read from what is already held, without reading it', async () => {
     let answer: (value: string) => void = () => {}
     const read = vi.fn(() => new Promise<string>(resolve => (answer = resolve)))

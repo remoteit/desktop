@@ -117,6 +117,7 @@ describe('moving what a location holds', () => {
     expect($('[data-move-preview]')?.textContent).toBe(
       'cloud-acme.r3proxy.com:30001was office-acme.r3proxy.com:30001https://pi-acme.r3proxy.comkeeps its address'
     )
+    expect($('[data-web-addresses]')?.textContent).toContain('made again on the other location at its next visit')
   })
 
   it('a move refused is said in graphql’s words, with nothing to confirm', async () => {
