@@ -12,7 +12,7 @@ import {
   isRefused,
 } from '../services/graphQLLocations'
 import { nameTooLong, nameTooLongWords } from '../helpers/locationWords'
-import { useAccountLocations } from '../hooks/useAccountLocations'
+import { locationsRead } from '../services/locationChanges'
 import { ProxyKindChoice } from '../components/ProxyKindChoice'
 import { ListItemCheckbox } from '../components/ListItemCheckbox'
 import { Container } from '../components/Container'
@@ -49,7 +49,6 @@ const AccountLocationAdd: React.FC<FormProps> = ({ accountId, busy, setBusy }) =
   )
   const { t } = useTranslation()
   const history = useHistory()
-  const { reload } = useAccountLocations()
   const [name, setName] = useState('')
   const [label, setLabel] = useState('')
   const [proxy, setProxy] = useState(false)
@@ -73,7 +72,6 @@ const AccountLocationAdd: React.FC<FormProps> = ({ accountId, busy, setBusy }) =
       }
       location = created
       setMade(created)
-      reload()
     }
     const done = { ...on }
     if (proxy && !done.proxy) {
@@ -98,14 +96,14 @@ const AccountLocationAdd: React.FC<FormProps> = ({ accountId, busy, setBusy }) =
     }
     setOn(done)
     setBusy(false)
-    await reload()
+    // The list beside it has the new location before it opens (services/locationChanges).
+    await locationsRead()
     if (here.current) history.push(`/locations/${location.id}`)
   }
 
   const refused = (done: typeof on, what: string, reason: string) => {
     setOn(done)
     setBusy(false)
-    reload()
     setRefusal([what, reason || t('locationAdd.tryAgain', 'Try again.')].join(' '))
   }
 

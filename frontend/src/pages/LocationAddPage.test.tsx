@@ -20,7 +20,8 @@ vi.mock('../services/graphQLLocations', () => ({
   isRefused: (value: any) => !!value && typeof value === 'object' && 'reason' in value,
 }))
 // The list beside the form is the store's (hooks/useAccountStore.ts): here, its being read again.
-vi.mock('../hooks/useAccountLocations', () => ({ useAccountLocations: () => ({ value: undefined, reload }) }))
+// The list read again before the new location opens (services/locationChanges).
+vi.mock('../services/locationChanges', () => ({ locationsRead: reload }))
 // Internet or Local network is its own (ProxyKindChoice.tsx): here, what it shows and a way to choose Local network.
 vi.mock('../components/ProxyKindChoice', () => ({
   ProxyKindChoice: ({ local, onChange }: any) => (

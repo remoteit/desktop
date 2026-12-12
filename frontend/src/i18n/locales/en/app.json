@@ -2977,7 +2977,7 @@
     "force": "End open connections now",
     "maxWait": "Wait for open connections (minutes)",
     "maxWaitInvalid": "Enter a whole number of minutes, from 1 to 10080.",
-    "nothing": "This device serves no location.",
+    "noRoles": "Its location has no role on, so nothing else changes.",
     "outFirst": "Take it out of service first",
     "pause": "Pause",
     "pauseIn": "Pause {{device}} in {{name}}?",

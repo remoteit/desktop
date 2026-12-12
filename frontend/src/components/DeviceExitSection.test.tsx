@@ -110,11 +110,20 @@ const PAT = { id: 'PAT', email: 'pat@example.com' }
 const NED = { id: 'NED', email: 'ned@example.com' }
 // Each as locations(deviceId) offers it, with why its exit is offered: Remote.It's by plan, the account's own, one
 // shared with the person choosing, and one the device's network gives it. Ids are opaque (location uuids).
-const offer = (id: string, name: string, owner: any, reasons: any, remoteit = false) => ({
+// Remote.It's keep the stage's policy (their exit traffic charged as the stage's) unless said; the others, none.
+const offer = (
+  id: string,
+  name: string,
+  owner: any,
+  reasons: any,
+  remoteit = false,
+  policy = remoteit ? 'STAGE' : 'NONE'
+) => ({
   id,
   name,
   remoteit,
   owner,
+  settings: { policy: policy as 'STAGE' | 'NONE' },
   exit: { reasons, serving: null as any },
 })
 const pdx = offer('l-pdx', 'Remote.It Portland', { id: 'REMOTEIT', email: null }, ['PLAN'], true)
@@ -130,6 +139,7 @@ const uses = (location: typeof office, fields: { offered?: boolean; dormant?: bo
   label: location.name.toLowerCase().replace(/\W/g, ''),
   remoteit: location.remoteit,
   owner: location.owner,
+  settings: location.settings,
   exit: { offered: true, dormant: false, serving: null, ...fields },
 })
 
@@ -412,6 +422,13 @@ describe('the account’s transfer this month, under the picker', () => {
     expect(usageHint).toHaveBeenLastCalledWith('OWNER', 'exit', true)
     deviceRoute.mockResolvedValue(routeOf())
     offWith('l-pdx')
+    expect(usage(await render())).toBeNull()
+  })
+
+  it('charged by the location’s policy, not by whose it is', async () => {
+    deviceRoute.mockResolvedValue(on(offer('l-own-stage', 'Lab', OWNER, ['OWN'], false, 'STAGE')))
+    expect(usage(await render())).toBe('8.2 of 10 GB this month')
+    deviceRoute.mockResolvedValue(on(offer('l-r3-none', 'Remote.It lab', OWNER, ['PLAN'], true, 'NONE')))
     expect(usage(await render())).toBeNull()
   })
 

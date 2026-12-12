@@ -18,12 +18,12 @@ import {
   graphQLSetLocationProxy,
   graphQLSetLocationSettings,
   graphQLSetNetworkLocation,
+  asksConfirm,
   isRefused,
 } from '../services/graphQLLocations'
 import { ProxyOwnName as ProxyOwnNameRead, endpointAddress } from '../services/graphQLProxy'
 import { expiresLine, kindLabel, whoMayUse } from '../helpers/publicAddressWords'
 import { nameTooLong, nameTooLongWords, placeOf, rolesLine } from '../helpers/locationWords'
-import { useAccountLocations } from '../hooks/useAccountLocations'
 import { useLetIn } from '../hooks/useAccountLocked'
 import { useLastRead } from '../hooks/useLastRead'
 import { LocationTitle } from './LocationsPage'
@@ -83,19 +83,16 @@ const OneLocation: React.FC<{ locationID: string }> = ({ locationID }) => {
   const [sharing, setSharing] = useState(false)
   const [deleting, setDeleting] = useState(false)
   const [leaving, setLeaving] = useState(false)
-  const [openingLan, setOpeningLan] = useState(false)
+  // Opening its members' local networks to its users, asked first: by turning LAN on, or the exit on with LAN on.
+  const [openingLan, setOpeningLan] = useState<() => unknown>()
   const [moving, setMoving] = useState<MoveWhat>()
-  const { reload: reloadList } = useAccountLocations()
   const letIn = useLetIn()
   // Only the last read asked for is shown (hooks/useLastRead).
   const latest = useLastRead(locationID)
 
   const load = useCallback(() => latest(() => graphQLLocation(locationID), setLocation), [latest, locationID])
-  // The location read again after a change, and the list beside it.
-  const refresh = async () => {
-    reloadList()
-    await load()
-  }
+  // The location read again after a change (the list beside it reads again by itself: services/locationChanges).
+  const refresh = () => load()
 
   useEffect(() => {
     load()
@@ -144,7 +141,7 @@ const OneLocation: React.FC<{ locationID: string }> = ({ locationID }) => {
   ) => {
     setBusy(true)
     const result = await run(false)
-    if (isRefused(result) && result.reason) {
+    if (isRefused(result) && asksConfirm(result.reason)) {
       setBusy(false)
       return setAsking({ ...ask, reason: result.reason, retry: () => run(true), after })
     }
@@ -166,7 +163,6 @@ const OneLocation: React.FC<{ locationID: string }> = ({ locationID }) => {
   // Gone from here: the list opens, read again, and the location is not.
   const gone = () => {
     setBusy(false)
-    reloadList()
     history.push('/locations')
   }
 
@@ -188,9 +184,12 @@ const OneLocation: React.FC<{ locationID: string }> = ({ locationID }) => {
           action: t('locationPage.publicOff', 'Remove them'),
         })
 
+  const exitOn = () => change(() => graphQLSetLocationExit(location.id, true))
   const setExit = (on: boolean) =>
     on
-      ? change(() => graphQLSetLocationExit(location.id, true))
+      ? location.settings.lan
+        ? setOpeningLan(() => exitOn)
+        : exitOn()
       : confirmable(confirm => graphQLSetLocationExit(location.id, false, confirm), {
           title: t('locationPage.exitOffTitle', 'Turn off the exit of {{location}}?', { location: location.name }),
           action: t('locationPage.turnOff', 'Turn off'),
@@ -370,10 +369,8 @@ const OneLocation: React.FC<{ locationID: string }> = ({ locationID }) => {
             {adding && (
               <RunDevicePicker
                 location={location}
-                onAdded={async () => {
-                  setAdding(false)
-                  await refresh()
-                }}
+                // Open until Done: the devices refused in a batch stay said there.
+                onAdded={() => refresh()}
                 onClose={() => setAdding(false)}
               />
             )}
@@ -479,7 +476,7 @@ const OneLocation: React.FC<{ locationID: string }> = ({ locationID }) => {
             <SettingsSelects
               location={location}
               busy={busy}
-              onChange={set => (set.lan ? setOpeningLan(true) : setSettings(set))}
+              onChange={set => (set.lan ? setOpeningLan(() => () => setSettings(set)) : setSettings(set))}
             />
           </List>
         )}
@@ -636,15 +633,15 @@ const OneLocation: React.FC<{ locationID: string }> = ({ locationID }) => {
         </Typography>
       </Confirm>
       <Confirm
-        open={openingLan}
+        open={!!openingLan}
         title={t('locationPage.lanTitle', 'Open the devices’ local networks?')}
         action={t('locationPage.turnOn', 'Turn on')}
         disabled={busy}
         onConfirm={() => {
-          setOpeningLan(false)
-          setSettings({ lan: true })
+          setOpeningLan(undefined)
+          openingLan?.()
         }}
-        onDeny={() => setOpeningLan(false)}
+        onDeny={() => setOpeningLan(undefined)}
       >
         <Typography variant="body2" gutterBottom>
           {t(

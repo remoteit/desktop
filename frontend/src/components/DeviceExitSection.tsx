@@ -68,7 +68,10 @@ export const DeviceExitChoice: React.FC<{ device: IDevice }> = ({ device }) => {
   }, [load, locked])
 
   const state = route ? protectState(route, protect, offered, manage) : null
-  const charged = manage && (state?.location?.remoteit || !!offered.find(each => each.id === state?.route)?.remoteit)
+  // Charged as the stage's where the location keeps the stage's policy, whoever owns it.
+  const policyOf = (id?: string | null) =>
+    state?.location?.id === id ? state?.location?.settings.policy : offered.find(each => each.id === id)?.settings?.policy
+  const charged = manage && policyOf(state?.location?.id ?? state?.route) === 'STAGE'
   // The device's own exit traffic is charged to its account, the owner's, not to whoever views it.
   const usage = useTransferUsageHint(device.owner?.id, 'exit', !!charged && !!state?.on)
 
@@ -181,6 +184,7 @@ export const DeviceExitChoice: React.FC<{ device: IDevice }> = ({ device }) => {
 
 // A location offered to route through, as the picker reads it: why it is offered is its exit's (reasons).
 export type OfferedLocation = Pick<Location, 'id' | 'name' | 'remoteit' | 'owner'> & {
+  settings?: Pick<Location['settings'], 'policy'>
   exit: Pick<LocationExit, 'reasons' | 'serving'> | null
 }
 

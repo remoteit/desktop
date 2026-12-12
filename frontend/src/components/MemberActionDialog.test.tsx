@@ -196,16 +196,20 @@ describe('an action on a member: what it does to each role, said first', () => {
     expect(remove).toHaveBeenCalledWith(MAC.id, undefined)
   })
 
-  it('what it would do unread: said, and nothing is done; no location: said so', async () => {
+  it('what it would do unread: said, and nothing is done', async () => {
     effects.mockResolvedValue('ERROR')
     await open()
     expect(find('[data-notice]').textContent).toContain('Couldn’t read what this would do')
     expect(confirm().disabled).toBe(true)
-    document.body.innerHTML = ''
+  })
+
+  it('a member of a location with no role on: said so, and it may still be removed', async () => {
     effects.mockResolvedValue([])
-    await open()
-    expect(document.body.textContent).toContain('This device serves no location.')
-    expect(confirm().disabled).toBe(true)
+    await open({ action: 'REMOVE' })
+    expect(find('[data-no-roles]').textContent).toBe('Its location has no role on, so nothing else changes.')
+    expect(confirm().disabled).toBe(false)
+    await act(async () => confirm().click())
+    expect(remove).toHaveBeenCalledWith(MAC.id, undefined)
   })
 
   it('graphql’s refusal of the action is said in the dialog, which stays open', async () => {

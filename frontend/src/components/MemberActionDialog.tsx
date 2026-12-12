@@ -98,7 +98,7 @@ export const MemberActionDialog: React.FC<Props> = ({ open, device, action, loca
       title={actionTitle(t, action, device.name, locationName)}
       action={actionLabel(t, action)}
       color={action === 'RESUME' || action === 'APPROVE' || action === 'PAUSE' ? 'primary' : 'error'}
-      disabled={busy || !Array.isArray(effects) || !effects.length || blocked || !waitValid}
+      disabled={busy || !Array.isArray(effects) || blocked || !waitValid}
       onConfirm={act}
       onDeny={onClose}
     >
@@ -112,7 +112,10 @@ export const MemberActionDialog: React.FC<Props> = ({ open, device, action, loca
           {t('memberAction.effectsFailed', 'Couldn’t read what this would do, so nothing was done. Try again.')}
         </Notice>
       ) : !effects.length ? (
-        <Typography variant="body2">{t('memberAction.nothing', 'This device serves no location.')}</Typography>
+        // A member of a location with both roles off: it serves no one there, so the action changes nothing else.
+        <Typography variant="body2" data-no-roles>
+          {t('memberAction.noRoles', 'Its location has no role on, so nothing else changes.')}
+        </Typography>
       ) : (
         <EffectList effects={effects} />
       )}

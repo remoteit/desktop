@@ -2,6 +2,7 @@ import { post } from './post'
 import { graphQLGetErrors, graphQLRequestWithReason } from './graphQL'
 import { UNSUPPORTED, withoutDeviceSessions } from './graphQLDaemon'
 import { endpointsChanged } from './endpointChanges'
+import { locationsChanged } from './locationChanges'
 import { setDeviceCarries, deviceCarriesSince } from './deviceCarries'
 import { ENDPOINT_FIELDS, Endpoint, ProxyCertificate, ProxyOwnName, ProxyOwnNameBrief } from './graphQLProxy'
 
@@ -197,12 +198,21 @@ async function read<T>(query: string, variables: ILookup<any>, marker: string, p
 // A change's answer: the field it returns, or graphql's refusal in its words ('' where it said none, or failed).
 export type Refused = { reason: string }
 
-async function change<T>(field: string, mutation: string, variables: ILookup<any>, pick = (value: any): T => value) {
-  const result = await graphQLRequestWithReason(mutation, variables)
-  if (result === 'ERROR') return { reason: '' } as Refused
-  if ('reason' in result) return { reason: result.reason } as Refused
-  return pick(result.data?.data?.[field])
+async function change<T>(field: string, document: string, variables: ILookup<any>, pick = (value: any): T => value) {
+  try {
+    const result = await graphQLRequestWithReason(document, variables)
+    if (result === 'ERROR') return { reason: '' } as Refused
+    if ('reason' in result) return { reason: result.reason } as Refused
+    return pick(result.data?.data?.[field])
+  } finally {
+    // A mutation answered, whatever it answered, may have changed what a list of locations shows.
+    if (/^\s*mutation\b/.test(document)) void locationsChanged()
+  }
 }
+
+// A refusal graphql lifts with confirm: it says what the change takes away and ends "… with confirm" (proxies.ts,
+// exits.ts, location-records.ts). Any other refusal stands, confirmed or not.
+export const asksConfirm = (reason: string) => /\bwith confirm$/.test(reason.trim())
 
 export const isRefused = (value: unknown): value is Refused =>
   !!value && typeof value === 'object' && 'reason' in (value as object)
@@ -630,6 +640,7 @@ export const graphQLRemoveLocationOwnName = (location: string) =>
    and what the machine's administrator allows there (policy cloud+local, local or never; the locations allowed, none
    meaning every one; one pinned). */
 export type RouteLocation = Pick<Location, 'id' | 'name' | 'label' | 'remoteit' | 'owner'> & {
+  settings: Pick<LocationSettings, 'policy'> // STAGE: the device's exit traffic is charged as the stage's
   exit: Pick<LocationExit, 'offered' | 'dormant' | 'serving'> | null
 }
 
@@ -651,7 +662,8 @@ export type DeviceRoute = {
   pinned: { id: string; name: string } | null
 }
 
-const ROUTE_FIELDS = `location { id name label remoteit owner { id email } exit { offered dormant ${SERVING_FIELDS} } }
+const ROUTE_FIELDS = `location { id name label remoteit owner { id email } settings { policy }
+    exit { offered dormant ${SERVING_FIELDS} } }
   through { id name } dormant error { code message at } setOnDevice setOnDeviceBy setOnDeviceSignedIn { id email }
   setOnDeviceAdmin throughPerson { id email } setBy { id email } policy allowed { id name } pinned { id name }`
 

@@ -16,8 +16,7 @@ const api = vi.hoisted(() => ({
   removeTag: vi.fn(async (_location: string, _names: string[]) => true as any),
   network: vi.fn(async (_networkId: string, _location: string, _available: boolean) => true as any),
 }))
-const { reload, push, route, inline } = vi.hoisted(() => ({
-  reload: vi.fn(),
+const { push, route, inline } = vi.hoisted(() => ({
   push: vi.fn(),
   route: { locationID: 'L1' },
   // Each inline field's props, by its label: its value, its check and its save.
@@ -40,6 +39,7 @@ vi.mock('../services/graphQLLocations', () => ({
   graphQLRemoveLocationTag: api.removeTag,
   graphQLSetNetworkLocation: api.network,
   isRefused: (value: any) => !!value && typeof value === 'object' && 'reason' in value,
+  asksConfirm: (reason: string) => /\bwith confirm$/.test(reason.trim()),
 }))
 vi.mock('../services/graphQLProxy', () => ({ endpointAddress: (endpoint: any) => endpoint.url }))
 vi.mock('../helpers/publicAddressWords', () => ({
@@ -48,7 +48,6 @@ vi.mock('../helpers/publicAddressWords', () => ({
   expiresLine: () => 'Permanent',
 }))
 // The list beside the page is the store's (hooks/useAccountStore.ts): here, its being read again.
-vi.mock('../hooks/useAccountLocations', () => ({ useAccountLocations: () => ({ value: undefined, reload }) }))
 vi.mock('./LocationsPage', () => ({ LocationTitle: ({ location }: any) => <>{location.name}</> }))
 // A member is CarrierRow's own, and adding one RunDevicePicker's (both their tests'): here, what each was given, and
 // their ways back.
@@ -284,7 +283,6 @@ beforeEach(() => {
   for (const each of Object.values(api)) each.mockReset()
   for (const each of [api.rename, api.place, api.settings, api.proxy, api.exit]) each.mockResolvedValue({ id: 'L1' })
   for (const each of [api.remove, api.leave, api.addTag, api.removeTag, api.network]) each.mockResolvedValue(true)
-  reload.mockReset()
   push.mockReset()
   for (const key of Object.keys(inline)) delete inline[key]
 })
@@ -338,7 +336,6 @@ describe('its roles, for whoever manages it', () => {
     await click($('[data-kind]'))
     await click($('[data-confirm-action]'))
     expect(api.proxy).toHaveBeenCalledWith('L1', true, { local: true })
-    expect(reload).toHaveBeenCalled()
     expect(api.read).toHaveBeenCalledTimes(2)
   })
 
@@ -348,39 +345,58 @@ describe('its roles, for whoever manages it', () => {
     expect(api.exit).toHaveBeenCalledWith('L1', true)
   })
 
+  it('turning the exit on with its LAN open asks first: its users reach the devices’ networks again', async () => {
+    await render(location({ exit: null, settings: { lan: true } }))
+    await click(toggle('exit'))
+    expect(api.exit).not.toHaveBeenCalled()
+    expect($('[data-confirm-title]')?.textContent).toBe('Open the devices’ local networks?')
+    await click($('[data-confirm-action]'))
+    expect(api.exit).toHaveBeenCalledWith('L1', true)
+  })
+
   it('a role turned off that graphql refuses unless confirmed: its words asked, then made again confirmed', async () => {
     api.exit
-      .mockResolvedValueOnce({ reason: '3 devices route through it. Confirm to turn it off: their choices are kept.' })
+      .mockResolvedValueOnce({
+        reason: 'Office is the exit of 3 devices: turning it off ends their exit — turn it off with confirm',
+      })
       .mockResolvedValueOnce({ id: 'L1' })
     await render()
     await click(toggle('exit'))
     expect(api.exit).toHaveBeenCalledWith('L1', false, false)
     expect($('[data-confirm-title]')?.textContent).toBe('Turn off the exit of Office?')
     expect($('[data-asking]')?.textContent).toBe(
-      '3 devices route through it. Confirm to turn it off: their choices are kept.'
+      'Office is the exit of 3 devices: turning it off ends their exit — turn it off with confirm'
     )
     await click($('[data-confirm-action]'))
     expect(api.exit).toHaveBeenLastCalledWith('L1', false, true)
     expect(confirm()).toBeNull()
     expect(error()).toBeUndefined()
 
-    api.proxy.mockResolvedValueOnce({ reason: 'It has 1 public address: confirm to remove it' })
+    api.proxy.mockResolvedValueOnce({
+      reason: 'Office’s proxy has 1 public endpoint: turning it off removes it — turn it off with confirm',
+    })
     await click(toggle('proxy'))
     expect(api.proxy).toHaveBeenCalledWith('L1', false, { confirm: false })
     await click($('[data-confirm-action]'))
     expect(api.proxy).toHaveBeenLastCalledWith('L1', false, { confirm: true })
 
-    api.proxy.mockResolvedValueOnce({ reason: 'It has 1 public address anyone can open: confirm to remove it' })
+    api.proxy.mockResolvedValueOnce({
+      reason: 'Office’s proxy has 1 public endpoint: taking no public endpoints removes it — do it with confirm',
+    })
     await click(toggle('public'))
     expect(api.proxy).toHaveBeenCalledWith('L1', true, { publicEndpoints: false, confirm: false })
-    expect($('[data-asking]')?.textContent).toBe('It has 1 public address anyone can open: confirm to remove it')
+    expect($('[data-asking]')?.textContent).toBe(
+      'Office’s proxy has 1 public endpoint: taking no public endpoints removes it — do it with confirm'
+    )
     await click($('[data-deny]'))
     expect(confirm()).toBeNull()
     expect(api.proxy).toHaveBeenCalledTimes(3)
   })
 
   it('confirmed and refused again: graphql’s words said, or that it was not changed', async () => {
-    api.exit.mockResolvedValueOnce({ reason: 'Confirm to turn it off' }).mockResolvedValueOnce({ reason: '' })
+    api.exit
+      .mockResolvedValueOnce({ reason: 'it has users — turn it off with confirm' })
+      .mockResolvedValueOnce({ reason: '' })
     await render()
     await click(toggle('exit'))
     await click($('[data-confirm-action]'))
@@ -407,15 +423,15 @@ describe('its devices', () => {
     expect(api.read).toHaveBeenCalledTimes(2)
   })
 
-  it('Add device opens the picker for it; a device added closes it and reads it again', async () => {
+  it('Add device opens the picker for it; each device added reads it again, the picker open until Done', async () => {
     await render(location({ devices: [] }))
     expect($('[data-devices]')?.textContent).toContain('No device yet.')
     await click($('[data-add]'))
     expect($('[data-picker]')?.getAttribute('data-picker')).toBe('L1')
+    // Each device added reads the location again; the picker stays open with what the batch refused, until Done.
     await click($('[data-added]'))
-    expect($('[data-picker]')).toBeNull()
+    expect($('[data-picker]')).not.toBeNull()
     expect(api.read).toHaveBeenCalledTimes(2)
-    await click($('[data-add]'))
     await click($('[data-picker-close]'))
     expect($('[data-picker]')).toBeNull()
   })
@@ -557,28 +573,27 @@ describe('moving and deleting', () => {
     await click($('[data-confirm-action]'))
     expect(api.remove).toHaveBeenCalledWith('L1', false)
     expect(push).toHaveBeenCalledWith('/locations')
-    expect(reload).toHaveBeenCalled()
   })
 
-  it('refused while it has devices: graphql’s words; where it asks to confirm, deleted confirmed', async () => {
-    api.remove
-      .mockResolvedValueOnce({ reason: '2 devices serve it: remove them first' })
-      .mockResolvedValueOnce({ reason: '2 devices serve it: remove them first' })
+  it('refused while it has devices: graphql’s words, nothing asked; where it asks to confirm, deleted confirmed', async () => {
+    api.remove.mockResolvedValueOnce({ reason: 'Office has 2 devices: take them out first' })
     await render()
     await click(button('delete'))
     await click($('[data-confirm-action]'))
-    expect($('[data-asking]')?.textContent).toBe('2 devices serve it: remove them first')
-    await click($('[data-confirm-action]'))
-    expect(api.remove).toHaveBeenLastCalledWith('L1', true)
-    expect(error()).toBe('2 devices serve it: remove them first')
+    expect(api.remove).toHaveBeenCalledTimes(1)
+    expect(confirm()).toBeNull()
+    expect(error()).toBe('Office has 2 devices: take them out first')
     expect(push).not.toHaveBeenCalled()
 
-    api.remove.mockResolvedValueOnce({ reason: '3 devices route through it: confirm to delete it' })
+    api.remove.mockResolvedValueOnce({
+      reason: 'Office is the exit of 3 devices: deleting it ends their exit — delete it with confirm',
+    })
     api.remove.mockResolvedValueOnce(true)
     await click(button('delete'))
     await click($('[data-confirm-action]'))
     expect($('[data-confirm-title]')?.textContent).toBe('Delete Office anyway?')
     await click($('[data-confirm-action]'))
+    expect(api.remove).toHaveBeenLastCalledWith('L1', true)
     expect(push).toHaveBeenCalledWith('/locations')
   })
 })
