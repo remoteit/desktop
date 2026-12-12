@@ -21,13 +21,6 @@ vi.mock('../services/webAddress', () => ({
   webTarget: () => ({ web: true }),
 }))
 vi.mock('../hooks/useDeviceSessions', () => ({ useDeviceSessions: () => true }))
-vi.mock('../buttons/IconButton', () => ({
-  IconButton: ({ title, onClick, disabled }: any) => (
-    <button onClick={onClick} disabled={disabled}>
-      {title}
-    </button>
-  ),
-}))
 vi.mock('../buttons/CopyIconButton', () => ({ CopyIconButton: ({ value }: any) => <span data-copy={value} /> }))
 vi.mock('./Icon', () => ({ Icon: () => null }))
 
@@ -55,16 +48,14 @@ const button = () => container.querySelector('button')!
 const open = () => act(async () => button().click())
 
 describe('the web address panel', () => {
-  it('says whose eyes it passes, and opens the service', async () => {
+  it('says it opens signed in, at its web address, and opens the service', async () => {
     await render()
-    expect(container.textContent).toContain('Sign in and open in your browser')
-    expect(container.textContent).toContain(
-      "Goes through remote.it's proxy, which can read it. Use the remote.it app for an end-to-end connection."
-    )
+    expect(button().textContent).toBe('Open in browser')
+    expect(container.textContent).toContain('Through its web address. You sign in with Remote.It.')
     await open()
     expect(openWebAddress).toHaveBeenCalledExactlyOnceWith('S1')
     expect(opened).toHaveBeenCalledOnce()
-    expect(container.textContent).not.toContain('Could not open it')
+    expect(container.textContent).not.toContain('Couldn’t open')
   })
 
   it('is not opened twice at once', async () => {
@@ -86,7 +77,7 @@ describe('the web address panel', () => {
     openWebAddress.mockRejectedValueOnce(new Error('gone'))
     await open()
     expect(container.textContent).not.toContain('No proxy is in service')
-    expect(container.textContent).toContain('Could not open it: try again')
+    expect(container.textContent).toContain('Couldn’t open the web address. Try again.')
     expect(button().disabled).toBe(false)
   })
 
@@ -107,9 +98,10 @@ describe('a service that could not be checked', () => {
     let answer: (value: unknown) => void = () => {}
     decide.mockReturnValue(new Promise(resolve => (answer = resolve)))
     await act(async () => root.render(<WebAddressUnchecked target={target} />))
-    expect(container.textContent).toContain(
-      'Could not check how this service opens, so it was not connected. Try again.'
+    expect(container.querySelector('[role="alert"]')!.textContent).toBe(
+      'Could not check how this service opens, so it was not connected.'
     )
+    expect(button().textContent).toBe('Try again')
     expect(decide).not.toHaveBeenCalled()
     await open()
     expect(button().disabled).toBe(true)

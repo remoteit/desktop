@@ -15,6 +15,8 @@ type Props = ConnectButtonProps & {
 }
 
 export const ComboButton: React.FC<Props> = ({ className, containerProps, children, ...props }) => {
+  // Connect's own (buttons/ConnectButton) are no button's: left on Launch Desktop they would reach the DOM.
+  const { connection, service, permissions, arrival, all, hold, onClick, ...button } = props
   return (
     <Box
       className={className}
@@ -38,7 +40,7 @@ export const ComboButton: React.FC<Props> = ({ className, containerProps, childr
           {/* Not in the embedded portal: it is the desktop app already. */}
           {browser.isPortal && !EMBEDDED && (
             <DynamicButton
-              {...props}
+              {...button}
               color="primary"
               title="Launch Desktop"
               onClick={() => windowOpen(`${DESKTOP_PROTOCOL}connect/${props.service?.id || props.connection?.id}`)}

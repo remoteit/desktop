@@ -6,6 +6,9 @@ import { graphQLDeviceNetworks } from '../services/graphQLDeviceNetworks'
    read. */
 const useStore = accountStore(graphQLDeviceNetworks)
 
+/** Read again after a change made outside the hook; settles once a read begun after the call has landed. */
+export const reloadDeviceNetworks = (accountId: string) => useStore.reload(accountId)
+
 export const useDeviceNetworks = () => {
   const { value, reload } = useStore()
   return { networks: value, reload }

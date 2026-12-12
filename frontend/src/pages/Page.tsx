@@ -8,6 +8,7 @@ import { selectDevice } from '../selectors/devices'
 import { MaximizeAppRegion } from '../components/MaximizeAppRegion'
 import { ConnectionNotice } from '../components/ConnectionNotice'
 import { GlobalConfirm } from '../components/GlobalConfirm'
+import { PublicAddressConfirm } from '../components/PublicAddressConfirm'
 import { UpdateNotice } from '../components/UpdateNotice'
 import { AgentOutdatedNotice } from '../components/AgentOutdatedNotice'
 import { RemoteHeader } from '../components/RemoteHeader'
@@ -72,6 +73,7 @@ export function Page({ children, offlineDialog = true }: Props & React.HTMLProps
         </Dialog>
       )}
       <GlobalConfirm />
+      <PublicAddressConfirm />
       <ConnectionNotice sx={snackbarSx} />
       <UpdateNotice sx={snackbarSx} />
       <AgentOutdatedNotice sx={snackbarSx} />

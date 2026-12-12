@@ -1,8 +1,9 @@
 import React, { useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useDispatch, useSelector } from 'react-redux'
-import { Alert, Button, Dialog, DialogActions, DialogContent, DialogTitle, TextField, Typography } from '@mui/material'
+import { Button, Dialog, DialogActions, DialogContent, DialogTitle, TextField } from '@mui/material'
 import { Dispatch, State } from '../store'
+import { Notice } from './Notice'
 
 // Whoever creates an organization owns it: the page's own person, whose address the dialog says.
 const selectOwnerEmail = (state: State): string => state.user?.email || state.auth?.user?.email || ''
@@ -39,22 +40,23 @@ export function CreateOrganizationDialog({ onClose }: { onClose: () => void }) {
       <form onSubmit={submit}>
         <DialogTitle>{t('createOrganization.title', 'Create organization')}</DialogTitle>
         <DialogContent>
-          {error && <Alert severity="error">{error}</Alert>}
+          {error && (
+            <Notice severity="error" fullWidth gutterBottom>
+              {error}
+            </Notice>
+          )}
           <TextField
+            variant="filled"
             autoFocus
             fullWidth
-            margin="dense"
+            margin="normal"
             value={name}
             onChange={event => setName(event.target.value)}
             label={t('createOrganization.name', 'Organization name')}
+            helperText={ownerEmail && t('createOrganization.ownerIs', 'Owner: {{email}}', { email: ownerEmail })}
             inputProps={{ maxLength: 256 }}
             disabled={busy}
           />
-          {ownerEmail && (
-            <Typography variant="caption" color="textSecondary" component="p" sx={{ mt: 1 }}>
-              {t('createOrganization.ownerIs', 'Owner: {{email}}', { email: ownerEmail })}
-            </Typography>
-          )}
         </DialogContent>
         <DialogActions>
           <Button onClick={onClose} disabled={busy}>

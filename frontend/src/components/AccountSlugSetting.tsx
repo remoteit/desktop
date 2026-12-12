@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { List, ListSubheader, Typography } from '@mui/material'
+import { Box, List, ListSubheader, Typography } from '@mui/material'
 import { UNSUPPORTED } from '../services/graphQLDaemon'
 import {
   FORMER_RESOLVES_DAYS,
@@ -11,7 +11,7 @@ import {
 } from '../services/subnetNames'
 import { useDeviceSessions } from '../hooks/useDeviceSessions'
 import { InlineTextFieldSetting } from './InlineTextFieldSetting'
-import { Gutters } from './Gutters'
+import { LIST_ITEM_ICON_WIDTH, spacing } from '../styling'
 import { useAccountLocked } from '../hooks/useAccountLocked'
 
 /* The account's slug: its part of every one of its devices' DNS names, <name>-<slug>.<domain>. Edited in place, its
@@ -40,7 +40,7 @@ export const AccountSlugSetting: React.FC<{ accountId?: string }> = ({ accountId
 
   return (
     <List>
-      <ListSubheader>{t('accountSlug.title', 'Device DNS names')}</ListSubheader>
+      <ListSubheader>{t('accountSlug.title', 'Device addresses')}</ListSubheader>
       <InlineTextFieldSetting
         required
         icon="globe"
@@ -68,15 +68,18 @@ export const AccountSlugSetting: React.FC<{ accountId?: string }> = ({ accountId
           if (chosen) setSlug(chosen)
         }}
       />
-      <Gutters top={null}>
-        <Typography variant="caption" color="textSecondary">
+      <Box
+        component="li"
+        sx={{ listStyle: 'none', marginLeft: `${spacing.md + LIST_ITEM_ICON_WIDTH}px`, marginRight: `${spacing.xl}px` }}
+      >
+        <Typography variant="caption" color="textSecondary" component="p">
           {t(
             'accountSlug.about',
-            "Every device's DNS name ends in -<slug>. Changing it renames all of them for everyone who reaches them; the old slug keeps working for {{days}} days, then is held from anyone else for six months.",
+            "Every device's address ends in -<slug>. Changing it renames them for everyone. The old slug works for {{days}} days, then stays reserved for six months.",
             { days: FORMER_RESOLVES_DAYS }
           )}
         </Typography>
-      </Gutters>
+      </Box>
     </List>
   )
 }

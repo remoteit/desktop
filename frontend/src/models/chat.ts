@@ -32,6 +32,7 @@ import { withTimeout } from '../helpers/sleep'
 import { latestWins } from '../helpers/latestWins'
 import { formatReset } from '../helpers/dateHelper'
 import { selectActiveAccountId, isUserAccount } from '../selectors/accounts'
+import { selectChatSample } from './chatSample'
 
 export type ChatToolCall = {
   id: string
@@ -108,7 +109,7 @@ const toTranscript = (messages: Array<{ role: string; content: string }>): ChatT
 
 const authRequiredError = () =>
   i18n.t('notices:chat.authRequired', {
-    defaultValue: 'The agent refused this session\u2019s credentials — refresh permissions to continue.',
+    defaultValue: 'Agent authentication required — sign in to continue.',
   })
 const sessionExpiredError = () =>
   i18n.t('notices:chat.sessionExpired', {
@@ -154,7 +155,7 @@ export default createModel<RootModel>()({
   state: { ...defaultChatState },
   effects: dispatch => ({
     async send(text: string, state) {
-      if (selectTurnActive(state)) return
+      if (selectTurnActive(state) || selectChatSample(state)) return
       // A send commits the user to the conversation on screen: any pick or sync still in flight is
       // no longer wanted — a turn that starts and finishes before it lands would otherwise be
       // replaced (a pick) or removed (a sync) by the stale load.
@@ -259,7 +260,7 @@ export default createModel<RootModel>()({
     },
     async confirm(approved: boolean, state) {
       const pending = state.chat.pendingConfirmation
-      if (!pending) return
+      if (!pending || selectChatSample(state)) return
       // Clear synchronously so a double click (or an Approve chased by a
       // Deny) can't post a second, contradictory decision while in flight
       dispatch.chat.set({ pendingConfirmation: null })
@@ -347,7 +348,7 @@ export default createModel<RootModel>()({
          post.ts use: probing while the app knows it is offline would relabel a network
          outage as an agent outage, and the panel would say so on top of the global
          message. Network's `connect` event re-runs this (see useChatSync). */
-      if (state.ui.offline) return
+      if (state.ui.offline || selectChatSample(state)) return
       // Latest probe wins: a slow probe started while connectivity was failing must not land after
       // the reconnect-triggered one and flip a fresh `ok` back to `unreachable` — which disabled the
       // composer until the next reopen or network event, with the agent perfectly reachable.
@@ -366,7 +367,7 @@ export default createModel<RootModel>()({
        we do, which is exactly how a background turn's result appears after a reopen. */
     async syncTranscript(_: void, state) {
       const id = state.chat.conversationId
-      if (!id || state.chat.streaming) return
+      if (!id || state.chat.streaming || selectChatSample(state)) return
       // Reads the generation without advancing it: a sync is a background reconcile, not a user
       // action, so it must not out-rank a pick already in flight — but any pick, New Chat, send
       // or sign-out that happens while it waits makes ITS result the stale one.
@@ -419,13 +420,15 @@ export default createModel<RootModel>()({
     },
     /* The usage meter (docs/usage-limits.md D6) — refreshed on mount, after each turn, and
        on open. Silent on failure; the last-known meter stands. */
-    async loadUsage() {
+    async loadUsage(_: void, state) {
+      if (selectChatSample(state)) return
       const isLatest = usageLoad.take()
       const usage = await fetchUsage()
       if (usage && isLatest()) dispatch.chat.set({ usage })
     },
     /* The history picker's list — refreshed when shown, after a turn, and after a delete. */
-    async loadConversations() {
+    async loadConversations(_: void, state) {
+      if (selectChatSample(state)) return
       const isLatest = listLoad.take()
       try {
         const conversations = await listConversations()
@@ -437,6 +440,7 @@ export default createModel<RootModel>()({
     /* Switch the panel to an existing conversation: adopt its server transcript, reset the
        live turn state so nothing from the previous thread bleeds across. */
     async openConversation(id: string, state) {
+      if (selectChatSample(state)) return
       if (state.chat.streaming) dispatch.chat.stop()
       // Out-of-order guard: pick A, then B, and A's fetch lands last — A must not replace B. Nor
       // may a New Chat, a send, a sign-out (all of which advance the generation) or a turn still
@@ -473,7 +477,8 @@ export default createModel<RootModel>()({
       })
     },
     /* Delete a conversation for real (D9). If it's the one on screen, clear to a new chat. */
-    async removeConversation(id: string) {
+    async removeConversation(id: string, state) {
+      if (selectChatSample(state)) return
       // A failed DELETE (401/403/5xx) is NOT a deletion — the row survives on the server and would
       // reappear on the next refresh. Report it and keep the local copy, rather than clearing the
       // open transcript as though it succeeded. A REJECTED request (network, DNS, CORS — no HTTP

@@ -7,13 +7,11 @@ import { useTranslation } from 'react-i18next'
 import useNavigationUp from '../../hooks/useNavigationUp'
 import browser from '../../services/browser'
 import { State } from '../../store'
-import { Typography } from '@mui/material'
 import { selectDeviceModelAttributes } from '../../selectors/devices'
 import { selectPermissions } from '../../selectors/organizations'
 import { useLocation, Switch, Route } from 'react-router-dom'
 import { useSelector } from 'react-redux'
 import { HeaderDeviceOptionMenu } from '../HeaderDeviceOptionMenu'
-import { ProductsHeaderButtons } from './ProductsHeaderButtons'
 import { UpgradeNotice } from '../UpgradeNotice'
 import { ColumnsButton } from '../../buttons/ColumnsButton'
 import { RefreshButton } from '../../buttons/RefreshButton'
@@ -22,25 +20,27 @@ import { FilterButton } from '../../buttons/FilterButton'
 import { IconButton } from '../../buttons/IconButton'
 import { SidebarMenuButton } from '../../buttons/SidebarMenuButton'
 import { Title } from '../Title'
+import { PageTitle } from '../PageTitle'
+import { useInsetTitleBar } from '../../hooks/useInsetTitleBar'
 import { Box } from '@mui/material'
 
 type Props = {
   panels?: number
+  top?: boolean
 }
 
-export const Header: React.FC<Props> = ({ panels = 1 }) => {
+export const Header: React.FC<Props> = ({ panels = 1, top }) => {
   const { t } = useTranslation()
   const { searched } = useSelector(selectDeviceModelAttributes)
   const permissions = useSelector(selectPermissions)
   const chat = useChatToggle()
   const layout = useSelector((state: State) => state.ui.layout)
-  const overlapHeader = layout.hideSidebar && browser.isElectron && browser.isMac
+  const overlapHeader = useInsetTitleBar() && layout.hideSidebar
 
   const navigateUp = useNavigationUp(panels)
   const [showSearch, setShowSearch] = useState<boolean>(false)
   const sidebarHidden = layout.hideSidebar
   const mobile = useMobile()
-  const agentInBottomMenu = (mobile || browser.isMobile) && sidebarHidden
   const inputRef = useRef<HTMLInputElement>(null)
   const location = useLocation()
 
@@ -73,12 +73,14 @@ export const Header: React.FC<Props> = ({ panels = 1 }) => {
           alignItems: 'center',
           height: 45,
           maxHeight: 45,
+          flexShrink: 0,
           width: '100%',
           zIndex: 14,
           paddingX: 2.25,
           marginTop: overlapHeader ? 3.5 : 1.5,
         }}
       >
+        {/* A section's pages are peers, each headed by the menu. Back is for a page with a parent: the next button. */}
         {sidebarHidden && (layout.singlePanel ? isRootMenu : true) && menu !== '/add' && <SidebarMenuButton />}
         {(layout.hideSidebar || browser.isMobile) && (
           <Route path="/add" exact>
@@ -91,7 +93,7 @@ export const Header: React.FC<Props> = ({ panels = 1 }) => {
             />
           </Route>
         )}
-        {!isRootMenu && (
+        {!isRootMenu && !top && (
           <IconButton
             title={t('header.back', 'Back')}
             onClick={navigateUp}
@@ -100,7 +102,7 @@ export const Header: React.FC<Props> = ({ panels = 1 }) => {
             color="grayDarker"
           />
         )}
-        {chat.show && !agentInBottomMenu && (
+        {chat.show && (
           <ChatAgentGuide placement="bottom">
             <IconButton
               fixedWidth
@@ -113,14 +115,7 @@ export const Header: React.FC<Props> = ({ panels = 1 }) => {
           </ChatAgentGuide>
         )}
         {!showSearch && menu !== '/services' && <RefreshButton size="md" color="grayDarker" />}
-        {sidebarHidden && (
-          <Route path="/products">
-            <Typography variant="h2">
-              <Title>{t('header.products', 'Products')}</Title>
-            </Typography>
-          </Route>
-        )}
-        <Route path={['/devices', '/connections', '/networks']}>
+        <Route path="/devices">
           {!showSearch && !searched && (
             <IconButton
               size="md"
@@ -147,15 +142,22 @@ export const Header: React.FC<Props> = ({ panels = 1 }) => {
             {manager && (
               <Switch>
                 <Route path="/devices" exact>
-                  <IconButton to="/devices/select" icon="check-square" title={t('header.showSelect', 'Show Select')} />
+                  <IconButton
+                    to="/devices/select"
+                    icon="check-square"
+                    size="md"
+                    color="grayDarker"
+                    title={t('header.showSelect', 'Show select')}
+                  />
                 </Route>
                 <Route path="/devices/select" exact>
                   <IconButton
                     to="/devices"
                     icon="check-square"
+                    size="md"
                     type="solid"
                     color="primary"
-                    title={t('header.hideSelect', 'Hide Select')}
+                    title={t('header.hideSelect', 'Hide select')}
                   />
                 </Route>
               </Switch>
@@ -165,12 +167,10 @@ export const Header: React.FC<Props> = ({ panels = 1 }) => {
                 <HeaderDeviceOptionMenu />
               </Route>
             )}
-            <Route path={['/products', '/products/select']} exact>
-              <ProductsHeaderButtons />
-            </Route>
           </>
         )}
       </Box>
+      <PageTitle panels={panels} />
       <UpgradeNotice />
     </>
   )

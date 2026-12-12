@@ -48,8 +48,8 @@ export const RootConsent: React.FC<{
       title={
         root
           ? product
-            ? t('productApps.rootTitle', 'Run {{app}} as root on this product’s devices?', words)
-            : t('deviceApps.rootTitle', 'Run {{app}} as root?', words)
+            ? t('productApps.rootTitle', 'Give {{app}} full control of this product’s devices?', words)
+            : t('deviceApps.rootTitle', 'Give {{app}} full control of this device?', words)
           : product
           ? t('productApps.asksTitle', 'Allow {{app}} what it asks on this product’s devices?', words)
           : t('deviceApps.asksTitle', 'Allow {{app}} what it asks?', words)
@@ -69,23 +69,23 @@ export const RootConsent: React.FC<{
             ? product
               ? t(
                   'productApps.rootUpdate',
-                  '{{app}} {{version}} needs to run as root. Its devices stay on the version they run until you consent.',
+                  '{{app}} {{version}} needs full control. Its devices stay on the version they run until you agree.',
                   words
                 )
               : t(
                   'deviceApps.rootUpdate',
-                  '{{app}} {{version}} needs to run as root. This device stays on the version it runs until you consent.',
+                  '{{app}} {{version}} needs full control. This device stays on the version it runs until you agree.',
                   words
                 )
             : product
             ? t(
                 'productApps.asksUpdate',
-                '{{app}} {{version}} asks more of remote.it. Its devices stay on the version they run until you consent.',
+                '{{app}} {{version}} asks for more access. Its devices stay on the version they run until you consent.',
                 words
               )
             : t(
                 'deviceApps.asksUpdate',
-                '{{app}} {{version}} asks more of remote.it. This device stays on the version it runs until you consent.',
+                '{{app}} {{version}} asks for more access. This device stays on the version it runs until you consent.',
                 words
               )}
         </Typography>
@@ -95,12 +95,12 @@ export const RootConsent: React.FC<{
           ? product
             ? t(
                 'productApps.rootBody',
-                '{{app}}, published by {{publisher}}, runs as root: it gets full control of this device — every file, account and program on it — on every device in this product, now and later.',
+                '{{app}}, published by {{publisher}}, gets full control of every device in this product, now and later. That is every file, account and program on them.',
                 words
               )
             : t(
                 'deviceApps.rootBody',
-                '{{app}}, published by {{publisher}}, runs as root: it gets full control of this device — every file, account and program on it.',
+                '{{app}}, published by {{publisher}}, gets full control of this device. That is every file, account and program on it.',
                 words
               )
           : product
@@ -125,7 +125,7 @@ export const RootConsent: React.FC<{
       )}
       <AppCapabilities
         capabilities={asks?.capabilities ?? undefined}
-        title={root ? undefined : t('apps.capabilitiesAsks', 'It asks of remote.it:')}
+        title={root ? undefined : t('apps.capabilitiesAsks', 'It asks of Remote.It:')}
       />
       <Typography variant="body2">
         {product
@@ -188,7 +188,7 @@ export const AppCapabilities: React.FC<{ capabilities?: string[]; title?: string
   if (!capabilities?.length) return null
   return (
     <Box sx={{ marginBottom: 1 }} data-app-capabilities>
-      <Typography variant="body2">{title ?? t('apps.capabilitiesAlso', 'It also asks of remote.it:')}</Typography>
+      <Typography variant="body2">{title ?? t('apps.capabilitiesAlso', 'It also asks of Remote.It:')}</Typography>
       {capabilities.map(capability => (
         <Typography
           key={capability}

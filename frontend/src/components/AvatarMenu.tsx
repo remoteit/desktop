@@ -129,7 +129,7 @@ export const AvatarMenu: React.FC = () => {
         <ListItemLink title={t('nav.support', 'Support')} icon="life-ring" href={DESKTOP_HELP_LINK} dense />
         <ListItemLink title={t('nav.apis', 'APIs')} icon="books" href="https://link.remote.it/docs/api" dense />
         <ListItemLocation
-          title={t('nav.bugReport', 'Bug Report')}
+          title={t('nav.bugReport', 'Bug report')}
           icon="spider"
           iconType="solid"
           to="/feedback"
@@ -202,7 +202,7 @@ export const AvatarMenu: React.FC = () => {
                   ? a.email
                   : undefined
               }
-              icon={<Avatar email={a.email} picture={a.picture} fallback={a.name} size={24} border={0} />}
+              icon={<Avatar email={a.email} picture={a.picture} fallback={a.name} size={20} border={0} />}
               confirm={browser.hasBackend}
               confirmProps={switchConfirm}
               onClick={async () => {

@@ -1,9 +1,16 @@
 import json from '../../package.json'
-import browser from '../services/browser'
 
 export const version = json.version
 
-export function fullVersion() {
+type Platform = {
+  isElectron: boolean
+  isRemote: boolean
+  isIOS: boolean
+  isAndroid: boolean
+  environment(): string
+}
+
+export function fullVersion(browser: Platform) {
   let platform = 'Portal'
   if (browser.isElectron) platform = 'Desktop'
   if (browser.isRemote) platform = 'Remote'

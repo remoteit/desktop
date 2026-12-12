@@ -76,13 +76,18 @@ export const GridListHeader = <TOptions,>({
         style={{ left: resize, height: moveRef.current[4], display: resize ? 'block' : 'none' }}
       />
       {required && (
-        <GridListHeaderTitle attribute={required} onMouseDown={onDown} sticky>
+        <GridListHeaderTitle attribute={required} onMouseDown={onDown} sticky resizable={!mobile}>
           {!!icon && <ListItemIcon>{iconNode}</ListItemIcon>}
         </GridListHeaderTitle>
       )}
       {!mobile &&
-        attributes?.map(attribute => (
-          <GridListHeaderTitle key={attribute.id} attribute={attribute} onMouseDown={onDown} />
+        attributes?.map((attribute, index) => (
+          <GridListHeaderTitle
+            key={attribute.id}
+            attribute={attribute}
+            onMouseDown={onDown}
+            last={index === attributes.length - 1}
+          />
         ))}
       <LinearProgress loading={fetching} />
     </ListSubheader>

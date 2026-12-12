@@ -166,7 +166,7 @@ describe('making a device an exit: one action of two calls', () => {
     await act(async () => (find('input[value="existing"]') as HTMLInputElement).click())
     await act(async () => find('[data-pick="xlan"]').click())
     expect(find('[data-notice="warning"] [data-lan-warning]').textContent).toBe(
-      'This exit lets its users reach its devices’ local networks: adding Office Mac opens its network to them.'
+      'People using this exit can reach its devices’ local networks. Adding Office Mac opens its network to them.'
     )
     expect(addExit).not.toHaveBeenCalled()
     await act(async () => find('[data-pick="xha"]').click())
@@ -220,7 +220,7 @@ describe('making a device a proxy', () => {
   it('a new one is Internet or Local network, chosen there for good; Internet unless chosen', async () => {
     await open('proxy')
     expect(find('[data-proxy-kind]').getAttribute('data-proxy-kind')).toBe('internet')
-    expect(find('[data-proxy-kind]').textContent).toContain('Chosen now: it cannot be changed later.')
+    expect(find('[data-proxy-kind]').textContent).toContain('You can’t change this later.')
     await act(async () => (find('input[value="local"]') as HTMLInputElement).click())
     expect(find('[data-proxy-kind]').getAttribute('data-proxy-kind')).toBe('local')
     await act(async () => confirm().click())

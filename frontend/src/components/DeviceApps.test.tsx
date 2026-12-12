@@ -137,6 +137,7 @@ const device = (permissions = ['VIEW', 'CONNECT', 'MANAGE', 'SCRIPTING']) =>
     ],
   } as unknown as IDevice)
 
+const FILES = { id: 'remoteit.files', name: 'Files', version: '1.0.0', refused: null }
 const turn = vi.fn()
 const setRelease = vi.fn()
 const setSetting = vi.fn()
@@ -169,15 +170,27 @@ const switchOf = (row: HTMLElement) => row.querySelector('[data-app-switch] inpu
 const click = (el: Element | null) => act(async () => (el as HTMLElement).click())
 
 describe('the device’s Apps section', () => {
-  it('a row each app: its name, publisher, Runs as root or Restricted, the version it runs, its state in a word', async () => {
+  it('has no heading of its own under the Apps tab, and says so where the device has none yet', async () => {
+    let page = await render(<DeviceApps device={device()} />)
+    expect(page.querySelector('[data-device-apps]')!.textContent).not.toMatch(/^Apps/)
+    expect(page.querySelector('.MuiListSubheader-root')).toBeNull()
+    expect(page.querySelector('[data-no-apps]')).toBeNull()
+    act(() => root.unmount())
+    apps.value = {
+      ...apps.value,
+      apps: [],
+      available: [{ id: 'remoteit.files', name: 'Files', version: '1.0.0', refused: null }],
+    }
+    page = await render(<DeviceApps device={device()} />)
+    expect(page.querySelector('[data-no-apps]')?.textContent).toBe('No apps yet.')
+    expect(page.querySelector('[data-add-app]')?.textContent).toBe('Add app')
+  })
+
+  it('a row each app: its name (the console as Terminal), its state in a word or two, its publisher', async () => {
     const page = await render(<DeviceApps device={device()} />)
-    expect(appRow(page, 'remoteit.console').textContent).toContain('Console')
-    expect(appRow(page, 'remoteit.console').querySelector('[data-app-about]')?.textContent).toBe(
-      'remote.it · Runs as root · 1.4.0 · Running'
-    )
-    expect(appRow(page, 'acme.backup').querySelector('[data-app-about]')?.textContent).toBe(
-      'Acme · Restricted · — · Disabled'
-    )
+    expect(appRow(page, 'remoteit.console').textContent).toContain('Terminal')
+    expect(appRow(page, 'remoteit.console').querySelector('[data-app-about]')?.textContent).toBe('Running · By remote.it')
+    expect(appRow(page, 'acme.backup').querySelector('[data-app-about]')?.textContent).toBe('Off · By Acme')
     // Its settings are on its own page now.
     expect(page.querySelector('[data-app-settings]')).toBeNull()
   })
@@ -188,17 +201,82 @@ describe('the device’s Apps section', () => {
     expect(push).toHaveBeenCalledWith('/devices/D1/apps/acme.backup')
   })
 
-  it('nothing where the API has no apps, or the device none and nothing to add', async () => {
-    apps.value = { ...apps.value, apps: null }
-    let page = await render(<DeviceApps device={device()} />)
-    expect(page.querySelector('[data-device-apps]')).toBeNull()
-    act(() => root.unmount())
-    apps.value = { ...apps.value, apps: [], available: [] }
-    page = await render(<DeviceApps device={device()} />)
-    expect(page.querySelector('[data-device-apps]')).toBeNull()
+  describe('with no app', () => {
+    const none = (page: HTMLElement) => page.querySelector('[data-no-apps]')?.textContent
+    const shown = async (value: object, permissions?: string[]) => {
+      apps.value = { ...apps.value, ...value }
+      return render(<DeviceApps device={device(permissions)} />)
+    }
+    it('says so, with Add app, where its viewer can add one', async () => {
+      const page = await shown({ apps: [], available: [FILES] })
+      expect(none(page)).toBe('No apps yet.')
+      expect(page.querySelector('[data-add-app]')?.textContent).toBe('Add app')
+    })
+
+    it('says there is none to add where the device is offered none, or the API has no apps for it', async () => {
+      let page = await shown({ apps: [], available: [] })
+      expect(none(page)).toBe('No apps yet.There are no apps to add to this device.')
+      expect(page.querySelector('[data-add-app]')).toBeNull()
+      act(() => root.unmount())
+      page = await shown({ apps: null, available: undefined })
+      expect(none(page)).toBe('No apps yet.There are no apps to add to this device.')
+    })
+
+    it('says which permission adding takes, and offers no Add app, to one without it', async () => {
+      let page = await shown({ apps: [], available: [] }, ['VIEW', 'CONNECT'])
+      expect(none(page)).toBe('No apps yet.You need the Manage permission on this device to add an app.')
+      expect(page.querySelector('[data-add-app]')).toBeNull()
+      act(() => root.unmount())
+      page = await shown({ apps: [], available: [FILES] }, ['VIEW', 'MANAGE'])
+      expect(none(page)).toBe(
+        'No apps yet.Adding an app runs code on this device. You need the Scripting permission there.'
+      )
+      expect(page.querySelector('[data-add-app]')).toBeNull()
+    })
+
+    it('waits, saying nothing, until its apps are read, and with none, what it may add', async () => {
+      let page = await shown({ apps: undefined })
+      expect(page.querySelector('.MuiCircularProgress-root')).not.toBeNull()
+      expect(page.textContent).toBe('')
+      act(() => root.unmount())
+      page = await shown({ apps: [], available: undefined })
+      expect(page.querySelector('.MuiCircularProgress-root')).not.toBeNull()
+      expect(none(page)).toBeUndefined()
+    })
+
+    it('a read that did not go through says so, not "No apps yet.", and Try again reads again', async () => {
+      const retry = vi.fn()
+      const page = await shown({ apps: null, failed: true, retry })
+      expect(page.querySelector('[data-apps-failed]')?.textContent).toContain('Couldn’t load this device’s apps.')
+      expect(none(page)).toBeUndefined()
+      await click(page.querySelector('[data-apps-retry]'))
+      expect(retry).toHaveBeenCalled()
+    })
+
+    it('a failed read of what it may add leaves its apps shown, and says so with Try again to one who could add', async () => {
+      const retry = vi.fn()
+      let page = await shown({ offersFailed: true, available: [], retry })
+      expect(appRow(page, 'acme.backup')).not.toBeNull()
+      expect(page.querySelector('[data-offers-failed]')?.textContent).toContain('Couldn’t load the apps you can add.')
+      await click(page.querySelector('[data-apps-retry]'))
+      expect(retry).toHaveBeenCalled()
+      act(() => root.unmount())
+      page = await shown({ offersFailed: true, available: [] }, ['VIEW', 'CONNECT'])
+      expect(page.querySelector('[data-offers-failed]')).toBeNull()
+    })
+
+    it('with no app and what it may add not read: "No apps yet.", that failure for one who could add, the permission for one who could not', async () => {
+      let page = await shown({ apps: [], offersFailed: true, available: [] })
+      expect(none(page)).toBe('No apps yet.')
+      expect(page.querySelector('[data-offers-failed]')).not.toBeNull()
+      act(() => root.unmount())
+      page = await shown({ apps: [], offersFailed: true, available: [] }, ['VIEW'])
+      expect(none(page)).toBe('No apps yet.You need the Manage permission on this device to add an app.')
+      expect(page.querySelector('[data-offers-failed]')).toBeNull()
+    })
   })
 
-  it('Add opens the catalogue for this device, only where there is something it can add, for one who manages it', async () => {
+  it('Add opens the catalogue for this device, only where there is something it can add, for one who can add it', async () => {
     apps.value = {
       ...apps.value,
       available: [{ id: 'remoteit.files', name: 'Files', version: '1.0.0', refused: null }],
@@ -220,14 +298,16 @@ describe('the device’s Apps section', () => {
     apps.value = { ...apps.value, available: [{ id: 'remoteit.files', version: '1.0.0', refused: null }] }
     page = await render(<DeviceApps device={device(['VIEW', 'CONNECT'])} />)
     expect(page.querySelector('[data-add-app]')).toBeNull()
+    act(() => root.unmount())
+    // Adding takes Scripting too: no button that leads to a catalogue where nothing can be added.
+    page = await render(<DeviceApps device={device(['VIEW', 'MANAGE'])} />)
+    expect(page.querySelector('[data-add-app]')).toBeNull()
   })
 
   it('removing: listed with its state, no switch and no page', async () => {
     apps.value = { ...apps.value, apps: [{ ...backup(), state: 'removing', version: '1.2.0' }] }
     const page = await render(<DeviceApps device={device()} />)
-    expect(appRow(page, 'acme.backup').querySelector('[data-app-about]')?.textContent).toBe(
-      'Acme · Restricted · 1.2.0 · Removing…'
-    )
+    expect(appRow(page, 'acme.backup').querySelector('[data-app-about]')?.textContent).toBe('Removing… · By Acme')
     expect(switchOf(appRow(page, 'acme.backup'))).toBeNull()
     expect(appRow(page, 'acme.backup').querySelector('[data-app-open-page]')).toBeNull()
   })
@@ -242,11 +322,9 @@ describe('the device’s Apps section', () => {
     }
     const page = await render(<DeviceApps device={device()} />)
     expect(appRow(page, 'remoteit.console').querySelector('[data-app-held-back="consent"]')?.textContent).toBe(
-      'Held back: A new version needs to run as root'
+      'Not updated: A new version needs full control'
     )
-    expect(appRow(page, 'acme.backup').querySelector('[data-app-held-back="pinned"]')?.textContent).toBe(
-      'Held back: Pinned to 1.0.0'
-    )
+    expect(appRow(page, 'acme.backup').querySelector('[data-app-held-back="pinned"]')?.textContent).toBe('Not updated: Pinned to 1.0.0')
   })
 
   it('an app its product holds: "Managed by its product", its switch held', async () => {
@@ -316,7 +394,7 @@ describe('the switch enables and disables', () => {
     const page = await render(<DeviceApps device={device()} />)
     await click(switchOf(appRow(page, 'remoteit.console')))
     expect(turn).not.toHaveBeenCalled()
-    expect(page.querySelector('[data-confirm-title]')?.textContent).toBe('Run Console as root?')
+    expect(page.querySelector('[data-confirm-title]')?.textContent).toBe('Give Console full control of this device?')
     expect(page.querySelector('[data-root-consent]')?.textContent).toContain('published by remote.it')
     await click(page.querySelector('[data-confirm-ok]'))
     expect(turn).toHaveBeenCalledWith(expect.objectContaining({ id: 'remoteit.console' }), true, true)
@@ -353,7 +431,7 @@ describe('the switch enables and disables', () => {
     page = await render(<DeviceApps device={device()} />)
     await click(switchOf(appRow(page, 'remoteit.console')))
     expect(turn).not.toHaveBeenCalled()
-    expect(page.querySelector('[data-confirm-title]')?.textContent).toBe('Run Console as root?')
+    expect(page.querySelector('[data-confirm-title]')?.textContent).toBe('Give Console full control of this device?')
   })
 
   it('a restricted app at once; any app disabled at once', async () => {
@@ -466,7 +544,7 @@ describe('build step 9: ScreenView installed the old way', () => {
     expect(offer.textContent).toContain('ScreenView was installed the old way.')
     await click(offer.querySelector('[data-screenview-switch-action]'))
     expect(turn).not.toHaveBeenCalled()
-    expect(page.querySelector('[data-confirm-title]')?.textContent).toBe('Run ScreenView as root?')
+    expect(page.querySelector('[data-confirm-title]')?.textContent).toBe('Give ScreenView full control of this device?')
     await click(page.querySelector('[data-confirm-ok]'))
     expect(turn).toHaveBeenCalledWith(expect.objectContaining({ id: 'remoteit.screenview' }), true, true)
   })
@@ -554,14 +632,10 @@ describe('build step 9: ScreenView installed the old way', () => {
     }
     apps.value = { ...apps.value, apps: [converted], available: [] }
     let page = await render(<DeviceApps device={device()} />)
-    expect(appRow(page, 'remoteit.screenview').querySelector('[data-app-about]')?.textContent).toBe(
-      'Acme · Runs as root · — · Converting from the old install'
-    )
+    expect(appRow(page, 'remoteit.screenview').querySelector('[data-app-about]')?.textContent).toBe('Converting from the old install · By Acme')
     unmount()
     apps.value = { ...apps.value, apps: [{ ...converted, state: 'running', conversion: null }], available: [] }
     page = await render(<DeviceApps device={device()} />)
-    expect(appRow(page, 'remoteit.screenview').querySelector('[data-app-about]')?.textContent).toBe(
-      'Acme · Runs as root · — · Running'
-    )
+    expect(appRow(page, 'remoteit.screenview').querySelector('[data-app-about]')?.textContent).toBe('Running · By Acme')
   })
 })

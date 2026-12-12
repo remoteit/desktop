@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef, useMemo } from 'react'
+import { useTranslation } from 'react-i18next'
 import { useParams, useHistory } from 'react-router-dom'
 import { useSelector, useDispatch } from 'react-redux'
 import { Typography } from '@mui/material'
@@ -14,7 +15,6 @@ import { Container } from '../components/Container'
 import { selectActiveAccountId } from '../selectors/accounts'
 import { detailKey, listState, loadsNow } from '../models/lists'
 import { jobDetailKey, jobsKey } from '../models/jobs'
-import { useTranslation } from 'react-i18next'
 import { Notice } from '../components/Notice'
 
 type Props = {
@@ -41,6 +41,7 @@ export const ScriptRunPage: React.FC<Props> = ({ isNew }) => {
       listState(state, 'files', accountId).loading ||
       (!!fileID && listState(state, 'files', detailKey(accountId, `file:${fileID}`)).loading)
   )
+  const singlePanel = useSelector((state: State) => state.ui.layout.singlePanel)
 
   const [running, setRunning] = useState(false)
   // The run the form was filled from, by its id and the stamp of the read that wrote it (models/itemCache): nothing is
@@ -380,7 +381,15 @@ export const ScriptRunPage: React.FC<Props> = ({ isNew }) => {
     <Container
       integrated
       bodyProps={{ inset: true, verticalOverflow: true, gutterBottom: true }}
-      header={<Typography variant="h1">{isNew ? 'Run Script' : script?.name || 'Run'}</Typography>}
+      header={
+        <Typography variant="h1">
+          {isNew
+            ? t('scriptRunPage.runScript', 'Run script')
+            : singlePanel && script?.name
+            ? script.name
+            : t('scriptPage.newRunTitle', 'New run')}
+        </Typography>
+      }
     >
       {runGone && (
         <Notice severity="warning" gutterBottom>

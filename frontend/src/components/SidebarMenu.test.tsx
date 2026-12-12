@@ -56,6 +56,12 @@ describe('SidebarMenu', () => {
     expect(toggle).toHaveBeenCalledTimes(1)
   })
 
+  it('stays open while the page stays the same, as when a group opens inside it', () => {
+    render({ drawer: true })
+    expect(uiSet).not.toHaveBeenCalled()
+    expect(toggle).not.toHaveBeenCalled()
+  })
+
   it('leaves a docked chat open', () => {
     render({ drawer: true, docked: true })
     render({ drawer: true, docked: true, pathname: '/logs' })

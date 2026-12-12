@@ -1,13 +1,14 @@
 import React from 'react'
 import { useTranslation } from 'react-i18next'
 import type { TFunction } from 'i18next'
-import { ListItem, ListItemButton, ListItemIcon, ListItemText, Typography } from '@mui/material'
+import { Box, ListItem, ListItemButton, ListItemIcon, ListItemText, Typography } from '@mui/material'
 import { useHistory } from 'react-router-dom'
 import { DeviceRuns, ExitDevice, ProxyDevice } from '../services/graphQLDeviceRuns'
-import { lanLine, outOfService, runDetail, runStateLabel } from '../helpers/runsHelper'
+import { lanLine, outOfService, runDetail } from '../helpers/runsHelper'
 import { RunActions } from './RunActions'
 import { Link } from './Link'
 import { Icon } from './Icon'
+import { CarrierStateChip } from './CarrierStateChip'
 
 type Props = {
   kind: 'proxy' | 'exit'
@@ -69,12 +70,16 @@ export const RunListItem: React.FC<Props> = ({
       </ListItemIcon>
       <ListItemText
         primary={
-          <>
-            {to && actions ? <Link to={to}>{heading}</Link> : heading}
-            <Typography component="span" variant="caption" color="textSecondary" marginLeft={1} data-run-state>
-              {runStateLabel(t, run)}
-            </Typography>
-          </>
+          <Box display="flex" alignItems="center" gap={1} flexWrap="wrap">
+            {to && actions ? (
+              <Link to={to} color="inherit" noUnderline sx={{ padding: 0, '&:hover': { textDecoration: 'underline' } }}>
+                {heading}
+              </Link>
+            ) : (
+              heading
+            )}
+            <CarrierStateChip run={run} />
+          </Box>
         }
         secondaryTypographyProps={{ component: 'div' }}
         secondary={
@@ -111,11 +116,13 @@ export const RunListItem: React.FC<Props> = ({
   )
 
   return to && !actions ? (
-    <ListItemButton data-run={run.id} onClick={() => history.push(to)}>
+    <ListItemButton data-run={run.id} alignItems="flex-start" onClick={() => history.push(to)}>
       {content}
     </ListItemButton>
   ) : (
-    <ListItem data-run={run.id}>{content}</ListItem>
+    <ListItem data-run={run.id} alignItems="flex-start">
+      {content}
+    </ListItem>
   )
 }
 
@@ -147,9 +154,7 @@ export function machineLines(
     if (local && proxy.privateAddress)
       lines.push(t('runs.privateAddress', 'Private address: {{address}}', { address: proxy.privateAddress }))
     if (proxy.certificate === 'pending')
-      lines.push(
-        t('runs.certificatePending', 'remote.it’s certificate is not issued yet: until it is, https names fail')
-      )
+      lines.push(t('runs.certificatePending', 'The certificate isn’t issued yet. HTTPS addresses work once it is.'))
     if (proxy.openConnections?.total)
       lines.push(
         t('runs.open', 'Open: https {{https}} · tcp {{tcp}} · udp {{udp}}', {
@@ -166,7 +171,8 @@ export function machineLines(
       )
   } else {
     const exit = run as ExitDevice
-    if (exit.health && exit.health !== 'healthy') lines.push(t('runs.health', 'Health: {{state}}', { state: exit.health }))
+    if (exit.health && exit.health !== 'healthy')
+      lines.push(t('runs.health', 'Health: {{state}}', { state: exit.health }))
   }
   return lines
 }

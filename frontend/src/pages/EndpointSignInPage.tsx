@@ -37,10 +37,10 @@ export const EndpointSignInPage: React.FC = () => {
   const problem = !complete
     ? t('endpointSignIn.missing', 'This sign-in link is incomplete.')
     : answer === 'FAILED'
-    ? t('endpointSignIn.failed', 'You could not be signed in. Check your connection and try again.')
+    ? t('endpointSignIn.failed', 'Couldn’t sign you in. Check your connection and try again.')
     : answer && lost
-    ? t('endpointSignIn.lost', 'You no longer have access to this endpoint.')
-    : answer && t('endpointSignIn.refused', 'You do not have access to this endpoint.')
+    ? t('endpointSignIn.lost', 'You no longer have access to this service.')
+    : answer && t('endpointSignIn.refused', 'You don’t have access to this service.')
 
   return (
     <Box sx={{ padding: 4 }}>

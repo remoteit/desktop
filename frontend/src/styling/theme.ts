@@ -9,6 +9,7 @@ import {
   LIST_ITEM_PADDING_Y,
   LIST_ITEM_MARGIN_Y,
   LIST_ITEM_ICON_WIDTH,
+  noDrag,
 } from './'
 import { createTheme, Theme, ThemeOptions, PaletteOptions, ComponentsOverrides } from '@mui/material/styles'
 import { ArrowIcon } from '../components/ArrowIcon'
@@ -214,6 +215,7 @@ export const jssTheme = (isDark: boolean): ThemeOptions => {
             fontSize: fontSizes.xxs,
             padding: `${spacing.xs}px ${spacing.md}px`,
             minWidth: spacing.xxl,
+            '@media (pointer: coarse)': { minHeight: 40 },
           },
         },
       },
@@ -221,7 +223,7 @@ export const jssTheme = (isDark: boolean): ThemeOptions => {
         styleOverrides: {
           root: {
             borderRadius: radius.sm,
-            WebkitAppRegion: 'no-drag',
+            ...noDrag,
             '& .MuiTouchRipple-root': { color: palette.primary.main },
           },
         },
@@ -301,6 +303,7 @@ export const jssTheme = (isDark: boolean): ThemeOptions => {
             fontSize: fontSizes.xs,
             padding: `${spacing.xs}px ${spacing.sm}px`,
             color: palette.grayDark.main,
+            '@media (pointer: coarse)': { minHeight: 40 },
             '&:hover': { backgroundColor: palette.grayLighter.main, color: palette.grayDarkest.main },
             '&.Mui-selected': {
               backgroundColor: palette.primaryHighlight.main,
@@ -618,6 +621,7 @@ export const jssTheme = (isDark: boolean): ThemeOptions => {
         styleOverrides: {
           select: {
             '&:focus': { backgroundColor: 'inherit' },
+            '&.MuiFilledInput-input:not(.MuiInputBase-inputSizeSmall)': { minHeight: '1.1876em', lineHeight: '1.1876em' },
           },
         },
       },

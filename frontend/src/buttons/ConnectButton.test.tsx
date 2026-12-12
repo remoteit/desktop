@@ -9,6 +9,7 @@ const { state, dispatch, push, openWeb } = vi.hoisted(() => ({
     webAddress: false as boolean | undefined | 'UNCHECKED',
     opening: false,
     autoConnect: undefined as string | undefined,
+    asks: false as boolean | undefined,
   },
   dispatch: {
     ui: { set: vi.fn() },
@@ -29,6 +30,7 @@ vi.mock('../helpers/connectionHelper', () => ({
     service?.state === 'inactive' ? 'offline' : connection?.enabled ? 'connected' : 'disconnected',
   newConnection: (service: IService) => ({ id: service.id, isNew: true }),
   launchDisabled: () => false,
+  opensToAnyone: () => state.asks,
 }))
 vi.mock('../components/LicenseChip', () => ({ getLicenseChip: () => undefined }))
 vi.mock('../hooks/useWebAddress', () => ({
@@ -62,7 +64,7 @@ let container: HTMLDivElement
 let root: Root
 beforeEach(() => {
   vi.clearAllMocks()
-  Object.assign(state, { webAddress: true, opening: false, autoConnect: undefined })
+  Object.assign(state, { webAddress: true, opening: false, autoConnect: undefined, asks: false })
   dispatch.connections.connect.mockResolvedValue(undefined)
   container = document.createElement('div')
   root = createRoot(container)
@@ -105,7 +107,7 @@ describe('a web service opened at its web address', () => {
   it('asked for with no click is not opened: what connects is asked, which goes to its page', async () => {
     dispatch.connections.connect.mockResolvedValue(false)
     state.autoConnect = 'S1'
-    await render()
+    await render({ arrival: true })
     expect(openWeb).not.toHaveBeenCalled()
     expect(dispatch.ui.set).toHaveBeenCalledWith({ autoConnect: undefined })
     expect(dispatch.connections.connect).toHaveBeenCalledOnce()
@@ -132,12 +134,12 @@ describe('until whether it is is known', () => {
   it('Connect is held, then starts what it is', async () => {
     state.webAddress = undefined
     state.autoConnect = 'S1'
-    await render()
+    await render({ arrival: true })
     expect(button().disabled).toBe(true)
     expect(button().dataset.loading).toBe('true')
     expect(dispatch.connections.connect).not.toHaveBeenCalled()
     state.webAddress = false
-    await render()
+    await render({ arrival: true })
     expect(button().disabled).toBe(false)
     expect(dispatch.connections.connect).toHaveBeenCalledOnce() // asked for on arrival, and waited for
   })
@@ -178,9 +180,9 @@ describe('one that could not be checked', () => {
   it('asked for on arrival is asked of what connects it, once', async () => {
     dispatch.connections.connect.mockResolvedValue(false)
     state.autoConnect = 'S1'
-    await render()
+    await render({ arrival: true })
     state.autoConnect = undefined
-    await render()
+    await render({ arrival: true })
     expect(dispatch.connections.connect).toHaveBeenCalledOnce()
     expect(openWeb).not.toHaveBeenCalled()
   })
@@ -211,10 +213,65 @@ describe('a service not opened at its web address', () => {
   it('is connected on arrival where it is the one asked for, and no other is', async () => {
     state.webAddress = false
     state.autoConnect = 'OTHER'
-    await render()
+    await render({ arrival: true })
     expect(dispatch.connections.connect).not.toHaveBeenCalled()
     state.autoConnect = 'S1'
+    await render({ arrival: true })
+    expect(dispatch.connections.connect).toHaveBeenCalledOnce()
+  })
+})
+
+describe('a connection asked about first: its address anyone’s who has it', () => {
+  it('is asked for as any other, on a click or on arrival: what connects it asks', async () => {
+    state.webAddress = false
+    state.asks = true
     await render()
+    await click()
+    expect(dispatch.connections.connect).toHaveBeenCalledOnce()
+    state.autoConnect = 'S1'
+    await render({ arrival: true })
+    expect(dispatch.connections.connect).toHaveBeenCalledTimes(2)
+  })
+
+  it.each([
+    ['the person may not connect', { permissions: [] }],
+    ['the service is offline', { service: service({ state: 'inactive' }) }],
+  ])('is not asked about on arrival where Connect could not be clicked: %s', async (_what, props) => {
+    state.webAddress = false
+    state.asks = true
+    state.autoConnect = 'S1'
+    await render({ arrival: true, ...props })
+    expect(button().disabled).toBe(true)
+    expect(dispatch.ui.set).toHaveBeenCalledExactlyOnceWith({ autoConnect: undefined })
+    expect(dispatch.connections.connect).not.toHaveBeenCalled()
+  })
+
+  it('nor where whether it would be is not known yet', async () => {
+    state.webAddress = false
+    state.asks = undefined
+    state.autoConnect = 'S1'
+    await render({ arrival: true, permissions: [] })
+    expect(dispatch.connections.connect).not.toHaveBeenCalled()
+  })
+
+  it('one that is not asked about connects on arrival, and its row is not gone to', async () => {
+    const onClick = vi.fn()
+    state.webAddress = false
+    state.autoConnect = 'S1'
+    await render({ arrival: true, onClick })
+    expect(dispatch.connections.connect).toHaveBeenCalledOnce()
+    expect(onClick).not.toHaveBeenCalled()
+  })
+})
+
+describe('a Connect that is not the service page’s own: a row in a list, a chip', () => {
+  it('leaves a connection asked for on arrival to the page’s own, which may ask first', async () => {
+    state.webAddress = false
+    state.autoConnect = 'S1'
+    await render()
+    expect(dispatch.ui.set).not.toHaveBeenCalled()
+    expect(dispatch.connections.connect).not.toHaveBeenCalled()
+    await click()
     expect(dispatch.connections.connect).toHaveBeenCalledOnce()
   })
 })

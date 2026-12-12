@@ -6,6 +6,7 @@ import { AppLauncher } from '@capacitor/app-launcher'
 import { Capacitor } from '@capacitor/core'
 import { Browser } from '@capacitor/browser'
 import { PLUGIN_NAME as THIS_DEVICE_PLUGIN } from './thisDeviceCapacitor'
+import { windowTitleBarInset } from './titleBar'
 
 function startLog() {
   console.log(
@@ -17,7 +18,7 @@ function startLog() {
    /  /   /  ___/  /  /  /  /_/  /  /  /  /  ___/__/  /  /  /    
   /__/   /_____/__/__/__/_______/  /__/  /_____/__/__/  /__/     
 
-  ${fullVersion()}
+  ${fullVersion(browser)}
   Set window.stateLogging = true to enable redux state logging
 
   `,
@@ -64,6 +65,11 @@ class Environment {
 
   environment() {
     return MODE
+  }
+
+  /** The traffic lights sit over the page's top-left corner (services/titleBar): leave them room, drag from the top. */
+  get hasInsetTitleBar() {
+    return (this.isElectron && this.isMac) || windowTitleBarInset()
   }
 
   get isIOSDeviceApp() {

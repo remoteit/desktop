@@ -137,7 +137,9 @@ export function useOpenWebService(target: WebTarget | undefined) {
     open: async () => {
       const result = await open()
       if (result !== true)
-        dispatch.ui.set({ errorMessage: result.reason || t('webAddress.failed', 'Could not open it: try again') })
+        dispatch.ui.set({
+          errorMessage: result.reason || t('webAddress.failed', 'Couldn’t open the web address. Try again.'),
+        })
     },
   }
 }

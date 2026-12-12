@@ -10,7 +10,7 @@ import {
   PopoutMainHandlers,
 } from '../services/chatPopout'
 import network from '../services/Network'
-import { useChatOpen } from './useChatEnabled'
+import { useChatShown, selectChatProbesHealth } from './useChatEnabled'
 
 /* Re-probe the agent when the app's own detector says connectivity is back — the same
    'connect' event Heartbeat, CloudSync and Controller reconnect on. Without it an
@@ -59,18 +59,21 @@ const useChatBoot = (open: boolean): void => {
     dispatch.chat.resetTransient()
   }, [])
 
+  const probesHealth = useSelector(selectChatProbesHealth)
   useEffect(() => {
-    if (open) dispatch.chat.checkHealth()
-  }, [open])
+    if (open && probesHealth) dispatch.chat.checkHealth()
+  }, [open, probesHealth])
 
-  useAgentHealthOnReconnect(() => dispatch.chat.checkHealth())
+  useAgentHealthOnReconnect(() => {
+    if (selectChatProbesHealth(store.getState())) dispatch.chat.checkHealth()
+  })
 }
 
 /* Main-window chat lifecycle — everything ChatPanel needs to happen but that isn't display:
    the shared boot (useChatBoot), the popout handoff protocol, and re-checking agent health
-   when the dock opens. */
+   when the chat shows, in the dock or on the Agent page. */
 export const useChatMainSync = (): void => {
-  const open = useChatOpen()
+  const open = useChatShown()
   const dispatch = useDispatch<Dispatch>()
   useChatBoot(open)
 
@@ -125,7 +128,7 @@ export const useChatPopoutSync = (): void => {
   useChatBoot(true)
 
   useEffect(() => {
-    document.title = t('chat.windowTitle', 'remote.it chat')
+    document.title = t('chat.windowTitle', 'Remote.It chat')
     const unsubscribe = initChatPopoutWindow({
       adopt: payload => dispatch.chat.adoptHandoff(payload),
       getHandoff: currentHandoff,

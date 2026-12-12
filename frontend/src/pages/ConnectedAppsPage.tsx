@@ -14,13 +14,13 @@ export const ConnectedAppsPage: React.FC = () => {
       header={
         <>
           <Typography variant="h1">
-            <Title>{t('connectedAppsPage.title', 'Connected Apps')}</Title>
+            <Title>{t('connectedAppsPage.title', 'Connected apps')}</Title>
           </Typography>
           <Gutters top={null} bottom="lg">
             <Typography variant="body2" color="textSecondary">
               {t(
                 'connectedAppsPage.description',
-                'Apps and AI agents you have signed in to your Remote.It account. Select one to limit which devices it can reach, or to revoke its access.'
+                'Apps and AI agents signed in to your Remote.It account. Select one to limit the devices it reaches, or to revoke its access.'
               )}
             </Typography>
           </Gutters>

@@ -212,6 +212,6 @@ describe('after the sign-in', () => {
     expect(post).toHaveBeenCalledTimes(1)
     expect(post.mock.calls[0][0].query).toContain('endpointTicket')
     expect(post.mock.calls[0][0].variables).toEqual({ endpointId: 'EP-1', returnUrl: RETURN })
-    expect(container.textContent).toBe('You do not have access to this endpoint.')
+    expect(container.textContent).toBe('You don’t have access to this service.')
   })
 })

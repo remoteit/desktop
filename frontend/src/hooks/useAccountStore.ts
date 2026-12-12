@@ -11,7 +11,7 @@ import { accountCache, accountGeneration, isForgotten, readFor, subscribeForgett
    reached (models/accountScope) is dropped, and an answer to a read made before is not kept. */
 export function accountStore<T>(read: (accountId: string) => Promise<T>) {
   const byAccount = new Map<string, T>()
-  const reading = new Set<string>()
+  const reading = new Map<string, Promise<void>>()
   const again = new Set<string>()
   const listeners = new Set<() => void>()
 
@@ -27,24 +27,48 @@ export function accountStore<T>(read: (accountId: string) => Promise<T>) {
     }
   }
 
+  const keyOf = (accountId: string) => `${accountId} ${accountGeneration(accountId)}`
+
   // Reads by account and generation: one asked after the account was forgotten starts apart from one still out from
-  // before, whose answer lands nowhere.
-  async function load(accountId: string): Promise<void> {
-    const key = `${accountId} ${accountGeneration(accountId)}`
-    if (reading.has(key)) {
+  // before, whose answer lands nowhere. A reload asked for during a read is answered once a read begun after it has
+  // landed, so whoever awaits it (a page opened on what was just made) finds the change in the list. One generation
+  // has one read out at a time: a reload owed by a read the account was forgotten under is handed to the generation
+  // there is now, never read beside its read — the older of two such answers could land last and be kept.
+  function load(accountId: string): Promise<void> {
+    const key = keyOf(accountId)
+    const out = reading.get(key)
+    if (out) {
       again.add(key)
-      return
+      return out
     }
-    reading.add(key)
-    const current = readFor(accountId)
-    const value = await read(accountId)
-    reading.delete(key)
-    if (current()) byAccount.set(accountId, value)
-    listeners.forEach(listener => listener())
-    if (again.delete(key)) await load(accountId)
+    const reads = (async () => {
+      let owed = false
+      try {
+        do {
+          again.delete(key)
+          const current = readFor(accountId)
+          const value = await read(accountId)
+          if (current()) byAccount.set(accountId, value)
+          listeners.forEach(listener => listener())
+          owed = again.has(key)
+        } while (owed && key === keyOf(accountId))
+      } finally {
+        again.delete(key)
+        reading.delete(key)
+      }
+      if (owed) await load(accountId)
+    })()
+    reading.set(key, reads)
+    return reads
   }
 
-  return function useAccountStore() {
+  /** What the store already holds of the active account, without reading it: undefined until some page has. */
+  function useCached() {
+    const accountId = useSelector(selectActiveAccountId)
+    return useSyncExternalStore(subscribe, () => byAccount.get(accountId))
+  }
+
+  function useAccountStore() {
     const accountId = useSelector(selectActiveAccountId)
     const locked = useAccountLocked(accountId)
     const value = useSyncExternalStore(subscribe, () => byAccount.get(accountId))
@@ -59,4 +83,6 @@ export function accountStore<T>(read: (accountId: string) => Promise<T>) {
     const reload = useCallback(() => load(accountId), [accountId])
     return { value, reload }
   }
+
+  return Object.assign(useAccountStore, { useCached, reload: load })
 }

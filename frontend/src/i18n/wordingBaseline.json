@@ -1,0 +1,29 @@
+{
+  "terms": {
+    "remote.it (brand in prose)": 1,
+    "Device subnet": 0,
+    "Protect": 0,
+    "exit node": 0,
+    "Runs on": 0,
+    "DNS name": 0,
+    "subnet name": 0,
+    "Name on your network": 0,
+    "endpoint": 0,
+    "Initiator": 1,
+    "daemon": 0,
+    "connectd": 0,
+    "device package": 1,
+    "remote.it device": 0,
+    "Control Link": 0,
+    "Classic": 0,
+    "upgrade": 0,
+    "console": 0,
+    "web SSH": 0,
+    "reflector": 0,
+    "decommission": 0,
+    "hosted by / hosts / Hosting": 0,
+    "Allow remote access to services": 0
+  },
+  "longStrings": 45,
+  "internalWords": 5
+}

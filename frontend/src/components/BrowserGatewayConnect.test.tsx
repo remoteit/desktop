@@ -4,10 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 const { openTerminal } = vi.hoisted(() => ({ openTerminal: vi.fn() }))
 vi.mock('react-i18next', () => ({ useTranslation: () => ({ t: (_key: string, text: string) => text }) }))
-vi.mock('../helpers/terminalHelper', () => ({ openTerminal }))
-vi.mock('../buttons/IconButton', () => ({
-  IconButton: ({ title, onClick }: any) => <button onClick={onClick}>{title}</button>,
-}))
+vi.mock('../helpers/terminalHelper', () => ({ openTerminal, inApp: () => false }))
 vi.mock('../buttons/CopyIconButton', () => ({ CopyIconButton: ({ value }: any) => <span data-copy={value} /> }))
 vi.mock('./Icon', () => ({ Icon: () => null }))
 
@@ -38,7 +35,7 @@ describe('an SSH service’s terminal', () => {
   it('opens at its name and port, for its service', async () => {
     await render()
     expect(container.textContent).toContain(NAME)
-    expect(container.querySelector('[data-copy]')).toBeNull()
+    expect(container.querySelector<HTMLElement>('[data-copy]')!.dataset.copy).toBe(NAME)
     await open()
     expect(openTerminal).toHaveBeenCalledExactlyOnceWith({ name: NAME, port: 2222, title: 'Console', service: 'S1' })
   })

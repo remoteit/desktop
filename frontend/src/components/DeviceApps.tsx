@@ -15,7 +15,7 @@ import {
   Typography,
 } from '@mui/material'
 import { useHistory } from 'react-router-dom'
-import { DeviceApp, DeviceAppService, SCREENVIEW } from '../services/graphQLDeviceApps'
+import { DeviceApp, DeviceAppService } from '../services/graphQLDeviceApps'
 import { useDeviceApps } from '../hooks/useDeviceApps'
 import { useAppSwitch } from './AppRootConsent'
 import { useOpenWebService, useWebAddress, useWebTarget } from '../hooks/useWebAddress'
@@ -23,18 +23,21 @@ import { AppTerminalAction } from './AppTerminal'
 import {
   adminLine,
   adminRefuses,
+  appName,
+  appStatus,
+  canAddApp,
   heldBackLine,
   managedLine,
   offered,
+  oldInstallOf,
   openWord,
-  runsAsWord,
-  stateWord,
 } from '../helpers/appsHelper'
 import { Notice } from './Notice'
 import { Icon } from './Icon'
+import { LoadingMessage } from './LoadingMessage'
 
-/* A device's apps on its Configure page (presence-server docs/device-apps-design.md, "The Apps pages", the device's Apps
-   section): the device's own apps, a row each — its publisher, Runs as root or Restricted, the version it runs, its
+/* A device's apps on its Apps tab (pages/DeviceAppsPage; presence-server docs/device-apps-design.md, "The Apps pages",
+   the device's Apps section): the device's own apps, a row each — its publisher, Runs as root or Restricted, the version it runs, its
    state in a word, held back where it is —, its Enabled switch, and the row opening the app on this device
    (/devices/:deviceID/apps/:appID), where its settings, channel, pin and Remove are. Every app is drawn from what the
    API says of it, none by its id: its icon from how its service opens, and Open terminal in its row for one whose
@@ -45,7 +48,9 @@ import { Icon } from './Icon'
    first (components/AppRootConsent); disabling needs Manage alone. An app its product holds says "Managed by its
    product" and its switch is held: graphql refuses a change to it. One its machine's administrator keeps local, or
    turned off, says so, and its switch is held where graphql refuses the change (adminRefuses). One being removed is
-   listed until the device says it is gone, with no switch and no page. Nothing where the API has no apps.
+   listed until the device says it is gone, with no switch and no page. With none: "No apps yet.", and Add app or why
+   there is none (the permission adding takes, or nothing here to add). A read that did not go through says so, with
+   Try again.
 
    ScreenView installed the old way converts by itself once its daemon can run the app; where it will not, why; where
    nothing refuses it but it did not, the switch to the app, after the yes to root. */
@@ -64,31 +69,57 @@ export const DeviceApps: React.FC<{ device: IDevice }> = ({ device }) => {
   const canManage = !!device.permissions?.includes('MANAGE')
   const canRun = canManage && !!device.permissions?.includes('SCRIPTING')
 
-  if (!apps || (!apps.length && !available?.length)) return null
+  const tryAgain = (
+    <Button size="small" color="inherit" onClick={deviceApps.retry} data-apps-retry>
+      {t('deviceApps.tryAgain', 'Try again')}
+    </Button>
+  )
+  if (deviceApps.failed)
+    return (
+      <Box data-apps-failed>
+        <Notice severity="error" fullWidth button={tryAgain}>
+          {t('deviceApps.readFailed', 'Couldn’t load this device’s apps.')}
+        </Notice>
+      </Box>
+    )
+  // Nothing said until it is known what there is: its apps, and with none, what it may add.
+  if (apps === undefined || (apps && !apps.length && available === undefined)) return <LoadingMessage inline />
   // ScreenView installed the old way (build step 9; graphql's conversion): nothing shown while its daemon cannot run
   // the app yet (waiting), "Converting from the old install" on its row until the app runs, why where it will not
   // convert (refused), and where nothing refuses it but it did not convert by itself (switch), the switch to the app.
-  const old =
-    apps.find(app => app.id === SCREENVIEW && !app.enabled && app.oldInstall) ??
-    available?.find(app => app.id === SCREENVIEW && app.oldInstall)
+  const list = apps ?? []
+  const old = oldInstallOf(list, available)
   const oldScreenView = old?.conversion === 'switch' ? ('settings' in old ? old : offered(old)) : undefined
   const notConverted = old?.conversion === 'refused' ? old.conversionDetail || '' : undefined
-  // Something it can add: not refused by its administrator, with a release here — ScreenView's old install not
-  // converted aside, said above.
-  const addable = (available ?? []).some(
-    app => !app.refused && app.version && !(app.id === SCREENVIEW && app.oldInstall && app.conversion === 'refused')
-  )
+  const addable = canAddApp(available)
+  // With none, why there is no Add app: the permission it takes, or nothing here to add.
+  const noAdd = !canManage
+    ? t('deviceApps.addNeedsManage', 'You need the Manage permission on this device to add an app.')
+    : !canRun
+    ? t(
+        'deviceApps.addNeedsScriptingPermission',
+        'Adding an app runs code on this device. You need the Scripting permission there.'
+      )
+    : !addable && !deviceApps.offersFailed
+    ? t('deviceApps.noneToAdd', 'There are no apps to add to this device.')
+    : undefined
 
   return (
     <List dense sx={{ paddingBottom: 1 }} data-device-apps>
-      <ListSubheader disableGutters sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-        {t('deviceApps.title', 'Apps')}
-        {addable && canManage && (
+      {addable && canRun && (
+        <ListSubheader disableGutters sx={{ display: 'flex', alignItems: 'center', justifyContent: 'flex-end' }}>
           <Button size="small" onClick={() => history.push(`/devices/${device.id}/apps/add`)} data-add-app>
-            {t('apps.add', 'Add')}
+            {t('deviceApps.add', 'Add app')}
           </Button>
-        )}
-      </ListSubheader>
+        </ListSubheader>
+      )}
+      {deviceApps.offersFailed && canRun && (
+        <Box data-offers-failed>
+          <Notice severity="error" fullWidth button={tryAgain}>
+            {t('deviceApps.offersFailed', 'Couldn’t load the apps you can add.')}
+          </Notice>
+        </Box>
+      )}
       {refusal && (
         <Notice severity="error" fullWidth onClose={() => setRefusal(undefined)}>
           {refusal}
@@ -103,7 +134,7 @@ export const DeviceApps: React.FC<{ device: IDevice }> = ({ device }) => {
             primary={t('deviceApps.screenviewOld', 'ScreenView was installed the old way.')}
             secondary={t(
               'deviceApps.screenviewOldHelp',
-              'Switch to the ScreenView app: kept up to date by remote.it, with its settings here. It runs as root, so it asks first.'
+              'Switch to the ScreenView app. Remote.It keeps it up to date, with its settings here. It asks first, because it gets full control.'
             )}
           />
           <Button
@@ -132,7 +163,15 @@ export const DeviceApps: React.FC<{ device: IDevice }> = ({ device }) => {
           />
         </ListItem>
       )}
-      {apps.map(app => {
+      {!list.length && !oldScreenView && notConverted === undefined && (
+        <ListItemText
+          primary={t('deviceApps.none', 'No apps yet.')}
+          secondary={noAdd}
+          sx={{ paddingY: 1 }}
+          data-no-apps
+        />
+      )}
+      {list.map(app => {
         const removing = app.state === 'removing'
         const enabled = switching === app.id ? !app.enabled : app.enabled
         const row = (
@@ -141,7 +180,7 @@ export const DeviceApps: React.FC<{ device: IDevice }> = ({ device }) => {
               <AppIcon icon={app.icon} protocol={app.protocol} size="md" />
             </ListItemIcon>
             <ListItemText
-              primary={app.name}
+              primary={appName(t, app)}
               secondaryTypographyProps={{ component: 'div' }}
               secondary={
                 <>
@@ -188,7 +227,7 @@ export const DeviceApps: React.FC<{ device: IDevice }> = ({ device }) => {
                 (app.enabled ? !canManage : !canRun)
               }
               onChange={e => flip(app, e.target.checked)}
-              inputProps={{ 'aria-label': t('apps.enabledSwitch', '{{app}} enabled', { app: app.name }) }}
+              inputProps={{ 'aria-label': t('apps.onSwitch', 'Turn {{app}} on or off', { app: appName(t, app) }) }}
               data-app-switch={app.id}
             />
             <Icon name="angle-right" size="md" />
@@ -255,12 +294,12 @@ export const AppOpen: React.FC<{ device: IDevice; app: DeviceApp; service: Devic
   )
 }
 
-// One line: its publisher, how it runs, the version the device runs, its state in a word.
+// One line: its state in a word or two, then who publishes it.
 function about(t: TFunction, app: DeviceApp, switching: boolean) {
   const state = switching
     ? t('deviceApps.switching', 'Waiting for the device…')
     : app.conversion === 'converting'
     ? t('deviceApps.converting', 'Converting from the old install')
-    : stateWord(t, app.state, app.detail)
-  return [app.publisher, runsAsWord(t, app.root), app.version ?? '—', state].join(' · ')
+    : appStatus(t, app).word
+  return [state, t('deviceApps.publisher', 'By {{publisher}}', { publisher: app.publisher })].join(' · ')
 }

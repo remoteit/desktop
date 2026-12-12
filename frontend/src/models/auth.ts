@@ -5,7 +5,6 @@ import network from '../services/Network'
 import pushNotifications from '../services/pushNotifications'
 import browser from '../services/browser'
 import analytics from '../services/analytics'
-import { selectActiveAccountId } from '../selectors/accounts'
 import {
   AGENT_RELEASE_TIMEOUT,
   SIGN_OUT_BACKEND_TIMEOUT,
@@ -60,7 +59,6 @@ const forgetBrowserClientAtSignOut = async () => {
 }
 import { parseAgentOwned } from '@common/agentOwner'
 import { EVERY_ACCOUNT, forgetAccounts } from './accountScope'
-import { needsRead } from './lists'
 
 export type SignInErrorCode = OidcErrorCode | 'agentOwned'
 
@@ -476,20 +474,12 @@ export default createModel<RootModel>()({
         return
       }
 
-      // Read and not let go of since (models/lists): what is stored is current enough — no startup read.
-      if (!needsRead(store.getState(), 'devices', selectActiveAccountId(store.getState()))) {
-        console.warn('STATE ALREADY INITIALIZED')
-        return
-      } else {
-        console.log('INITIALIZE STATE')
-      }
-
       dispatch.backend.init()
       dispatch.applicationTypes.fetchAll()
       dispatch.contacts.fetch()
-      await dispatch.accounts.fetch()
       await dispatch.networks.init()
-      await cloudSync.all()
+      // The memberships and every list are the full sync's, the network's 'active', asked once by the sign-in
+      // (services/Network signedIn): a read of them here would be a second, out beside it.
     },
     async signedIn(_: void, state) {
       dispatch.ui.init()
@@ -497,7 +487,7 @@ export default createModel<RootModel>()({
       analytics.signedIn(state.auth.user)
       cloudController.init()
       cloudSync.init()
-      network.tick()
+      network.signedIn()
       pushNotifications.register()
       // This browser's client signs in the page's own person, and no one else (services/browserSignIns): a switch of
       // account boots the page again as the new one. Loaded when used: the client's channel is no part of the store's.

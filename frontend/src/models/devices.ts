@@ -1065,8 +1065,8 @@ export default createModel<RootModel>()({
         dispatch.ui.set({
           successMessage: i18n.t('notices:device.decommissionedCount', {
             count: deviceIds.length,
-            defaultValue_one: '{{count}} device was decommissioned.',
-            defaultValue_other: '{{count}} devices were decommissioned.',
+            defaultValue_one: '{{count}} device was deleted permanently.',
+            defaultValue_other: '{{count}} devices were deleted permanently.',
           }),
         })
       }
@@ -1195,7 +1195,7 @@ export default createModel<RootModel>()({
         successMessage: i18n.t('notices:device.virtualMoved', {
           name: device.name,
           gateway: gateway.name,
-          defaultValue: '"{{name}}" is now hosted by {{gateway}}.',
+          defaultValue: '"{{name}}" now uses {{gateway}} as its gateway.',
         }),
       })
       return true

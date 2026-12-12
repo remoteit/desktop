@@ -20,7 +20,7 @@ vi.mock('../selectors/connections', () => ({}))
 vi.mock('../selectors/accounts', () => ({ selectActiveUser: () => ({ id: 'user-1', email: 'user@example.com' }) }))
 vi.mock('../selectors/devices', () => ({ getAllDevices: vi.fn(), selectById: () => [] }))
 
-import { newConnection, getRoute, findLocalConnection, cleanOrphanConnections } from './connectionHelper'
+import { newConnection, getRoute, findLocalConnection, cleanOrphanConnections, opensToAnyone } from './connectionHelper'
 
 const service = (route?: IRouteType): IService => ({
   ...DEFAULT_SERVICE,
@@ -127,5 +127,52 @@ describe('orphaned connections: pruned only where the cache says their target is
     state.accounts = { locks: { ORG: { code: 'SSO_REQUIRED', accountId: 'ORG' } } }
     cleanOrphanConnections()
     expect(forget).not.toHaveBeenCalled()
+  })
+})
+
+describe('a connection whose address anyone who has it can open', () => {
+  const WEB = 8
+  const types = {
+    applicationTypes: {
+      all: [
+        { id: WEB, proxy: true },
+        { id: 28, proxy: false },
+      ],
+    },
+  } as any
+  const web = { ...service(), typeID: WEB }
+  const off = { id: 'service-1', enabled: false } as IConnection
+  afterEach(() => {
+    browser.hasBackend = true
+  })
+
+  it('is a web service’s through a public address: any in a browser, a public one in the app', () => {
+    browser.hasBackend = false
+    expect(opensToAnyone(types, web, off)).toBe(true)
+    expect(opensToAnyone(types, web, undefined)).toBe(true)
+    // Known by its connection alone, where its service is not loaded.
+    expect(opensToAnyone(types, undefined, { ...off, typeID: WEB })).toBe(true)
+    browser.hasBackend = true
+    expect(opensToAnyone(types, web, { ...off, public: true })).toBe(true)
+    expect(opensToAnyone(types, web, off)).toBe(false)
+  })
+
+  it('cannot be said until the cloud’s types are read, of a connection that would be public', () => {
+    const unread = { applicationTypes: { all: [] } } as any
+    browser.hasBackend = false
+    expect(opensToAnyone(unread, web, off)).toBeUndefined()
+    expect(opensToAnyone(unread, web, { ...off, enabled: true })).toBe(false)
+    // A type the list read does not have is not proxied as web.
+    expect(opensToAnyone(types, { ...web, typeID: 4 }, off)).toBe(false)
+    browser.hasBackend = true
+    expect(opensToAnyone(unread, web, off)).toBe(false)
+  })
+
+  it('is not one only the first device to connect can use, nor one on already', () => {
+    browser.hasBackend = false
+    expect(opensToAnyone(types, service(), off)).toBe(false)
+    expect(opensToAnyone(types, web, { ...off, enabled: true })).toBe(false)
+    expect(opensToAnyone(types, web, { ...off, connecting: true })).toBe(false)
+    expect(opensToAnyone(types, web, { ...off, connectLink: true })).toBe(false)
   })
 })

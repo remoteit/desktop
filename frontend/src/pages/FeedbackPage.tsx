@@ -5,6 +5,7 @@ import { Dispatch, State } from '../store'
 import { Button, Typography, TextField } from '@mui/material'
 import { AccordionMenuItem } from '../components/AccordionMenuItem'
 import { fullVersion } from '../helpers/versionHelper'
+import browser from '../services/browser'
 import { useHistory } from 'react-router-dom'
 import { Container } from '../components/Container'
 import { Gutters } from '../components/Gutters'
@@ -25,14 +26,14 @@ export const FeedbackPage: React.FC<{}> = () => {
   }
 
   const email = () => {
-    window.location.href = encodeURI(`mailto:support@remote.it?subject=${fullVersion()} Feedback`)
+    window.location.href = encodeURI(`mailto:support@remote.it?subject=${fullVersion(browser)} Feedback`)
   }
 
   return (
     <Container gutterBottom header={<Typography variant="h1">{t('feedbackPage.title', 'Feedback')}</Typography>}>
       <Gutters>
         <Typography variant="body1">
-          {t('feedbackPage.intro', 'Get support or provide feedback on how can we improve Remote.It.')}
+          {t('feedbackPage.intro', 'Get support, or tell us how we can improve Remote.It.')}
         </Typography>
         <Typography variant="body2" color="GrayText">
           {t('feedbackPage.featureRequestHint', 'If you have a feature request, please include why it’s important to you.')}

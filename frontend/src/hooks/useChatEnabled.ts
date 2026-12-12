@@ -1,9 +1,12 @@
 import { useMemo } from 'react'
 import { useSelector, useDispatch } from 'react-redux'
+import { useLocation } from 'react-router-dom'
 import { State, Dispatch } from '../store'
 import { selectUserLimitsLookup } from '../selectors/organizations'
 import browser from '../services/browser'
+import { selectChatPreview } from '../models/chatSample'
 import { useViewportSelect, useViewportWiderThan } from './useViewportWidth'
+import { onNavPage } from '../helpers/navSections'
 import {
   CHAT_FEATURE,
   CHAT_AGENT_GUIDE,
@@ -25,27 +28,48 @@ import {
    It is a LICENSE feature, but unlike tagging/saml/roles it follows the SIGNED-IN USER,
    not the account you are viewing: the ai-agent add-on licence (Admin → Add-ons) is
    granted to a person, so switching to an organization neither grants nor takes away the
-   chat. Nothing skips this gate — not a dev build, not the AI portal. A user holding it
+   chat. Only the Test UI preview below skips this gate — not a dev build, not the AI portal. A user holding it
    can still switch the feature off in Test Settings → Features, and one without it has
    no row there. */
-export const useChatEnabled = (): boolean =>
-  useSelector((state: State) => !!selectUserLimitsLookup(state)[CHAT_FEATURE])
+export const selectChatLicensed = (state: State): boolean => !!selectUserLimitsLookup(state)[CHAT_FEATURE]
 
-/* The chat is showing in this window: the person hasn't closed it, and it isn't popped out into its own. */
-export const useChatOpen = (): boolean => useSelector((state: State) => state.ui.chatOpen && !state.ui.chatPoppedOut)
+export const selectChatEnabled = (state: State): boolean => selectChatLicensed(state) || selectChatPreview(state)
+
+/* Previewed without the licence, the health probe only reports the refusal, which hides the intro and the
+   composer under review. A send still reaches the agent and shows its answer. */
+export const selectChatProbesHealth = (state: State): boolean => selectChatLicensed(state) || !selectChatPreview(state)
+
+export const useChatEnabled = (): boolean => useSelector(selectChatEnabled)
+
+/* The Agent page is the chat itself, so the side panel stands aside while it shows. */
+const useAgentPage = (): boolean => onNavPage('agent', useLocation().pathname)
+
+/* The chat is showing in this window — on the Agent page or in the side panel — and isn't popped out into its own. */
+export const useChatShown = (): boolean => {
+  const page = useAgentPage()
+  return useSelector((state: State) => (state.ui.chatOpen || page) && !state.ui.chatPoppedOut)
+}
+
+/* The side panel is showing: the person opened it, it isn't popped out, and the Agent page isn't up. */
+export const useChatOpen = (): boolean => {
+  const page = useAgentPage()
+  return useSelector((state: State) => state.ui.chatOpen && !state.ui.chatPoppedOut) && !page
+}
 
 /* The chat button's contract for the header and the mobile bottom bar. Using it finishes the tour step
    aimed at it: the bottom-bar bubble wraps only the icon, so taps beside it never reached its dismiss. */
 export const useChatToggle = () => {
   const enabled = useChatEnabled()
-  const open = useChatOpen()
+  const page = useAgentPage()
   const poppedOut = useSelector((state: State) => state.ui.chatPoppedOut)
+  // Still open while it stands aside for the Agent page: a phone tab picked from there must close it, or it returns over that tab.
+  const open = useSelector((state: State) => state.ui.chatOpen) && enabled && !poppedOut
   const dispatch = useDispatch<Dispatch>()
   const toggle = () => {
     dispatch.ui.pop(CHAT_AGENT_GUIDE)
     dispatch.ui.setPersistent({ chatOpen: !open })
   }
-  return { show: enabled && !poppedOut, open, toggle }
+  return { show: enabled && !poppedOut && !page, open, toggle }
 }
 
 /* The widest the chat column may be dragged: whatever the window holds once the

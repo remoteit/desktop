@@ -46,6 +46,10 @@ vi.mock('../pages/SignInPage', () => ({ SignInPage: mark('signIn') }))
 vi.mock('./ThisDeviceApp', () => ({ ThisDeviceApp: mark('thisDevice') }))
 vi.mock('./BottomMenu', () => ({ BottomMenu: mark('bottomMenu') }))
 vi.mock('./Sidebar', () => ({ Sidebar: mark('sidebar') }))
+vi.mock('../hooks/useNavSections', () => ({
+  useRememberSectionPage: () => {},
+}))
+vi.mock('./Panel', () => ({ Panel: ({ children }: any) => <>{children}</> }))
 vi.mock('../routers/Router', () => ({ Router: mark('router') }))
 vi.mock('../pages/Page', () => ({
   Page: ({ children, offlineDialog = true }: any) => <div data-offline-dialog={String(offlineDialog)}>{children}</div>,
@@ -124,6 +128,15 @@ describe('the app, signed in', () => {
     const auth = { authenticated: true, user: { id: 'U' } }
     expect(await shown(auth, null)).toEqual(['sidebarMenu', 'router', 'bottomMenu'])
     expect(await shown(auth, null, '/terminal?name=console')).toEqual(['router'])
+  })
+
+  it("shows a section's page itself on a phone, with no list of the section's pages in its place", async () => {
+    viewport.width = 400
+    expect(await shown({ authenticated: true, user: { id: 'U' } }, null, '/exits')).toEqual([
+      'sidebarMenu',
+      'router',
+      'bottomMenu',
+    ])
   })
 
   it('reserves the Organizations rail width for a standalone account without memberships', async () => {

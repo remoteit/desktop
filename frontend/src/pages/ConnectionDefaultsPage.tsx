@@ -99,7 +99,7 @@ export const ConnectionDefaultsPage: React.FC = () => {
       header={
         <>
           <Typography variant="h1">
-            <Title>{t('connectionDefaultsPage.title', 'Connection Defaults')}</Title>
+            <Title>{t('connectionDefaultsPage.title', 'Connection defaults')}</Title>
           </Typography>
           <Gutters bottom="lg" top={null}>
             <Typography variant="caption">
@@ -129,7 +129,7 @@ export const ConnectionDefaultsPage: React.FC = () => {
       }
     >
       <Typography variant="subtitle1">{applicationTypes.find(t => t.id === id)?.description}</Typography>
-      <Gutters size="sm">
+      <Gutters size={null}>
         <List disablePadding>
           <ServiceAttributesForm
             globalDefaults
@@ -155,7 +155,7 @@ export const ConnectionDefaultsPage: React.FC = () => {
           }}
         >
           {saving
-            ? t('common.saving', 'Saving...')
+            ? t('common.saving', 'Saving')
             : changed
             ? t('common.save', 'Save')
             : t('common.saved', 'Saved')}

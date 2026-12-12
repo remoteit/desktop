@@ -3,7 +3,7 @@ import { useReadOf } from '../hooks/useReadOf'
 import { useTranslation } from 'react-i18next'
 import type { TFunction } from 'i18next'
 import { useSelector } from 'react-redux'
-import { Box, Button, List, ListItem, ListItemIcon, ListItemText, ListSubheader, Typography } from '@mui/material'
+import { Box, Button, List, ListItem, ListItemIcon, ListItemText, Typography } from '@mui/material'
 import { getUserAdmin } from '../selectors/state'
 import { DeviceContext } from '../services/Context'
 import { UNSUPPORTED } from '../services/graphQLDaemon'
@@ -22,6 +22,17 @@ import { RunActions } from '../components/RunActions'
 import { Gutters } from '../components/Gutters'
 import { Notice } from '../components/Notice'
 import { Icon } from '../components/Icon'
+import { DeviceSection } from '../components/DeviceSection'
+import { DeviceExitFlows } from './DeviceExitFlowsPage'
+import { deviceRunsRead } from '../services/deviceCarries'
+
+// What the device runs, and with it whether it carries anything, for the tab's own label (services/deviceCarries).
+async function readRuns(deviceId: string) {
+  const tell = deviceRunsRead(deviceId)
+  const read = await graphQLDeviceRuns(deviceId)
+  if (read !== 'ERROR' && read !== UNSUPPORTED) tell(read)
+  return read
+}
 
 /* What this device runs (graphql-api docs/PROXY-GROUPS.md §13): at most one exit and one proxy, each with the device's
    state in it — in service, draining, retired, or joining with what it waits for — and a link to it, and the actions on
@@ -38,7 +49,7 @@ export const DeviceRunsPage: React.FC = () => {
   const { t } = useTranslation()
   const { device } = useContext(DeviceContext)
   const admin = useSelector(getUserAdmin)
-  const [runs, load] = useReadOf(device?.id, graphQLDeviceRuns)
+  const [runs, load] = useReadOf(device?.id, readRuns)
   const [notice, setNotice] = useState<{ severity: 'error' | 'info'; text: string }>()
   const [making, setMaking] = useState<'proxy' | 'exit'>()
   const settings = useDeviceSettings(device?.id)
@@ -61,89 +72,98 @@ export const DeviceRunsPage: React.FC = () => {
     if (runs === UNSUPPORTED)
       return (
         <Notice severity="info" fullWidth>
-          {t('deviceRuns.unsupported', 'This server does not have proxies and exits.')}
+          {t('deviceRuns.unsupportedServer', 'This server does not have proxy servers and exits.')}
         </Notice>
       )
     if (runs === 'ERROR')
       return (
         <Notice severity="error" fullWidth>
-          {t('deviceRuns.failed', 'What it runs could not be read.')}
+          {t('deviceRuns.readFailed', "Couldn't load this device's exits and proxy servers. Try again later.")}
         </Notice>
       )
     if (runs === null)
       return (
         <Typography variant="body2" color="textSecondary">
-          {t('deviceRuns.notManaged', 'What a device runs is seen by those who manage it.')}
+          {t('deviceRuns.managersOnly', 'Only people who manage this device see its exits and proxy servers.')}
         </Typography>
       )
 
     const listeningLine = proxyListeningLine(t, !!runs.proxy, listening)
     return (
       <>
-        <List data-runs>
-          <ListSubheader>{t('deviceRuns.title', 'Runs')}</ListSubheader>
-          {runs.exit?.exit ? (
-            <RunListItem
-              kind="exit"
-              run={runs.exit}
-              name={runs.exit.exit.name}
-              title={t('deviceRuns.exit', 'Exit {{name}}', { name: runs.exit.exit.name })}
-              to={runs.exit.exit.remoteit ? (admin ? '/admin/proxies?view=exits' : undefined) : `/exits/${runs.exit.exit.id}`}
-              manage={manage}
-              lan={!runs.exit.exit.remoteit}
-              lanSetOn={runs.exit.exit.remoteit ? undefined : `/exits/${runs.exit.exit.id}`}
-              onChanged={changed}
-            />
-          ) : (
-            <NotRunning kind="exit" manage={manage} onMake={() => setMaking('exit')} />
-          )}
-          {runs.proxy?.proxy ? (
-            <RunListItem
-              kind="proxy"
-              run={runs.proxy}
-              name={runs.proxy.proxy.name}
-              title={t('deviceRuns.proxy', 'Proxy {{name}}', { name: runs.proxy.proxy.name })}
-              to={
-                runs.proxy.proxy.remoteit
-                  ? admin
-                    ? '/admin/proxies?view=proxies'
-                    : undefined
-                  : `/proxies/${runs.proxy.proxy.id}`
-              }
-              manage={manage}
-              local={runs.proxy.proxy.local}
-              onChanged={changed}
-            />
-          ) : (
-            <NotRunning kind="proxy" manage={manage} onMake={() => setMaking('proxy')} />
-          )}
-          {listeningLine && <ListItemSetting icon="tower-broadcast" iconColor="warning" label={listeningLine} />}
-        </List>
-        {manage && (runs.exit || runs.proxy) && (
-          <List data-device-actions>
-            <ListSubheader>{t('deviceRuns.actions', 'Everything it runs')}</ListSubheader>
-            <ListItem>
-              <ListItemText
-                secondaryTypographyProps={{ component: 'div' }}
-                secondary={
-                  <>
-                    {t(
-                      'deviceRuns.actionsHint',
-                      'Drain it for maintenance, put it back, retire it, or take it out of everything it runs: each says first what it does to each.'
-                    )}
-                    <RunActions device={named} scope="device" onDone={changed} />
-                  </>
+        <DeviceSection list={false} id="runs" title={t('deviceRuns.carries', 'Exits and proxy servers')}>
+          <List data-runs disablePadding>
+            {runs.exit?.exit ? (
+              <RunListItem
+                kind="exit"
+                run={runs.exit}
+                name={runs.exit.exit.name}
+                title={t('deviceRuns.exit', 'Exit {{name}}', { name: runs.exit.exit.name })}
+                to={
+                  runs.exit.exit.remoteit
+                    ? admin
+                      ? '/admin/proxies?view=exits'
+                      : undefined
+                    : `/exits/${runs.exit.exit.id}`
                 }
+                manage={manage}
+                lan={!runs.exit.exit.remoteit}
+                lanSetOn={runs.exit.exit.remoteit ? undefined : `/exits/${runs.exit.exit.id}`}
+                onChanged={changed}
               />
-            </ListItem>
+            ) : (
+              <NotRunning kind="exit" manage={manage} onMake={() => setMaking('exit')} />
+            )}
+            {runs.proxy?.proxy ? (
+              <RunListItem
+                kind="proxy"
+                run={runs.proxy}
+                name={runs.proxy.proxy.name}
+                title={t('deviceRuns.proxyServer', 'Proxy server {{name}}', { name: runs.proxy.proxy.name })}
+                to={
+                  runs.proxy.proxy.remoteit
+                    ? admin
+                      ? '/admin/proxies?view=proxies'
+                      : undefined
+                    : `/proxies/${runs.proxy.proxy.id}`
+                }
+                manage={manage}
+                local={runs.proxy.proxy.local}
+                onChanged={changed}
+              />
+            ) : (
+              <NotRunning kind="proxy" manage={manage} onMake={() => setMaking('proxy')} />
+            )}
+            {listeningLine && <ListItemSetting icon="tower-broadcast" iconColor="warning" label={listeningLine} />}
           </List>
+        </DeviceSection>
+        {manage && (runs.exit || runs.proxy) && (
+          <DeviceSection list={false} id="actions" title={t('deviceRuns.everything', 'All exits and proxy servers')}>
+            <List data-device-actions disablePadding>
+              <ListItem>
+                <ListItemIcon />
+                <ListItemText
+                  secondaryTypographyProps={{ component: 'div' }}
+                  secondary={
+                    <>
+                      {t(
+                        'deviceRuns.everythingHint',
+                        'Pause for maintenance, resume, stop now or remove. Each action says what it does first.'
+                      )}
+                      <RunActions device={named} scope="device" onDone={changed} />
+                    </>
+                  }
+                />
+              </ListItem>
+            </List>
+          </DeviceSection>
         )}
         {manage && runs.proxy && (
-          <List>
-            <ListSubheader>{t('proxyAccess.title', 'Recent visitors')}</ListSubheader>
+          <DeviceSection list={false} id="visitors" title={t('proxyAccess.title', 'Recent visitors')}>
             <ProxyAccessList scope={{ deviceId: device.id }} showEndpoint />
-          </List>
+          </DeviceSection>
         )}
+        <DeviceExitFlows device={device} />
       </>
     )
   }
@@ -158,7 +178,7 @@ export const DeviceRunsPage: React.FC = () => {
             </Notice>
           </Gutters>
         )}
-        <Gutters size={null}>{body()}</Gutters>
+        {body()}
       </Gutters>
       {making && device.owner && (
         <MakeRunDialog
@@ -173,31 +193,31 @@ export const DeviceRunsPage: React.FC = () => {
 }
 
 // A proxy or an exit the device does not run, and, for whoever manages it, making it one.
-const NotRunning: React.FC<{ kind: 'proxy' | 'exit'; manage: boolean; onMake: () => void }> = ({
+export const NotRunning: React.FC<{ kind: 'proxy' | 'exit'; manage: boolean; onMake: () => void }> = ({
   kind,
   manage,
   onMake,
 }) => {
   const { t } = useTranslation()
   return (
-    <ListItem data-not-running={kind}>
+    <ListItem data-not-running={kind} alignItems="flex-start">
       <ListItemIcon>
         <Icon name={kind === 'exit' ? 'door-open' : 'server'} size="md" color="grayDark" />
       </ListItemIcon>
       <ListItemText
-        primary={kind === 'exit' ? t('deviceRuns.noExit', 'No exit') : t('deviceRuns.noProxy', 'No proxy')}
+        primary={kind === 'exit' ? t('deviceRuns.noExit', 'No exit') : t('deviceRuns.noProxyServer', 'No proxy server')}
         secondaryTypographyProps={{ component: 'div' }}
         secondary={
           <>
             {kind === 'exit'
-              ? t('deviceRuns.noExitHint', 'Others could send their traffic out through it')
-              : t('deviceRuns.noProxyHint', 'Endpoints into services could be reached through it')}
+              ? t('deviceRuns.noExitNote', 'Other devices could send their traffic out through this one.')
+              : t('deviceRuns.noProxyNote', 'Public addresses for services could be served from this device.')}
             {manage && (
-              <Box marginTop={0.5}>
-                <Button size="small" variant="outlined" data-make={kind} onClick={onMake}>
+              <Box marginTop={0.5} marginLeft={-2}>
+                <Button size="small" data-make={kind} onClick={onMake}>
                   {kind === 'exit'
-                    ? t('deviceRuns.makeExit', 'Make this device an exit')
-                    : t('deviceRuns.makeProxy', 'Make this device a proxy')}
+                    ? t('deviceRuns.setUpExit', 'Set up exit')
+                    : t('deviceRuns.setUpProxy', 'Set up proxy server')}
                 </Button>
               </Box>
             )}
@@ -225,12 +245,18 @@ export function proxyListeningLine(t: TFunction, proxy: boolean, listening?: Dev
       : t('deviceProxy.notListeningOnDevice', 'Not listening: turned off on the device')
   }
   if (listening.control === 'on')
-    return t('deviceProxy.listeningAdmin', 'Listening, though not a proxy: turned on on the device by its administrator')
+    return t(
+      'deviceProxy.listeningAdmin',
+      'Listening, though not a proxy: turned on on the device by its administrator'
+    )
   if (listening.control === 'local')
     return t('deviceProxy.listeningLocal', 'Listening, though not a proxy: set only on the device, which keeps it on')
   if (!listening.onDevice) return t('deviceProxy.listening', 'Listening, though not a proxy: its proxy setting is on')
   if (listening.by === CONFIGURATION)
-    return t('deviceProxy.listeningConfiguration', "Listening, though not a proxy: turned on in the device's configuration")
+    return t(
+      'deviceProxy.listeningConfiguration',
+      "Listening, though not a proxy: turned on in the device's configuration"
+    )
   return listening.by
     ? t('deviceProxy.listeningBy', 'Listening, though not a proxy: turned on on the device by {{by}}', {
         by: listening.by,

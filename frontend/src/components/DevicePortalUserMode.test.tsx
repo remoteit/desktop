@@ -74,15 +74,21 @@ describe('portal user mode', () => {
       button.click()
     })
 
+  it('is titled Full access, an Access level, and never says user mode', async () => {
+    await render()
+    expect(container.querySelector('h6')?.textContent).toBe('Full access')
+    expect(container.textContent?.toLowerCase()).not.toContain('user mode')
+  })
+
   it('sends the exact selected account for a user with a grant', async () => {
     state.userModeEligibility.canRequestWholeDevice = false
     vi.mocked(requestPortalUserMode).mockResolvedValue({ id: 'ACCOUNT' })
     await render()
     expect(container.querySelector('option[value="*"]')).toBeNull()
     await pick('sam/501')
-    await click('Enable')
+    await click('Turn on')
     expect(container.querySelector('[role=dialog]')).toBeTruthy()
-    await click('Enable', true)
+    await click('Turn on', true)
     expect(requestPortalUserMode).toHaveBeenCalledWith('DEVICE', {
       name: 'sam',
       account: '501',
@@ -104,8 +110,8 @@ describe('portal user mode', () => {
     })
     await render()
     await pick('*')
-    await click('Enable')
-    await click('Enable', true)
+    await click('Turn on')
+    await click('Turn on', true)
     expect(container.textContent).toContain(`${command} user-mode approve`)
     expect(container.textContent).toContain('test-approval-code')
     expect(requestPortalUserMode).toHaveBeenCalledWith('DEVICE', { name: null, account: null, requiresOsAdmin: true })
@@ -117,8 +123,8 @@ describe('portal user mode', () => {
     ]
     vi.mocked(revokePortalUserMode).mockResolvedValue(true)
     await render()
-    await click('Revoke sign-in')
-    await click('Revoke sign-in', true)
+    await click('Turn off')
+    await click('Turn off', true)
     expect(revokePortalUserMode).toHaveBeenCalledWith('DEVICE', 'ACCOUNT')
   })
 
@@ -132,13 +138,13 @@ describe('portal user mode', () => {
     })
     await render()
     await pick('*')
-    await click('Enable')
-    await click('Enable', true)
-    expect(container.textContent).toContain('Could not load user mode.')
+    await click('Turn on')
+    await click('Turn on', true)
+    expect(container.textContent).toContain('Couldn’t load full access. Try again.')
     expect(container.textContent).toContain('test-approval-code')
     await click('Retry')
-    expect(container.textContent).toContain('Waiting for OS admin approval')
-    expect(container.textContent).not.toContain('Could not load user mode.')
+    expect(container.textContent).toContain('Waiting for the device’s administrator')
+    expect(container.textContent).not.toContain('Couldn’t load full access. Try again.')
     expect(container.textContent).toContain('test-approval-code')
   })
 

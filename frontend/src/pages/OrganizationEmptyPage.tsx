@@ -13,11 +13,9 @@ import { selectActiveAccountId } from '../selectors/accounts'
 
 export const OrganizationEmptyPage: React.FC = () => {
   const { t } = useTranslation()
-  const { username, userId, hasOrganization } = useSelector((state: State) => ({
-    username: (state.auth.user?.email || '').split('@')[0],
-    userId: state.auth.user?.id,
-    hasOrganization: selectOrganization(state)?.id && state.organization.initialized,
-  }))
+  const username = useSelector((state: State) => (state.auth.user?.email || '').split('@')[0])
+  const userId = useSelector((state: State) => state.auth.user?.id)
+  const hasOrganization = useSelector((state: State) => selectOrganization(state)?.id && state.organization.initialized)
   const [name, setName] = React.useState<string>(`${username}'s org`)
   const history = useHistory()
   const dispatch = useDispatch<Dispatch>()
@@ -76,4 +74,3 @@ export const OrganizationEmptyPage: React.FC = () => {
     </Body>
   )
 }
-

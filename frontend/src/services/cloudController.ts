@@ -324,6 +324,8 @@ ${await productFullEventFields()}
       return
     }
 
+    if (response.data === 'OK') return
+
     // The server may bundle several GraphQL subscription results into a
     // single WS frame as `{events: [<payload>, <payload>, ...]}` when the
     // connection opted in via `supportsBatch: true` at subscribe time.

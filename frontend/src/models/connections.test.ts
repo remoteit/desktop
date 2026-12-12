@@ -13,7 +13,11 @@ const {
   clean,
   fetchConnections,
   adaptor,
+  anyone,
+  now,
 } = vi.hoisted(() => ({
+  anyone: vi.fn((..._args: any[]): boolean | undefined => false),
+  now: { state: { read: true } as any },
   byId: vi.fn((..._args: any[]): any[] => []),
   web: vi.fn(async (): Promise<boolean | undefined> => false),
   ready: vi.fn(async (_id: string): Promise<any> => true),
@@ -28,11 +32,13 @@ const {
 }))
 
 vi.mock('../services/browser', () => ({ default: { hasBackend: false } }))
+vi.mock('../store', () => ({ store: { getState: () => now.state } }))
 vi.mock('../constants', () => ({ REGEX_HIDDEN_PASSWORD: /^\*+$/ }))
 vi.mock('../helpers/connectionHelper', () => ({
   setConnection,
   cleanOrphanConnections: clean,
   getFetchConnectionIds: () => ['service-1'],
+  opensToAnyone: (...args: any[]) => anyone(...args),
 }))
 vi.mock('../services/graphQLMutation', () => ({ graphQLConnect, graphQLDisconnect: vi.fn(), graphQLSetLink }))
 vi.mock('../services/graphQLDevice', () => ({
@@ -43,7 +49,12 @@ vi.mock('../selectors/applications', () => ({}))
 vi.mock('./accounts', () => ({}))
 vi.mock('../selectors/connections', () => ({ selectConnection: selected }))
 vi.mock('../selectors/devices', () => ({ selectById: byId }))
-vi.mock('../services/webAddress', () => ({ decideWebAddress: web, readyWebAddress: ready, webTarget: target }))
+vi.mock('../services/webAddress', () => ({
+  WEB_ADDRESS_WAIT_MS: 5_000,
+  decideWebAddress: web,
+  readyWebAddress: ready,
+  webTarget: target,
+}))
 vi.mock('../services/graphQLDaemon', () => ({ UNSUPPORTED: 'UNSUPPORTED' }))
 vi.mock('../services/Controller', () => ({}))
 vi.mock('../services/Heartbeat', () => ({ default: {} }))
@@ -109,6 +120,120 @@ describe('connections — public proxy lifecycle', () => {
     expect(setConnection).toHaveBeenLastCalledWith(
       expect.objectContaining({ ready: false, connected: false, enabled: false })
     )
+  })
+})
+
+/* The one place a connection whose address anyone who has it can open is asked about (helpers/connectionHelper
+   opensToAnyone): whatever asked for it — a page, a row, a chip, a request on arrival — is held until the person says
+   yes (components/PublicAddressConfirm). */
+describe('a connection whose address anyone who has it can open', () => {
+  const dispatch = {
+    ui: { set: vi.fn(), clearAutoLaunch: vi.fn() },
+    connections: { proxyConnect: vi.fn() },
+    applicationTypes: { fetchAll: vi.fn() },
+  }
+  const connect = (set: object = {}, state: object = {}) =>
+    (connectionsModel as any).effects(dispatch).connect({ ...connection, name: 'pi - web', ...set }, state)
+
+  beforeEach(() => {
+    vi.clearAllMocks()
+    anyone.mockReturnValue(true)
+    now.state = {}
+    dispatch.applicationTypes.fetchAll.mockResolvedValue(undefined)
+    byId.mockReturnValue([{ id: 'service-1', name: 'Web', state: 'active' }])
+  })
+  afterEach(() => {
+    anyone.mockReturnValue(false)
+    byId.mockReturnValue([])
+  })
+
+  it('is asked about first: nothing is connected, and no launch is left waiting', async () => {
+    expect(await connect({ connectOnReady: true })).toBe(false)
+    expect(dispatch.connections.proxyConnect).not.toHaveBeenCalled()
+    expect(dispatch.ui.set.mock.calls).toEqual([
+      [{ publicAddressAsked: { connection: expect.objectContaining({ id: 'service-1' }), name: 'Web' } }],
+    ])
+    expect(anyone).toHaveBeenCalledWith({}, expect.objectContaining({ id: 'service-1' }), expect.anything())
+  })
+
+  it('is connected on the person’s yes, which is not kept on it', async () => {
+    expect(await connect({ asked: true })).not.toBe(false)
+    expect(dispatch.connections.proxyConnect).toHaveBeenCalledOnce()
+    expect(dispatch.connections.proxyConnect.mock.calls[0][0]).not.toHaveProperty('asked')
+    expect(dispatch.ui.set).not.toHaveBeenCalledWith(expect.objectContaining({ publicAddressAsked: expect.anything() }))
+  })
+
+  it('started meanwhile by something else, the yes starts no second one', async () => {
+    // As it is when the yes is acted on, not as it was when the connection was asked for.
+    const on = (set: object) => (now.state = { connections: { all: [{ id: 'service-1', ...set }] } })
+    on({ enabled: true })
+    expect(await connect({ asked: true })).toBe(false)
+    on({ connecting: true })
+    expect(await connect({ asked: true })).toBe(false)
+    expect(dispatch.connections.proxyConnect).not.toHaveBeenCalled()
+    on({ enabled: false })
+    expect(await connect({ asked: true })).not.toBe(false)
+    expect(dispatch.connections.proxyConnect).toHaveBeenCalledOnce()
+  })
+
+  it('one being asked about is not replaced by another asked for meanwhile', async () => {
+    now.state = { ui: { publicAddressAsked: { connection: { id: 'other' }, name: 'Other' } } }
+    expect(await connect()).toBe(false)
+    expect(dispatch.ui.set).not.toHaveBeenCalled()
+    expect(dispatch.connections.proxyConnect).not.toHaveBeenCalled()
+  })
+
+  it('where whether it is one is not known, that is read first, and it is asked about by what was read', async () => {
+    anyone.mockReturnValueOnce(undefined).mockReturnValue(true)
+    expect(await connect()).toBe(false)
+    expect(dispatch.applicationTypes.fetchAll).toHaveBeenCalledOnce()
+    expect(dispatch.ui.set).toHaveBeenCalledWith({ publicAddressAsked: expect.anything() })
+    expect(dispatch.connections.proxyConnect).not.toHaveBeenCalled()
+
+    anyone.mockReturnValueOnce(undefined).mockReturnValue(false)
+    expect(await connect()).not.toBe(false)
+    expect(dispatch.connections.proxyConnect).toHaveBeenCalledOnce()
+  })
+
+  it('a read that does not answer is not waited on for good: nothing is connected, and that is said', async () => {
+    vi.useFakeTimers()
+    anyone.mockReturnValue(undefined)
+    dispatch.applicationTypes.fetchAll.mockReturnValue(new Promise(() => {}))
+    const connecting = connect()
+    await vi.advanceTimersByTimeAsync(5_000)
+    expect(await connecting).toBe(false)
+    vi.useRealTimers()
+    expect(dispatch.connections.proxyConnect).not.toHaveBeenCalled()
+    expect(dispatch.ui.set).toHaveBeenCalledWith({ errorMessage: expect.stringContaining('Could not check') })
+  })
+
+  it('where it could not be read nothing is connected, and that is said', async () => {
+    anyone.mockReturnValue(undefined)
+    expect(await connect()).toBe(false)
+    expect(dispatch.connections.proxyConnect).not.toHaveBeenCalled()
+    expect(dispatch.ui.set.mock.calls).toEqual([
+      [{ errorMessage: 'Could not check how this service opens, so it was not connected. Try again.' }],
+    ])
+  })
+
+  it('one of a network’s started together is not asked about', async () => {
+    await connect({ autoStart: true })
+    expect(dispatch.connections.proxyConnect).toHaveBeenCalledOnce()
+  })
+
+  it('any other is connected with nothing asked', async () => {
+    anyone.mockReturnValue(false)
+    await connect()
+    expect(dispatch.connections.proxyConnect).toHaveBeenCalledOnce()
+  })
+
+  it('one opened at its web address is not asked about: it has no connection', async () => {
+    target.mockReturnValue({ id: 'service-1', deviceID: 'device-1', web: true })
+    web.mockResolvedValue(true)
+    expect(await connect()).toBe(false)
+    expect(dispatch.ui.set).not.toHaveBeenCalledWith(expect.objectContaining({ publicAddressAsked: expect.anything() }))
+    target.mockReturnValue(undefined)
+    web.mockResolvedValue(false)
   })
 })
 
@@ -219,7 +344,7 @@ describe('connecting to a service opened at its web address', () => {
     )
     ready.mockResolvedValue({ reason: '' })
     await connect({ autoStart: true, enabled: true })
-    expect(setConnection.mock.lastCall![0].error.message).toBe('Could not open it: try again')
+    expect(setConnection.mock.lastCall![0].error.message).toBe('Couldn’t open the web address. Try again.')
     ready.mockResolvedValue(true)
     await connect({ autoStart: true, enabled: true, error: { message: 'No proxy is in service' } })
     expect(setConnection.mock.lastCall![0]).toMatchObject({ enabled: false, error: undefined })

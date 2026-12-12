@@ -346,14 +346,14 @@ export default createModel<RootModel>()({
       dispatch.networks.removeNetwork({ accountId: params.accountId, id: params.id })
     },
 
-    async addNetwork(params: INetwork) {
+    async addNetwork(params: INetwork): Promise<string | undefined> {
       const { accountId } = params
       const response = await graphQLAddNetwork(params.name, accountId)
       if (response === 'ERROR') return
-      params.id = response?.data?.data?.createNetwork?.id
-      console.log('ADDING NETWORK', params)
+      const networkId: string | undefined = response?.data?.data?.createNetwork?.id
+      if (!networkId) return
       await dispatch.networks.fetch({ accountId })
-      dispatch.ui.set({ redirect: `/networks/${params.id}` })
+      return networkId
     },
 
     async updateNetwork(network: INetwork) {

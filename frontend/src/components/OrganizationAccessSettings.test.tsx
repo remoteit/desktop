@@ -185,7 +185,7 @@ describe('OrganizationAccessSettings', () => {
     api.setSignInRule.mockResolvedValueOnce({ need })
     await render()
     await choose('SSO')
-    expect(page()).toContain('it needs Acme’s SSO')
+    expect(page()).toContain('Continue opens Acme’s SSO')
     needs.continueUpgrade.mockResolvedValue(false)
     await act(async () => inDialog('[data-rule-upgrade-continue]')!.click())
     expect(page()).toContain('Could not open the sign-in')

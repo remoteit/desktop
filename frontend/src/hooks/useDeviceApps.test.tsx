@@ -372,3 +372,93 @@ describe('useServiceApp: the app a service belongs to', () => {
     expect(seen.a.available).toBeUndefined()
   })
 })
+
+describe('a read that did not go through', () => {
+  it('is said as failed, not as a device with no apps; retry reads again', async () => {
+    read.mockResolvedValue('ERROR')
+    await render(<Apps deviceId="F1" name="f" />)
+    expect(seen.f.failed).toBe(true)
+    expect(seen.f.apps).toBeNull()
+    expect(available).not.toHaveBeenCalled()
+    read.mockResolvedValue([app('running')])
+    await act(async () => seen.f.retry!())
+    expect(seen.f.failed).toBe(false)
+    expect(seen.f.apps).toHaveLength(1)
+  })
+
+  it('of what it may add is said apart, its apps known, and read again with retry', async () => {
+    read.mockResolvedValue([])
+    available.mockResolvedValue('ERROR')
+    await render(<Apps deviceId="F2" name="f" />)
+    expect(seen.f.failed).toBe(false)
+    expect(seen.f.offersFailed).toBe(true)
+    expect(seen.f.apps).toEqual([])
+    available.mockResolvedValue([{ id: 'remoteit.files', name: 'Files' }])
+    await act(async () => seen.f.retry!())
+    expect(seen.f.offersFailed).toBe(false)
+    expect(seen.f.available).toEqual([{ id: 'remoteit.files', name: 'Files' }])
+  })
+
+  it('a device with no apps is not failed', async () => {
+    read.mockResolvedValue(null)
+    await render(<Apps deviceId="F3" name="f" />)
+    expect(seen.f.failed).toBe(false)
+    expect(seen.f.apps).toBeNull()
+  })
+
+  it('never shows one device what another said, in the moment the page moves between them', async () => {
+    const said: unknown[] = []
+    const Seen = ({ id }: { id: string }) => {
+      said.push(useDeviceApps(id, { accountId: 'A1' }).apps)
+      return null
+    }
+    await render(<Seen id="M1" />)
+    expect(said.at(-1)).toHaveLength(1)
+    said.length = 0
+    read.mockReturnValue(new Promise(() => {}))
+    await act(async () => root.render(<Seen id="M2" />))
+    expect(said.length).toBeGreaterThan(0)
+    expect(said.every(apps => apps === undefined)).toBe(true)
+  })
+
+  it('of what it may add leaves a device’s apps shown: not the page’s failure', async () => {
+    available.mockResolvedValue('ERROR')
+    await render(<Apps deviceId="F5" name="f" />)
+    expect(seen.f.failed).toBe(false)
+    expect(seen.f.offersFailed).toBe(true)
+    expect(seen.f.apps).toHaveLength(1)
+    expect(seen.f.available).toEqual([])
+  })
+
+  it('after a change, every time, stops asking half a minute on and leaves what is shown', async () => {
+    vi.useFakeTimers()
+    await render(<Apps deviceId="F6" name="f" />)
+    read.mockClear()
+    read.mockResolvedValue('ERROR')
+    let done = false
+    await act(async () => {
+      const turned = seen.f.turn(seen.f.apps![0], true).then(() => (done = true))
+      await vi.advanceTimersByTimeAsync(31_000)
+      await turned
+    })
+    vi.useRealTimers()
+    expect(done).toBe(true)
+    expect(read.mock.calls.length).toBeLessThanOrEqual(16)
+    expect(seen.f.apps).toHaveLength(1)
+    expect(seen.f.switching).toBeUndefined()
+  })
+
+  it('while a change is waited for leaves what is shown, and the device is asked again', async () => {
+    vi.useFakeTimers()
+    await render(<Apps deviceId="F4" name="f" />)
+    read.mockResolvedValueOnce('ERROR').mockResolvedValue([app('running')])
+    await act(async () => {
+      const turned = seen.f.turn(seen.f.apps![0], true)
+      await vi.advanceTimersByTimeAsync(2_000)
+      await turned
+    })
+    vi.useRealTimers()
+    expect(seen.f.apps![0].state).toBe('running')
+    expect(seen.f.failed).toBe(false)
+  })
+})

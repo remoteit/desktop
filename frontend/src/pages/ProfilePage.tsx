@@ -5,7 +5,7 @@ import { Dispatch, State } from '../store'
 import { isPersonal } from '../models/plans'
 import { Typography, List } from '@mui/material'
 import { useTranslation } from 'react-i18next'
-import { useSelector, useDispatch } from 'react-redux'
+import { shallowEqual, useSelector, useDispatch } from 'react-redux'
 import { DeleteAccountSection } from '../components/DeleteAccountSection'
 import { SelectSetting } from '../components/SelectSetting'
 import { FormDisplay } from '../components/FormDisplay'
@@ -22,11 +22,14 @@ import { SshHandleSetting } from '../components/SshHandleSetting'
 import { TaggedIntoList } from '../components/TaggedIntoList'
 
 export const ProfilePage: React.FC = () => {
-  const { paidPlan, user, deleteAccount } = useSelector((state: State) => ({
-    user: state.user,
-    paidPlan: !isPersonal(state),
-    deleteAccount: state.ui.deleteAccount,
-  }))
+  const { paidPlan, user, deleteAccount } = useSelector(
+    (state: State) => ({
+      user: state.user,
+      paidPlan: !isPersonal(state),
+      deleteAccount: state.ui.deleteAccount,
+    }),
+    shallowEqual
+  )
   const dispatch = useDispatch<Dispatch>()
   const { t } = useTranslation()
 
@@ -80,7 +83,7 @@ export const ProfilePage: React.FC = () => {
         />
         <SelectSetting
           icon="envelope"
-          label={t('settings.emailLanguage', 'Email Language')}
+          label={t('settings.emailLanguage', 'Email language')}
           value={user?.language}
           values={[
             { key: 'en', name: LANGUAGES.en },

@@ -43,6 +43,10 @@ const tell = (deviceId: string, apps: DeviceApp[] | null) => watchers.forEach(wa
 
 export type DeviceApps = {
   apps: DeviceApp[] | null | undefined // undefined while read; null where the API has no apps
+  // The read did not go through (its apps, or what it may add): none are known, which is not none. retry reads again.
+  failed?: boolean
+  offersFailed?: boolean // what it may add was not read, its apps were
+  retry?: () => void
   // What it may add (the device's catalogue): read once its apps are, and again after one is added or removed.
   available?: AvailableApp[]
   switching?: string // the app being changed, waited for
@@ -62,6 +66,7 @@ const waiting = (app?: DeviceApp) => app?.state === 'starting' || app?.state ===
 /* A device's apps (services/graphQLDeviceApps): added, enabled or disabled, its channel and pin, removed, and its
    settings. The device acts within seconds: what it says is waited for, up to half a minute — while it starts the app,
    or until it says the app is gone. What it may add is read too, unless the part asking does not offer any (offers
+   false
    false). accountId: the account the device is read under (IDevice.accountId).
 
    An app's services are its device's services, and the device's services (its IDevice in the store) are where every
@@ -73,7 +78,24 @@ export function useDeviceApps(
   { offers = true, accountId }: { offers?: boolean; accountId?: string } = {}
 ): DeviceApps {
   const dispatch = useDispatch<Dispatch>()
-  const [apps, setApps] = useState<DeviceApp[] | null>()
+  // An account forgotten (models/accountScope): what was read may have been under access that ended — none shown, and
+  // read anew; a read out from before lands nowhere.
+  const forgets = useSyncExternalStore(subscribeForgettings, forgettings)
+  // Those read, with the device and reach they were read of: another device's, or those of a reach since forgotten,
+  // are not this one's.
+  const of = `${deviceId} ${forgets}`
+  const [held, setHeld] = useState<{ of: string; apps: DeviceApp[] | null; failed?: boolean }>()
+  const apps = held?.of === of ? held.apps : undefined
+  const setApps = (apps: DeviceApp[] | null) => setHeld({ of, apps })
+  // A read that did not go through, of its apps (failed) or of what it may add (offersFailed): said as that, and
+  // read again when asked.
+  const [offersFailed, setOffersFailed] = useState(false)
+  const [again, setAgain] = useState(0)
+  const failed = held?.of === of && !!held.failed
+  const retry = useCallback(() => {
+    setHeld(undefined)
+    setAgain(n => n + 1)
+  }, [])
   const [switching, setSwitching] = useState<string>()
   const [available, setAvailable] = useState<AvailableApp[]>()
   const ids = apps?.map(app => app.id).join(',')
@@ -83,28 +105,27 @@ export function useDeviceApps(
 
   useEffect(() => {
     setAvailable(undefined)
+    setOffersFailed(false)
     if (!offers || !deviceId || apps === undefined || apps === null) return
     let current = true
-    graphQLAvailableApps(deviceId).then(result => current && setAvailable(result))
+    graphQLAvailableApps(deviceId).then(result => {
+      if (!current) return
+      setOffersFailed(result === 'ERROR')
+      setAvailable(result === 'ERROR' ? [] : result)
+    })
     return () => {
       current = false
     }
-  }, [offers, deviceId, ids, apps === null, locked])
-
-  // An account forgotten (models/accountScope): what was read may have been under access that ended — none shown, and
-  // read anew; a read out from before lands nowhere.
-  const forgets = useSyncExternalStore(subscribeForgettings, forgettings)
-
-  useEffect(() => {
-    setApps(undefined)
-  }, [deviceId, forgets])
+  }, [offers, deviceId, ids, apps === null, locked, again])
 
   // Those shown stay while read again for its account let in.
   useEffect(() => {
     if (!deviceId) return
     let current = true
     read(deviceId, letIn).then(result => {
-      if (current) setApps(result)
+      if (!current) return
+      if (result === 'ERROR') setHeld({ of, apps: null, failed: true })
+      else setApps(result)
     })
     const watcher = (changed: string, now: DeviceApp[] | null) => changed === deviceId && setApps(now)
     watchers.add(watcher)
@@ -112,7 +133,7 @@ export function useDeviceApps(
       current = false
       watchers.delete(watcher)
     }
-  }, [deviceId, locked, forgets])
+  }, [deviceId, locked, forgets, again])
 
   const readDevice = useCallback(async () => {
     // Read again in the account it is listed in; a device no list here holds (this one's own, unlisted) is not read.
@@ -127,13 +148,18 @@ export function useDeviceApps(
       setSwitching(app.id)
       const answer = await call()
       if (!refused(answer)) {
-        for (let waited = 0; waited < 30_000; waited += 2_000) {
+        // Half a minute by the clock: a read that fails can take long to say so.
+        const until = Date.now() + 30_000
+        while (Date.now() < until) {
           // A device's read is of whichever account lists it: one out as any account is forgotten answers nothing.
           const current = readSince()
           const now = await graphQLDeviceApps(deviceId)
           if (!current()) break
-          tell(deviceId, now)
-          if (!waiting(now?.find(a => a.id === app.id))) break
+          // A read that did not go through says nothing: what is shown stays, and the device is asked again.
+          if (now !== 'ERROR') {
+            tell(deviceId, now)
+            if (!waiting(now?.find(a => a.id === app.id))) break
+          }
           await new Promise(resolve => setTimeout(resolve, 2_000))
         }
         await readDevice()
@@ -185,6 +211,9 @@ export function useDeviceApps(
 
   return {
     apps,
+    failed,
+    offersFailed,
+    retry,
     available,
     switching,
     turn,

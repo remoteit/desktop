@@ -8,7 +8,7 @@ import { State, Dispatch } from '../store'
 import { useSelector, useDispatch } from 'react-redux'
 import { selectDeviceModelAttributes } from '../selectors/devices'
 import { Box, TextField, Typography, ListItem, ListSubheader, Autocomplete, createFilterOptions, Theme } from '@mui/material'
-import { spacing, fontSizes } from '../styling'
+import { spacing, fontSizes, noDrag } from '../styling'
 import { TargetPlatform } from './TargetPlatform'
 import { useHistory } from 'react-router-dom'
 import { Icon } from './Icon'
@@ -148,7 +148,7 @@ export const GlobalSearch: React.FC<Props> = ({ inputRef, onClose }) => {
             variant="filled"
             inputRef={inputRef}
             sx={{
-              WebkitAppRegion: 'no-drag',
+              ...noDrag,
               '& .MuiInputBase-root .MuiInputBase-input.MuiAutocomplete-input': {
                 padding: `${spacing.sm}px`,
                 fontSize: fontSizes.base,

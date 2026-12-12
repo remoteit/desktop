@@ -61,6 +61,7 @@ body {
 Drag region
   ::before so overlapping buttons still function 
   ::after so the drag region is below on top of overflowed content
+  Pair every -webkit-app-region with --app-region: the Mac app's WebKit window reads only the latter (services/titleBar)
 */
 body::before, .drag-region::after {
   content: '';
@@ -70,6 +71,7 @@ body::before, .drag-region::after {
   right: 0;
   height: 48px;
   -webkit-app-region: drag;
+  --app-region: drag;
   /* background-color: rgba(0, 255, 0, 0.2); */
 }
 
@@ -80,6 +82,17 @@ body::before, .drag-region::after {
 .body-no-drag::before {
   height: 0;
   -webkit-app-region: no-drag;
+  --app-region: no-drag;
+}
+
+a,
+button,
+input,
+textarea,
+select,
+label {
+  -webkit-app-region: no-drag;
+  --app-region: no-drag;
 }
 
 .logo {

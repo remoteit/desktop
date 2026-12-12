@@ -82,7 +82,7 @@ const page = (...ids: string[]) => ({
 const restoreButton = () =>
   [...document.body.querySelectorAll('button')].find(b => b.textContent === 'Restore') as HTMLButtonElement | undefined
 const decommissionButton = () =>
-  [...document.body.querySelectorAll('button')].find(b => b.textContent === 'Decommission…') as
+  [...document.body.querySelectorAll('button')].find(b => b.textContent === 'Delete permanently…') as
     | HTMLButtonElement
     | undefined
 const text = () => document.body.textContent || ''
@@ -127,7 +127,7 @@ describe('DisabledDevicesPage across an account switch', () => {
     h.accountId = 'B'
     await render()
     expect(h.fetch).toHaveBeenLastCalledWith('B', 0, '')
-    expect(text()).toContain('Disabled devices could not be read.')
+    expect(text()).toContain('Couldn’t load disabled devices. Reload the page to try again.')
     expect(text()).not.toContain('selected')
     expect(restoreButton()).toBeUndefined()
     expect(decommissionButton()).toBeUndefined()
@@ -198,7 +198,7 @@ describe('DisabledDevicesPage across an account switch', () => {
     const more = [...document.body.querySelectorAll('button')].find(b => b.textContent === 'Load more')!
     await act(async () => more.click())
     expect(h.fetch).toHaveBeenLastCalledWith('A', 1, '')
-    expect(text()).toContain('Disabled devices could not be read.')
+    expect(text()).toContain('Couldn’t load disabled devices. Reload the page to try again.')
     expect(text()).toContain('3 disabled devices')
   })
 })

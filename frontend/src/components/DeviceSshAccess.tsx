@@ -2,17 +2,20 @@ import React, { useState } from 'react'
 import { useReadOf } from '../hooks/useReadOf'
 import { useTranslation } from 'react-i18next'
 import {
-  Box,
   Button,
-  Checkbox,
-  FormControlLabel,
   List,
   ListItem,
+  ListItemIcon,
+  ListItemSecondaryAction,
+  ListItemText,
   ListSubheader,
   TextField,
-  Typography,
 } from '@mui/material'
 import { IconButton } from '../buttons/IconButton'
+import { FormField } from './FormField'
+import { Gutters } from './Gutters'
+import { Icon } from './Icon'
+import { ListItemCheckbox } from './ListItemCheckbox'
 import {
   DeviceSshGrant,
   DeviceSshRead,
@@ -30,7 +33,7 @@ import {
    set, its owner as their own account (admin) or any user — the starting point, kept as grants of their own when someone
    is added. Whoever manages the device may name a person's own account there (OwnAccountName): by a handle, or as an
    account the device already has (presence-server docs/ssh-account-names.md). */
-export const DeviceSshAccess: React.FC<{ deviceId: string }> = ({ deviceId }) => {
+export const DeviceSshAccess: React.FC<{ deviceId: string; untitled?: boolean }> = ({ deviceId, untitled }) => {
   const { t } = useTranslation()
   const [read, load] = useReadOf<DeviceSshRead | null>(deviceId, graphQLDeviceSsh)
   const [login, setLogin] = useState('')
@@ -64,56 +67,61 @@ export const DeviceSshAccess: React.FC<{ deviceId: string }> = ({ deviceId }) =>
       ? t('deviceSshAccess.ownExisting', 'as {{account}}, an account already on the device', { account: grant.account })
       : grant.login === ''
       ? grant.admin
-        ? t('deviceSshAccess.ownAdmin', 'as {{account}}, admin', { account: grant.account })
+        ? t('deviceSshAccess.ownAdministrator', 'as {{account}}, administrator', { account: grant.account })
         : t('deviceSshAccess.asUser', 'as {{login}}', { login: grant.account })
       : grant.login === '*'
       ? t('deviceSshAccess.anyUser', 'as any user')
       : t('deviceSshAccess.asUser', 'as {{login}}', { login: grant.login })
 
   return (
-    <List dense sx={{ paddingBottom: 1 }}>
-      <ListSubheader disableGutters>{t('deviceSshAccess.title', 'SSH access')}</ListSubheader>
-      <ListItem disableGutters>
-        <Typography variant="body2" color="textSecondary">
-          {t(
-            'deviceSshAccess.about',
-            'Who may log in through the console, as whom — by certificate, signed for minutes when they connect.'
-          )}
-        </Typography>
+    <List disablePadding>
+      {!untitled && <ListSubheader>{t('deviceSshAccess.terminalAccess', 'Terminal access')}</ListSubheader>}
+      <ListItem dense>
+        <ListItemIcon>
+          <Icon name="terminal" size="md" fixedWidth />
+        </ListItemIcon>
+        <ListItemText
+          secondary={t('deviceSshAccess.terminalNote', 'Who can sign in through the terminal, and as which account.')}
+        />
       </ListItem>
       {read.grants.map(grant => (
         <React.Fragment key={`${grant.login} ${grant.user.id}`}>
-          <ListItem disableGutters>
-            <Box component="span" sx={{ flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis' }}>
-              {grant.user.email ?? grant.user.id}{' '}
-              <Box component="span" sx={{ color: 'grayDark.main' }}>
-                {as(grant)}
-              </Box>
-              {read.fallback && (
-                <Box component="span" sx={{ color: 'grayDark.main' }}>
-                  {' '}
-                  — {t('deviceSshAccess.fallback', 'its owner, the starting point')}
-                </Box>
+          <ListItem dense sx={{ paddingRight: '90px' }}>
+            <ListItemIcon>
+              <Icon name="user" size="md" fixedWidth />
+            </ListItemIcon>
+            <ListItemText
+              primary={grant.user.email ?? grant.user.id}
+              secondary={
+                read.fallback ? (
+                  <>
+                    {as(grant)} — {t('deviceSshAccess.ownerDefault', 'the owner, by default')}
+                  </>
+                ) : (
+                  as(grant)
+                )
+              }
+            />
+            <ListItemSecondaryAction>
+              {grant.login === '' && (
+                <IconButton
+                  icon="pen"
+                  size="sm"
+                  disabled={busy}
+                  title={t('deviceSshAccess.name', 'Name their account')}
+                  onClick={() => setNaming(naming === grant.user.id ? undefined : grant.user.id)}
+                />
               )}
-            </Box>
-            {grant.login === '' && (
-              <IconButton
-                icon="pen"
-                size="sm"
-                disabled={busy}
-                title={t('deviceSshAccess.name', 'Name their account')}
-                onClick={() => setNaming(naming === grant.user.id ? undefined : grant.user.id)}
-              />
-            )}
-            {!read.fallback && (
-              <IconButton
-                icon="times"
-                size="sm"
-                disabled={busy}
-                title={t('deviceSshAccess.revoke', 'Remove')}
-                onClick={() => revoke(grant.login, grant.user.id)}
-              />
-            )}
+              {!read.fallback && (
+                <IconButton
+                  icon="times"
+                  size="sm"
+                  disabled={busy}
+                  title={t('deviceSshAccess.revoke', 'Remove')}
+                  onClick={() => revoke(grant.login, grant.user.id)}
+                />
+              )}
+            </ListItemSecondaryAction>
           </ListItem>
           {grant.login === '' && naming === grant.user.id && (
             <OwnAccountName
@@ -130,39 +138,35 @@ export const DeviceSshAccess: React.FC<{ deviceId: string }> = ({ deviceId }) =>
           )}
         </React.Fragment>
       ))}
-      <ListItem disableGutters sx={{ gap: 1, alignItems: 'flex-start' }}>
+      <FormField>
         <TextField
-          size="small"
+          variant="filled"
           label={t('deviceSshAccess.email', 'Email')}
           value={email}
           onChange={e => setEmail(e.target.value)}
-          sx={{ flex: 2 }}
         />
+      </FormField>
+      <FormField help={t('deviceSshAccess.loginHelp', 'Empty: their own. Or a user there, * for any')}>
         <TextField
-          size="small"
+          variant="filled"
           label={t('deviceSshAccess.login', 'Local user')}
           placeholder={t('deviceSshAccess.loginOwn', 'their own account')}
-          helperText={t('deviceSshAccess.loginHelp', 'Empty: their own. Or a user there, * for any')}
+          InputLabelProps={{ shrink: true }}
           value={login}
           onChange={e => setLogin(e.target.value)}
-          sx={{ flex: 1 }}
         />
-        <FormControlLabel
-          control={
-            <Checkbox
-              size="small"
-              checked={admin && !login.trim()}
-              disabled={!!login.trim()}
-              onChange={e => setAdmin(e.target.checked)}
-            />
-          }
-          label={t('deviceSshAccess.admin', 'Admin')}
-          sx={{ marginRight: 0, height: 40 }}
-        />
-        <Button variant="contained" size="small" disabled={busy || !email.trim()} onClick={add} sx={{ height: 40 }}>
+      </FormField>
+      <ListItemCheckbox
+        label={t('deviceSshAccess.admin', 'Admin')}
+        checked={admin && !login.trim()}
+        disabled={!!login.trim()}
+        onClick={setAdmin}
+      />
+      <Gutters top="sm">
+        <Button variant="contained" disabled={busy || !email.trim()} onClick={add}>
           {t('deviceSshAccess.add', 'Add')}
         </Button>
-      </ListItem>
+      </Gutters>
     </List>
   )
 }
@@ -205,7 +209,7 @@ const OwnAccountName: React.FC<{
         )
       : t(
           'deviceSshAccess.existingNote',
-          'remote.it will not lock this account or end what it runs when their access is removed — that stops new logins only — and it has whatever sudo the machine gives it.'
+          'Removing their access stops new logins only. Remote.It won’t lock this account or end what it runs. It keeps whatever sudo the machine gives it.'
         )
     : grant.account && !grant.existing
     ? t(
@@ -216,44 +220,41 @@ const OwnAccountName: React.FC<{
     : t('deviceSshAccess.handleNote', 'Made by the device with the r3 prefix.')
 
   return (
-    <ListItem disableGutters sx={{ gap: 1, alignItems: 'flex-start', flexWrap: 'wrap', paddingLeft: 2 }}>
-      <TextField
-        size="small"
-        autoFocus
-        label={
-          existing
-            ? t('deviceSshAccess.existingLabel', 'Account on the device')
-            : t('deviceSshAccess.handleLabel', 'Handle')
-        }
-        value={name}
-        error={!!reason}
-        helperText={reason ?? note}
-        onChange={e => {
-          setName(e.target.value)
+    <>
+      <FormField help={reason ? undefined : note}>
+        <TextField
+          variant="filled"
+          autoFocus
+          label={
+            existing
+              ? t('deviceSshAccess.existingLabel', 'Account on the device')
+              : t('deviceSshAccess.handleLabel', 'Handle')
+          }
+          value={name}
+          error={!!reason}
+          helperText={reason}
+          onChange={e => {
+            setName(e.target.value)
+            setReason(undefined)
+          }}
+        />
+      </FormField>
+      <ListItemCheckbox
+        label={t('deviceSshAccess.existing', 'Already on the device')}
+        checked={existing}
+        onClick={checked => {
+          setExisting(checked)
           setReason(undefined)
         }}
-        sx={{ flex: 2, minWidth: 200 }}
       />
-      <FormControlLabel
-        control={
-          <Checkbox
-            size="small"
-            checked={existing}
-            onChange={e => {
-              setExisting(e.target.checked)
-              setReason(undefined)
-            }}
-          />
-        }
-        label={t('deviceSshAccess.existing', 'Already on the device')}
-        sx={{ marginRight: 0, height: 40 }}
-      />
-      <Button variant="contained" size="small" disabled={busy || invalid} onClick={save} sx={{ height: 40 }}>
-        {t('deviceSshAccess.save', 'Save')}
-      </Button>
-      <Button size="small" disabled={busy} onClick={onCancel} sx={{ height: 40 }}>
-        {t('deviceSshAccess.cancel', 'Cancel')}
-      </Button>
-    </ListItem>
+      <Gutters top="sm">
+        <Button variant="contained" disabled={busy || invalid} onClick={save}>
+          {t('deviceSshAccess.save', 'Save')}
+        </Button>
+        <Button disabled={busy} onClick={onCancel}>
+          {t('deviceSshAccess.cancel', 'Cancel')}
+        </Button>
+      </Gutters>
+    </>
   )
 }

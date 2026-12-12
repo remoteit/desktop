@@ -3,6 +3,9 @@ import type { SxProps, Theme } from '@mui/material'
 export type Sizes = 'bug' | 'xxxs' | 'xxs' | 'xs' | 'sm' | 'base' | 'md' | 'lg' | 'xl' | 'xxl' | 'xxxl' | 'max'
 
 // Normalize an optional sx prop into an array for merging: sx={[baseSx, ...toSxArray(sx)]}
+/** No window drag here, for Electron and the Mac app alike (services/titleBar). */
+export const noDrag = { WebkitAppRegion: 'no-drag', '--app-region': 'no-drag' } as const
+
 export const toSxArray = (sx?: SxProps<Theme>) => (Array.isArray(sx) ? sx : sx ? [sx] : [])
 
 export const fontSizes: { [key in Sizes]: string } = {

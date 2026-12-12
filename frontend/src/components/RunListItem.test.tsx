@@ -5,6 +5,13 @@ import { describe, it, expect, vi, beforeEach } from 'vitest'
 const { push } = vi.hoisted(() => ({ push: vi.fn() }))
 vi.mock('react-router-dom', () => ({ useHistory: () => ({ push }) }))
 vi.mock('./Icon', () => ({ Icon: () => null }))
+vi.mock('./ColorChip', () => ({
+  ColorChip: ({ label, color, size, ...props }: any) => (
+    <span data-color={color} {...props}>
+      {label}
+    </span>
+  ),
+}))
 vi.mock('./Link', () => ({ Link: ({ to, children }: any) => <a data-link={to}>{children}</a> }))
 // Its actions are their own test's (RunActions.test.tsx): here, what they were given, and an answer.
 vi.mock('./RunActions', () => ({
@@ -73,7 +80,7 @@ describe('a device in a proxy or an exit', () => {
     const checks = [{ name: 'policy', passed: false, pending: false, reason: 'its machine forbids exits' }]
     const row = await render({ kind: 'exit', run: exitRun({ state: 'RETIRED', joining: true, checks }), name: 'HA Derby', to: '/devices/MAC/runs' })
     expect(row.textContent).toContain('Office Mac')
-    expect(row.querySelector('[data-run-state]')?.textContent).toBe('Joining')
+    expect(row.querySelector('[data-run-state]')?.textContent).toBe('Not ready')
     expect(row.textContent).toContain('Its checks fail: its machine forbids exits')
     await act(async () => (row.querySelector('[data-run]') as HTMLElement).click())
     expect(push).toHaveBeenCalledWith('/devices/MAC/runs')
@@ -112,7 +119,7 @@ describe('what its machine says of it', () => {
       )
     ).toEqual([
       'Health: unhealthy — its NAT keepalive failed',
-      'remote.it’s certificate is not issued yet: until it is, https names fail',
+      'The certificate isn’t issued yet. HTTPS addresses work once it is.',
       'Open: https 2 · tcp 1 · udp 0',
       'Not safe to stop yet: 3 connections open',
     ])
@@ -142,10 +149,10 @@ describe('a device of an own proxy: Internet or Local network', () => {
     ).toEqual(['Not reachable from the internet: a connection to 203.0.113.5:40001 timed out'])
     expect(machineLines(t, 'proxy', own({ reachable: false }))).toEqual(['Not reachable from the internet'])
     let row = await render({ kind: 'proxy', run: own({ reachable: false, reachReason: 'refused' }), name: 'Gateway' })
-    expect(state(row)).toBe('Out of service')
+    expect(state(row)).toBe('Not working')
     expect(row.textContent).toContain('Not reachable from the internet: refused')
     row = await render({ kind: 'proxy', run: own({ reachable: true }), name: 'Gateway' })
-    expect(state(row)).toBe('In service')
+    expect(state(row)).toBe('On')
   })
 
   it('not tested, or not judged yet: nothing said of it', () => {
@@ -157,7 +164,7 @@ describe('a device of an own proxy: Internet or Local network', () => {
     expect(machineLines(t, 'proxy', pi, true)).toEqual(['Private address: 192.168.1.20'])
     expect(machineLines(t, 'proxy', pi)).toEqual([])
     const row = await render({ kind: 'proxy', run: pi, name: 'Office', local: true })
-    expect(state(row)).toBe('In service')
+    expect(state(row)).toBe('On')
     expect(row.textContent).toContain('Private address: 192.168.1.20')
   })
 
@@ -176,7 +183,7 @@ describe('a device of an own proxy: Internet or Local network', () => {
       name: 'Office',
       local: true,
     })
-    expect(state(row)).toBe('Out of service')
+    expect(state(row)).toBe('Not working')
     expect(row.textContent).toContain(
       'Its checks fail: Laptop is on another network (10.0.0.0/24) than Office (192.168.1.0/24)'
     )
@@ -188,7 +195,7 @@ describe('a device of an own proxy: Internet or Local network', () => {
       name: 'Office',
       local: true,
     })
-    expect(state(joining)).toBe('Joining')
+    expect(state(joining)).toBe('Not ready')
     expect(joining.textContent).toContain('Its checks fail: Laptop is on another network')
   })
 })
@@ -197,7 +204,7 @@ describe('a disabled device', () => {
   it('says so, whatever its state there, and serves nothing until restored', async () => {
     const row = await render({ kind: 'exit', run: exitRun({ disabled: true }), name: 'HA Derby' })
     expect(row.querySelector('[data-run-state]')?.textContent).toBe('Disabled')
-    expect(row.textContent).toContain('Its device is disabled: it serves nothing until it is restored')
+    expect(row.textContent).toContain('This device is disabled. Restore it to carry traffic again.')
   })
 })
 

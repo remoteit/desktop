@@ -1,5 +1,5 @@
 import { IP_PRIVATE } from '@common/constants'
-import { Chip, ListItemText, Typography } from '@mui/material'
+import { Box, Chip, ListItemText, Typography } from '@mui/material'
 import React from 'react'
 import i18n from '../i18n'
 import { RestoreButton } from '../buttons/RestoreButton'
@@ -150,19 +150,35 @@ export const attributes: Attribute[] = [
     defaultWidth: 400,
     required: true,
     details: false,
-    value: ({ device, connection }) => (
-      <ListItemText
-        primary={<DeviceName device={device} connection={connection} />}
-        secondary={
-          device?.thisDevice ? (
-            i18n.t('attributeValue.thisSystem', { defaultValue: 'This system' })
-          ) : device?.virtual ? (
-            <HostedByLine device={device} />
-          ) : undefined
-        }
-        sx={{ marginRight: 1, opacity: device?.state === 'active' ? 1 : 0.4 }}
-      />
-    ),
+    value: ({ device, connection, connections, mobile }) => {
+      const line = device?.thisDevice ? (
+        i18n.t('attributeValue.thisSystem', { defaultValue: 'This system' })
+      ) : device?.virtual ? (
+        <HostedByLine device={device} inline />
+      ) : undefined
+      return (
+        <ListItemText
+          primary={<DeviceName device={device} connection={connection} />}
+          secondary={
+            mobile ? (
+              <Box component="span" sx={{ display: 'flex', alignItems: 'center', gap: 1, minWidth: 0 }}>
+                <StatusChip device={device} connections={connections} />
+                {line && (
+                  <Box component="span" sx={{ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                    {line}
+                  </Box>
+                )}
+              </Box>
+            ) : (
+              line
+            )
+          }
+          primaryTypographyProps={mobile ? { sx: { opacity: device?.state === 'active' ? 1 : 0.4 } } : undefined}
+          secondaryTypographyProps={mobile ? { component: 'div' } : undefined}
+          sx={{ marginRight: 1, opacity: mobile || device?.state === 'active' ? 1 : 0.4 }}
+        />
+      )
+    },
   }),
   new ServiceAttribute({
     id: 'serviceStatus',
@@ -257,7 +273,7 @@ export const attributes: Attribute[] = [
   // names a field that query already has. Behind the device-sessions flag (selectAttributeFeatures).
   new DeviceAttribute({
     id: 'subnetName',
-    label: 'DNS Name',
+    label: 'Address',
     query: 'deviceName',
     defaultWidth: 240,
     details: false,
@@ -266,7 +282,7 @@ export const attributes: Attribute[] = [
   }),
   new ServiceAttribute({
     id: 'serviceSubnetName',
-    label: 'DNS Name',
+    label: 'Address',
     column: false,
     feature: 'deviceSessions',
     value: ({ service }) => <SubnetName deviceId={service?.deviceID} serviceId={service?.id} copy />,
@@ -282,7 +298,7 @@ export const attributes: Attribute[] = [
   }),
   new DeviceAttribute({
     id: 'subnetNameDetail',
-    label: 'DNS Name',
+    label: 'Address',
     query: 'deviceName',
     column: false,
     feature: 'deviceSessions',
@@ -471,7 +487,7 @@ export const attributes: Attribute[] = [
   }),
   new DeviceAttribute({
     id: 'version',
-    label: 'Daemon version',
+    label: 'Agent version',
     defaultWidth: 80,
     value: ({ device }) => (device?.virtual ? '–' : device?.version),
   }),
@@ -479,7 +495,7 @@ export const attributes: Attribute[] = [
   // the device's name (the virtual fields ride on that query while the flag is on).
   new DeviceAttribute({
     id: 'hostedBy',
-    label: 'Hosted by',
+    label: 'Gateway',
     query: 'deviceName',
     defaultWidth: 180,
     details: false, // the details page has its Hosting block
@@ -488,7 +504,7 @@ export const attributes: Attribute[] = [
       device?.virtual
         ? device.hostedBy
           ? gatewayName((key, fallback) => i18n.t(key, { defaultValue: fallback }), device.hostedBy)
-          : i18n.t('hostedBy.notHosted', { defaultValue: 'not hosted' })
+          : i18n.t('hostedBy.noGateway', { defaultValue: 'no gateway' })
         : undefined,
   }),
   // @TODO add attributes to the device model on graphql request
@@ -538,13 +554,13 @@ export const attributes: Attribute[] = [
   }),
   new ServiceAttribute({
     id: 'serviceCreated',
-    label: 'Service Created',
+    label: 'Created',
     defaultWidth: 175,
     value: ({ service }) => <Timestamp date={service?.createdAt} />,
   }),
   new ServiceAttribute({
     id: 'serviceHost',
-    label: 'Service Host',
+    label: 'Host',
     defaultWidth: 130,
     // A virtual device's service with no host of its own uses the device's (graphql answers null): never the gateway.
     value: ({ device, service }) =>
@@ -552,19 +568,19 @@ export const attributes: Attribute[] = [
   }),
   new ServiceAttribute({
     id: 'servicePort',
-    label: 'Service Port',
+    label: 'Port',
     defaultWidth: 130,
     // A multi-port service's ports and ranges, its first first (services/multiPortServices).
     value: ({ device, service }) => (managed(device) ? (isMultiPort(service) ? formatPorts(service?.ports) : service?.port) : undefined),
   }),
   new ServiceAttribute({
     id: 'serviceProtocol',
-    label: 'Service Protocol',
+    label: 'Protocol',
     value: ({ service }) => service?.protocol,
   }),
   new ServiceAttribute({
     id: 'serviceType',
-    label: 'Service Type',
+    label: 'Type',
     value: ({ service }) => service?.type,
   }),
   new ServiceAttribute({
@@ -575,12 +591,12 @@ export const attributes: Attribute[] = [
   }),
   new ServiceAttribute({
     id: 'serviceDockerName',
-    label: 'Docker Name',
+    label: 'Docker name',
     value: ({ service }) => service?.attributes.docker?.name,
   }),
   new ServiceAttribute({
     id: 'serviceDockerImage',
-    label: 'Docker Image',
+    label: 'Docker image',
     value: ({ service }) => service?.attributes.docker?.image,
   }),
   new ServiceAttribute({
@@ -621,7 +637,7 @@ export const attributes: Attribute[] = [
           ? i18n.t('connectionType.connecting', { defaultValue: 'Connecting...' })
           : connection.public
           ? connection.connectLink
-            ? i18n.t('connectionType.persistentPublic', { defaultValue: 'Persistent Public Endpoint' })
+            ? i18n.t('connectionType.persistentPublic', { defaultValue: 'Persistent public address' })
             : application?.reverseProxy
             ? i18n.t('connectionType.publicReverseProxy', { defaultValue: 'Public Reverse Proxy' })
             : i18n.t('connectionType.publicProxy', { defaultValue: 'Public Proxy' })

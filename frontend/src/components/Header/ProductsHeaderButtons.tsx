@@ -8,7 +8,7 @@ import { selectPermissions } from '../../selectors/organizations'
 import { getHasProducts } from '../../selectors/products'
 import { Icon } from '../Icon'
 
-export const ProductsHeaderButtons: React.FC = () => {
+export const ProductsToolbarButtons: React.FC = () => {
   const history = useHistory()
   const location = useLocation()
   const hasProducts = useSelector(getHasProducts)
@@ -26,8 +26,8 @@ export const ProductsHeaderButtons: React.FC = () => {
         to={isSelectMode ? '/products' : '/products/select'}
         icon="check-square"
         type={isSelectMode ? 'solid' : 'regular'}
-        color={isSelectMode ? 'primary' : undefined}
-        title={isSelectMode ? t('header.hideSelect', 'Hide Select') : t('header.showSelect', 'Show Select')}
+        color={isSelectMode ? 'primary' : 'grayDarker'}
+        title={isSelectMode ? t('header.hideSelect', 'Hide select') : t('header.showSelect', 'Show select')}
       />
       <Tooltip title={adminRequired} placement="top" arrow>
         <span>
@@ -39,7 +39,7 @@ export const ProductsHeaderButtons: React.FC = () => {
             onClick={() => history.push('/products/add')}
             startIcon={<Icon name="plus" />}
           >
-            {t('header.create', 'Create')}
+            {t('productsPage.create', 'Create product')}
           </Button>
         </span>
       </Tooltip>

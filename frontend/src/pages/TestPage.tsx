@@ -29,7 +29,7 @@ import pushNotifications from '../services/pushNotifications'
 import { selectUserLimitsLookup, selectFeatures } from '../selectors/organizations'
 import { getUserId } from '../selectors/state'
 import { useSelector, useDispatch } from 'react-redux'
-import { useChatEnabled } from '../hooks/useChatEnabled'
+import { selectChatLicensed } from '../hooks/useChatEnabled'
 import { InlineTextFieldSetting } from '../components/InlineTextFieldSetting'
 import { ListItemSetting } from '../components/ListItemSetting'
 import { SelectSetting } from '../components/SelectSetting'
@@ -95,7 +95,9 @@ export const TestPage: React.FC = () => {
   // grant is an OAuth grant held at the AS for the agent's own client, and Account → Connected Apps
   // (not gated on the licence) lists and revokes it — killing every token minted from it — whether
   // or not the user still has Remote.It AI, and whether or not the agent service answers.
-  const chatEnabled = useChatEnabled()
+  const chatEnabled = useSelector(selectChatLicensed)
+  const chatPreview = useSelector((state: State) => !!state.ui.chatPreview)
+  const chatSample = useSelector((state: State) => !!state.ui.chatSample)
   const deviceSessions = useSelector(selectDeviceSessionsSetting)
   const virtualDevices = useSelector(selectVirtualDevicesSetting)
   const localPortsOnPhone = useSelector((state: State) => !!state.ui.localPortsOnPhone)
@@ -224,7 +226,7 @@ export const TestPage: React.FC = () => {
     <Container
       header={
         <Typography variant="h1">
-          <Title>{t('testPage.title', 'Test Settings')}</Title>
+          <Title>{t('testPage.title', 'Test settings')}</Title>
         </Typography>
       }
     >
@@ -419,34 +421,51 @@ export const TestPage: React.FC = () => {
         </>
       )}
 
-      {chatEnabled && (
-        <>
-          <Typography variant="subtitle1">{t('testPage.aiAgent', 'AI Agent')}</Typography>
-          <List>
-            <ListItemSetting
-              hideIcon
-              label={t('testPage.backgroundWork', 'AI background work')}
-              subLabel={
-                backgroundEnrolled === undefined
-                  ? t('testPage.backgroundWorkUnknown', 'Checking…')
-                  : backgroundEnrolled
-                  ? t('testPage.backgroundWorkOn', 'The agent can read and watch while you are away.')
-                  : t('testPage.backgroundWorkOff', 'The agent only works while you are here.')
-              }
-              toggle={!!backgroundEnrolled}
-              onClick={() => (backgroundEnrolled ? disableBackground() : connectBackground())}
-            />
-          </List>
-        </>
-      )}
+      <Typography variant="subtitle1">{t('testPage.aiAgent', 'AI Agent')}</Typography>
+      <List>
+        <ListItemSetting
+          hideIcon
+          label={t('testPage.chatPreview', 'Show the AI agent')}
+          subLabel={t(
+            'testPage.chatPreviewHint',
+            'Shows the chat on an account without the licence, for design review. It may not answer.'
+          )}
+          toggle={chatPreview}
+          onClick={() => dispatch.ui.setPersistent({ chatPreview: !chatPreview })}
+        />
+        {chatPreview && (
+          <ListItemSetting
+            hideIcon
+            label={t('testPage.chatSample', 'Fill the AI agent with a sample conversation')}
+            subLabel={t('testPage.chatSampleHint', 'Shows a sample in place of your conversation. Nothing is sent.')}
+            toggle={chatSample}
+            onClick={() => dispatch.ui.setPersistent({ chatSample: !chatSample })}
+          />
+        )}
+        {chatEnabled && (
+          <ListItemSetting
+            hideIcon
+            label={t('testPage.backgroundWork', 'AI background work')}
+            subLabel={
+              backgroundEnrolled === undefined
+                ? t('testPage.backgroundWorkUnknown', 'Checking…')
+                : backgroundEnrolled
+                ? t('testPage.backgroundWorkOn', 'The agent can read and watch while you are away.')
+                : t('testPage.backgroundWorkOff', 'The agent only works while you are here.')
+            }
+            toggle={!!backgroundEnrolled}
+            onClick={() => (backgroundEnrolled ? disableBackground() : connectBackground())}
+          />
+        )}
+      </List>
       <Typography variant="subtitle1">{t('testPage.experimental', 'Experimental')}</Typography>
       <List>
         <ListItemSetting
           hideIcon
-          label={t('testPage.deviceSessions', 'Control Link devices')}
+          label={t('testPage.deviceSessions', 'New agent devices')}
           subLabel={t(
             'testPage.deviceSessionsHint',
-            "Exits, proxies, and the device agent's status and upgrades. On by default where the API serves Control Link devices to every account (solo); for local or dev, turn it on here."
+            "Exits, proxies, and the agent's status and updates. On by default where the API serves them. Turn it on here for local or dev."
           )}
           toggle={deviceSessions}
           onClick={() => dispatch.ui.setPersistent({ deviceSessions: !deviceSessions })}
@@ -456,7 +475,7 @@ export const TestPage: React.FC = () => {
           label={t('testPage.virtualDevices', 'Virtual devices')}
           subLabel={t(
             'testPage.virtualDevicesHint',
-            'Devices with no daemon, hosted by a gateway. Shows sample devices where the API does not serve them yet.'
+            'Devices with no agent, reached through a gateway. Shows sample devices where the API does not serve them yet.'
           )}
           toggle={virtualDevices}
           onClick={() => {
@@ -484,9 +503,9 @@ export const TestPage: React.FC = () => {
           )}
           value={proxyFleet || ''}
           values={[
-            { key: '', name: t('testPage.proxyFleetDefault', "The API stage's default") },
+            { key: '', name: t('testPage.proxyFleetDefault', "The API's default") },
             { key: 'LEGACY', name: t('testPage.proxyFleetLegacy', 'Legacy fleet') },
-            { key: 'CONNECTD', name: t('testPage.proxyFleetConnectd', 'connectd-go proxies') },
+            { key: 'CONNECTD', name: t('testPage.proxyFleetConnectd', 'Go agent proxies') },
           ]}
           onChange={value => dispatch.ui.setPersistent({ proxyFleet: (value || undefined) as UIState['proxyFleet'] })}
         />

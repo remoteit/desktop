@@ -11,6 +11,7 @@ import { OAUTH_ISSUER, SIDEBAR_WIDTH, CHAT_PANEL_WIDTH } from '../constants'
 import { selectActiveAccountId } from '../selectors/accounts'
 import browser, { getLocalStorage, setLocalStorage } from '../services/browser'
 import type { UploadPhase } from '../services/directUpload'
+import type { NavPageId, NavSectionId } from '../helpers/navSections'
 
 export const DEFAULT_INTERFACE = 'searching'
 
@@ -35,6 +36,8 @@ const SAVED_ACROSS_LOGOUT = [
   'virtualDevices',
   'localPortsOnPhone',
   'proxyFleet',
+  'chatPreview',
+  'chatSample',
   'updateNoticeCleared',
   'deviceTimeSeries',
   'serviceTimeSeries',
@@ -43,6 +46,7 @@ const SAVED_ACROSS_LOGOUT = [
   'chatOpen',
   'chatWidth',
   'chatPoppedOut',
+  'sectionPage',
 ]
 
 export type UIState = {
@@ -58,6 +62,10 @@ export type UIState = {
   localPortsOnPhone?: boolean
   // Test UI → Experimental: which proxies connections and connect links ask for; none, the API stage's default
   proxyFleet?: 'LEGACY' | 'CONNECTD'
+  // Test UI → AI agent: show the chat without the licence (useChatEnabled)
+  chatPreview?: boolean
+  // Test UI → AI agent: fill the chat with a sample conversation (models/chatSample)
+  chatSample?: boolean
   apis: {
     switchApi?: boolean
     apiGraphqlURL?: string
@@ -118,6 +126,7 @@ export type UIState = {
   chatOpen: boolean
   chatWidth: number
   chatPoppedOut: boolean
+  sectionPage: Partial<Record<NavSectionId, NavPageId>>
   poppedBubbles: string[]
   /** WHEN the user last chose "dismiss all", as a timestamp — not whether they did.
    *  A bubble introduced after that moment still gets shown. `true` is the legacy
@@ -131,6 +140,9 @@ export type UIState = {
   confirm?: { id: string; callback: () => void }
   accordion: ILookup<boolean>
   autoConnect?: string // the service a connection was asked for on arrival at its page
+  // A connection whose address anyone who has it could open, asked about before it is started
+  // (components/PublicAddressConfirm), and the service's name as the question says it.
+  publicAddressAsked?: { connection: IConnection; name: string }
   autoLaunch?: string
   autoCopy: boolean
   updateNoticeCleared?: number
@@ -157,6 +169,8 @@ export const defaultState: UIState = {
   virtualDevices: undefined,
   localPortsOnPhone: undefined,
   proxyFleet: undefined,
+  chatPreview: undefined,
+  chatSample: undefined,
   apis: {},
   layout: {
     mobile: false,
@@ -227,12 +241,14 @@ export const defaultState: UIState = {
   chatOpen: true,
   chatWidth: CHAT_PANEL_WIDTH,
   chatPoppedOut: false,
+  sectionPage: {},
   poppedBubbles: [],
   expireBubbles: false,
   guidesResetDate: undefined,
   accordion: { config: false, configConnected: false, options: false, service: false, networks: false, logs: false },
   confirm: undefined,
   autoConnect: undefined,
+  publicAddressAsked: undefined,
   autoLaunch: undefined,
   autoCopy: false,
   updateNoticeCleared: undefined,

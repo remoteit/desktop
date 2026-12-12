@@ -10,6 +10,7 @@ class Network extends EventEmitter {
   //   way back (close() drops its listeners, so it can't self-retry).
   // active - connectivity is back AND the window has focus. For the expensive work
   //   (a full cloud sync) that's only worth doing when someone is looking at it.
+  //   A sign-in owes it as a reconnect does (signedIn): it is the one full sync each makes.
 
   tickDuration = 60 * 1000 // 1 minute
   sleepDuration = 10 * this.tickDuration // 10 minutes
@@ -43,6 +44,14 @@ class Network extends EventEmitter {
     var now = Date.now()
     if (now - this.then > this.sleepDuration) this.awake()
     this.then = now
+  }
+
+  // A sign-in owes its first full sync as a reconnect does: said by 'active', once, when the window is in front. The
+  // tick starts the clock, and on a page's first sign-in wakes the sockets ('connect').
+  signedIn = () => {
+    this.shouldSync = true
+    this.tick()
+    this.connect()
   }
 
   awake = () => {

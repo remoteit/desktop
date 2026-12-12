@@ -1,4 +1,4 @@
-import { describe, it, expect, vi } from 'vitest'
+import { describe, it, expect, vi, beforeEach } from 'vitest'
 
 const { dispatch, state } = vi.hoisted(() => {
   const fetch = () => vi.fn(async () => {})
@@ -16,7 +16,7 @@ const { dispatch, state } = vi.hoisted(() => {
       applicationTypes: { fetch: fetch() },
       files: { fetch: fetch() },
       jobs: { fetch: fetch() },
-      devices: { set: vi.fn(), fetchList: fetch() },
+      devices: { set: vi.fn(), fetchList: fetch(), expire: vi.fn(async () => {}) },
       networks: { fetch: fetch() },
       connections: { fetch: fetch() },
       products: { fetch: fetch() },
@@ -30,6 +30,7 @@ vi.mock('../store', () => ({ store: { getState: () => state }, dispatch }))
 vi.mock('../selectors/accounts', () => ({ selectActiveAccountId: (s: any) => s.active }))
 
 import cloudSync from './CloudSync'
+import { forgetAccounts } from '../models/accountScope'
 
 describe('CloudSync.call', () => {
   it.each([true, false])('runs every fetch and clears the spinner when one throws (parallel: %s)', async parallel => {
@@ -56,5 +57,95 @@ describe('CloudSync.all', () => {
     expect(dispatch.devices.fetchList).toHaveBeenCalledWith({ accountId: 'A', whole: true })
     expect(dispatch.devices.set).not.toHaveBeenCalled()
     expect(dispatch.connections.fetch).toHaveBeenCalledWith({ prune: true })
+  })
+})
+
+describe('CloudSync.all, asked for more than once', () => {
+  const fetches = (model: { fetch: ReturnType<typeof vi.fn> }) =>
+    model.fetch.mock.calls.map((call: unknown[]) => call[0])
+  // A fetch held until answered.
+  const held = (fetch: ReturnType<typeof vi.fn>) => {
+    let answer = () => {}
+    fetch.mockImplementationOnce(() => new Promise<void>(resolve => (answer = resolve)))
+    return () => answer()
+  }
+
+  beforeEach(() => {
+    vi.spyOn(console, 'log').mockImplementation(() => {})
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    cloudSync.reset()
+    Object.values(dispatch).forEach((model: any) => model.fetch?.mockReset().mockImplementation(async () => {}))
+    dispatch.devices.fetchList.mockReset().mockImplementation(async () => {})
+    state.active = 'A'
+  })
+
+  it('every ask is a sync of its own: the memberships and the account read by each', async () => {
+    const listed = held(dispatch.files.fetch)
+    const first = cloudSync.all()
+    await vi.waitFor(() => expect(dispatch.files.fetch).toHaveBeenCalled())
+    const second = cloudSync.all()
+    listed()
+    await Promise.all([first, second])
+    expect(dispatch.accounts.fetch.mock.calls).toEqual([[{ syncing: true }], [{ syncing: true }]])
+    expect(fetches(dispatch.files)).toEqual(['A', 'A'])
+    expect(dispatch.jobs.fetch).toHaveBeenCalledTimes(2)
+  })
+
+  it('the account read is the one in use once the memberships are read', async () => {
+    const reached = held(dispatch.accounts.fetch)
+    const first = cloudSync.all()
+    state.active = 'B'
+    reached()
+    await first
+    expect(fetches(dispatch.files)).toEqual(['B'])
+    expect(fetches(dispatch.tags)).toEqual(['B'])
+  })
+
+  it('a reconnect is one sync, the devices expired before it', async () => {
+    await cloudSync.onNetworkActive()
+    await vi.waitFor(() => expect(dispatch.partnerStats.fetch).toHaveBeenCalled())
+    expect(dispatch.devices.expire).toHaveBeenCalled()
+    expect(dispatch.accounts.fetch).toHaveBeenCalledTimes(1)
+    expect(fetches(dispatch.files)).toEqual(['A'])
+  })
+
+  it('a sync whose account is forgotten while it is out starts no read more', async () => {
+    const listed = held(dispatch.files.fetch)
+    const first = cloudSync.all()
+    await vi.waitFor(() => expect(dispatch.files.fetch).toHaveBeenCalled())
+    forgetAccounts(['A'])
+    listed()
+    await first
+    expect(dispatch.jobs.fetch).not.toHaveBeenCalled()
+    expect(dispatch.devices.fetchList).not.toHaveBeenCalled()
+  })
+
+  it('signed out while the memberships are read: the sync reads nothing of the account', async () => {
+    const reached = held(dispatch.accounts.fetch)
+    const before = cloudSync.all()
+    cloudSync.reset()
+    reached()
+    await before
+    expect(dispatch.user.fetch).not.toHaveBeenCalled()
+    expect(dispatch.files.fetch).not.toHaveBeenCalled()
+  })
+
+  it('signed out while the lists are read: none more is started, and a sync after the sign-in reads them all', async () => {
+    const listed = held(dispatch.files.fetch)
+    const before = cloudSync.all()
+    await vi.waitFor(() => expect(dispatch.files.fetch).toHaveBeenCalled())
+    cloudSync.reset()
+    await cloudSync.all()
+    listed()
+    await before
+    expect(fetches(dispatch.files)).toEqual(['A', 'A'])
+    expect(dispatch.jobs.fetch).toHaveBeenCalledTimes(1)
+  })
+
+  it('a sync to read again what a lock left out reads the memberships and the account, and prunes nothing', async () => {
+    await cloudSync.all({ prune: false })
+    expect(dispatch.accounts.fetch).toHaveBeenCalledWith({ syncing: true })
+    expect(fetches(dispatch.files)).toEqual(['A'])
+    expect(dispatch.connections.fetch.mock.calls).toEqual([[{ prune: false }]])
   })
 })

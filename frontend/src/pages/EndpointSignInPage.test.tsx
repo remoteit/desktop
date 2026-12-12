@@ -50,7 +50,7 @@ describe('signing in to an endpoint', () => {
   it.each(['REFUSED', 'GONE'])('says no access, with nothing to try again: %s', async answer => {
     ticket.mockResolvedValue(answer)
     await render()
-    expect(container.textContent).toBe('You do not have access to this endpoint.')
+    expect(container.textContent).toBe('You don’t have access to this service.')
     expect(retry()).toBeNull()
     expect(replace).not.toHaveBeenCalled()
   })
@@ -58,7 +58,7 @@ describe('signing in to an endpoint', () => {
   it('says access lost where that is why it was sent here, unless a ticket is given all the same', async () => {
     ticket.mockResolvedValue('REFUSED')
     await render(`${PAGE}&reason=access`)
-    expect(container.textContent).toBe('You no longer have access to this endpoint.')
+    expect(container.textContent).toBe('You no longer have access to this service.')
     await act(async () => root.unmount())
     root = createRoot(container)
     ticket.mockResolvedValue({ url: BACK })
@@ -69,7 +69,7 @@ describe('signing in to an endpoint', () => {
   it.each([PAGE, `${PAGE}&reason=access`])('says a failure as that, and tries again when asked', async at => {
     ticket.mockResolvedValueOnce('FAILED')
     await render(at)
-    expect(container.textContent).toContain('You could not be signed in.')
+    expect(container.textContent).toContain('Couldn’t sign you in.')
     expect(container.textContent).not.toContain('access')
     let answer: (value: unknown) => void = () => {}
     ticket.mockReturnValueOnce(new Promise(resolve => (answer = resolve)))

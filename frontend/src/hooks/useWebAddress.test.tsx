@@ -127,7 +127,7 @@ describe('one that did not open from a row', () => {
     expect(uiSet).toHaveBeenLastCalledWith({ errorMessage: 'No proxy is in service' })
     service.openWebService.mockRejectedValueOnce(new Error('gone'))
     await act(() => open())
-    expect(uiSet).toHaveBeenLastCalledWith({ errorMessage: 'Could not open it: try again' })
+    expect(uiSet).toHaveBeenLastCalledWith({ errorMessage: 'Couldn’t open the web address. Try again.' })
   })
 })
 

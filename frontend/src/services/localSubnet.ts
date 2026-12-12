@@ -41,6 +41,10 @@ export type LocalSubnetName = { name: string; address?: string }
 export const subnetWebURL = (name: string, port: number) =>
   port === 443 ? `https://${name}` : `https://${name}:${port}`
 
+// What reaches a service that is neither web nor SSH at its name, as it is shown and copied: with its port, which says
+// which service where the name is its device's.
+export const subnetAddress = (name: string, port?: number) => (port ? `${name}:${port}` : name)
+
 // The port a web service's name is opened at.
 export const subnetWebPort = (port: number | undefined, defaultHttp?: boolean): number =>
   port === 80 && defaultHttp ? 443 : port || 443

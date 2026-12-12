@@ -21,6 +21,7 @@ import { Container } from '../components/Container'
 import { Title } from '../components/Title'
 import { Gutters } from '../components/Gutters'
 import { Notice } from '../components/Notice'
+import { FormField } from '../components/FormField'
 import { Confirm } from '../components/Confirm'
 import { SignerFrame, useCreateLabels } from '../components/SignerFrame'
 import { CreateRequest, Created } from '../services/releaseSigner'
@@ -130,53 +131,64 @@ export const PublisherPage: React.FC = () => {
       }
     >
       {read === null && (
-        <Notice severity="info" gutterTop>
-          {t('publisherPage.unavailable', 'Publishing apps is not available here.')}
-        </Notice>
+        <Gutters>
+          <Notice severity="info" fullWidth>
+            {t('publisherPage.unavailable', 'Publishing apps is not available here.')}
+          </Notice>
+        </Gutters>
       )}
       {refusal && (
-        <Notice severity="error" gutterTop onClose={() => setRefusal(undefined)}>
-          {refusal}
-        </Notice>
+        <Gutters>
+          <Notice severity="error" fullWidth onClose={() => setRefusal(undefined)}>
+            {refusal}
+          </Notice>
+        </Gutters>
       )}
       {read && !publisher && (
-        <Gutters data-publisher-claim>
-          <Typography variant="body2" gutterBottom>
-            {t(
-              'publisherPage.claimIntro',
-              'Publish your own apps for your own devices. Choose a publisher id: every app you publish is named <id>.<app>. Ids are first come, first served; remote.it’s and well-known names are reserved, and an id is yours for good.'
-            )}
-          </Typography>
-          <TextField
-            fullWidth
-            size="small"
-            variant="filled"
-            label={t('publisherPage.id', 'Publisher id')}
-            helperText={t('publisherPage.idHelp', '1 to 32 of a–z, 0–9 and -')}
-            value={claimId}
-            onChange={e => setClaimId(e.target.value.toLowerCase())}
-            inputProps={{ maxLength: 32, 'data-claim-id': true }}
-            sx={{ marginBottom: 1 }}
-          />
-          <TextField
-            fullWidth
-            size="small"
-            variant="filled"
-            label={t('publisherPage.name', 'Name shown with your apps')}
-            value={claimName}
-            onChange={e => setClaimName(e.target.value)}
-            inputProps={{ maxLength: 64, 'data-claim-name': true }}
-            sx={{ marginBottom: 1 }}
-          />
-          <Button
-            variant="contained"
-            disabled={busy || !/^[a-z0-9-]{1,32}$/.test(claimId) || !claimName.trim()}
-            onClick={() => apply(() => graphQLClaimAppPublisher(claimId, claimName, account))}
-            data-claim
-          >
-            {t('publisherPage.claim', 'Claim')}
-          </Button>
-        </Gutters>
+        <Box data-publisher-claim>
+          <Gutters bottom={null}>
+            <Typography variant="body2">
+              {t(
+                'publisherPage.claimIntro',
+                'Publish your own apps for your own devices. Choose a publisher id. Every app you publish is named <id>.<app>.'
+              )}{' '}
+              {t(
+                'publisherPage.claimIds',
+                'Ids are first come, first served, and an id is yours for good. Remote.It’s and well-known names are reserved.'
+              )}
+            </Typography>
+          </Gutters>
+          <List>
+            <FormField help={t('publisherPage.idHelp', '1 to 32 of a–z, 0–9 and -')}>
+              <TextField
+                variant="filled"
+                label={t('publisherPage.id', 'Publisher id')}
+                value={claimId}
+                onChange={e => setClaimId(e.target.value.toLowerCase())}
+                inputProps={{ maxLength: 32, 'data-claim-id': true }}
+              />
+            </FormField>
+            <FormField>
+              <TextField
+                variant="filled"
+                label={t('publisherPage.name', 'Name shown with your apps')}
+                value={claimName}
+                onChange={e => setClaimName(e.target.value)}
+                inputProps={{ maxLength: 64, 'data-claim-name': true }}
+              />
+            </FormField>
+          </List>
+          <Gutters top="lg">
+            <Button
+              variant="contained"
+              disabled={busy || !/^[a-z0-9-]{1,32}$/.test(claimId) || !claimName.trim()}
+              onClick={() => apply(() => graphQLClaimAppPublisher(claimId, claimName, account))}
+              data-claim
+            >
+              {t('publisherPage.claim', 'Claim')}
+            </Button>
+          </Gutters>
+        </Box>
       )}
       {publisher && (
         <>
@@ -218,23 +230,28 @@ export const PublisherPage: React.FC = () => {
 
           <Typography variant="subtitle1">{t('publisherPage.keys', 'Signing keys')}</Typography>
           {!read?.publishing.certifies && (
-            <Notice severity="warning" gutterBottom>
-              {t(
-                'publisherPage.noCatalogueKey',
-                'This stage cannot certify keys yet, so its devices take no published app.'
-              )}
-            </Notice>
+            <Gutters top={null}>
+              <Notice severity="warning" fullWidth>
+                {t('publisherPage.noCatalogueKey', 'This server cannot certify keys yet, so its devices take no published app.')}
+              </Notice>
+            </Gutters>
           )}
           {kept && (
-            <Notice severity="warning" gutterBottom onClose={() => setKept(undefined)}>
-              <span data-key-kept={kept}>
-                {t(
-                  'publisherPage.keepKey',
-                  'Key {{id}} is registered. Keep its file and passphrase: remote.it cannot recover either. Without them you cannot sign releases with this key — create a new key instead, and revoke this one if the file may be in someone else’s hands.',
-                  { id: kept }
-                )}
-              </span>
-            </Notice>
+            <Gutters top={null}>
+              <Notice severity="warning" fullWidth onClose={() => setKept(undefined)}>
+                <span data-key-kept={kept}>
+                  {t(
+                    'publisherPage.keepKey',
+                    'Key {{id}} is registered. Keep its file and passphrase. Remote.It cannot recover either.',
+                    { id: kept }
+                  )}{' '}
+                  {t(
+                    'publisherPage.keepKeyLost',
+                    'Without them you cannot sign releases with this key. If someone else may have the file, create a new key and revoke this one.'
+                  )}
+                </span>
+              </Notice>
+            </Gutters>
           )}
           <List dense data-publisher-keys>
             {publisher.keys.map(key => (
@@ -273,7 +290,11 @@ export const PublisherPage: React.FC = () => {
             <Typography variant="body2" color="textSecondary" gutterBottom>
               {t(
                 'publisherPage.createKeyIntro',
-                'Create a key here: it is made in your browser and saved to a file encrypted with a passphrase you choose. Only its public half is sent to remote.it. The same file signs releases here and with the publishing tool.'
+                'Create a key here. Your browser makes it and saves it to a file, encrypted with a passphrase you choose.'
+              )}{' '}
+              {t(
+                'publisherPage.createKeyPublic',
+                'Only its public half is sent to Remote.It. The same file signs releases here and with the publishing tool.'
               )}
             </Typography>
             <Button
@@ -403,12 +424,12 @@ export const PublisherPage: React.FC = () => {
               <Typography variant="body2" color="textSecondary" gutterBottom>
                 {t(
                   'publisherPage.noAppsYet',
-                  'No apps yet. Make one here, signed in your browser with your key file, or with the publishing tool: its files are hosted by remote.it, and it reaches this account’s own devices.'
+                  'No apps yet. Make one here with your key file, or with the publishing tool. Only this account’s devices get it.'
                 )}
               </Typography>
             )}
             <Button variant="contained" size="small" onClick={() => history.push('/apps/new')} data-publisher-new-app>
-              {t('publisherPage.newApp', 'New app')}
+              {t('publisherPage.newApp', 'Create app')}
             </Button>
             <Button
               size="small"
@@ -442,9 +463,7 @@ export const PublisherPage: React.FC = () => {
                   >
                     {[
                       release.version,
-                      release.root
-                        ? t('publisherPage.root', 'runs as root')
-                        : t('publisherPage.restricted', 'restricted'),
+                      release.root ? t('publisherPage.root', 'full control') : t('publisherPage.restricted', 'restricted'),
                       release.keyId && t('publisherPage.signedBy', 'signed by {{key}}', { key: release.keyId }),
                       release.withdrawn && t('publisherPage.withdrawn', 'withdrawn'),
                     ]
