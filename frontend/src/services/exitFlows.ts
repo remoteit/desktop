@@ -16,9 +16,11 @@ import type { ExitFlow } from './adminExitFlows'
    Offered only where the API has it (the portal is released apart from graphql): the query, its arguments and the flow's
    fields are read from the schema once, and a flow asks only for the fields it has. */
 
-export type ExitFlowsScope = { deviceId: string } | { exitId: string }
+// A device's flows, or a location's exit's.
+export type ExitFlowsScope = { deviceId: string } | { location: string }
 
-export type UserExitFlow = ExitFlow & { id: string; exit?: string | null; exitName?: string | null }
+// location: the carrying member's location when read.
+export type UserExitFlow = ExitFlow & { id: string; location?: { id: string; name: string } | null }
 
 export type ExitFlowsPage = { flows: UserExitFlow[]; next: string | null; from: string | null; to: string | null }
 
@@ -31,8 +33,7 @@ export const PAGE_SIZE = 50
 
 const REQUIRED = ['id', 'exitId', 'start', 'end', 'destination', 'up', 'down']
 const OPTIONAL = [
-  'exit',
-  'exitName',
+  'location { id name }',
   'proto',
   'clientId',
   'accountId',
@@ -66,7 +67,7 @@ export function parseUserExitFlows(data: any): Served {
   if (!field || !page.has('flows') || !page.has('next')) return NONE
   if (!['deviceId', 'after'].every(name => field.args?.some(arg => arg.name === name))) return NONE
   if (!REQUIRED.every(name => flow.has(name))) return NONE
-  const asked = [...REQUIRED, ...OPTIONAL.filter(name => flow.has(name))].join(' ')
+  const asked = [...REQUIRED, ...OPTIONAL.filter(name => flow.has(name.split(' ')[0]))].join(' ')
   return { field, selection: `flows { ${asked} } ${PAGE.filter(name => page.has(name)).join(' ')}` }
 }
 
@@ -111,7 +112,7 @@ export async function fetchExitFlows(
     field,
     {
       deviceId: 'deviceId' in scope ? scope.deviceId : undefined,
-      exitId: 'exitId' in scope ? scope.exitId : undefined,
+      location: 'location' in scope ? scope.location : undefined,
       from: from.toISOString(),
       to: to.toISOString(),
       limit,
