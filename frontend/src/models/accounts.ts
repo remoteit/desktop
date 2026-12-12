@@ -257,25 +257,31 @@ export default createModel<RootModel>()({
         pendingOrganizationClosures: pending,
       })
     },
-    async createOrganization({
-      name,
-      submissionId,
-    }: {
-      name: string
-      submissionId: string
-    }): Promise<string | undefined> {
+    async createOrganization(
+      {
+        name,
+        submissionId,
+      }: {
+        name: string
+        submissionId: string
+      },
+      state
+    ): Promise<string | undefined> {
       const result = await graphQLCreateOrganization(name, submissionId)
       if (result === 'ERROR' || 'reason' in result) return refusalOf(result) ?? ''
       const data = result.data?.data?.createOrganization
       if (!data) return ''
       const member = membershipFrom(data)
-      // A member first: an account's details are written only while it is reached (accountScope).
+      // A member first: an account's details are written only while it is reached (accountScope). A memberships read
+      // sent before would undo it.
+      membershipReads.changed(state.auth.user?.id || '')
       dispatch.accounts.addMembership(member)
       await dispatch.organization.setActive({ id: member.account.id, name: member.name })
       void dispatch.organization.fetch()
     },
     async organizationClosed(id: string, state) {
       const active = selectActiveAccountId(state) === id
+      membershipReads.changed(state.auth.user?.id || '')
       dispatch.accounts.removeMembership(id)
       // Gone from the memberships here, so no later read finds it left: what was read of it goes now.
       await dispatch.accounts.forget([id])
@@ -304,6 +310,7 @@ export default createModel<RootModel>()({
       const { membership } = state.accounts
       const result = await graphQLLeaveMembership(id)
       if (result !== 'ERROR') {
+        membershipReads.changed(state.auth.user?.id || '')
         dispatch.accounts.set({ membership: membership.filter(m => m.account.id !== id) })
         // Gone from the memberships here, so no later read finds it left: what was read of it goes now.
         await dispatch.accounts.forget([id])

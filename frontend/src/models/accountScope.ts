@@ -87,7 +87,7 @@ export function readSignedIn(): () => boolean {
 }
 
 /** One kind of read the store keeps the answer of, by what it is of (an account's details, its tags; the person's
- *  memberships): reads of one thing overlap wherever syncs do — a reconnect's beside one still out (services/CloudSync) —
+ *  memberships), and of what changes it here (`changed`): reads of one thing overlap wherever syncs do — a reconnect's beside one still out (services/CloudSync) —
  *  and the older answering last must not undo the newer. Each read takes its place in the order requests start
  *  (requestStarted) and asks, where it writes, whether it may: yes while what it is of is still reached (readFor;
  *  readSignedIn for the person's own; null: anything's) and no read started after it has written — which a yes records.
@@ -95,7 +95,7 @@ export function readSignedIn(): () => boolean {
  *  out, takes nothing from it. Lists keep their own (models/lists), and items theirs (models/itemCache). */
 export function newestReads(stillReached: ((key: string) => () => boolean) | null = readFor) {
   const written = new Map<string, number>()
-  return (key: string): (() => boolean) => {
+  const read = (key: string): (() => boolean) => {
     const at = requestStarted()
     const reached = stillReached?.(key)
     return () => {
@@ -104,6 +104,10 @@ export function newestReads(stillReached: ((key: string) => () => boolean) | nul
       return true
     }
   }
+  /** A change made here and now (an organization created, left): newer than every read sent before it, whose answer
+   *  would undo it. */
+  const changed = (key: string) => void written.set(key, requestStarted())
+  return Object.assign(read, { changed })
 }
 
 /** How many forgettings so far, and who is told of the next: a view still shown reads its own again after one. */

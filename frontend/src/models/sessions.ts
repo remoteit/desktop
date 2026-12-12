@@ -45,13 +45,14 @@ export default createModel<RootModel>()({
       if (stale.length === ids.length) return
       const read = parsed.filter(s => !stale.includes(s.target.accountId))
       console.log('SESSIONS', read)
-      await dispatch.sessions.setAll({ read, stale })
+      await dispatch.sessions.setAll({ read, answered: ids.filter(id => !stale.includes(id)) })
     },
-    // Sessions as read, in place of those before but those of the `stale` accounts — forgotten while it was read, whose
-    // sessions are what a read made since says; each kept while its account is reached (accountScope), so an answer
-    // read before an account was forgotten never puts its sessions back.
-    async setAll({ read, stale = [] }: { read: ISession[]; stale?: string[] }, state) {
-      const kept = state.sessions.all.filter(session => stale.includes(session.target.accountId))
+    // Sessions as read, in place of those of the accounts it `answered` alone: every other account's are what another
+    // read says — one forgotten while it was read, one a newer read answered, one reached since it was sent. Each kept
+    // while its account is reached (accountScope), so an answer read before an account was forgotten never puts its
+    // sessions back.
+    async setAll({ read, answered }: { read: ISession[]; answered: string[] }, state) {
+      const kept = state.sessions.all.filter(session => !answered.includes(session.target.accountId))
       const all = [...kept, ...read].filter(session => accountReached(state, session.target.accountId))
       dispatch.sessions.updatePublicConnections(all)
       dispatch.sessions.set({ all })

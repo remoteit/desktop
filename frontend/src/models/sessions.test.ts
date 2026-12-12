@@ -95,7 +95,7 @@ describe('sessions.fetch', () => {
     answer(0, of('older', 'me', 'org'))
     await older
     expect(written(dispatch)).toEqual([['newer-me'], ['older-org']])
-    expect(dispatch.sessions.setAll.mock.calls[1][0].stale).toEqual(['me'])
+    expect(dispatch.sessions.setAll.mock.calls[1][0].answered).toEqual(['org'])
   })
 
   it('an account forgotten while they are read gets none of its sessions', async () => {
@@ -107,5 +107,18 @@ describe('sessions.fetch', () => {
     answer(0, of('read', 'me', 'gone'))
     await read
     expect(written(dispatch)).toEqual([['read-me']])
+  })
+
+  it("written, an answer replaces the sessions of the accounts it answered alone: another's stay as read", () => {
+    const set = vi.fn()
+    const fx = (sessionsModel as any).effects({ sessions: { set, updatePublicConnections: vi.fn() } })
+    const held = (id: string, accountId: string) => ({ id, target: { accountId } })
+    const state = {
+      auth: { user: { id: 'me' } },
+      accounts: { membership: [{ account: { id: 'org' } }, { account: { id: 'joined' } }] },
+      sessions: { all: [held('old-org', 'org'), held('new-joined', 'joined')] },
+    }
+    fx.setAll({ read: [held('read-org', 'org')], answered: ['org'] }, state)
+    expect(set.mock.calls[0][0].all.map((session: any) => session.id)).toEqual(['new-joined', 'read-org'])
   })
 })

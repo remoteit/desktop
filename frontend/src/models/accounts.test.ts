@@ -1,10 +1,10 @@
 import { describe, it, expect, vi } from 'vitest'
 
-const { basic } = vi.hoisted(() => ({ basic: vi.fn() }))
+const { basic, graphQLCreateOrganization } = vi.hoisted(() => ({ basic: vi.fn(), graphQLCreateOrganization: vi.fn() }))
 vi.mock('../services/graphQL', () => ({ graphQLBasicRequest: basic }))
 vi.mock('../services/graphQLMutation', () => ({
   graphQLLeaveMembership: vi.fn(async () => ({ data: {} })),
-  graphQLCreateOrganization: vi.fn(),
+  graphQLCreateOrganization,
 }))
 vi.mock('../selectors/devices', () => ({}))
 vi.mock('./devices', () => ({}))
@@ -198,6 +198,36 @@ describe('what the sign-in reads, answered after the sign-out', () => {
     expect(dispatch.accounts.parse).not.toHaveBeenCalled()
     expect(dispatch.accounts.set).not.toHaveBeenCalled()
     expect(dispatch.accounts.settleLocks).not.toHaveBeenCalled()
+    basic.mockReset()
+  })
+})
+
+describe('a memberships read sent before an organization was made here', () => {
+  it('answering after, does not undo it', async () => {
+    const answer = heldCalls(basic)
+    const parse = vi.fn(async () => [])
+    const dispatch: any = {
+      accounts: { fetchOrganizationClosures: vi.fn(), parse, addMembership: vi.fn() },
+      organization: { setActive: vi.fn(), fetch: vi.fn() },
+    }
+    const fx = (accounts as any).effects(dispatch)
+    const before = fx.fetch({}, state)
+    graphQLCreateOrganization.mockResolvedValueOnce({
+      data: {
+        data: {
+          createOrganization: {
+            created: '2026-12-11',
+            customRole: { id: 'OWNER', name: 'Owner' },
+            organization: { name: 'New', account: { id: 'ORG-NEW', email: 'new@example.test' } },
+          },
+        },
+      },
+    })
+    await fx.createOrganization({ name: 'New', submissionId: 's' }, state)
+    expect(dispatch.accounts.addMembership).toHaveBeenCalled()
+    answer(0, { data: { data: { login: { membership: [] } } } })
+    await before
+    expect(parse).not.toHaveBeenCalled()
     basic.mockReset()
   })
 })
