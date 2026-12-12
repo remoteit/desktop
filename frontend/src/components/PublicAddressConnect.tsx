@@ -78,6 +78,8 @@ export const PublicAddressConnect: React.FC<Props> = ({
   const [address, setAddress] = useState<string>()
   const [unsupported, setUnsupported] = useState(false)
   const label = t('publicConnect.label', 'Connect through a public address')
+  // Shown and copied only while the person may connect to the service: one made before access was lost is not theirs.
+  const mayConnect = !!permissions?.includes('CONNECT')
 
   const viaSignedIn =
     reverseProxy && signedInAddresses && !unsupported && !browser.hasBackend && !!device && !connection.enabled
@@ -131,10 +133,10 @@ export const PublicAddressConnect: React.FC<Props> = ({
             ? t('publicConnect.signedInHow', 'Through a public address. Visitors sign in with Remote.It.')
             : t('publicConnect.signedInLine', 'Opens in a new tab. Visitors sign in with Remote.It.')
         }
-        address={address}
+        address={mayConnect ? address : undefined}
         onClick={openSignedIn}
         loading={busy}
-        disabled={!permissions?.includes('CONNECT')}
+        disabled={!mayConnect}
         error={failed && t('publicConnect.failed', "Couldn't create a public address. Try again.")}
       />
     )

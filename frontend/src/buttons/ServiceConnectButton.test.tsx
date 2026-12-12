@@ -152,7 +152,11 @@ describe('ServiceConnectButton', () => {
     container.remove()
   })
 
-  const render = async (service: IService, connection: Partial<IConnection> = {}) =>
+  const render = async (
+    service: IService,
+    connection: Partial<IConnection> = {},
+    permissions: IPermission[] = ['CONNECT']
+  ) =>
     act(async () =>
       root.render(
         <DeviceContext.Provider
@@ -161,7 +165,7 @@ describe('ServiceConnectButton', () => {
               device,
               service,
               connection: { ...DEFAULT_CONNECTION, id: service.id, typeID: service.typeID, ...connection },
-              instance: { permissions: ['CONNECT'] },
+              instance: { permissions },
             } as any
           }
         >
@@ -339,6 +343,20 @@ describe('ServiceConnectButton', () => {
     await act(async () => primary().querySelector('button')!.click())
     expect(create).toHaveBeenCalledTimes(1)
     expect(open).toHaveBeenCalledTimes(2)
+    open.mockRestore()
+  })
+
+  it('a public address made meanwhile is not shown on a page come back to without access to connect', async () => {
+    const answer: { release?: (made: any) => void } = {}
+    listed.mockResolvedValue([])
+    create.mockReturnValueOnce(new Promise(resolve => (answer.release = resolve)))
+    const open = vi.spyOn(window, 'open').mockReturnValue({ location: { href: '' }, close: vi.fn(), opener: {} } as any)
+    await render(webService)
+    await act(async () => primary().querySelector('button')!.click())
+    await render({ ...webService, id: 'S3' })
+    await render(webService, {}, [])
+    await act(async () => answer.release!({ data: { data: { createEndpoint: { url: 'https://made.example' } } } }))
+    expect(container.querySelector('[data-testid="route-address"]')).toBeNull()
     open.mockRestore()
   })
 
