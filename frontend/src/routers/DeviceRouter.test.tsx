@@ -68,7 +68,7 @@ describe('old device addresses', () => {
     ['runs', '/devices/D1/location'],
     ['exit', '/devices/D1/location'],
     ['exit/runs', '/devices/D1/location'],
-    ['exit/flows', '/devices/D1/location/flows'],
+    ['exit/flows', '/devices/D1/activity/flows'],
     ['exit-flows', '/devices/D1/activity/flows'],
   ])('/devices/D1/%s lands on %s', async (page, target) => {
     carries.value = false
@@ -78,12 +78,14 @@ describe('old device addresses', () => {
   it('on a member, exit flows land on its Location tab', async () => {
     carries.value = true
     expect(await at('/devices/D1/exit-flows')).toBe('/devices/D1/location/flows')
+    expect(await at('/devices/D1/exit/flows')).toBe('/devices/D1/location/flows')
     expect(await at('/devices/D1/runs')).toBe('/devices/D1/location')
   })
 
   it('exit flows wait while it is not yet known whether the device is a member', async () => {
     carries.value = undefined
     expect((await land('/devices/D1/exit-flows')).querySelector('[data-loading]')).not.toBeNull()
+    expect((await land('/devices/D1/exit/flows')).querySelector('[data-loading]')).not.toBeNull()
     expect(await at('/devices/D1/exit')).toBe('/devices/D1/location')
   })
 

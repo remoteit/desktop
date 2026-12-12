@@ -44,9 +44,9 @@ export function tabLabel(t: TFunction, tab: DeviceTab): string {
 export const LEGACY_PAGES = ['details', 'edit', 'users', 'logs', 'agent', 'runs', 'exit-flows', 'exit'] as const
 export type LegacyPage = (typeof LEGACY_PAGES)[number]
 
-// Where an old address lands: its tab, and the section on it. Exit flows land with the device's location where it serves
-// one, else on Activity, so they wait for that answer (undefined while it is read). The Exit tab's flows section keeps
-// its place on the Location tab.
+// Where an old address lands: its tab, and the section on it. Exit flows, as a page or as the Exit tab's flows section,
+// land with the device's location where it serves one, else on Activity (the Location tab shows no flows to a device
+// that serves none), so they wait for that answer (undefined while it is read).
 export function legacyTarget(page: LegacyPage, carries: boolean | undefined, section?: string): string | undefined {
   switch (page) {
     case 'details':
@@ -62,8 +62,11 @@ export function legacyTarget(page: LegacyPage, carries: boolean | undefined, sec
     case 'runs':
       return 'location'
     case 'exit':
-      return section === 'flows' ? 'location/flows' : 'location'
+      return section === 'flows' ? flowsTarget(carries) : 'location'
     case 'exit-flows':
-      return carries === undefined ? undefined : carries ? 'location/flows' : 'activity/flows'
+      return flowsTarget(carries)
   }
 }
+
+const flowsTarget = (carries: boolean | undefined) =>
+  carries === undefined ? undefined : carries ? 'location/flows' : 'activity/flows'

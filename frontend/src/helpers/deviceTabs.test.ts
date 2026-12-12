@@ -55,19 +55,23 @@ describe('legacyTarget', () => {
     expect(legacyTarget('agent', false)).toBe('settings/agent')
   })
 
-  it('runs and the Exit tab land on Location, its flows section kept', () => {
+  it('runs and the Exit tab land on Location', () => {
     for (const carries of [true, false, undefined]) {
       expect(legacyTarget('runs', carries)).toBe('location')
       expect(legacyTarget('exit', carries)).toBe('location')
       expect(legacyTarget('exit', carries, 'runs')).toBe('location')
-      expect(legacyTarget('exit', carries, 'flows')).toBe('location/flows')
     }
   })
 
   it('exit flows go to Location on a member, to Activity elsewhere, and wait while it is not known', () => {
-    expect(legacyTarget('exit-flows', true)).toBe('location/flows')
-    expect(legacyTarget('exit-flows', false)).toBe('activity/flows')
-    expect(legacyTarget('exit-flows', undefined)).toBeUndefined()
+    for (const [page, section] of [
+      ['exit-flows', undefined],
+      ['exit', 'flows'],
+    ] as const) {
+      expect(legacyTarget(page, true, section)).toBe('location/flows')
+      expect(legacyTarget(page, false, section)).toBe('activity/flows')
+      expect(legacyTarget(page, undefined, section)).toBeUndefined()
+    }
     expect(legacyTarget('edit', undefined)).toBe('settings')
   })
 
