@@ -21,7 +21,6 @@ import { IconButton } from '../../buttons/IconButton'
 import { SidebarMenuButton } from '../../buttons/SidebarMenuButton'
 import { Title } from '../Title'
 import { PageTitle } from '../PageTitle'
-import { useNavSections, useSectionList } from '../../hooks/useNavSections'
 import { useInsetTitleBar } from '../../hooks/useInsetTitleBar'
 import { Box } from '@mui/material'
 
@@ -64,16 +63,6 @@ export const Header: React.FC<Props> = ({ panels = 1, top }) => {
   // list, not a detail with a level above it.
   const isAdminRootPage = adminRootPages.includes(location.pathname) || location.pathname.startsWith(ADMIN_ADDONS_ROUTE)
   const isRootMenu = menu === location.pathname || isAdminRootPage
-  const nav = useNavSections()
-  const sectionList = useSectionList()
-  const backToList =
-    layout.showBottomMenu &&
-    isRootMenu &&
-    menu !== '/add' &&
-    !sectionList.section &&
-    (nav.section?.pages.length || 0) > 1
-      ? nav.section
-      : undefined
 
   return (
     <>
@@ -91,18 +80,8 @@ export const Header: React.FC<Props> = ({ panels = 1, top }) => {
           marginTop: overlapHeader ? 3.5 : 1.5,
         }}
       >
-        {sidebarHidden && (layout.singlePanel ? isRootMenu : true) && menu !== '/add' && !backToList && (
-          <SidebarMenuButton />
-        )}
-        {backToList && (
-          <IconButton
-            title={t('header.back', 'Back')}
-            onClick={() => sectionList.open(backToList)}
-            icon="chevron-left"
-            size="md"
-            color="grayDarker"
-          />
-        )}
+        {/* A section's pages are peers, each headed by the menu. Back is for a page with a parent: the next button. */}
+        {sidebarHidden && (layout.singlePanel ? isRootMenu : true) && menu !== '/add' && <SidebarMenuButton />}
         {(layout.hideSidebar || browser.isMobile) && (
           <Route path="/add" exact>
             <IconButton
@@ -136,27 +115,25 @@ export const Header: React.FC<Props> = ({ panels = 1, top }) => {
           </ChatAgentGuide>
         )}
         {!showSearch && menu !== '/services' && <RefreshButton size="md" color="grayDarker" />}
-        {!sectionList.section && (
-          <Route path="/devices">
-            {!showSearch && !searched && (
-              <IconButton
-                size="md"
-                icon="search"
-                color="grayDarker"
-                title={t('header.deviceSearch', 'Device Search')}
-                placement="bottom"
-                fixedWidth
-                onClick={() => {
-                  setShowSearch(true)
-                  setTimeout(() => inputRef.current?.focus(), 20)
-                }}
-              />
-            )}
-            {(!!showSearch || searched) && <GlobalSearch inputRef={inputRef} onClose={() => setShowSearch(false)} />}
-          </Route>
-        )}
+        <Route path="/devices">
+          {!showSearch && !searched && (
+            <IconButton
+              size="md"
+              icon="search"
+              color="grayDarker"
+              title={t('header.deviceSearch', 'Device Search')}
+              placement="bottom"
+              fixedWidth
+              onClick={() => {
+                setShowSearch(true)
+                setTimeout(() => inputRef.current?.focus(), 20)
+              }}
+            />
+          )}
+          {(!!showSearch || searched) && <GlobalSearch inputRef={inputRef} onClose={() => setShowSearch(false)} />}
+        </Route>
         <Title />
-        {!(showSearch && mobile) && !sectionList.section && (
+        {!(showSearch && mobile) && (
           <>
             <Route path={['/devices', '/devices/select']} exact>
               <FilterButton />

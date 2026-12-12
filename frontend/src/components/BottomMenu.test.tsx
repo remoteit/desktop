@@ -1,5 +1,6 @@
 import React, { act } from 'react'
 import { createRoot, Root } from 'react-dom/client'
+import { MemoryRouter } from 'react-router-dom'
 import { ThemeProvider, createTheme } from '@mui/material/styles'
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 
@@ -10,6 +11,7 @@ const flags = vi.hoisted(() => ({
   chatOpen: false,
   products: 0,
   pathname: '/devices',
+  sectionPage: {} as Record<string, string>,
 }))
 const push = vi.hoisted(() => vi.fn())
 const toggle = vi.hoisted(() => vi.fn())
@@ -19,7 +21,8 @@ vi.mock('react-i18next', () => ({
   useTranslation: () => ({ t: (key: string, text?: unknown) => (typeof text === 'string' ? text : key) }),
 }))
 vi.mock('react-redux', () => ({
-  useSelector: (select: (s: any) => any) => select({ ui: { layout: { hideSidebar: true, showBottomMenu: true } } }),
+  useSelector: (select: (s: any) => any) =>
+    select({ ui: { layout: { hideSidebar: true, showBottomMenu: true }, sectionPage: flags.sectionPage } }),
   useDispatch: () => ({ feedback: { reset: vi.fn() }, ui: { set } }),
 }))
 vi.mock('react-router-dom', async importOriginal => ({
@@ -50,6 +53,7 @@ vi.mock('../selectors/products', () => ({ getProductModel: () => ({ all: new Arr
 vi.mock('../selectors/organizations', () => ({ selectLimitsLookup: () => ({}) }))
 vi.mock('../selectors/ui', () => ({ selectDefaultSelectedPage: () => ({}) }))
 vi.mock('./Icon', () => ({ Icon: () => null }))
+vi.mock('../helpers/dateHelper', () => ({ getLocale: () => 'en-US' }))
 
 import { lightColors } from '../styling'
 import { BottomMenu } from './BottomMenu'
@@ -73,13 +77,16 @@ describe('BottomMenu', () => {
       chatOpen: false,
       products: 0,
       pathname: '/devices',
+      sectionPage: {},
       ...set,
     })
     act(() =>
       root.render(
-        <ThemeProvider theme={theme}>
-          <BottomMenu layout={layout} />
-        </ThemeProvider>
+        <MemoryRouter>
+          <ThemeProvider theme={theme}>
+            <BottomMenu layout={layout} />
+          </ThemeProvider>
+        </MemoryRouter>
       )
     )
   }
@@ -88,6 +95,10 @@ describe('BottomMenu', () => {
   const selected = () => actions().find(button => button.classList.contains('Mui-selected'))?.textContent
   const sheet = () =>
     Array.from(document.querySelectorAll('.MuiDrawer-root .MuiListItemText-primary')).map(item => item.textContent)
+  const row = (title: string) =>
+    Array.from(document.querySelectorAll<HTMLElement>('.MuiDrawer-root .MuiListItemButton-root')).find(
+      item => item.textContent === title
+    )!
 
   beforeEach(() => {
     container = document.createElement('div')
@@ -127,18 +138,24 @@ describe('BottomMenu', () => {
     expect(selected()).toBe('More')
   })
 
-  it("opens a section's list of pages over its landing page", () => {
+  it('opens a section at its first page, or the page last used in it, and never a list of its pages', () => {
     render()
     act(() => action('Network').click())
-    expect(push).toHaveBeenCalledWith('/networks')
-    expect(set).toHaveBeenCalledWith({ sectionList: { section: 'network', pathname: '/networks' } })
+    expect(push).toHaveBeenLastCalledWith('/networks')
+    render({ sectionPage: { network: 'exits' } })
+    act(() => action('Network').click())
+    expect(push).toHaveBeenLastCalledWith('/exits')
+    expect(set).not.toHaveBeenCalled()
   })
 
-  it('opens the list of the section you are in over the page you are on', () => {
-    render({ pathname: '/connections' })
+  it('goes back to the first page of the section you are in, and nowhere from that page', () => {
+    render({ pathname: '/connections', sectionPage: { devices: 'connections' } })
+    act(() => action('Devices').click())
+    expect(push).toHaveBeenLastCalledWith('/devices')
+    push.mockReset()
+    render({ pathname: '/devices' })
     act(() => action('Devices').click())
     expect(push).not.toHaveBeenCalled()
-    expect(set).toHaveBeenCalledWith({ sectionList: { section: 'devices', pathname: '/connections' } })
   })
 
   it('opens a section with one page at that page, with no list', () => {
@@ -155,22 +172,35 @@ describe('BottomMenu', () => {
     expect(push).not.toHaveBeenCalled()
   })
 
-  it("opens Fleet's list from More, over Scripts until the account has a product", () => {
-    render()
+  it("opens Fleet's pages in More, which stays open and goes nowhere until a page is picked", () => {
+    render({ chat: true, chatOpen: true })
     act(() => action('More').click())
-    act(() =>
-      (Array.from(document.querySelectorAll('.MuiDrawer-root .MuiListItemButton-root'))[0] as HTMLElement).click()
-    )
-    expect(push).toHaveBeenCalledWith('/scripts')
-    expect(set).toHaveBeenLastCalledWith({ sectionList: { section: 'fleet', pathname: '/scripts' } })
+    expect(row('Fleet').getAttribute('aria-expanded')).toBe('false')
+    act(() => row('Fleet').click())
+    expect(row('Fleet').getAttribute('aria-expanded')).toBe('true')
+    expect(sheet().slice(0, 6)).toEqual(['Fleet', 'Products', 'Scripts', 'Apps', 'Logs', 'Organization'])
+    expect(push).not.toHaveBeenCalled()
+    expect(toggle).not.toHaveBeenCalled()
 
-    render({ products: 3 })
+    act(() => (document.querySelector('.MuiDrawer-root ul[aria-label="Fleet"]') as HTMLElement).click())
+    expect(toggle).not.toHaveBeenCalled()
+
+    expect(row('Scripts').getAttribute('href')).toBe('/scripts')
+    act(() => row('Scripts').click())
+    expect(toggle).toHaveBeenCalledTimes(1)
+  })
+
+  it('opens More with the group of the page you are on open, and its page marked', async () => {
+    render({ pathname: '/scripts' })
     act(() => action('More').click())
-    act(() =>
-      (Array.from(document.querySelectorAll('.MuiDrawer-root .MuiListItemButton-root'))[0] as HTMLElement).click()
-    )
-    expect(push).toHaveBeenLastCalledWith('/products')
-    expect(set).toHaveBeenLastCalledWith({ sectionList: { section: 'fleet', pathname: '/products' } })
+    expect(row('Fleet').getAttribute('aria-expanded')).toBe('true')
+    expect(row('Scripts').getAttribute('aria-current')).toBe('page')
+    render({ pathname: '/connect-ai', chat: true })
+    act(() => action('More').click())
+    await act(() => new Promise(resolve => setTimeout(resolve, 100)))
+    expect(row('Fleet').getAttribute('aria-expanded')).toBe('false')
+    expect(row('AI').getAttribute('aria-expanded')).toBe('true')
+    expect(row('Agent').getAttribute('href')).toBe('/agent')
   })
 
   it('opens AI from More at Connect AI when it has no other page', () => {
@@ -201,11 +231,9 @@ describe('BottomMenu', () => {
     render({ chat: true, chatOpen: true })
     act(() => action('More').click())
     expect(toggle).not.toHaveBeenCalled()
-    act(() =>
-      (Array.from(document.querySelectorAll('.MuiDrawer-root .MuiListItemButton-root'))[0] as HTMLElement).click()
-    )
+    act(() => row('Organization').click())
     expect(toggle).toHaveBeenCalledTimes(1)
-    expect(push).toHaveBeenCalledWith('/scripts')
+    expect(push).toHaveBeenCalledWith('/organization')
 
     act(() => action('More').click())
     const settings = Array.from(
@@ -218,9 +246,7 @@ describe('BottomMenu', () => {
   it('leaves a closed chat alone when a page is picked from More', () => {
     render({ chat: true })
     act(() => action('More').click())
-    act(() =>
-      (Array.from(document.querySelectorAll('.MuiDrawer-root .MuiListItemButton-root'))[0] as HTMLElement).click()
-    )
+    act(() => row('Organization').click())
     expect(toggle).not.toHaveBeenCalled()
   })
 })

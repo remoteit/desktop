@@ -1,33 +1,19 @@
-import React, { useEffect, useState } from 'react'
+import React from 'react'
 import { useTranslation } from 'react-i18next'
 import { selectLimitsLookup } from '../selectors/organizations'
 import { useSelector, useDispatch } from 'react-redux'
 import { State, Dispatch } from '../store'
-import { Link, useLocation } from 'react-router-dom'
-import {
-  Box,
-  List,
-  ListItemButton,
-  ListItemIcon,
-  ListItemText,
-  Divider,
-  Tooltip,
-  Chip,
-  Collapse,
-  Theme,
-  useMediaQuery,
-  useTheme,
-} from '@mui/material'
+import { Box, List, Divider, Tooltip, Chip, Theme } from '@mui/material'
 import { ListItemLocation } from './ListItemLocation'
 import { UpgradeBanner } from './UpgradeBanner'
 import { ResellerLogo } from './ResellerLogo'
 import { ListItemLink } from './ListItemLink'
-import { Icon } from './Icon'
+import { NavGroup, useOpenGroup } from './NavGroup'
 import { useCounts } from '../hooks/useCounts'
 import { getLocale } from '../helpers/dateHelper'
-import { spacing, LIST_ITEM_ICON_WIDTH } from '../styling'
+import { spacing } from '../styling'
 import { useNavSections } from '../hooks/useNavSections'
-import { NAV_PAGES, NavPageId, NavSectionId, VisibleSection, sectionMatch, navPageLabel } from '../helpers/navSections'
+import { NavSectionId, sectionMatch } from '../helpers/navSections'
 
 const listSx = (theme: Theme) => ({
   position: 'static',
@@ -44,50 +30,6 @@ const listSx = (theme: Theme) => ({
   },
 })
 
-const CARET = 8
-const CARET_WIDTH = CARET * 2 + 1
-
-const ruleColor = (theme: Theme) => theme.palette.grayLight.main
-
-const groupSx = (theme: Theme) => ({
-  marginX: `${spacing.md}px`,
-  paddingTop: `${spacing.xxs}px`,
-  paddingBottom: `${spacing.md}px`,
-  '& > ul': { borderBottom: `1px solid ${ruleColor(theme)}` },
-  '& .MuiListItemButton-root': { marginLeft: 0, marginRight: 0, width: '100%' },
-})
-
-const pagesSx = { listStyle: 'none', margin: 0, paddingX: 0, paddingY: `${spacing.xxs}px` }
-
-const RuleCaret: React.FC = () => (
-  <Box
-    aria-hidden
-    sx={theme => ({
-      display: 'flex',
-      alignItems: 'flex-end',
-      height: CARET + 1,
-      color: ruleColor(theme),
-      '& > span': { flex: 1, borderBottom: '1px solid currentColor' },
-      '& > span:first-of-type': { flex: 'none', width: Math.round((LIST_ITEM_ICON_WIDTH - CARET_WIDTH) / 2) },
-    })}
-  >
-    <span />
-    <svg
-      width={CARET_WIDTH}
-      height={CARET + 1}
-      viewBox={`0 0 ${CARET_WIDTH} ${CARET + 1}`}
-      style={{ display: 'block' }}
-    >
-      <path
-        d={`M0 ${CARET + 0.5} H0.5 L${CARET + 0.5} 0.5 L${CARET_WIDTH - 0.5} ${CARET + 0.5} H${CARET_WIDTH}`}
-        fill="none"
-        stroke="currentColor"
-      />
-    </svg>
-    <span />
-  </Box>
-)
-
 export const SidebarNav: React.FC = () => {
   const counts = useCounts()
   const reseller = useSelector((state: State) => state.user.reseller)
@@ -96,11 +38,7 @@ export const SidebarNav: React.FC = () => {
   const dispatch = useDispatch<Dispatch>()
   const { t } = useTranslation()
   const nav = useNavSections()
-  const { pathname } = useLocation()
-  const theme = useTheme()
-  const reduceMotion = useMediaQuery('(prefers-reduced-motion: reduce)', { noSsr: true })
-  const timeout = reduceMotion ? 0 : theme.transitions.duration.shorter
-  const shown = useSettled(nav.section?.id, !timeout)
+  const group = useOpenGroup()
 
   if (nav.remoteUI)
     return (
@@ -127,56 +65,27 @@ export const SidebarNav: React.FC = () => {
     )
   }
 
-  const pages = (section: VisibleSection, open: boolean) => (
-    <Collapse
-      component="li"
-      in={open}
-      timeout={timeout}
-      unmountOnExit
-      sx={{ listStyle: 'none' }}
-      {...(open ? {} : { inert: '' })}
-    >
-      <Box sx={groupSx}>
-        <RuleCaret />
-        <Box component="ul" aria-label={section.label(t)} sx={pagesSx}>
-          {section.pages.map(id => (
-            <li key={id}>
-              <PageLink id={id} current={nav.page === id} to={nav.pageTo(id)}>
-                {id === 'connections' && !!counts.active && (
-                  <Chip size="small" label={counts.active.toLocaleString(getLocale())} />
-                )}
-              </PageLink>
-            </li>
-          ))}
-        </Box>
-      </Box>
-    </Collapse>
-  )
-
   return (
     <List sx={listSx}>
       {nav.sections.map(section => {
-        const landing = nav.landing(section)
-        const grouped = section.pages.length > 1
-        const open = nav.section?.id === section.id && grouped
-        const first = open ? NAV_PAGES[section.pages[0]].to : undefined
-        const to = first ?? nav.pageTo(landing)
-        const here = !!first && first === pathname
-        return (
-          <React.Fragment key={section.id}>
+        const chip = count(section.id)
+        if (section.pages.length < 2)
+          return (
             <ListItemLocation
+              key={section.id}
               title={section.label(t)}
               icon={section.icon}
-              to={here ? undefined : to}
-              onClick={here ? () => {} : undefined}
-              match={open ? [] : sectionMatch(section)}
-              sx={open ? { '& .MuiListItemText-primary': { fontWeight: 500 } } : undefined}
+              to={nav.pageTo(nav.landing(section))}
+              match={sectionMatch(section)}
               dense
             >
-              {count(section.id)}
+              {chip}
             </ListItemLocation>
-            {grouped && pages(section, shown === section.id)}
-          </React.Fragment>
+          )
+        return (
+          <NavGroup key={section.id} section={section} group={group} dense>
+            {chip}
+          </NavGroup>
         )
       })}
       <Box
@@ -224,50 +133,5 @@ export const SidebarNav: React.FC = () => {
         />
       </Box>
     </List>
-  )
-}
-
-function whenIdle(run: () => void): () => void {
-  const idle = window.requestIdleCallback
-  if (typeof idle !== 'function') {
-    const id = window.setTimeout(run, 50)
-    return () => window.clearTimeout(id)
-  }
-  const id = idle(run, { timeout: 200 })
-  return () => window.cancelIdleCallback(id)
-}
-
-function useSettled<T>(value: T, now: boolean): T {
-  const [settled, setSettled] = useState(value)
-  useEffect(() => {
-    if (now) return setSettled(value)
-    // Started with the route change, the transition ran while the new page rendered and jumped to its end.
-    return whenIdle(() => setSettled(value))
-  }, [value, now])
-  return settled
-}
-
-const PageLink: React.FC<{
-  id: NavPageId
-  current: boolean
-  to: string
-  children?: React.ReactNode
-}> = ({ id, current, to, children }) => {
-  const { t } = useTranslation()
-  return (
-    <ListItemButton
-      component={Link}
-      to={to}
-      selected={current}
-      aria-current={current ? 'page' : undefined}
-      dense
-      sx={{ minHeight: 34, paddingY: 0.25 }}
-    >
-      <ListItemIcon>
-        <Icon name={NAV_PAGES[id].icon} size="base" fixedWidth />
-      </ListItemIcon>
-      <ListItemText primary={navPageLabel(id, t)} />
-      {children}
-    </ListItemButton>
   )
 }

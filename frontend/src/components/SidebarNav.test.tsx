@@ -38,47 +38,59 @@ vi.mock('react-router-dom', async importOriginal => ({
   useHistory: () => ({ push }),
   useLocation: () => ({ pathname: flags.pathname }),
 }))
-vi.mock('@mui/material', async importOriginal => ({
-  ...pick(await importOriginal<typeof import('@mui/material')>(), 'Collapse', 'useTheme', 'useMediaQuery'),
-  Box: ({
-    component: Tag = 'div',
-    children,
-    'aria-label': label,
-    'aria-hidden': hidden,
-  }: {
-    component?: React.ElementType
-    children?: React.ReactNode
-    'aria-label'?: string
-    'aria-hidden'?: boolean
-  }) => (
-    <Tag aria-label={label} aria-hidden={hidden}>
-      {children}
-    </Tag>
-  ),
-  List: ({ children }: { children?: React.ReactNode }) => <ul>{children}</ul>,
-  Tooltip: ({ children }: { children?: React.ReactNode }) => <>{children}</>,
-  Chip: ({ label }: { label: string }) => <span data-chip={label} />,
-  Divider: () => null,
-  ListItemButton: ({
-    children,
-    to,
-    onClick,
-    selected,
-    'aria-current': current,
-  }: {
-    children?: React.ReactNode
-    to?: string
-    onClick?: () => void
-    selected?: boolean
-    'aria-current'?: 'page'
-  }) => (
-    <a data-page data-to={to} data-selected={String(!!selected)} aria-current={current} onClick={onClick}>
-      {children}
-    </a>
-  ),
-  ListItemIcon: ({ children }: { children?: React.ReactNode }) => <>{children}</>,
-  ListItemText: ({ primary }: { primary: string }) => <span>{primary}</span>,
-}))
+vi.mock('@mui/material', async importOriginal => {
+  const real = await importOriginal<typeof import('@mui/material')>()
+  return {
+    ...pick(real, 'Collapse', 'useTheme', 'useMediaQuery'),
+    Box: ({
+      component: Tag = 'div',
+      children,
+      'aria-label': label,
+      'aria-hidden': hidden,
+    }: {
+      component?: React.ElementType
+      children?: React.ReactNode
+      'aria-label'?: string
+      'aria-hidden'?: boolean
+    }) => (
+      <Tag aria-label={label} aria-hidden={hidden}>
+        {children}
+      </Tag>
+    ),
+    List: ({ children }: { children?: React.ReactNode }) => <ul>{children}</ul>,
+    Tooltip: ({ children }: { children?: React.ReactNode }) => <>{children}</>,
+    Chip: ({ label }: { label: string }) => <span data-chip={label} />,
+    Divider: () => null,
+    // A page is a link; a group's name is the real button, so its role, state and keys are the ones people get.
+    ListItemButton: ({
+      component,
+      to,
+      ...props
+    }: {
+      component?: React.ElementType
+      children?: React.ReactNode
+      to?: string
+      onClick?: () => void
+      selected?: boolean
+      'aria-current'?: 'page'
+    }) =>
+      to ? (
+        <a
+          data-page
+          data-to={to}
+          data-selected={String(!!props.selected)}
+          aria-current={props['aria-current']}
+          onClick={props.onClick}
+        >
+          {props.children}
+        </a>
+      ) : (
+        <real.ListItemButton {...props} />
+      ),
+    ListItemIcon: ({ children }: { children?: React.ReactNode }) => <>{children}</>,
+    ListItemText: ({ primary }: { primary: string }) => <span>{primary}</span>,
+  }
+})
 vi.mock('./Icon', () => ({ Icon: ({ name }: { name: string }) => <i data-icon={name} /> }))
 vi.mock('./ListItemLocation', () => ({
   ListItemLocation: ({
@@ -140,8 +152,14 @@ describe('SidebarNav', () => {
   let root: Root
   let container: HTMLDivElement
 
-  const items = () => [...container.querySelectorAll('[data-nav]')].map(item => item.getAttribute('data-nav'))
-  const item = (title: string) => container.querySelector(`[data-nav="${title}"]`)!
+  const name = (item: Element) => item.getAttribute('data-nav') ?? item.textContent
+  const rows = () => [...container.querySelectorAll<HTMLElement>('[data-nav], [aria-expanded]')]
+  const items = () => rows().map(name)
+  const item = (title: string) => rows().find(row => name(row) === title)!
+  const click = (title: string) => act(() => item(title).click())
+  const key = (title: string, type: 'keydown' | 'keyup', key: string) =>
+    act(() => void item(title).dispatchEvent(new KeyboardEvent(type, { key, bubbles: true, cancelable: true })))
+  const expanded = (title: string) => item(title).getAttribute('aria-expanded')
   const render = (set: Partial<typeof flags> = {}) => {
     Object.assign(flags, {
       remoteUI: false,
@@ -226,12 +244,167 @@ describe('SidebarNav', () => {
     expect(group.previousElementSibling).toBe(item('Network'))
   })
 
+  describe("a group's name", () => {
+    it('is a button that says whether its pages are open, and names them when they are', () => {
+      render({ pathname: '/exits', deviceSessions: true })
+      expect(item('Network').getAttribute('role')).toBe('button')
+      expect(item('Network').tabIndex).toBe(0)
+      expect(expanded('Network')).toBe('true')
+      expect(item('Network').getAttribute('aria-controls')).toBe(
+        container.querySelector('ul[aria-label="Network"]')!.closest('li')!.id
+      )
+      expect(expanded('Devices')).toBe('false')
+      expect(item('Devices').hasAttribute('aria-controls')).toBe(false)
+      expect(expanded('Fleet')).toBe('false')
+      expect(item('Organization').hasAttribute('aria-expanded')).toBe(false)
+    })
+
+    it('opens its pages and goes nowhere', () => {
+      render({ pathname: '/settings', deviceSessions: true, sectionPage: { network: 'exits' } })
+      expect(item('Network').hasAttribute('data-to')).toBe(false)
+      click('Network')
+      act(() => vi.runAllTimers())
+      expect(expanded('Network')).toBe('true')
+      expect(pages()).toEqual(['All', 'Exits', 'Public addresses', 'Proxy servers'])
+      expect(push).not.toHaveBeenCalled()
+      expect(container.querySelector('[aria-current="page"]')).toBeNull()
+    })
+
+    it('closes its pages when they are open, and goes nowhere', () => {
+      render({ pathname: '/exits/e1', deviceSessions: true, sectionPage: { network: 'exits' } })
+      click('Network')
+      expect(expanded('Network')).toBe('false')
+      act(() => vi.runAllTimers())
+      act(() => vi.runAllTimers())
+      expect(pages()).toEqual([])
+      expect(push).not.toHaveBeenCalled()
+    })
+
+    it('keeps one group open at a time, wherever you are', () => {
+      render({ pathname: '/exits', deviceSessions: true })
+      click('Fleet')
+      expect(expanded('Fleet')).toBe('true')
+      expect(expanded('Network')).toBe('false')
+      act(() => vi.runAllTimers())
+      act(() => vi.runAllTimers())
+      expect(pages()).toEqual(['Products', 'Scripts', 'Apps', 'Logs'])
+      click('Devices')
+      expect(expanded('Devices')).toBe('true')
+      expect(expanded('Fleet')).toBe('false')
+      expect(push).not.toHaveBeenCalled()
+    })
+
+    it('marks the section you are in: bold while open, selected while closed', () => {
+      const selected = (title: string) => item(title).classList.contains('Mui-selected')
+      render({ pathname: '/exits', deviceSessions: true })
+      expect(selected('Network')).toBe(false)
+      click('Fleet')
+      expect(selected('Network')).toBe(true)
+      expect(selected('Fleet')).toBe(false)
+      click('Network')
+      expect(selected('Network')).toBe(false)
+      expect(expanded('Network')).toBe('true')
+    })
+
+    it('opens and closes with Enter and Space', () => {
+      render({ pathname: '/settings' })
+      key('Fleet', 'keydown', 'Enter')
+      expect(expanded('Fleet')).toBe('true')
+      key('Fleet', 'keydown', ' ')
+      expect(expanded('Fleet')).toBe('true')
+      key('Fleet', 'keyup', ' ')
+      expect(expanded('Fleet')).toBe('false')
+      expect(push).not.toHaveBeenCalled()
+    })
+
+    it('follows you to the section of the page you go to', () => {
+      render({ pathname: '/exits', deviceSessions: true })
+      click('Devices')
+      flags.pathname = '/scripts'
+      act(() => root.render(<SidebarNav />))
+      // Not before its pages are there: the name and the list change together, once the page has drawn.
+      expect(expanded('Fleet')).toBe('false')
+      act(() => vi.runAllTimers())
+      expect(expanded('Fleet')).toBe('true')
+      expect(document.getElementById(item('Fleet').getAttribute('aria-controls')!)).not.toBeNull()
+      expect(expanded('Devices')).toBe('false')
+      act(() => vi.runAllTimers())
+      expect(pages()).toEqual(['Products', 'Scripts', 'Apps', 'Logs'])
+    })
+
+    it('stays as you left it between pages of the same section', () => {
+      render({ pathname: '/exits', deviceSessions: true })
+      click('Network')
+      flags.pathname = '/proxies'
+      act(() => root.render(<SidebarNav />))
+      expect(expanded('Network')).toBe('false')
+      expect(item('Network').classList.contains('Mui-selected')).toBe(true)
+    })
+
+    it('closes when you go to a page outside every group', () => {
+      render({ pathname: '/exits', deviceSessions: true })
+      click('Fleet')
+      flags.pathname = '/settings'
+      act(() => root.render(<SidebarNav />))
+      act(() => vi.runAllTimers())
+      expect(expanded('Fleet')).toBe('false')
+      expect(expanded('Network')).toBe('false')
+    })
+
+    it('opens at a click that comes before it has followed you to its page, and stays open', () => {
+      render({ pathname: '/exits', deviceSessions: true })
+      flags.pathname = '/scripts'
+      act(() => root.render(<SidebarNav />))
+      click('Fleet')
+      expect(expanded('Fleet')).toBe('true')
+      act(() => vi.runAllTimers())
+      act(() => vi.runAllTimers())
+      expect(expanded('Fleet')).toBe('true')
+      expect(pages()).toEqual(['Products', 'Scripts', 'Apps', 'Logs'])
+    })
+
+    it('opens the section you are in when a second page arrives in it', () => {
+      render({ pathname: '/connect-ai' })
+      expect(item('AI').hasAttribute('aria-expanded')).toBe(false)
+      flags.chat = true
+      act(() => root.render(<SidebarNav />))
+      act(() => vi.runAllTimers())
+      expect(expanded('AI')).toBe('true')
+      expect(pages()).toEqual(['Connect AI', 'Agent'])
+    })
+
+    it('closes when you go from one page outside every group to another', () => {
+      render({ pathname: '/settings' })
+      click('Fleet')
+      flags.pathname = '/organization'
+      act(() => root.render(<SidebarNav />))
+      act(() => vi.runAllTimers())
+      expect(expanded('Fleet')).toBe('false')
+      click('Fleet')
+      flags.pathname = '/announcements'
+      act(() => root.render(<SidebarNav />))
+      act(() => vi.runAllTimers())
+      expect(expanded('Fleet')).toBe('false')
+    })
+
+    it('shows its pages in the same moment it says they are open, and names the section you are in while closed', () => {
+      render({ pathname: '/exits', deviceSessions: true })
+      click('Fleet')
+      expect(document.getElementById(item('Fleet').getAttribute('aria-controls')!)).not.toBeNull()
+      expect(item('Network').getAttribute('aria-current')).toBe('true')
+      expect(item('Fleet').hasAttribute('aria-current')).toBe(false)
+      click('Network')
+      expect(document.getElementById(item('Network').getAttribute('aria-controls')!)).not.toBeNull()
+      expect(item('Network').hasAttribute('aria-current')).toBe(false)
+    })
+  })
+
   it('keeps Organization to its one page, whatever the account or its remembered page', () => {
     render({ pathname: '/organization', partner: true, sectionPage: { team: 'logs' } })
     expect(pages()).toEqual([])
     render({ pathname: '/scripts', partner: true, sectionPage: { team: 'logs' } })
     expect(item('Organization').getAttribute('data-to')).toBe('/organization')
-    act(() => (item('Organization') as HTMLElement).click())
+    click('Organization')
     expect(push).toHaveBeenLastCalledWith('/organization')
   })
 
@@ -269,31 +442,14 @@ describe('SidebarNav', () => {
     expect(page('Agent').getAttribute('aria-current')).toBe('page')
   })
 
-  it('returns a section name to the page last used in it', () => {
-    render({ pathname: '/connections', deviceSessions: true, sectionPage: { network: 'exits', fleet: 'logs' } })
-    expect(item('Network').getAttribute('data-to')).toBe('/exits')
-    expect(item('Fleet').getAttribute('data-to')).toBe('/logs')
-    act(() => (item('Network') as HTMLElement).click())
-    expect(push).toHaveBeenLastCalledWith('/exits')
-  })
-
-  it("sends the open section's name back to its first shown page", () => {
-    render({ pathname: '/exits/e1', deviceSessions: true, sectionPage: { network: 'exits' } })
-    act(() => (item('Network') as HTMLElement).click())
+  it('opens a section with one page at that page, whatever page was last used in a group', () => {
+    render({ pathname: '/connections', sectionPage: { network: 'exits' } })
+    expect(item('Network').getAttribute('data-to')).toBe('/networks')
+    click('Network')
     expect(push).toHaveBeenLastCalledWith('/networks')
-    render({ pathname: '/devices/abc/details', services: true, sectionPage: { devices: 'services' } })
-    act(() => (item('Devices') as HTMLElement).click())
-    expect(push).toHaveBeenLastCalledWith('/devices')
-    render({ pathname: '/scripts', products: 1, sectionPage: { fleet: 'scripting' } })
-    act(() => (item('Fleet') as HTMLElement).click())
-    expect(push).toHaveBeenLastCalledWith('/products')
-  })
-
-  it("does nothing when the open section's first page is already showing", () => {
-    render({ pathname: '/networks', deviceSessions: true })
-    act(() => (item('Network') as HTMLElement).click())
-    expect(push).not.toHaveBeenCalled()
-    expect(pages()).toEqual(['All', 'Exits', 'Public addresses', 'Proxy servers'])
+    render({ pathname: '/settings' })
+    click('AI')
+    expect(push).toHaveBeenLastCalledWith('/connect-ai')
   })
 
   describe('opening and closing', () => {
@@ -356,15 +512,16 @@ describe('SidebarNav', () => {
     expect(render({ thisDevice: true }).slice(0, 2)).toEqual(['This device', 'Devices'])
   })
 
-  it('leads each section to its landing page', () => {
-    render({ pathname: '/settings' })
-    expect(item('Devices').getAttribute('data-to')).toBe('/devices')
+  it('leads each section with one page to that page, and no group anywhere', () => {
+    render({ pathname: '/settings', products: 1, sectionPage: { fleet: 'logs', devices: 'connections' } })
     expect(item('Network').getAttribute('data-to')).toBe('/networks')
-    expect(item('Fleet').getAttribute('data-to')).toBe('/scripts')
     expect(item('Organization').getAttribute('data-to')).toBe('/organization')
     expect(item('AI').getAttribute('data-to')).toBe('/connect-ai')
-    render({ pathname: '/settings', products: 1 })
-    expect(item('Fleet').getAttribute('data-to')).toBe('/products')
+    expect(item('Devices').hasAttribute('data-to')).toBe(false)
+    expect(item('Fleet').hasAttribute('data-to')).toBe(false)
+    render({ pathname: '/settings', deviceSessions: true, chat: true })
+    expect(expanded('Network')).toBe('false')
+    expect(expanded('AI')).toBe('false')
   })
 
   it('selects a section with one page, and the footer, as before', () => {
