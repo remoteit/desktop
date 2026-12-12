@@ -22,7 +22,7 @@ export type { AppChange, AppHeldBack, AppHeldBackReason, Refused } from './devic
 
 // ScreenView's old install (build step 9), and only that: what becomes of a type-48 service installed before ScreenView
 // was an app (oldInstall, conversion). The app itself is drawn as any other.
-export const SCREENVIEW = 'remoteit.screenview'
+export { SCREENVIEW } from './deviceAppsShared'
 
 /* An app's state on its device (presence-server docs/device-apps-design.md, "Lifecycle: add, disable, remove"): disabled
    (kept on the device, stopped), starting, running, unavailable (with its detail), or removing — no row any more, and

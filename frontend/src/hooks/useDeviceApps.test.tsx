@@ -4,7 +4,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 
 const { read, setApp, addApp, setRelease, removeApp, setSetting, available, fetchSingleFull, store } = vi.hoisted(
   () => ({
-    store: { state: { accounts: { locks: {} as Record<string, unknown>, letIn: 0 } } },
+    store: { sessions: true, state: { accounts: { locks: {} as Record<string, unknown>, letIn: 0 } } },
     fetchSingleFull: vi.fn(),
     available: vi.fn(),
     read: vi.fn(),
@@ -25,13 +25,14 @@ vi.mock('../services/graphQLDeviceApps', () => ({
   graphQLSetDeviceAppSetting: setSetting,
   refused: (r: any) => !!r && typeof r === 'object' && 'reason' in r,
 }))
+vi.mock('./useDeviceSessions', () => ({ useDeviceSessions: () => store.sessions }))
 // The device in the store, read again where an app's services may have moved; and the accounts locked.
 vi.mock('react-redux', () => ({
   useDispatch: () => ({ devices: { fetchSingleFull } }),
   useSelector: (select: any) => select(store.state),
 }))
 
-import { DeviceApps, ServiceApp, useDeviceApps, useServiceApp } from './useDeviceApps'
+import { DeviceApps, ServiceApp, useDeviceApps, useDeviceHasApps, useServiceApp } from './useDeviceApps'
 import { withServices } from '../test/deviceApps'
 ;(globalThis as any).IS_REACT_ACT_ENVIRONMENT = true
 
@@ -370,5 +371,109 @@ describe('useServiceApp: the app a service belongs to', () => {
     expect(read).toHaveBeenCalledWith('D1')
     expect(available).not.toHaveBeenCalled()
     expect(seen.a.available).toBeUndefined()
+  })
+})
+
+describe('useDeviceHasApps: whether a device has an Apps tab', () => {
+  let has: boolean | undefined
+  const Has = ({ id, ...device }: Partial<IDevice>) => {
+    has = useDeviceHasApps({ id, accountId: 'A1', permissions: ['VIEW', 'MANAGE'], ...device } as IDevice)
+    return null
+  }
+  const files = { id: 'remoteit.files', name: 'Files', version: '1.0.0', refused: null }
+  beforeEach(() => {
+    store.sessions = true
+  })
+
+  it('a device with an app, without asking what it may add', async () => {
+    await render(<Has id="H1" />)
+    expect(has).toBe(true)
+    expect(available).not.toHaveBeenCalled()
+  })
+
+  it('a device with no app and one its viewer may add', async () => {
+    read.mockResolvedValue([])
+    available.mockResolvedValue([files])
+    await render(<Has id="H2" />)
+    expect(has).toBe(true)
+  })
+
+  it('not one with nothing its viewer may add: none offered, none with a release, all refused, or no Manage', async () => {
+    read.mockResolvedValue([])
+    for (const [id, offers, permissions] of [
+      ['N1', [], ['MANAGE']],
+      ['N2', [{ ...files, version: null }], ['MANAGE']],
+      ['N3', [{ ...files, refused: 'No' }], ['MANAGE']],
+      ['N4', [files], ['VIEW']],
+    ] as const) {
+      available.mockResolvedValue(offers)
+      await render(<Has id={id} permissions={permissions as unknown as IPermission[]} />)
+      expect(has, id).toBe(false)
+      act(() => root.unmount())
+    }
+    await render(<Has id="N5" />)
+  })
+
+  it('one with ScreenView installed the old way and not converted, which its Apps tab says', async () => {
+    read.mockResolvedValue([])
+    available.mockResolvedValue([{ id: 'remoteit.screenview', oldInstall: true, conversion: 'refused', version: '1' }])
+    await render(<Has id="H3" permissions={['VIEW'] as IPermission[]} />)
+    expect(has).toBe(true)
+  })
+
+  it('not where the API has no apps', async () => {
+    read.mockResolvedValue(null)
+    await render(<Has id="H4" />)
+    expect(has).toBe(false)
+    expect(available).not.toHaveBeenCalled()
+  })
+
+  it('not a virtual device, nor any without device sessions: nothing read', async () => {
+    await render(<Has id="H5" virtual />)
+    expect(has).toBe(false)
+    act(() => root.unmount())
+    store.sessions = false
+    await render(<Has id="H6" />)
+    expect(has).toBe(false)
+    expect(read).not.toHaveBeenCalled()
+  })
+
+  it('unknown while first read, then what it last said while read again', async () => {
+    let answer: (apps: unknown) => void = () => {}
+    read.mockReturnValue(new Promise(resolve => (answer = resolve)))
+    await render(<Has id="H7" />)
+    expect(has).toBeUndefined()
+    await act(async () => answer([]))
+    expect(has).toBe(false)
+    act(() => root.unmount())
+    read.mockReturnValue(new Promise(() => {}))
+    await render(<Has id="H7" />)
+    expect(has).toBe(false)
+  })
+
+  it('never answers one device with what another said, in the moment the page moves between them', async () => {
+    const said: (boolean | undefined)[] = []
+    const Seen = ({ id }: { id: string }) => {
+      said.push(useDeviceHasApps({ id, accountId: 'A1', permissions: ['MANAGE'] } as IDevice))
+      return null
+    }
+    await render(<Seen id="M1" />)
+    expect(said.at(-1)).toBe(true)
+    said.length = 0
+    read.mockReturnValue(new Promise(() => {}))
+    await act(async () => root.render(<Seen id="M2" />))
+    expect(said.length).toBeGreaterThan(0)
+    expect(said).not.toContain(true)
+  })
+
+  it('asks what a device may add once for its tab and its list together', async () => {
+    read.mockResolvedValue([])
+    await render(
+      <>
+        <Has id="H8" />
+        <Apps deviceId="H8" name="list" />
+      </>
+    )
+    expect(available).toHaveBeenCalledTimes(1)
   })
 })

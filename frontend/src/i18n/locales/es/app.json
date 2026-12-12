@@ -1436,6 +1436,7 @@
     "heldHow": ""
   },
   "deviceApps": {
+    "add": "",
     "addNeedsScriptingPermission": "",
     "asksAction": "Permitir y activar",
     "asksBody": "{{app}}, publicada por {{publisher}}, se ejecuta restringida, con una cuenta propia en este dispositivo.",
@@ -1455,6 +1456,7 @@
     "needsNewer": "Necesita un remote.it más reciente en este dispositivo",
     "needsNewerAgentAdd": "",
     "noMatch": "Debe coincidir con {{pattern}}",
+    "none": "",
     "open": "Abrir",
     "openPage": "",
     "openScreen": "",
@@ -1481,7 +1483,6 @@
     "starting": "",
     "startingDetail": "",
     "switching": "",
-    "title": "",
     "tooLong": "Como máximo {{max}} caracteres",
     "tooMany": "Como máximo {{max}} elementos",
     "unavailable": "",
@@ -2093,6 +2094,7 @@
   },
   "deviceTabs": {
     "activity": "",
+    "apps": "",
     "exit": "",
     "overview": "",
     "services": "",

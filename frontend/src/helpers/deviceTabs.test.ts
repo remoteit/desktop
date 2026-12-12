@@ -19,6 +19,24 @@ describe('deviceTabs', () => {
     expect(deviceTabs(VIRTUAL, true)).toEqual(['overview', 'services', 'sharing', 'settings', 'activity'])
   })
 
+  it('Apps, after Services, only on a device with an app or one to add', () => {
+    expect(deviceTabs(MANAGER, false, true)).toEqual([
+      'overview',
+      'services',
+      'apps',
+      'sharing',
+      'settings',
+      'activity',
+    ])
+    expect(deviceTabs(VIEWER, true, true)).toEqual(['overview', 'services', 'apps', 'settings', 'activity', 'exit'])
+    expect(deviceTabs(MANAGER, false, false)).not.toContain('apps')
+    expect(deviceTabs(MANAGER, false, undefined)).not.toContain('apps')
+  })
+
+  it('a virtual device never shows Apps', () => {
+    expect(deviceTabs(VIRTUAL, false, true)).not.toContain('apps')
+  })
+
   it('Sharing only for someone who manages the device', () => {
     expect(deviceTabs(VIEWER, false)).toEqual(['overview', 'services', 'settings', 'activity'])
   })

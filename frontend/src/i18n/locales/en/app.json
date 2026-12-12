@@ -1411,6 +1411,7 @@
     "heldHow": "They can change it on the device."
   },
   "deviceApps": {
+    "add": "Add app",
     "addNeedsScriptingPermission": "Adding an app runs code on this device. You need the Scripting permission there.",
     "asksAction": "Allow and turn on",
     "asksBody": "{{app}}, published by {{publisher}}, runs restricted, with an account of its own on this device.",
@@ -1430,6 +1431,7 @@
     "needsNewer": "Needs a newer agent on this device",
     "needsNewerAgentAdd": "Needs a newer agent on this device. Add it now and it starts once the agent is updated.",
     "noMatch": "Must match {{pattern}}",
+    "none": "No apps yet.",
     "open": "Open",
     "openPage": "Open page",
     "openScreen": "Open screen",
@@ -1456,7 +1458,6 @@
     "starting": "Starting — waiting for the device to say so",
     "startingDetail": "Starting — {{detail}}",
     "switching": "Waiting for the device…",
-    "title": "Apps",
     "tooLong": "At most {{max}} characters",
     "tooMany": "At most {{max}} items",
     "unavailable": "Not available here: {{detail}}",
@@ -2053,6 +2054,7 @@
   },
   "deviceTabs": {
     "activity": "Activity",
+    "apps": "Apps",
     "exit": "Exit",
     "overview": "Overview",
     "services": "Services",

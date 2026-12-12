@@ -1386,6 +1386,7 @@
     "heldHow": ""
   },
   "deviceApps": {
+    "add": "",
     "addNeedsScriptingPermission": "",
     "asksAction": "許可してオンにする",
     "asksBody": "{{publisher}} が公開する {{app}} は、このデバイス上の専用アカウントで制限付きで実行されます。",
@@ -1405,6 +1406,7 @@
     "needsNewer": "このデバイスにはより新しい remote.it が必要です",
     "needsNewerAgentAdd": "",
     "noMatch": "{{pattern}} に一致する必要があります",
+    "none": "",
     "open": "開く",
     "openPage": "",
     "openScreen": "",
@@ -1431,7 +1433,6 @@
     "starting": "",
     "startingDetail": "",
     "switching": "",
-    "title": "",
     "tooLong": "最大 {{max}} 文字",
     "tooMany": "最大 {{max}} 項目",
     "unavailable": "",
@@ -2013,6 +2014,7 @@
   },
   "deviceTabs": {
     "activity": "",
+    "apps": "",
     "exit": "",
     "overview": "",
     "services": "",

@@ -6,7 +6,7 @@ import type {
   DeviceAppRootConsent,
   DeviceAppService,
 } from '../services/graphQLDeviceApps'
-import { needsNewer } from '../services/deviceAppsShared'
+import { needsNewer, SCREENVIEW } from '../services/deviceAppsShared'
 import type { SettingLock } from '../services/productPolicy'
 import type { CatalogApp, CatalogAppRelease } from '../services/graphQLAppCatalog'
 import { timeOptions } from '../components/Timestamp'
@@ -19,7 +19,8 @@ import { timeOptions } from '../components/Timestamp'
 export const publisherLine = (t: TFunction, app: { publisher: string; publisherVerifiedDomain?: string | null }) =>
   [
     t('deviceApps.publisher', 'By {{publisher}}', { publisher: app.publisher }),
-    app.publisherVerifiedDomain && t('deviceApps.verified', 'Verified: {{domain}}', { domain: app.publisherVerifiedDomain }),
+    app.publisherVerifiedDomain &&
+      t('deviceApps.verified', 'Verified: {{domain}}', { domain: app.publisherVerifiedDomain }),
   ]
     .filter(Boolean)
     .join(' · ')
@@ -329,7 +330,11 @@ export function consentLine(t: TFunction, consent: DeviceAppRootConsent): string
       // To a release: switched by itself from its old install (ScreenView), which ran as root. To none: from before
       // consents were kept.
       return consent.version
-        ? t('deviceApps.consentedConverted', 'Has full control, as its old install did. Switched to the app by Remote.It, {{when}}', words)
+        ? t(
+            'deviceApps.consentedConverted',
+            'Has full control, as its old install did. Switched to the app by Remote.It, {{when}}',
+            words
+          )
         : t('deviceApps.consentedCarried', 'Has full control, as it did before consents were kept')
     default:
       return t('deviceApps.consented', 'Given full control by {{by}}, {{when}}', words)
@@ -461,7 +466,10 @@ export function appStatus(
       return { word: t('apps.stateStarting', 'Starting'), detail }
     case 'unavailable':
       return {
-        word: withdrawn === 'withdrawn' ? t('apps.stateWithdrawn', 'Withdrawn') : t('apps.stateNotAvailable', 'Not available'),
+        word:
+          withdrawn === 'withdrawn'
+            ? t('apps.stateWithdrawn', 'Withdrawn')
+            : t('apps.stateNotAvailable', 'Not available'),
         detail,
         problem: true,
       }
@@ -499,7 +507,9 @@ export function heldBackLine(t: TFunction, heldBack: AppHeldBack, pinned?: strin
 export function heldBackReason(t: TFunction, heldBack: AppHeldBack, pinned?: string | null): string {
   switch (heldBack.reason) {
     case 'pinned':
-      return pinned ? t('apps.heldPinnedTo', 'Pinned to {{version}}', { version: pinned }) : t('apps.heldPinned', 'Pinned')
+      return pinned
+        ? t('apps.heldPinnedTo', 'Pinned to {{version}}', { version: pinned })
+        : t('apps.heldPinned', 'Pinned')
     case 'consent':
       // graphql says what the release waiting asks (device-apps.ts needsConsentOf): running as root, or capabilities.
       return heldConsentWords(t, heldConsentRoot(heldBack))
@@ -549,11 +559,7 @@ export const offered = (app: AvailableApp): DeviceApp => ({
 })
 
 // One device's result of a many-device call: Added · Enabled · Already there (or Unchanged) · Changed · Refused: why.
-export function outcomeLine(
-  t: TFunction,
-  change: { outcome: string; error: string | null },
-  adding?: boolean
-): string {
+export function outcomeLine(t: TFunction, change: { outcome: string; error: string | null }, adding?: boolean): string {
   switch (change.outcome) {
     case 'added':
       return t('apps.outcomeAdded', 'Added')
@@ -568,4 +574,31 @@ export function outcomeLine(
         ? t('apps.outcomeRefused', 'Refused: {{why}}', { why: change.error })
         : t('apps.outcomeRefusedNoWhy', 'Refused')
   }
+}
+
+/* ScreenView installed the old way, among a device's apps or those it may add: said in the device's Apps section
+   where it did not convert by itself (conversion switch or refused). */
+export const oldInstallOf = (apps: DeviceApp[], available?: AvailableApp[]): DeviceApp | AvailableApp | undefined =>
+  apps.find(app => app.id === SCREENVIEW && !app.enabled && app.oldInstall) ??
+  available?.find(app => app.id === SCREENVIEW && app.oldInstall)
+
+/* Whether a device may add an app: one not refused by its administrator, with a release here — ScreenView's old
+   install not converted aside, said in its own words. */
+export const canAddApp = (available?: AvailableApp[]): boolean =>
+  (available ?? []).some(
+    app => !app.refused && app.version && !(app.id === SCREENVIEW && app.oldInstall && app.conversion === 'refused')
+  )
+
+/* Whether a device's Apps section has anything in it: an app, one its viewer may add, or what it says of ScreenView's
+   old install. undefined while what it may add is not read. */
+export function appsShown(
+  apps: DeviceApp[] | null,
+  available: AvailableApp[] | undefined,
+  canManage: boolean
+): boolean | undefined {
+  if (!apps) return false
+  if (apps.length) return true
+  if (!available) return undefined
+  const old = oldInstallOf(apps, available)
+  return (canManage && canAddApp(available)) || old?.conversion === 'switch' || old?.conversion === 'refused'
 }

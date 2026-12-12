@@ -1411,6 +1411,7 @@
     "heldHow": ""
   },
   "deviceApps": {
+    "add": "",
     "addNeedsScriptingPermission": "",
     "asksAction": "Erlauben und einschalten",
     "asksBody": "{{app}}, veröffentlicht von {{publisher}}, läuft eingeschränkt, mit einem eigenen Konto auf diesem Gerät.",
@@ -1430,6 +1431,7 @@
     "needsNewer": "Benötigt ein neueres remote.it auf diesem Gerät",
     "needsNewerAgentAdd": "",
     "noMatch": "Muss {{pattern}} entsprechen",
+    "none": "",
     "open": "Öffnen",
     "openPage": "",
     "openScreen": "",
@@ -1456,7 +1458,6 @@
     "starting": "",
     "startingDetail": "",
     "switching": "",
-    "title": "",
     "tooLong": "Höchstens {{max}} Zeichen",
     "tooMany": "Höchstens {{max}} Einträge",
     "unavailable": "",
@@ -2053,6 +2054,7 @@
   },
   "deviceTabs": {
     "activity": "",
+    "apps": "",
     "exit": "",
     "overview": "",
     "services": "",

@@ -4,6 +4,7 @@ import { useHistory, useLocation } from 'react-router-dom'
 import { Box, Tab, Typography } from '@mui/material'
 import { DeviceContext } from '../services/Context'
 import { useDeviceCarries } from '../hooks/useDeviceCarries'
+import { useDeviceHasApps } from '../hooks/useDeviceApps'
 import { DeviceTab, deviceTabs, tabLabel } from '../helpers/deviceTabs'
 import { LoadingMessage } from './LoadingMessage'
 import { ShareButton } from '../buttons/ShareButton'
@@ -19,10 +20,11 @@ export const DeviceHeaderMenu: React.FC<{ header?: any; children?: React.ReactNo
   const location = useLocation()
   const history = useHistory()
   const carries = useDeviceCarries(device)
+  const apps = useDeviceHasApps(device)
 
   if (!device) return <LoadingMessage />
 
-  const tabs = deviceTabs(device, carries)
+  const tabs = deviceTabs(device, carries, apps)
   const current = location.pathname.split('/')[3] as DeviceTab
   const value = tabs.includes(current) ? current : false
 

@@ -1,8 +1,8 @@
 import type { TFunction } from 'i18next'
 
-export type DeviceTab = 'overview' | 'services' | 'sharing' | 'settings' | 'activity' | 'exit'
+export type DeviceTab = 'overview' | 'services' | 'apps' | 'sharing' | 'settings' | 'activity' | 'exit'
 
-export const DEVICE_TABS: DeviceTab[] = ['overview', 'services', 'sharing', 'settings', 'activity', 'exit']
+export const DEVICE_TABS: DeviceTab[] = ['overview', 'services', 'apps', 'sharing', 'settings', 'activity', 'exit']
 
 export type SettingsSection = 'device' | 'access' | 'services' | 'agent' | 'advanced'
 export type ActivitySection = 'log' | 'history' | 'flows'
@@ -10,8 +10,11 @@ export type ExitSection = 'runs' | 'flows'
 
 type TabDevice = Pick<IDevice, 'virtual' | 'permissions'>
 
-export function deviceTabs(device: TabDevice, carries?: boolean): DeviceTab[] {
+// apps: whether the device has an app or may add one (hooks/useDeviceApps useDeviceHasApps); a tab with nothing on
+// it is not shown.
+export function deviceTabs(device: TabDevice, carries?: boolean, apps?: boolean): DeviceTab[] {
   return DEVICE_TABS.filter(tab => {
+    if (tab === 'apps') return !device.virtual && !!apps
     if (tab === 'sharing') return device.permissions.includes('MANAGE')
     if (tab === 'exit') return !device.virtual && !!carries
     return true
@@ -24,6 +27,8 @@ export function tabLabel(t: TFunction, tab: DeviceTab): string {
       return t('deviceTabs.overview', 'Overview')
     case 'services':
       return t('deviceTabs.services', 'Services')
+    case 'apps':
+      return t('deviceTabs.apps', 'Apps')
     case 'sharing':
       return t('deviceTabs.sharing', 'Sharing')
     case 'settings':

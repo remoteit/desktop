@@ -24,6 +24,7 @@ import { useSelector } from 'react-redux'
 import { DeviceTransferPage } from '../pages/DeviceTransferPage'
 import { DeviceAppCatalogPage } from '../pages/DeviceAppCatalogPage'
 import { DeviceAppPage } from '../pages/DeviceAppPage'
+import { DeviceAppsPage } from '../pages/DeviceAppsPage'
 
 export const DeviceRouter: React.FC<{ layout: ILayout }> = ({ layout }) => {
   const { deviceID } = useParams<{ deviceID?: string; serviceID?: string; networkID?: string }>()
@@ -103,6 +104,14 @@ export const DeviceRouter: React.FC<{ layout: ILayout }> = ({ layout }) => {
           </Route>
           <Route path="/devices/:deviceID/apps/:appID">
             <DeviceAppPage />
+          </Route>
+          {/* As Exit: only a device that can run apps has the page. */}
+          <Route path="/devices/:deviceID/apps">
+            {deviceSessions && !device?.virtual ? (
+              <DeviceAppsPage />
+            ) : (
+              <Redirect to={`/devices/${deviceID}/overview`} />
+            )}
           </Route>
           <Route path="/devices/:deviceID/:serviceID">
             <ServiceRouter basename="/devices/:deviceID/:serviceID" />

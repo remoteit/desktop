@@ -169,6 +169,22 @@ const switchOf = (row: HTMLElement) => row.querySelector('[data-app-switch] inpu
 const click = (el: Element | null) => act(async () => (el as HTMLElement).click())
 
 describe('the device’s Apps section', () => {
+  it('has no heading of its own under the Apps tab, and says so where the device has none yet', async () => {
+    let page = await render(<DeviceApps device={device()} />)
+    expect(page.querySelector('[data-device-apps]')!.textContent).not.toMatch(/^Apps/)
+    expect(page.querySelector('.MuiListSubheader-root')).toBeNull()
+    expect(page.querySelector('[data-no-apps]')).toBeNull()
+    act(() => root.unmount())
+    apps.value = {
+      ...apps.value,
+      apps: [],
+      available: [{ id: 'remoteit.files', name: 'Files', version: '1.0.0', refused: null }],
+    }
+    page = await render(<DeviceApps device={device()} />)
+    expect(page.querySelector('[data-no-apps]')?.textContent).toBe('No apps yet.')
+    expect(page.querySelector('[data-add-app]')?.textContent).toBe('Add app')
+  })
+
   it('a row each app: its name (the console as Terminal), its state in a word or two, its publisher', async () => {
     const page = await render(<DeviceApps device={device()} />)
     expect(appRow(page, 'remoteit.console').textContent).toContain('Terminal')
@@ -188,10 +204,21 @@ describe('the device’s Apps section', () => {
     apps.value = { ...apps.value, apps: null }
     let page = await render(<DeviceApps device={device()} />)
     expect(page.querySelector('[data-device-apps]')).toBeNull()
+    expect(page.textContent).toBe('No apps yet.')
     act(() => root.unmount())
     apps.value = { ...apps.value, apps: [], available: [] }
     page = await render(<DeviceApps device={device()} />)
     expect(page.querySelector('[data-device-apps]')).toBeNull()
+    expect(page.textContent).toBe('No apps yet.')
+    act(() => root.unmount())
+    apps.value = { ...apps.value, apps: undefined }
+    page = await render(<DeviceApps device={device()} />)
+    expect(page.textContent).toBe('')
+    act(() => root.unmount())
+    // Not "No apps yet." before what it may add is read: that may be all it has to show.
+    apps.value = { ...apps.value, apps: [], available: undefined }
+    page = await render(<DeviceApps device={device()} />)
+    expect(page.textContent).toBe('')
   })
 
   it('Add opens the catalogue for this device, only where there is something it can add, for one who manages it', async () => {

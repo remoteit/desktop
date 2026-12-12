@@ -16,8 +16,9 @@ import {
   graphQLSetDeviceAppSetting,
   refused,
 } from '../services/graphQLDeviceApps'
-import { appServiceOf, isAppService, serviceApp } from '../helpers/appsHelper'
+import { appServiceOf, appsShown, isAppService, serviceApp } from '../helpers/appsHelper'
 import { useAccountLocked, useLetIn } from './useAccountLocked'
+import { useDeviceSessions } from './useDeviceSessions'
 import { forgettings, readSince, subscribeForgettings } from '../models/accountScope'
 
 type Read = ReturnType<typeof graphQLDeviceApps>
@@ -33,6 +34,19 @@ function read(deviceId: string, letIn = 0): Read {
   if (!answer) {
     answer = graphQLDeviceApps(deviceId).finally(() => reading.delete(key))
     reading.set(key, answer)
+  }
+  return answer
+}
+
+// What it may add, the same way: its Apps tab's label and its list ask in the same moment. apps: those it has, as
+// the part asking read them — what it may add changes with them.
+const offering = new Map<string, ReturnType<typeof graphQLAvailableApps>>()
+function readAvailable(deviceId: string, apps = ''): ReturnType<typeof graphQLAvailableApps> {
+  const key = `${deviceId} ${apps} ${forgettings()}`
+  let answer = offering.get(key)
+  if (!answer) {
+    answer = graphQLAvailableApps(deviceId).finally(() => offering.delete(key))
+    offering.set(key, answer)
   }
   return answer
 }
@@ -62,6 +76,7 @@ const waiting = (app?: DeviceApp) => app?.state === 'starting' || app?.state ===
 /* A device's apps (services/graphQLDeviceApps): added, enabled or disabled, its channel and pin, removed, and its
    settings. The device acts within seconds: what it says is waited for, up to half a minute — while it starts the app,
    or until it says the app is gone. What it may add is read too, unless the part asking does not offer any (offers
+   false), or only where the device has no app (offers 'none': whether it has anything to show
    false). accountId: the account the device is read under (IDevice.accountId).
 
    An app's services are its device's services, and the device's services (its IDevice in the store) are where every
@@ -70,10 +85,18 @@ const waiting = (app?: DeviceApp) => app?.state === 'starting' || app?.state ===
    stays online: the device is read again after one. */
 export function useDeviceApps(
   deviceId?: string,
-  { offers = true, accountId }: { offers?: boolean; accountId?: string } = {}
+  { offers = true, accountId }: { offers?: boolean | 'none'; accountId?: string } = {}
 ): DeviceApps {
   const dispatch = useDispatch<Dispatch>()
-  const [apps, setApps] = useState<DeviceApp[] | null>()
+  // An account forgotten (models/accountScope): what was read may have been under access that ended — none shown, and
+  // read anew; a read out from before lands nowhere.
+  const forgets = useSyncExternalStore(subscribeForgettings, forgettings)
+  // Those read, with the device and reach they were read of: another device's, or those of a reach since forgotten,
+  // are not this one's.
+  const of = `${deviceId} ${forgets}`
+  const [held, setHeld] = useState<{ of: string; apps: DeviceApp[] | null }>()
+  const apps = held?.of === of ? held.apps : undefined
+  const setApps = (apps: DeviceApp[] | null) => setHeld({ of, apps })
   const [switching, setSwitching] = useState<string>()
   const [available, setAvailable] = useState<AvailableApp[]>()
   const ids = apps?.map(app => app.id).join(',')
@@ -84,20 +107,13 @@ export function useDeviceApps(
   useEffect(() => {
     setAvailable(undefined)
     if (!offers || !deviceId || apps === undefined || apps === null) return
+    if (offers === 'none' && apps.length) return
     let current = true
-    graphQLAvailableApps(deviceId).then(result => current && setAvailable(result))
+    readAvailable(deviceId, ids).then(result => current && setAvailable(result))
     return () => {
       current = false
     }
   }, [offers, deviceId, ids, apps === null, locked])
-
-  // An account forgotten (models/accountScope): what was read may have been under access that ended — none shown, and
-  // read anew; a read out from before lands nowhere.
-  const forgets = useSyncExternalStore(subscribeForgettings, forgettings)
-
-  useEffect(() => {
-    setApps(undefined)
-  }, [deviceId, forgets])
 
   // Those shown stay while read again for its account let in.
   useEffect(() => {
@@ -198,6 +214,28 @@ export function useDeviceApps(
 const isPortSetting = (app: DeviceApp, name: string) =>
   app.portSetting === name ||
   app.services.some(service => service.portSetting === name || service.listeners.some(l => l.portSetting === name))
+
+// What each device last said, for its Apps tab to stand still while it is read again: every tab of a device's page
+// asks anew. Under the same reach only (models/accountScope).
+const had = new Map<string, boolean>()
+
+/* Whether a device has apps to show (helpers/appsHelper appsShown): one of its own, one its viewer may add, or
+   ScreenView's old install. false for a virtual device, without device sessions, or where the API has no apps.
+   While read it is what the device last said, undefined where it never did. */
+export function useDeviceHasApps(
+  device?: Pick<IDevice, 'id' | 'virtual' | 'accountId' | 'permissions'>
+): boolean | undefined {
+  const deviceSessions = useDeviceSessions()
+  const id = deviceSessions && device && !device.virtual ? device.id : undefined
+  const { apps, available } = useDeviceApps(id, { offers: 'none', accountId: device?.accountId })
+  if (!device) return undefined
+  if (!id) return false
+  const key = `${id} ${forgettings()}`
+  const has = apps === undefined ? undefined : appsShown(apps, available, !!device.permissions?.includes('MANAGE'))
+  if (has === undefined) return had.get(key)
+  had.set(key, has)
+  return has
+}
 
 /* The app a service of a device belongs to (helpers/appsHelper serviceApp) and which of its services it is
    (appServiceOf), with its device's apps to turn it on: read only for a service at an app's host, so a device's other

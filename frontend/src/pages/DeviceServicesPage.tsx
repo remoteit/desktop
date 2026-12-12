@@ -18,7 +18,6 @@ import { AddVirtualDeviceRow } from '../components/HostedDevices'
 import { AddServiceButton } from '../buttons/AddServiceButton'
 import { AddFromNetwork } from '../components/AddFromNetwork'
 import { useProductHold } from '../components/DeviceProductNotice'
-import { DeviceApps } from '../components/DeviceApps'
 import { Gutters } from '../components/Gutters'
 import { Icon } from '../components/Icon'
 import { servicesConfigurable } from '../helpers/virtualDeviceHelper'
@@ -124,11 +123,6 @@ export const DeviceServicesPage: React.FC = () => {
           )}
           {virtualDevices && !device.hostedDevices?.length && <AddVirtualDeviceRow device={device} />}
         </List>
-        {deviceSessions && !device.virtual && (
-          <Gutters>
-            <DeviceApps device={device} />
-          </Gutters>
-        )}
       </Gutters>
     </DeviceHeaderMenu>
   )

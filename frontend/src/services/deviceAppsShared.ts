@@ -12,7 +12,9 @@ export const refused = (result: unknown): result is Refused =>
 // choice graphql gives as a string, or without a label, is labelled by its value.
 export type AppSettingChoice = { value: string; label: string }
 export const choiceOf = (choice: any): AppSettingChoice =>
-  typeof choice === 'string' ? { value: choice, label: choice } : { value: choice.value, label: choice.label || choice.value }
+  typeof choice === 'string'
+    ? { value: choice, label: choice }
+    : { value: choice.value, label: choice.label || choice.value }
 
 // What graphql says of a release a device's remote.it is too old to run — restricted, a script or bundle, one served on
 // a socket — where it is enabled: its state unavailable, this its detail.
@@ -33,3 +35,6 @@ export type AppHeldBackReason =
   | 'unavailable'
   | 'pending'
 export type AppHeldBack = { reason: AppHeldBackReason | string; detail: string }
+
+// ScreenView's app id: its old install is the one thing said of an app by its id (services/graphQLDeviceApps).
+export const SCREENVIEW = 'remoteit.screenview'
