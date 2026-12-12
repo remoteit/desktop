@@ -464,8 +464,8 @@ export const TestPage: React.FC = () => {
           hideIcon
           label={t('testPage.deviceSessions', 'New agent devices')}
           subLabel={t(
-            'testPage.deviceSessionsHint',
-            "Exits, proxies, and the agent's status and updates. On by default where the API serves them. Turn it on here for local or dev."
+            'testPage.deviceSessionsLocations',
+            "Locations, and the agent's status and updates. On by default where the API serves them. Turn it on here for local or dev."
           )}
           toggle={deviceSessions}
           onClick={() => dispatch.ui.setPersistent({ deviceSessions: !deviceSessions })}

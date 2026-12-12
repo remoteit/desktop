@@ -1,19 +1,21 @@
-import { graphQLDeviceExit, graphQLOfferedExits } from '../../services/graphQLExits'
+import { graphQLDeviceRoute, graphQLOfferedLocations } from '../../services/graphQLLocations'
 import { CloudExits } from './cloudExits'
 
-// What the account knows of the exits the machine's engine lists: each one's devices counted, as the exits offered for
-// the device (or the person) say them, and the device of the machine's exit in use. Null where the API has neither.
-// Apart from cloudExits.ts, which This device's parts import: they stay the bridge's, and the page (signed in) hands them
-// this reader.
+// What the account knows of the exits the machine's engine lists, joined to them by id (a location's): each one's
+// devices counted, as the locations offered for the device say them, and the member of the location in use. Null where
+// the API has neither. Apart from cloudExits.ts, which This device's parts import: they stay the bridge's, and the page
+// (signed in) hands them this reader.
 export async function readCloudExits(deviceId: string): Promise<CloudExits | null> {
-  const [offered, uses] = await Promise.all([graphQLOfferedExits(deviceId), graphQLDeviceExit(deviceId)])
-  const device = uses && typeof uses === 'object' ? uses : null
-  if (!Array.isArray(offered) && !device) return null
-  const serving = new Map(Array.isArray(offered) ? offered.map(exit => [exit.id, exit.serving]) : [])
-  const exit = device?.usesExit
-  if (exit && !serving.has(exit.id)) serving.set(exit.id, exit.serving)
+  const [offered, read] = await Promise.all([graphQLOfferedLocations(deviceId), graphQLDeviceRoute(deviceId)])
+  const route = read && typeof read === 'object' ? read : null
+  if (!Array.isArray(offered) && !route) return null
+  const serving: CloudExits['serving'] = new Map(
+    Array.isArray(offered) ? offered.filter(each => each.exit).map(each => [each.id, each.exit!.serving]) : []
+  )
+  const location = route?.location
+  if (location && !serving.has(location.id)) serving.set(location.id, location.exit?.serving)
   return {
     serving,
-    inUse: exit ? { id: exit.id, through: device.usesExitThrough, serving: exit.serving } : null,
+    inUse: location ? { id: location.id, through: route.through, serving: location.exit?.serving } : null,
   }
 }

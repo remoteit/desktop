@@ -4,7 +4,7 @@ import { servingLine } from './exitServingHelper'
 const t = (_key: string, text: string, values?: any) => text.replace(/{{(\w+)}}/g, (_, k) => values?.[k] ?? '')
 
 describe('an exit’s devices in words', () => {
-  it('how many run it, carrying its traffic', () => {
+  it('how many serve it, carrying its traffic', () => {
     expect(servingLine(t, null)).toBeNull()
     expect(servingLine(t, undefined)).toBeNull()
     expect(servingLine(t, { devices: 1, carrying: 1, healthy: 1, draining: 0 })).toBe('1 device')

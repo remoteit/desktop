@@ -26,16 +26,17 @@ import {
   Platform,
   ThisDevice,
 } from '../../services/thisDevice'
-import { failing, runStateLabel } from '../../helpers/runsHelper'
-import type { RunState } from '../../services/graphQLDeviceRuns'
+import { failing, memberState } from '../../helpers/memberWords'
+import type { RunState } from '../../services/graphQLLocations'
 import { ThisDeviceModel } from './model'
 import { ACTIONS_SX, Note, SettingRow, T } from './shared'
 
-/* "Shares its connection" on This device's Advanced (bridge 1.12.0, 'exitNode'): this machine offered as one of its
-   owner's exits — the menu's "Use this Mac as an exit…". What it runs and its state, the checks that keep it from
-   service, joining an exit or creating one (the machine's administrator confirms first), and its exit node's switch.
-   Leaving takes the machine out of the exit it runs; draining it first, where the exit serves others, is the
-   account's, on the device's page (leaveHref). */
+/* "Shares its connection" on This device's Advanced (bridge 1.12.0, 'exitNode'): this machine a member of one of its
+   owner's locations, serving its exit — the menu's "Use this Mac as an exit…". The location it serves and its state,
+   the checks that keep it from service, joining a location or creating one (the machine's administrator confirms
+   first; graphql makes a new one from the bridge's ask, its exit on, this machine its member), and the machine's own
+   exit switch. Leaving takes the machine out of its location; pausing it first, where it serves others, is the
+   account's, on the device's Location tab (locationHref). */
 
 const NEW = ''
 
@@ -43,8 +44,8 @@ export const ThisDeviceExitNode: React.FC<{
   device: ThisDevice
   m: ThisDeviceModel
   status: ExitNodeStatus
-  leaveHref?: string
-}> = ({ device, m, status, leaveHref }) => {
+  locationHref?: string
+}> = ({ device, m, status, locationHref }) => {
   const { t, kind } = m
   const [list, setList] = useState<ExitNodeList>()
   const [listError, setListError] = useState<string>()
@@ -114,7 +115,7 @@ export const ThisDeviceExitNode: React.FC<{
     if (relist) await load()
   }
 
-  // Out of the exit it runs; a refusal — the exit serves others through it — is the cloud's reason, shown as any is.
+  // Out of the location it serves; a refusal — it serves others there — is the cloud's reason, shown as any is.
   const leave = async () => {
     await device.call('exitNode.leave', {})
     listAsked.current++
@@ -132,7 +133,7 @@ export const ThisDeviceExitNode: React.FC<{
         <ListItemText
           primary={
             runs
-              ? runStateLabel(t as any, { state: runs.state.toUpperCase() as RunState, joining: runs.joining, checks })
+              ? memberState(t as any, { state: runs.state.toUpperCase() as RunState, joining: runs.joining, checks })
               : stateWords(t)[key as keyof ReturnType<typeof stateWords>]
           }
           secondary={
@@ -140,7 +141,7 @@ export const ThisDeviceExitNode: React.FC<{
               {held
                 ? heldLine(held, kind, t)
                 : listError
-                ? t('thisDevice.exitListFailed', 'Couldn’t list your exits. {{reason}}', { reason: listError })
+                ? t('thisDeviceLocation.listFailed', 'Couldn’t list your locations. {{reason}}', { reason: listError })
                 : exitLine(runs, kind, t)}
               {runs?.lan && (
                 <Box component="span" display="block" data-note="exit-lan">
@@ -210,11 +211,11 @@ export const ThisDeviceExitNode: React.FC<{
           )}
           {runs && (
             <Button size="small" disabled={m.busy} data-control="exit-leave" onClick={() => m.act(leave)}>
-              {t('thisDevice.leaveExit', 'Leave exit')}
+              {t('thisDeviceLocation.leave', 'Leave location')}
             </Button>
           )}
-          {runs && leaveHref && (
-            <Button size="small" href={leaveHref} data-control="exit-manage">
+          {runs && locationHref && (
+            <Button size="small" href={locationHref} data-control="exit-manage">
               {t('thisDevice.manageExitDevice', 'Open device page')}
             </Button>
           )}
@@ -256,7 +257,7 @@ const checkState = (c: ExitNodeCheck) => (c.passed ? 'passed' : c.pending ? 'pen
 
 function exitLine(runs: ExitNodeRuns | null | undefined, kind: string, t: T) {
   if (!runs)
-    return t('thisDevice.exitOffLine', 'Carry internet traffic for people who route through one of your exits.')
+    return t('thisDeviceLocation.offLine', 'Carry internet traffic for people who route through one of your locations.')
   const v = { kind, exit: runs.name }
   if (runs.joining)
     return t(
@@ -348,8 +349,8 @@ const ChooseExit: React.FC<{
       <DialogContent>
         <Typography variant="body2" color="textSecondary" gutterBottom>
           {t(
-            'thisDevice.useAsExitLead',
-            'Carry internet traffic for people who use one of your exits. Join an exit, or create one.'
+            'thisDeviceLocation.lead',
+            'Carry internet traffic for people who route through one of your locations. Join one, or create one.'
           )}
         </Typography>
         <RadioGroup value={chosen} onChange={e => setChosen(e.target.value)}>
@@ -368,7 +369,7 @@ const ChooseExit: React.FC<{
                       {x.lan && (
                         <>
                           <br />
-                          {t('thisDevice.exitLanNote', 'Its users reach the local network of each device running it.')}
+                          {t('thisDeviceLocation.lanNote', 'Its users reach the local network of each of its devices.')}
                         </>
                       )}
                     </>
@@ -381,7 +382,7 @@ const ChooseExit: React.FC<{
             value={NEW}
             control={<Radio size="small" />}
             data-exit="new"
-            label={<ListItemText primary={t('thisDevice.newExit', 'New exit')} />}
+            label={<ListItemText primary={t('thisDeviceLocation.new', 'New location')} />}
           />
         </RadioGroup>
         {chosen === NEW && (
@@ -391,7 +392,7 @@ const ChooseExit: React.FC<{
             size="small"
             value={name}
             onChange={e => setName(e.target.value)}
-            label={t('thisDevice.newExitName', 'Exit name')}
+            label={t('thisDeviceLocation.name', 'Location name')}
             placeholder={
               deviceName ? t('thisDevice.newExitPlaceholder', '{{device}} exit', { device: deviceName }) : undefined
             }
@@ -420,7 +421,7 @@ const ChooseExit: React.FC<{
         {error && (
           <Alert severity="error" sx={{ marginTop: 2 }} data-note="exit-error">
             {error.creating
-              ? t('thisDevice.exitNotCreated', 'Couldn’t create the exit. {{reason}}', { reason: error.reason })
+              ? t('thisDeviceLocation.notCreated', 'Couldn’t create the location. {{reason}}', { reason: error.reason })
               : t('thisDevice.exitNotJoined', 'Couldn’t join. {{reason}}', { reason: error.reason })}
           </Alert>
         )}
@@ -430,7 +431,9 @@ const ChooseExit: React.FC<{
           {t('thisDevice.cancel', 'Cancel')}
         </Button>
         <Button variant="contained" onClick={go} disabled={waiting} data-control="exit-go">
-          {chosen === NEW ? t('thisDevice.createExit', 'Create exit') : t('thisDevice.joinExit', 'Join exit')}
+          {chosen === NEW
+            ? t('thisDeviceLocation.create', 'Create location')
+            : t('thisDeviceLocation.join', 'Join location')}
         </Button>
       </DialogActions>
     </Dialog>

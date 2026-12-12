@@ -1,15 +1,15 @@
 import { useEffect, useState } from 'react'
-import type { ExitServing } from '../../helpers/exitServingHelper'
+import type { ExitServing } from '../../services/graphQLLocations'
 
-/* What the account knows of the exits this machine's engine lists (the page's, signed in): each exit's devices counted
-   (Exit.serving) — the engine names an exit, and remote.it picks which of its devices carries each new connection — and
-   the device of the machine's exit its traffic goes through now (Device.usesExitThrough). The bridge says neither; This
-   device reads them through the page (pages/ThisDevicePage.tsx), and shows the engine's list alone without them. */
+/* What the account knows of the exits this machine's engine lists (the page's, signed in): each one's devices counted
+   (LocationExit.serving) — the engine names a location by its id, and Remote.It picks which of its members carries
+   each new connection — and the member its traffic goes through now (DeviceRoute.through). The bridge says neither;
+   This device reads them through the page (pages/ThisDevicePage.tsx), and shows the engine's list alone without them. */
 
 export type CloudExits = {
   serving: Map<string, ExitServing | null | undefined>
-  // The exit the account says the machine uses, with the device of it in use (none while Protect is off).
-  inUse: { id: string; through: { id: string; name: string } | null; serving?: ExitServing | null } | null
+  // The location the account says the machine routes through, with the member of it in use (none while Protect is off).
+  inUse: { id: string; through: { id: string; name: string | null } | null; serving?: ExitServing | null } | null
 }
 
 export type ReadCloudExits = (deviceId: string) => Promise<CloudExits | null>

@@ -18,11 +18,13 @@ import { multiPortServicesServed } from './multiPortServices'
 import { browserFilterServed } from './browserClients'
 import { deviceDisableFields, disabledAdaptor } from './deviceDisable'
 import { deviceIdentityFields, identityAdaptor } from './deviceIdentity'
-import { protectAdaptor, protectListFields } from './deviceProtect'
+import { ROUTE_LIST_FIELDS, routeAdaptor } from './graphQLLocations'
 
-// What a device query adds where the API serves it: whether it is disabled, whose duplicate it is, and Protect on.
+// What a device query adds: where the API serves them, whether it is disabled and whose duplicate it is; and Protect
+// on, by the location it routes through (graphQLLocations ROUTE_LIST_FIELDS).
 const probedDeviceFields = async () =>
-  (await deviceDisableFields()) + (await deviceIdentityFields()) + (await protectListFields())
+  `${await deviceDisableFields()}${await deviceIdentityFields()}
+  ${ROUTE_LIST_FIELDS}`
 
 const DEVICE_PRELOAD_ATTRIBUTES = ['id', 'deviceName', 'status', 'permissions', 'owner', 'quality', 'license']
 
@@ -441,7 +443,7 @@ export function graphQLDeviceAdaptor({
       ...virtualAdaptor(d),
       ...disabledAdaptor(d),
       ...identityAdaptor(d),
-      ...protectAdaptor(d),
+      ...routeAdaptor(d),
     }
   })
   store.dispatch.devices.customAttributes({ attributes: customAttributes, accountId })

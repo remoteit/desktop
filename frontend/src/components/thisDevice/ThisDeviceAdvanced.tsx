@@ -14,8 +14,8 @@ import { ThisDeviceExitNode } from './ThisDeviceExitNode'
 export const ThisDeviceAdvanced: React.FC<{
   device: ThisDevice
   m: ThisDeviceModel
-  exitRunsHref?: (uid: string) => string
-}> = ({ device, m, exitRunsHref }) => {
+  locationHref?: (uid: string) => string
+}> = ({ device, m, locationHref }) => {
   const { t, has, status, kind, permissions, logging, app } = m
   const ssh = status?.ssh
   const d = status?.device
@@ -66,7 +66,7 @@ export const ThisDeviceAdvanced: React.FC<{
           device={device}
           m={m}
           status={status.exitNode}
-          leaveHref={d?.uid && exitRunsHref ? exitRunsHref(d.uid) : undefined}
+          locationHref={d?.uid && locationHref ? locationHref(d.uid) : undefined}
         />
       )}
 

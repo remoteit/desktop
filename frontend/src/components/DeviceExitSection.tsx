@@ -3,17 +3,17 @@ import { useTranslation } from 'react-i18next'
 import type { TFunction } from 'i18next'
 import { Box, ListItem, ListItemIcon } from '@mui/material'
 import { dispatch } from '../store'
-import { refusalOf } from '../services/graphQL'
+import { graphQLDeviceProtect, ProtectInfo } from '../services/graphQLDeviceProtect'
 import {
-  DeviceExit,
   DeviceExitError,
-  OfferedExit,
-  ProtectInfo,
-  graphQLDeviceExit,
-  graphQLDeviceProtect,
-  graphQLOfferedExits,
-  graphQLSetDeviceExit,
-} from '../services/graphQLExits'
+  DeviceRoute,
+  Location,
+  LocationExit,
+  graphQLDeviceRoute,
+  graphQLOfferedLocations,
+  graphQLSetDeviceRoute,
+  isRefused,
+} from '../services/graphQLLocations'
 import { DeviceSetting } from '../services/graphQLDeviceSettings'
 import { servingLine } from '../helpers/exitServingHelper'
 import { useDeviceSettings } from '../hooks/useDeviceSettings'
@@ -24,22 +24,22 @@ import { SelectSetting } from './SelectSetting'
 import { TransferUsageHintText, useTransferUsageHint } from './TransferUsage'
 import { useAccountLocked } from '../hooks/useAccountLocked'
 
-/* Route through (graphql-api docs/PROXY-GROUPS.md §13, §15), one control as the device's own app and its menu show it:
-   Off, or one of the exits offered for the device (exits, with the device; never the one it runs), each named by why it
-   is offered and its devices counted (Exit.serving, where the API counts them). Choosing an exit routes all of the
-   device's traffic through it (setDeviceExit(via)); Off stops (setDeviceExit(none)), the exit kept by the device for
-   next time. Underneath they are the device's `exit` and `protect` settings, the machine's: who set them — in Remote.It,
-   on the machine by a signed-in person (ending at their sign-out), or by its administrator — and what its administrator
-   holds (exit_control: the exit kept local, none allowed, one pinned; the protect setting's control) are said under
-   it, as the menu says them. Only someone who manages the device changes it; anyone else sees it read-only, and why.
-   With none of its exit's devices carrying its traffic the exit is dormant: traffic goes its usual way until one does.
-   Where the exit is not working on the device (Device.exitError: its routes could not be set there) the line says so,
-   in the device's words. Remote.It's exits are the only ones charged. Device sessions only; nothing shows where the API
-   lacks them. */
+/* Route through (graphql-api docs/LOCATIONS.md §3.1, Device.route), one control as the device's own app and its menu
+   show it: Off, or one of the locations whose exit the device may go out through (locations(deviceId): never the one
+   it serves), each named by why it is offered and its devices counted (LocationExit.serving). Choosing one routes all
+   of the device's traffic through its exit (setDeviceRoute(location)); Off stops (setDeviceRoute(none)), the route
+   kept by the device for next time. Underneath they are the device's `exit` and `protect` settings, the machine's: who
+   set them — in Remote.It, on the machine by a signed-in person (ending at their sign-out), or by its administrator —
+   and what its administrator holds (its policy: the route kept local, none allowed, some allowed, one pinned; the
+   protect setting's control) are said under it, as the menu says them. Only someone who manages the device changes
+   it; anyone else sees it read-only, and why. With none of its location's members carrying its traffic the route is
+   dormant: traffic goes its usual way until one does. Where the exit is not working on the device (route.error: its
+   routes could not be set there) the line says so, in the device's words. A refusal is graphql's, shown as it is.
+   Remote.It's locations are the only ones charged. Device sessions only; nothing shows where the API lacks them. */
 export const DeviceExitChoice: React.FC<{ device: IDevice }> = ({ device }) => {
   const { t } = useTranslation()
-  const [info, setInfo] = useState<DeviceExit | null>()
-  const [offered, setOffered] = useState<OfferedExit[]>([])
+  const [route, setRoute] = useState<DeviceRoute | null>()
+  const [offered, setOffered] = useState<OfferedLocation[]>([])
   const [protect, setProtect] = useState<ProtectInfo | null>(null)
   const [saving, setSaving] = useState(false)
   const [refusal, setRefusal] = useState<string>()
@@ -52,13 +52,14 @@ export const DeviceExitChoice: React.FC<{ device: IDevice }> = ({ device }) => {
   const reads = useRef(0)
   const load = useCallback(async () => {
     const read = ++reads.current
-    const answer = await graphQLDeviceExit(device.id)
+    const answer = await graphQLDeviceRoute(device.id)
     if (read !== reads.current) return
-    setInfo(answer && typeof answer === 'object' ? answer : null)
+    setRoute(answer && typeof answer === 'object' ? answer : null)
     if (!answer || typeof answer !== 'object') return
-    const [forDevice, kept] = await Promise.all([graphQLOfferedExits(device.id), graphQLDeviceProtect(device.id)])
+    const [forDevice, kept] = await Promise.all([graphQLOfferedLocations(device.id), graphQLDeviceProtect(device.id)])
     if (read !== reads.current) return
-    setOffered(Array.isArray(forDevice) ? forDevice : [])
+    // A location whose exit is off is no route: only its proxy server is offered.
+    setOffered(Array.isArray(forDevice) ? forDevice.filter(each => each.exit) : [])
     setProtect(kept && typeof kept === 'object' ? kept : null)
   }, [device.id])
 
@@ -66,68 +67,65 @@ export const DeviceExitChoice: React.FC<{ device: IDevice }> = ({ device }) => {
     load()
   }, [load, locked])
 
-  const state = info ? protectState(info, protect, offered, manage) : null
-  const charged = manage && (state?.exit?.remoteit || !!offered.find(each => each.id === state?.route)?.remoteit)
+  const state = route ? protectState(route, protect, offered, manage) : null
+  const charged = manage && (state?.location?.remoteit || !!offered.find(each => each.id === state?.route)?.remoteit)
   // The device's own exit traffic is charged to its account, the owner's, not to whoever views it.
   const usage = useTransferUsageHint(device.owner?.id, 'exit', !!charged && !!state?.on)
 
-  if (!info || !state) return null
-  const { on, route, routeName } = state
+  if (!route || !state) return null
+  const { on, routeName } = state
 
-  // The machine's administrator holds over Remote.It (device-package docs/menu-app.md §3): the exit kept local or
+  // The machine's administrator holds over Remote.It (device-package docs/menu-app.md §3): the route kept local or
   // pinned, the protect setting's own control — read-only here. With no exit allowed, Off is still everyone's.
-  const policy = policyLine(t, info)
+  const policy = policyLine(t, route)
   const held =
-    protectLocked(protectSetting) || info.exitPolicy === 'local' || !!info.exitPinned || (info.exitPolicy === 'never' && !on)
-  const onlyOff = info.exitPolicy === 'never'
-  const failing = on ? exitErrorLine(t, info.exitError) : null
+    protectLocked(protectSetting) || route.policy === 'local' || !!route.pinned || (route.policy === 'never' && !on)
+  const onlyOff = route.policy === 'never'
+  const failing = on ? exitErrorLine(t, route.error) : null
 
-  const run = async (change: () => Promise<any>) => {
-    if (saving || !manage) return
+  const current = on ? state.route ?? '' : ''
+  const choose = async (location: string) => {
+    if (location === current || saving || !manage) return
     setSaving(true)
-    const refused = refusalOf(await change())
+    const answer = await graphQLSetDeviceRoute(device.id, location || null)
+    const refused = isRefused(answer)
     setRefusal(
-      refused === undefined
-        ? undefined
-        : refused || t('deviceExit.notChosen', 'Couldn’t change Route through. Try again.')
+      refused ? answer.reason || t('deviceExit.notChosen', 'Couldn’t change Route through. Try again.') : undefined
     )
     await Promise.all([load(), settings.reload()])
-    // The device list marks a device routed through an exit (DeviceName): read the device again for it.
-    if (refused === undefined)
-      dispatch.devices.fetchSingleFull({ id: device.id, accountId: device.accountId, silent: true })
+    // The device list marks a device routed through a location (DeviceName): read the device again for it.
+    if (!refused) dispatch.devices.fetchSingleFull({ id: device.id, accountId: device.accountId, silent: true })
     setSaving(false)
-  }
-
-  const current = on ? route ?? '' : ''
-  const choose = (via: string) => {
-    if (via === current) return
-    run(() => graphQLSetDeviceExit(device.id, via || null))
   }
 
   const choices: ISelect[] = [
     { key: '', name: t('deviceExit.off', 'Off') },
     ...offered.map(each => {
-      const choice = choiceOf(t, info, each)
+      const choice = choiceOf(t, route, each)
       return onlyOff ? { ...choice, disabled: true } : choice
     }),
   ]
-  if (route && !offered.some(each => each.id === route))
+  if (state.route && !offered.some(each => each.id === state.route))
     choices.push({
-      key: route,
-      name: state.dormant ? t('deviceExit.choiceDormant', '{{exit}} · no device available', { exit: routeName }) : routeName!,
-      description: (!state.dormant && state.exit && servingLine(t, state.exit.serving)) || undefined,
+      key: state.route,
+      name: state.dormant
+        ? t('deviceExit.choiceDormant', '{{exit}} · no device available', { exit: routeName })
+        : routeName!,
+      description: (!state.dormant && servingLine(t, state.location?.exit?.serving)) || undefined,
       disabled: onlyOff,
     })
 
   const lines = [
-    statusLine(t, state, info.usesExitThrough?.name, failing),
+    statusLine(t, state, route.through?.name ?? undefined, failing),
     failing?.words,
     !manage ? t('deviceExit.readOnly', 'Only someone who manages this device can change Route through.') : null,
-    !offered.length && !route ? t('deviceExit.noExits', 'No exits for this device yet.') : null,
-    on ? chosenLine(t, info) : null,
-    lentLine(t, info),
+    !offered.length && !state.route
+      ? t('deviceRoute.noLocations', 'No locations for this device to route through yet.')
+      : null,
+    on ? chosenLine(t, route) : null,
+    lentLine(t, route),
     settingNote(t, protectSetting),
-    protectLocked(protectSetting) ? undefined : protectPolicyLine(t, info),
+    protectLocked(protectSetting) ? undefined : protectPolicyLine(t, route),
   ].filter(Boolean) as string[]
 
   return (
@@ -150,7 +148,11 @@ export const DeviceExitChoice: React.FC<{ device: IDevice }> = ({ device }) => {
                 display="block"
                 key={line}
                 data-route-status={index === 0 ? '' : undefined}
-                sx={index === 0 && failing ? { color: `${failing.color === 'danger' ? 'error' : 'warning'}.main` } : undefined}
+                sx={
+                  index === 0 && failing
+                    ? { color: `${failing.color === 'danger' ? 'error' : 'warning'}.main` }
+                    : undefined
+                }
               >
                 {line}
               </Box>
@@ -177,34 +179,46 @@ export const DeviceExitChoice: React.FC<{ device: IDevice }> = ({ device }) => {
   )
 }
 
-// Protect and its route as the section shows them. On: graphql's exit in use (Device.usesExit, while Protect is on) —
+// A location offered to route through, as the picker reads it: why it is offered is its exit's (reasons).
+export type OfferedLocation = Pick<Location, 'id' | 'name' | 'remoteit' | 'owner'> & {
+  exit: Pick<LocationExit, 'reasons' | 'serving'> | null
+}
+
+// Protect and its route as the section shows them. On: graphql's route in use (route.location, while Protect is on) —
 // read only by someone who manages the device, so anyone else is shown the device's own word (about.protect). The
-// route: the exit in use, else the one kept while off (about.protect.route), named by the device, the exits offered, or
-// its id. Dormant: the device's exit has no device carrying its traffic.
+// route: the location in use, else the one kept while off (about.protect.route), named by the device, the locations
+// offered, or its id. Dormant: none of its location's members carries its traffic.
 export type ProtectState = {
   on: boolean
-  exit: DeviceExit['usesExit']
+  location: DeviceRoute['location']
   route: string | null
   routeName: string | null
   dormant: boolean
-  offered: boolean // the exit in use is taken by one of its devices now
+  offered: boolean // the location in use has a member taking its exit's traffic now
 }
 
 export function protectState(
-  info: DeviceExit,
+  route: Pick<DeviceRoute, 'location' | 'dormant'>,
   protect: ProtectInfo | null,
-  offered: Pick<OfferedExit, 'id' | 'name'>[],
+  offered: Pick<OfferedLocation, 'id' | 'name'>[],
   manage: boolean
 ): ProtectState {
-  const exit = info.usesExit
-  const on = !!exit || (!manage && protect?.on === true)
-  const route = exit?.id ?? protect?.route ?? null
-  const routeName = exit?.name ?? (protect?.routeName || offered.find(each => each.id === route)?.name || route)
-  return { on, exit, route, routeName, dormant: !!info.exitDormant, offered: exit ? exit.offered !== false : true }
+  const location = route.location
+  const on = !!location || (!manage && protect?.on === true)
+  const id = location?.id ?? protect?.route ?? null
+  const routeName = location?.name ?? (protect?.routeName || offered.find(each => each.id === id)?.name || id)
+  return {
+    on,
+    location,
+    route: id,
+    routeName,
+    dormant: route.dormant,
+    offered: location ? location.exit?.offered !== false : true,
+  }
 }
 
-// Route through's state, as the menu says it: off; on through the exit (and the device of it in use); on but waiting —
-// its exit dormant, or none of its devices taking its traffic; or not working on the device (exitErrorLine).
+// Route through's state, as the menu says it: off; on through the location (and the device of it in use); on but
+// waiting — dormant, or none of its devices taking its traffic; or not working on the device (exitErrorLine).
 export function statusLine(
   t: T,
   state: ProtectState,
@@ -215,9 +229,13 @@ export function statusLine(
   if (failing) return failing.label
   if (!state.on) return t('deviceExit.statusOff', 'Off. Traffic goes out directly.')
   if (state.dormant)
-    return t('deviceExit.statusDormant', 'Waiting for exit. {{exit}} has no device available, so traffic goes out directly.', {
-      exit,
-    })
+    return t(
+      'deviceExit.statusDormant',
+      'Waiting for exit. {{exit}} has no device available, so traffic goes out directly.',
+      {
+        exit,
+      }
+    )
   if (!state.offered)
     return t('deviceExit.statusWaiting', 'Waiting for exit. Traffic is blocked until a device of {{exit}} takes it.', {
       exit,
@@ -234,12 +252,12 @@ export function statusLine(
 export const protectLocked = (setting?: DeviceSetting) =>
   setting?.control === 'local' || setting?.control === 'on' || setting?.control === 'off'
 
-// Why Route through is not Remote.It's to change where the protect setting's control does not say: the exit's policy —
+// Why Route through is not Remote.It's to change where the protect setting's control does not say: the route's policy —
 // kept local, or pinned (the menu's "Set by this machine's administrator").
-export function protectPolicyLine(t: T, info: DeviceExit): string | undefined {
-  if (info.exitPolicy === 'local')
+export function protectPolicyLine(t: T, route: Pick<DeviceRoute, 'policy' | 'pinned'>): string | undefined {
+  if (route.policy === 'local')
     return t('deviceExit.protectPolicyLocal', 'Set on the device only. Its administrator keeps the exit local.')
-  if (info.exitPinned) return t('deviceExit.protectPinned', 'Set by this device’s administrator')
+  if (route.pinned) return t('deviceExit.protectPinned', 'Set by this device’s administrator')
   return undefined
 }
 
@@ -274,93 +292,104 @@ export function exitErrorLine(
   }
 }
 
-// An exit offered, as the list shows it: named by why it is offered, its devices counted under it, and — where the
-// machine's administrator allows only some exits — one not among them there, not chosen (graphql would refuse it).
-export function choiceOf(t: T, chooser: Pick<DeviceExit, 'exitAllowed'> | null, exit: OfferedExit): ISelect {
-  const allowed = !chooser?.exitAllowed || chooser.exitAllowed.includes(exit.id)
+// A location offered, as the list shows it: named by why it is offered, its exit's devices counted under it, and —
+// where the machine's administrator allows only some locations — one not among them there, not chosen (graphql would
+// refuse it).
+export function choiceOf(t: T, route: Pick<DeviceRoute, 'allowed'> | null, location: OfferedLocation): ISelect {
+  const allowed = !route?.allowed || route.allowed.some(each => each.id === location.id)
   return {
-    key: exit.id,
-    name: choiceName(t, exit),
+    key: location.id,
+    name: choiceName(t, location),
     description: allowed
-      ? servingLine(t, exit.serving) ?? undefined
+      ? servingLine(t, location.exit?.serving) ?? undefined
       : t('deviceExit.notAllowed', 'Not allowed by this device’s administrator'),
     disabled: !allowed,
   }
 }
 
-// An exit offered for the device, named by why it is offered: remote.it's and your own by name; one shared with you or
-// reached by your role by whose it is; one its networks alone give it, so. With no reasons said, by whose it is.
-export function choiceName(t: T, exit: Pick<OfferedExit, 'name' | 'remoteit' | 'owner' | 'reasons'>): string {
-  const reasons = exit.reasons ?? []
-  const whose = exit.owner?.email
-    ? t('deviceExit.whose', '{{exit}} · {{email}}’s', { exit: exit.name, email: exit.owner.email })
-    : exit.name
-  if (exit.remoteit || reasons.includes('OWN') || reasons.includes('PLAN')) return exit.name
+// A location offered for the device, named by why its exit is offered (LocationReason): Remote.It's and your own by
+// name; one shared with you or reached by your role by whose it is; one its networks alone give it, so. With no
+// reasons said, by whose it is.
+export function choiceName(t: T, location: Omit<OfferedLocation, 'id'>): string {
+  const reasons = location.exit?.reasons ?? []
+  const whose = location.owner?.email
+    ? t('deviceExit.whose', '{{exit}} · {{email}}’s', { exit: location.name, email: location.owner.email })
+    : location.name
+  if (location.remoteit || reasons.includes('OWN') || reasons.includes('PLAN')) return location.name
   if (reasons.includes('SHARED') || reasons.includes('ROLE')) return whose
-  if (reasons.includes('NETWORK')) return t('deviceExit.byNetwork', '{{exit}} · chosen by a network', { exit: exit.name })
+  if (reasons.includes('NETWORK'))
+    return t('deviceExit.byNetwork', '{{exit}} · chosen by a network', { exit: location.name })
   return whose
 }
 
-// Who chose the exit in force: a person signed in on the device, whose choice ends at their sign-out; someone else on
+type Chooser = Pick<
+  DeviceRoute,
+  'setOnDevice' | 'setOnDeviceBy' | 'setOnDeviceSignedIn' | 'setOnDeviceAdmin' | 'setBy' | 'location' | 'throughPerson'
+>
+
+// Who chose the route in force: a person signed in on the device, whose choice ends at their sign-out; someone else on
 // it — its administrator, or a daemon from before sign-ins per account — by their OS user, when the device said; or a
 // person in the portal.
-export function chosenLine(t: T, chooser: DeviceExit | null): string | null {
-  if (!chooser) return null
-  if (chooser.exitSetOnDevice) {
-    const signedIn = chooser.exitSetOnDeviceSignedIn
+export function chosenLine(t: T, route: Chooser | null): string | null {
+  if (!route) return null
+  if (route.setOnDevice) {
+    const signedIn = route.setOnDeviceSignedIn
     const name = signedIn?.email || signedIn?.id
     if (name)
       return t('deviceExit.setOnComputerBy', 'Set on the device by {{name}}, until {{name}} signs out', {
         name,
       })
-    if (chooser.exitSetOnDeviceBy)
-      return t('deviceExit.setOnDeviceBy', 'Set on the device by {{name}}', { name: chooser.exitSetOnDeviceBy })
-    return chooser.exitSetOnDeviceAdmin
+    if (route.setOnDeviceBy)
+      return t('deviceExit.setOnDeviceBy', 'Set on the device by {{name}}', { name: route.setOnDeviceBy })
+    return route.setOnDeviceAdmin
       ? t('deviceExit.setOnDeviceAdmin', 'Set on the device by its administrator')
       : t('deviceExit.setOnDevice', 'Set on the device')
   }
-  if (chooser.exitSetBy?.email)
-    return t('deviceExit.setInPortalBy', 'Set in Remote.It by {{name}}', { name: chooser.exitSetBy.email })
+  if (route.setBy?.email)
+    return t('deviceExit.setInPortalBy', 'Set in Remote.It by {{name}}', { name: route.setBy.email })
   return null
 }
 
-// An exit the device could not use as itself, gone through on a person's own access to it: lent to the whole machine,
-// every account's traffic through it.
-export function lentLine(t: T, chooser: DeviceExit | null): string | null {
-  const exit = chooser?.usesExit
-  const person = chooser?.exitThroughPerson
-  if (!exit || !person) return null
+// A location the device could not use as itself, gone through on a person's own access to it: lent to the whole
+// machine, every account's traffic through it.
+export function lentLine(t: T, route: Chooser | null): string | null {
+  const location = route?.location
+  const person = route?.throughPerson
+  if (!location || !person) return null
   return t('deviceExit.lent', 'The whole device goes through {{exit}}, {{name}}’s exit', {
     name: person.email || person.id,
-    exit: exit.name,
+    exit: location.name,
   })
 }
 
-// What the machine's administrator decided of its exit on the device, if anything.
-export function policyLine(t: T, chooser: DeviceExit | null): { label: string; hint?: string } | null {
-  if (!chooser) return null
-  if (chooser.exitPolicy === 'never')
+// What the machine's administrator decided of its route on the device, if anything.
+export function policyLine(
+  t: T,
+  route: Pick<DeviceRoute, 'policy' | 'pinned' | 'allowed'> | null
+): { label: string; hint?: string } | null {
+  if (!route) return null
+  if (route.policy === 'never')
     return {
       label: t('deviceExit.policyNever', 'This device’s administrator allows no exit'),
       hint: t('deviceExit.policyHint', 'Set on the device: sudo remoteit-device policy'),
     }
-  if (chooser.exitPolicy === 'local')
+  if (route.policy === 'local')
     return {
       label: t('deviceExit.policyLocal', 'This device’s administrator keeps the exit local'),
       hint: t('deviceExit.policyLocalHint', 'The exit is chosen on the device only. Remote.It can’t change it.'),
     }
-  if (chooser.exitPinned)
+  if (route.pinned)
     return {
-      label: t('deviceExit.policyPinned', 'Fixed by this device’s administrator to {{id}}', {
-        id: chooser.exitPinned,
+      label: t('deviceRoute.policyPinned', 'Fixed by this device’s administrator to {{location}}', {
+        location: route.pinned.name,
       }),
       hint: t('deviceExit.policyPinnedHint', 'The fixed exit holds over any chosen here.'),
     }
-  if (chooser.exitAllowed)
+  if (route.allowed)
     return {
       label: t('deviceExit.policyAllowed', 'This device’s administrator allows only some exits'),
-      hint: chooser.exitAllowed.length
-        ? chooser.exitAllowed.join(', ')
+      hint: route.allowed.length
+        ? route.allowed.map(each => each.name).join(', ')
         : t('deviceExit.policyAllowedNone', 'None is allowed'),
     }
   return null

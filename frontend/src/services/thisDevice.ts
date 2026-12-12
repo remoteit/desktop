@@ -110,9 +110,18 @@
    1.15.0 (additive): a sign-in older than the app. A shell's sign-in is a grant written from what its build declared
    then; a newer build declares more, and a refresh never widens a grant — only an authorize round does, which a shell
    never opens by itself. AuthAccount.grantStale says so of the active account, and auth.renew is that round, asked for
-   by the person from the page. */
+   by the person from the page.
 
-export const BRIDGE_VERSION = '1.15.0'
+   1.16.0 (additive) is the menu's Sign in to Wi-Fi (ProtectStatus.wifiSignIn and blocked, protect.wifiSignIn,
+   capability 'wifiSignIn'); nothing here asks for it yet.
+
+   1.17.0 (additive): exits are locations (graphql-api docs/LOCATIONS.md §4.4). An exit's id is its location's id, a
+   lowercase uuid: still opaque here, compared and passed back as it is (exit.set, protect.route, exitNode.join).
+   ExitRef gains `label`, the location's label (never changes, unique within its owner: what the device's command line
+   takes), shown beside its name only from a shell at 1.17.0 or later. exitNode.create makes a location owned by the
+   device's owner with its exit on and this machine its member; the cloud picks its label. */
+
+export const BRIDGE_VERSION = '1.17.0'
 
 export type Capability =
   | 'status' // status() and the 'status' event
@@ -155,7 +164,9 @@ export type BridgeInfo = {
 export type EngineState = 'starting' | 'online' | 'offline' | 'signedOut' | 'stopped'
 export type NetworkKind = 'wifi' | 'wired' | 'cellular' | 'none' | 'unknown'
 
-export type ExitRef = { id: string; name: string; kind: 'device' | 'remoteit' }
+// An exit to route through: a location whose exit is on, by its id (opaque). kind 'remoteit': one of Remote.It's.
+// 1.17.0: label, the location's label.
+export type ExitRef = { id: string; name: string; kind: 'device' | 'remoteit'; label?: string }
 
 // 1.2.0: Access remote devices — this machine reaching its devices by name (connectd's subnet setting). locked: the
 // machine's administrator holds it.
@@ -273,8 +284,9 @@ export type ListedPort = {
    its own local network (its administrator keeps its exit node local), whatever the exit's setting says. */
 export type ExitNodeStatus = { held?: 'viewer' | 'forbidden' | 'portal' | string; lanLocal?: boolean }
 
-// One of the owner's exits to join: its devices, those in service, the devices using it, whether none is in service
-// (dormant), and whether its users reach the local network of each device running it (lan, the exit's setting).
+// One of the owner's locations with its exit on, to join as its member: its devices, those in service, the devices
+// using it, whether none is in service (dormant), and whether its users reach the local network of each of its devices
+// (lan, the location's setting).
 export type ExitNodeExit = {
   id: string
   name: string
@@ -289,8 +301,8 @@ export type ExitNodeExit = {
 // itself; else failed, something to put right.
 export type ExitNodeCheck = { name: string; passed: boolean; pending: boolean; reason: string }
 
-// The exit this machine runs: its state there ('active', 'draining', 'retired'), joining until its checks pass, its
-// LAN open, and the checks — after a join or a create.
+// The location this machine serves as a member: its state there ('active', 'draining', 'retired'), joining until its
+// checks pass, its LAN open, and the checks — after a join or a create.
 export type ExitNodeRuns = {
   id: string
   name: string
@@ -301,7 +313,7 @@ export type ExitNodeRuns = {
 }
 
 export type ExitNodeList = { exits: ExitNodeExit[] | null; runs: ExitNodeRuns | null }
-// created: the cloud made the exit; turnedOn: the engine turned the machine's exit node on itself (its administrator
+// created: the cloud made the location; turnedOn: the engine turned the machine's exit node on itself (its administrator
 // keeps it local).
 export type ExitNodeJoined = {
   exit: { id: string; name: string }
@@ -310,7 +322,7 @@ export type ExitNodeJoined = {
   turnedOn: boolean
 }
 
-// left: the exit the machine ran; turnedOff: the engine turned the machine's exit node off itself (its administrator
+// left: the location the machine served; turnedOff: the engine turned the machine's exit node off itself (its administrator
 // keeps it local).
 export type ExitNodeLeft = { left: { id: string; name: string }; turnedOff?: boolean }
 
@@ -456,9 +468,9 @@ export type BridgeMethods = {
   // The cloud's answers, through the engine; join and create are confirmed by the machine's administrator first.
   'exitNode.list': { args: {}; result: ExitNodeList }
   'exitNode.join': { args: { id: string }; result: ExitNodeJoined }
-  // name: the new exit's; absent or empty, "<device> exit".
+  // A new location with its exit on, this machine its member. name: the location's; absent or empty, "<device> exit".
   'exitNode.create': { args: { name?: string }; result: ExitNodeJoined }
-  // Out of the exit it runs: no administrator asked; the cloud refuses while the exit serves others through it.
+  // Out of the location it serves: no administrator asked; the cloud refuses while it serves others through it.
   'exitNode.leave': { args: {}; result: ExitNodeLeft }
   'stages.list': { args: {}; result: StageStatus[] }
   'stages.join': { args: { stage: string }; result: StageStatus }

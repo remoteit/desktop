@@ -285,7 +285,8 @@ export const engineLine = (s: DeviceStatus, t: T) =>
     stopped: t('thisDevice.stopped', 'Not running'),
   }[s.engine] ?? s.engine)
 
-// Remote.It's exits said so, once: graphql names them "remote.it pdx1a" already (docs/PROXY-GROUPS.md §13).
+// Remote.It's locations said so, once (kind 'remoteit', the wire's badge): a name that says it already
+// ("Remote.It Portland") is left as it is.
 export const exitLabel = (x: ExitRef) =>
   x.kind === 'remoteit' && !/^remote\.it\b/i.test(x.name) ? `${x.name} (Remote.It)` : x.name
 
@@ -324,12 +325,12 @@ export function routeState(s: DeviceStatus | undefined, kind: string, t: T, exit
   if (!on) {
     if (error) return { key: 'refused', value: '', exit, line: error, warn: true }
     if (!exitsListed && !exit)
-      return { key: 'none', value: '', line: t('thisDevice.routeNone', 'No exits to route through yet.') }
+      return { key: 'none', value: '', line: t('thisDeviceRoute.none', 'No locations to route through yet.') }
     return {
       key: 'off',
       value: '',
       exit,
-      line: t('thisDevice.routeOff', 'Send all of this {{kind}}’s internet traffic through one of your exits.', {
+      line: t('thisDeviceRoute.off', 'Send all of this {{kind}}’s internet traffic through one of your locations.', {
         kind,
       }),
     }

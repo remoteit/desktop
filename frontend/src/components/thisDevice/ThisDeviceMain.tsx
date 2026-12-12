@@ -312,12 +312,13 @@ const AccessRow: React.FC<{ device: ThisDevice; m: ThisDeviceModel }> = ({ devic
   )
 }
 
-/* Route through, one control: Off, or one of the exits. Choosing an exit routes all of this machine's traffic through
-   it, Off stops — one call, exit.set, which every shell offers (the menu's, a phone's); a shell with Protect alone does
-   it as protect.route then protect.set. A refusal is said under the control, which then shows the machine's state as
-   the shell reads it again. Who may not choose the exit here (1.10.0's chooseRefusal) may still choose Off. The exit
-   names no device: Remote.It picks which of its devices carries each new connection, so each exit is listed with its
-   devices counted, and the device in use is said, where the account says (readExits). */
+/* Route through, one control: Off, or one of the exits — locations, by their ids. Choosing one routes all of this
+   machine's traffic through it, Off stops — one call, exit.set, which every shell offers (the menu's, a phone's); a
+   shell with Protect alone does it as protect.route then protect.set. A refusal is said under the control, which then
+   shows the machine's state as the shell reads it again. Who may not choose the exit here (1.10.0's chooseRefusal) may
+   still choose Off. A location names no device: Remote.It picks which of its members carries each new connection, so
+   each is listed with its devices counted, and the member in use is said, where the account says (readExits); and,
+   from a 1.17.0 shell, with its label. */
 const RouteRow: React.FC<{
   device: ThisDevice
   m: ThisDeviceModel
@@ -376,7 +377,7 @@ const RouteRow: React.FC<{
       <MenuItem value="" data-exit="">
         <ListItemText primary={t('thisDevice.off', 'Off')} />
       </MenuItem>
-      {listed.map(x => exitItem(x, cloud, t, !mayChoose))}
+      {listed.map(x => exitItem(x, cloud, t, !mayChoose, device.since('1.17.0')))}
     </TextField>
   ) : (
     <Switch
@@ -505,23 +506,31 @@ const servicesCount = (n: number, t: T) =>
 const connectionsCount = (n: number, t: T) =>
   n === 1 ? t('thisDevice.connectionsOne', '1 connection') : t('thisDevice.connectionsCount', '{{n}} connections', { n })
 
-// An exit in the picker: its name, and under it its devices counted where the account says. Not chosen by one who may
-// not choose the exit here.
-const exitItem = (x: ExitRef, cloud: CloudExits | null, t: T, disabled: boolean) => {
+// An exit in the picker: its name, and under it its label (a 1.17.0 shell's) and its devices counted where the account
+// says. Not chosen by one who may not choose the exit here.
+const exitItem = (x: ExitRef, cloud: CloudExits | null, t: T, disabled: boolean, labelled: boolean) => {
   const counted = servingLine(t, cloud?.serving.get(x.id))
+  const label = labelled ? x.label : undefined
   return (
     <MenuItem key={x.id} value={x.id} data-exit={x.id} disabled={disabled}>
-      <ListItemText primary={exitLabel(x)} secondary={counted} data-serving={counted ?? undefined} />
+      <ListItemText
+        primary={exitLabel(x)}
+        secondary={[label, counted].filter(Boolean).join(' · ') || undefined}
+        data-label={label || undefined}
+        data-serving={counted ?? undefined}
+      />
     </MenuItem>
   )
 }
 
-// The device of the machine's exit its traffic goes through now, where the account says so of the exit chosen here.
+// The member of the machine's location its traffic goes through now, where the account says so of the one chosen here.
 const throughOf = (cloud: CloudExits | null, exitId: string) =>
   exitId && cloud?.inUse?.id === exitId && cloud.inUse.through ? cloud.inUse : null
 
 const throughText = (t: T, inUse: NonNullable<CloudExits['inUse']>) => {
-  const now = t('thisDevice.throughNow', 'Going out through {{device}} now', { device: inUse.through!.name })
+  const now = t('thisDevice.throughNow', 'Going out through {{device}} now', {
+    device: inUse.through!.name || inUse.through!.id,
+  })
   const counted = servingLine(t, inUse.serving)
   return counted ? `${now} · ${t('thisDevice.throughOf', 'one of {{counted}}', { counted })}` : now
 }

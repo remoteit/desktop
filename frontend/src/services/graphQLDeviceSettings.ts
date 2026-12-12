@@ -2,7 +2,7 @@ import { post } from './post'
 import { graphQLBasicRequest, graphQLGetErrors } from './graphQL'
 import { UNSUPPORTED, withoutDeviceSessions } from './graphQLDaemon'
 import { settingLockOf, settingPolicyFields, SettingLock } from './productPolicy'
-import { PersonRef, settingSignInFields } from './deviceSignIns'
+import { PersonRef, SETTING_SIGN_IN_FIELDS } from './deviceSignIns'
 
 /* A device's settings (device-package docs/device-settings.md): each one value, set from either side — here, or on
    the machine, where it is recorded who set it — and the machine administrator's override of it (`control`), which no
@@ -21,7 +21,7 @@ export type DeviceSettingName =
   | 'updates' // policy only: no value, a control of on or off
   | 'user_mode'
   | 'initiators'
-  | 'exit' // the machine's exit, {via}: set with setDeviceExit
+  | 'exit' // the machine's route, {via: <location id>} or null: set with setDeviceRoute (graphQLLocations)
   | 'protect' // the machine's traffic through its exit
 
 // cloud+local: either side sets it; local: the machine only; cloud: here only; off, on: fixed by the machine's
@@ -38,8 +38,8 @@ export type SettingState = {
   onDevice: boolean
   control: string // an app setting's may also be a choice its administrator fixed
   locked?: SettingLock | null // held by a synced or enforced product
-  // The exit and Protect, where the API says (services/deviceSignIns): the person signed in on the device it was set on
-  // the machine under, which ends at their sign-out; or its administrator, which no sign-in made.
+  // Set on the machine (services/deviceSignIns): the person signed in on the device it was set under, which ends at
+  // their sign-out; or its administrator, which no sign-in made.
   signedIn?: PersonRef | null
   admin?: boolean
 }
@@ -53,7 +53,7 @@ export type DeviceSetting = SettingState & {
 
 const FIELDS = 'name value at by onDevice control'
 
-// Settings no product sets: the exit a device goes out through, and Protect, are each device's own at every level, so
+// Settings no product sets: the route a device goes out through, and Protect, are each device's own at every level, so
 // never shown as its product's.
 const NOT_PRODUCTS = ['exit', 'protect']
 
@@ -69,9 +69,9 @@ function parsed(setting: any): DeviceSetting {
   return { ...setting, fromProduct: held, locked: held ? settingLockOf(setting.locked) : null }
 }
 
-// A setting's fields: its own, and what product policy and sign-ins per account add where the API has them.
+// A setting's fields: its own, who set it on the machine, and what product policy adds where the API has it.
 const settingFields = async () =>
-  [FIELDS, await settingPolicyFields(), await settingSignInFields()].filter(Boolean).join(' ')
+  [FIELDS, SETTING_SIGN_IN_FIELDS, await settingPolicyFields()].filter(Boolean).join(' ')
 
 export async function graphQLDeviceSettings(deviceId: string): Promise<DeviceSetting[] | 'ERROR' | typeof UNSUPPORTED> {
   const fields = await settingFields()

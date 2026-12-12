@@ -27,6 +27,10 @@ import {
    what the page and the sign-in seam are tested against, on any platform, without a shell. Only the capabilities it is
    given answer; the rest are 'unsupported', as a shell's would be. */
 
+// The mock's two exits, by their locations' ids.
+export const MOCK_OFFICE = '1f7d3e8a-5c2b-4a69-8d0e-3b4c5d6e7f80'
+export const MOCK_US_WEST = '6b1c0a52-34a4-4b8e-9f1e-0d2c5a7e9b10'
+
 export type MockBridgeOptions = {
   capabilities?: Capability[]
   info?: Partial<BridgeInfo>
@@ -68,8 +72,9 @@ export type MockBridgeOptions = {
   renew?: 'renewed' | 'unchanged' | 'cancelled' | 'failed' | 'busy'
 }
 
-// The owner's exits and the one the machine runs (none unless said); a join or a create puts it in one, joining, with
-// checks; refusal refuses every join and create as the cloud would, leaveRefusal a leave; confirm false is the administrator saying no ('cancelled').
+// The owner's locations with their exit on and the one the machine serves (none unless said); a join or a create puts
+// it in one, joining, with checks; refusal refuses every join and create as the cloud would, leaveRefusal a leave;
+// confirm false is the administrator saying no ('cancelled').
 export type MockExitNode = {
   status?: ExitNodeStatus
   exits?: ExitNodeExit[]
@@ -148,9 +153,10 @@ export function createMockBridge(options: MockBridgeOptions = {}): MockBridge {
     deviceKind: 'Mac',
     ...options.info,
   }
+  // Locations with their exit on, by their ids (opaque uuids), with their labels as a 1.17.0 shell says them.
   const exits: ExitRef[] = options.exits ?? [
-    { id: '80:00:00:00:01:0B:00:01', name: 'Office', kind: 'device' },
-    { id: '80:00:00:00:01:0B:00:03', name: 'US West', kind: 'remoteit' },
+    { id: MOCK_OFFICE, name: 'Office', kind: 'device', label: 'office' },
+    { id: MOCK_US_WEST, name: 'US West', kind: 'remoteit', label: 'uswest' },
   ]
   const listeners: { [event: string]: Set<(payload: any) => void> } = {}
   const calls: MockBridge['calls'] = []
@@ -344,7 +350,7 @@ export function createMockBridge(options: MockBridgeOptions = {}): MockBridge {
             if (method === 'exitNode.leave') {
               const ran = bridge.exitNode.runs
               if (options.exitNode?.leaveRefusal) throw new BridgeError('refused', options.exitNode.leaveRefusal)
-              if (!ran) throw new BridgeError('refused', 'it runs no exit')
+              if (!ran) throw new BridgeError('refused', 'it serves no location')
               bridge.exitNode.runs = null
               return { left: { id: ran.id, name: ran.name } }
             }
@@ -358,8 +364,9 @@ export function createMockBridge(options: MockBridgeOptions = {}): MockBridge {
             let exit = bridge.exitNode.exits.find(x => x.id === a.id)
             const created = method === 'exitNode.create'
             if (created) {
+              // The cloud makes a location and picks its id.
               exit = {
-                id: `gmock${bridge.exitNode.exits.length + 1}`,
+                id: `00000000-0000-4000-8000-${String(bridge.exitNode.exits.length + 1).padStart(12, '0')}`,
                 name: a.name?.trim() || `${bridge.status.device?.name} exit`,
                 devices: 1,
                 inService: 0,
@@ -369,7 +376,7 @@ export function createMockBridge(options: MockBridgeOptions = {}): MockBridge {
               }
               bridge.exitNode.exits = [...bridge.exitNode.exits, exit]
             }
-            if (!exit) throw new BridgeError('refused', 'no such exit of its owner’s')
+            if (!exit) throw new BridgeError('refused', 'no such location of its owner’s')
             const runs: ExitNodeRuns = {
               id: exit.id,
               name: exit.name,
