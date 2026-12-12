@@ -104,7 +104,7 @@ export default createModel<RootModel>()({
               }
             }`
       )
-      if (result === 'ERROR' || !current()) return
+      if (result === 'ERROR' || !result.data?.data?.login || !current()) return
       const changed: string[] = await dispatch.accounts.parse(result)
       if (syncing || !changed.length) return
       await Promise.all(changed.map(id => dispatch.accounts.reopen(id)))
@@ -249,9 +249,9 @@ export default createModel<RootModel>()({
     async fetchOrganizationClosures(_: void, state) {
       const current = closureReads(state.auth.user?.id || '')
       const result = await graphQLBasicRequest('{ pendingOrganizationClosures { organizationId name } }', {}, true)
-      if (result === 'ERROR' || !current()) return
+      if (result === 'ERROR') return
       const pending = result.data?.data?.pendingOrganizationClosures
-      if (!Array.isArray(pending)) return
+      if (!Array.isArray(pending) || !current()) return
       dispatch.accounts.set({
         standaloneOrganizations: true,
         pendingOrganizationClosures: pending,

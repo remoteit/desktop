@@ -170,11 +170,12 @@ describe('memberships read side by side', () => {
     const fx = (accounts as any).effects(dispatch)
     const older = fx.fetch({}, state)
     const newer = fx.fetch({}, state)
-    answers[1]({ newer: true })
+    const newerAnswer = { data: { data: { login: { membership: [], newer: true } } } }
+    answers[1](newerAnswer)
     await newer
-    answers[0]({ older: true })
+    answers[0]({ data: { data: { login: { membership: [] } } } })
     await older
-    expect(parse.mock.calls).toEqual([[{ newer: true }]])
+    expect(parse.mock.calls).toEqual([[newerAnswer]])
     basic.mockReset()
   })
 })

@@ -110,7 +110,7 @@ describe('organization reads side by side', () => {
     expect(written(dispatch).filter(Boolean)).toEqual(['Newer'])
   })
 
-  it('the organizations are said read by the newest read of the one looked at, not by an older one answering first', async () => {
+  it('an older answer coming first lands, and stands where a newer read failed for that organization', async () => {
     vi.spyOn(console, 'log').mockImplementation(() => {})
     const answer = heldCalls(graphQLFetchOrganizations)
     const { dispatch, fx } = effects()
@@ -118,10 +118,23 @@ describe('organization reads side by side', () => {
     const newer = fx.fetch(undefined, signedIn)
     answer(0, named('Older'))
     await older
-    expect(dispatch.organization.set).not.toHaveBeenCalled()
-    answer(1, named('Newer'))
+    answer(1, { data: { data: { login: { _1: null } }, errors: [{ message: 'failed' }] } })
     await newer
+    expect(written(dispatch).filter(Boolean)).toEqual(['Older'])
     expect(dispatch.organization.set).toHaveBeenCalledWith({ initialized: true })
+  })
+
+  it('a newer read that failed for an organization takes nothing from an older answer coming after it', async () => {
+    vi.spyOn(console, 'log').mockImplementation(() => {})
+    const answer = heldCalls(graphQLFetchOrganizations)
+    const { dispatch, fx } = effects()
+    const older = fx.fetch(undefined, signedIn)
+    const newer = fx.fetch(undefined, signedIn)
+    answer(1, { data: { data: { login: { _1: null } }, errors: [{ message: 'failed' }] } })
+    await newer
+    answer(0, named('Older'))
+    await older
+    expect(written(dispatch).filter(Boolean)).toEqual(['Older'])
   })
 
   it('an organization forgotten while it is read gets nothing of the answer', async () => {

@@ -1,36 +1,32 @@
 import { describe, it, expect } from 'vitest'
 import { EVERY_ACCOUNT, forgetAccounts, newestReads, readSignedIn } from './accountScope'
-import { latestWins } from '../helpers/latestWins'
 
-describe('latestWins', () => {
-  it('the newest ticket taken for a key is current; one taken for another key leaves it so', () => {
-    const tickets = latestWins()
-    const older = tickets.take('A')
-    const other = tickets.take('B')
-    expect([older(), other()]).toEqual([true, true])
-    const newer = tickets.take('A')
-    expect([older(), newer(), other()]).toEqual([false, true, true])
-  })
-
-  it('invalidated, every ticket out is retired, and one taken after is current', () => {
-    const tickets = latestWins()
-    const a = tickets.take('A')
-    const none = tickets.take()
-    tickets.invalidate()
-    expect([a(), none()]).toEqual([false, false])
-    expect(tickets.take('A')()).toBe(true)
-  })
-})
-
+/* Each read asks, where it writes, whether it may: so an older answer coming first lands, and an older one coming after a
+   newer one has landed does not. */
 describe('newestReads', () => {
-  it("a read is current while it is the newest of its account's, and the account was not forgotten since", () => {
+  it('an answer lands unless a read of the same thing started after it has landed', () => {
     const reads = newestReads()
     const older = reads('org-a')
-    const b = reads('org-b')
     const newer = reads('org-a')
-    expect([older(), newer(), b()]).toEqual([false, true, true])
+    const other = reads('org-b')
+    expect(older()).toBe(true)
+    expect(newer()).toBe(true)
+    expect(older()).toBe(false)
+    expect(other()).toBe(true)
+  })
+
+  it('a newer read still out, or never written, takes nothing from an older answer', () => {
+    const reads = newestReads()
+    const older = reads('org-a')
+    reads('org-a')
+    expect(older()).toBe(true)
+  })
+
+  it('an account forgotten since the read started gets nothing', () => {
+    const reads = newestReads()
+    const read = reads('org-a')
     forgetAccounts(['org-a'])
-    expect([newer(), b()]).toEqual([false, true])
+    expect(read()).toBe(false)
   })
 
   it("the person's own reads end with the sign-out, not with one account forgotten", () => {
@@ -40,5 +36,12 @@ describe('newestReads', () => {
     expect(read()).toBe(true)
     forgetAccounts(EVERY_ACCOUNT)
     expect(read()).toBe(false)
+  })
+
+  it('what is no account is voided by no forgetting', () => {
+    const reads = newestReads(null)
+    const read = reads('')
+    forgetAccounts(EVERY_ACCOUNT)
+    expect(read()).toBe(true)
   })
 })

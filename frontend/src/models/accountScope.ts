@@ -1,5 +1,4 @@
 import type { State } from '../store'
-import { latestWins } from '../helpers/latestWins'
 
 /** The devices of connections that no account's list holds are kept under this key (models/connections), the signed-in
  *  person's beside their accounts'. */
@@ -88,16 +87,22 @@ export function readSignedIn(): () => boolean {
 }
 
 /** One kind of read the store keeps the answer of, by what it is of (an account's details, its tags; the person's
- *  memberships): an answer lands only while its read is the newest of that thing started, and while what it is of is
- *  still reached (readFor; readSignedIn for the person's own). Reads of one thing overlap wherever syncs do — a
- *  reconnect's beside one still out (services/CloudSync) — and the older answering last must not undo the newer.
- *  Lists keep their own (models/lists: a read replacing one voids those out), and items theirs (models/itemCache). */
-export function newestReads(stillReached: (key: string) => () => boolean = readFor) {
-  const newest = latestWins()
+ *  memberships): reads of one thing overlap wherever syncs do — a reconnect's beside one still out (services/CloudSync) —
+ *  and the older answering last must not undo the newer. Each read takes its place in the order requests start
+ *  (requestStarted) and asks, where it writes, whether it may: yes while what it is of is still reached (readFor;
+ *  readSignedIn for the person's own; null: anything's) and no read started after it has written — which a yes records.
+ *  So an older answer coming first still lands, and stands until a newer one does: a newer read that fails, or is still
+ *  out, takes nothing from it. Lists keep their own (models/lists), and items theirs (models/itemCache). */
+export function newestReads(stillReached: ((key: string) => () => boolean) | null = readFor) {
+  const written = new Map<string, number>()
   return (key: string): (() => boolean) => {
-    const latest = newest.take(key)
-    const reached = stillReached(key)
-    return () => latest() && reached()
+    const at = requestStarted()
+    const reached = stillReached?.(key)
+    return () => {
+      if ((reached && !reached()) || at < (written.get(key) ?? -Infinity)) return false
+      written.set(key, at)
+      return true
+    }
   }
 }
 

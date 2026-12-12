@@ -4,7 +4,6 @@ import { UDP_TYPES, getApplicationType } from '@common/applications'
 import { graphQLBasicRequest } from '../services/graphQL'
 import { RootModel } from '.'
 import { accountReached, forgetsAccounts, newestReads } from './accountScope'
-import { latestWins } from '../helpers/latestWins'
 import { State } from '../store'
 
 type IApplicationTypeState = {
@@ -35,7 +34,7 @@ const APPLICATION_TYPES_QUERY = `
 // Each account's types, and every type there is, as the newest read of them said: pages and syncs read them side by side.
 // Every type there is is no account's (no forgetting voids it).
 const accountReads = newestReads()
-const allReads = latestWins()
+const allReads = newestReads(null)
 
 export default createModel<RootModel>()({
   state: { ...defaultState },
@@ -52,9 +51,9 @@ export default createModel<RootModel>()({
           }`,
         { accountId }
       )
-      if (result === 'ERROR' || !current()) return
+      if (result === 'ERROR') return
       const applicationTypes: IApplicationType[] = result?.data?.data?.login?.account?.applicationTypes
-      if (applicationTypes)
+      if (applicationTypes && current())
         dispatch.applicationTypes.setAccount({ accountId, applicationTypes: applicationTypes.sort(sortFunction) })
     },
     // An account's application types: to that account, while it is reached (accountScope).
@@ -66,14 +65,15 @@ export default createModel<RootModel>()({
       dispatch.applicationTypes.putAccount({ accountId, applicationTypes })
     },
     async fetchAll(_: void) {
-      const current = allReads.take()
+      const current = allReads('')
       const result = await graphQLBasicRequest(
         ` query ApplicationTypesAll {
             ${APPLICATION_TYPES_QUERY}
           }`
       )
-      if (result === 'ERROR' || !current()) return
+      if (result === 'ERROR') return
       const all = result?.data?.data?.applicationTypes
+      if (!Array.isArray(all) || !current()) return
       all.sort(sortFunction)
       dispatch.applicationTypes.set({ all })
     },

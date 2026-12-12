@@ -47,7 +47,7 @@ export default createModel<RootModel>()({
       if (!account) return
       const current = reads(account)
       const result = await graphQLUser(account)
-      if (result === 'ERROR' || !current()) return
+      if (result === 'ERROR') return
       const data = await dispatch.user.parse(result)
       if (data && current()) {
         dispatch.user.set(data)

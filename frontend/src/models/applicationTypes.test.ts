@@ -89,4 +89,14 @@ describe('applicationTypes reads side by side', () => {
     await older
     expect(dispatch.applicationTypes.set.mock.calls.map(([set]: any) => set.all[0].name)).toEqual(['Newer'])
   })
+
+  it('an older read of every type answering first lands: a page waiting on it finds them while a newer one is out', async () => {
+    const answer = heldCalls(graphQLBasicRequest)
+    const { dispatch, fx } = effects()
+    const older = fx.fetchAll()
+    void fx.fetchAll()
+    answer(0, ofAll('Older'))
+    await older
+    expect(dispatch.applicationTypes.set.mock.calls.map(([set]: any) => set.all[0].name)).toEqual(['Older'])
+  })
 })

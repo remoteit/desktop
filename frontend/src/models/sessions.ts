@@ -29,19 +29,20 @@ export default createModel<RootModel>()({
       const ids: string[] = getAccountIds(state)
       const current = new Map(ids.map(id => [id, reads(id)]))
       const result = await graphQLFetchSessions(ids)
-      if (result === 'ERROR' || !ids.some(id => current.get(id)?.())) return
+      if (result === 'ERROR') return
 
       // The accounts this read answers for: an account forgotten meanwhile is of a reach that ended (accountScope), and
-      // what a read made since says of it — or of one read again since — stays. So does what was read of one whose sessions it could not read —
+      // what a read made since says of it — or a newer read answered since — stays. So does what was read of one whose
+      // sessions it could not read —
       // refused (locked) or an error, no list: a refusal is no answer, and its sessions are read again once it is let in
       // (accounts.letIn). One answered with nothing and no error (no longer visible) has none.
       const parsed = await dispatch.sessions.parse({ result, ids })
       const login = result.data?.data?.login
       const erred = new Set<unknown>((result.data?.errors || []).map((error: { path?: unknown[] }) => error?.path?.[1]))
       const unread = (index: number) => erred.has(`_${index}`) && !Array.isArray(login?.[`_${index}`]?.sessions)
-      // Asked once parsed, just before it is written.
-      const stale = ids.filter((id, index) => !current.get(id)?.() || unread(index))
-      if (!ids.some(id => current.get(id)?.())) return
+      // Asked once parsed, just before it is written — and only of what it answers (accountScope newestReads).
+      const stale = ids.filter((id, index) => unread(index) || !current.get(id)?.())
+      if (stale.length === ids.length) return
       const read = parsed.filter(s => !stale.includes(s.target.accountId))
       console.log('SESSIONS', read)
       await dispatch.sessions.setAll({ read, stale })

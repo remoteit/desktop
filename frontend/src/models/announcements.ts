@@ -37,9 +37,8 @@ export default createModel<RootModel>()({
             }
           }`
       )
-      if (response === 'ERROR' || !current()) return
+      if (response === 'ERROR') return
       const all = await dispatch.announcements.parse(response)
-      // Asked again where it is written: a sign-out may have reset the state while it was parsed.
       if (!current()) return
       dispatch.announcements.set({ all })
       dispatch.ui.set({ announcementsFetched: true })
