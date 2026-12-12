@@ -167,6 +167,30 @@ describe('start-up in the portal', () => {
     expect(all).toHaveBeenCalledTimes(1)
   })
 
+  it('a sign-in with an organization left chosen that is no longer reached reads the account the memberships give', async () => {
+    await dispatch.accounts.set({ activeId: 'gone' })
+    // Two memberships reads out at once (appReady's, the sync's): the first answers once the second is made, and the
+    // second a while after the first.
+    let second = () => {}
+    const made = new Promise<void>(resolve => (second = resolve))
+    let reads = 0
+    post.mockImplementation(async (data: { query?: string }) => {
+      asked.push(data.query || '')
+      if (!/query Accounts/.test(data.query || '')) return answer
+      if (++reads === 1) await made
+      else {
+        second()
+        await new Promise(resolve => setTimeout(resolve, 50))
+      }
+      return answer
+    })
+    await dispatch.auth.signedIn()
+    await settled()
+    expect(reads).toBe(2)
+    const jobs = vi.mocked(post).mock.calls.filter(([data]) => READS[2][1].test(data?.query || ''))
+    expect(jobs.map(([data]) => JSON.stringify(data))).toEqual([expect.stringContaining('"personal"')])
+  })
+
   it('reads again once the sync before has ended', async () => {
     await cloudSync.all()
     await cloudSync.all()
