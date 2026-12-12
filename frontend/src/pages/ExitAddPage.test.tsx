@@ -3,7 +3,8 @@ import { createRoot, Root } from 'react-dom/client'
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import type { Exit } from '../services/graphQLExits'
 
-const { create, addDevice, reload, push, picker } = vi.hoisted(() => ({
+const { create, addDevice, reload, push, picker, active } = vi.hoisted(() => ({
+  active: { account: 'ACCOUNT' },
   create: vi.fn(async (_name: string, _accountId?: string) => ({} as any)),
   addDevice: vi.fn(async (_exit: string, _deviceId: string) => ({ runs: { proxy: null, exit: null } } as any)),
   reload: vi.fn(),
@@ -11,7 +12,7 @@ const { create, addDevice, reload, push, picker } = vi.hoisted(() => ({
   picker: { chosen: [] as string[] },
 }))
 vi.mock('react-redux', () => ({ useSelector: (select: any) => select({}) }))
-vi.mock('../selectors/accounts', () => ({ selectActiveAccountId: () => 'ACCOUNT' }))
+vi.mock('../selectors/accounts', () => ({ selectActiveAccountId: () => active.account }))
 vi.mock('react-router-dom', () => ({ useHistory: () => ({ push }) }))
 vi.mock('../services/graphQLExits', () => ({ graphQLCreateExit: create }))
 vi.mock('../services/graphQLDeviceRuns', () => ({ graphQLAddExitDevice: addDevice }))
@@ -111,6 +112,7 @@ beforeEach(() => {
   reload.mockReset()
   push.mockReset()
   picker.chosen = []
+  active.account = 'ACCOUNT'
 })
 
 describe('creating an exit', () => {
@@ -214,5 +216,40 @@ describe('the device refused', () => {
     await click(button('Cancel'))
     expect(push).toHaveBeenCalledWith('/exits')
     expect(create).not.toHaveBeenCalled()
+  })
+
+  it('another account chosen meanwhile: the form starts over, and no device of the account left is added', async () => {
+    await render()
+    await type('Office')
+    await choose('PI')
+    active.account = 'OTHER'
+    await act(async () => root!.render(<ExitAddPage />))
+    expect(find('[data-picker]').getAttribute('data-owner')).toBe('OTHER')
+    expect(nameField().value).toBe('')
+    expect(createIt().disabled).toBe(true)
+    await type('Office')
+    await click(createIt())
+    expect(create).toHaveBeenCalledExactlyOnceWith('Office', 'OTHER')
+    expect(addDevice).not.toHaveBeenCalled()
+  })
+
+  it('one being made when another account is chosen is not made again there, or back here, and opens no page', async () => {
+    let answer: (exit: Exit) => void = () => {}
+    create.mockReturnValue(new Promise(resolve => (answer = resolve)))
+    await render()
+    await type('Office')
+    await click(createIt())
+    active.account = 'OTHER'
+    await act(async () => root!.render(<ExitAddPage />))
+    await type('Office')
+    expect(createIt().disabled).toBe(true)
+    active.account = 'ACCOUNT'
+    await act(async () => root!.render(<ExitAddPage />))
+    await type('Office')
+    expect(createIt().disabled).toBe(true)
+    await act(async () => answer(MADE))
+    expect(createIt().disabled).toBe(false)
+    expect(create).toHaveBeenCalledTimes(1)
+    expect(push).not.toHaveBeenCalled()
   })
 })

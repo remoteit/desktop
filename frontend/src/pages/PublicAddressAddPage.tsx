@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react'
+import React, { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useSelector } from 'react-redux'
 import { useAccountLocked } from '../hooks/useAccountLocked'
@@ -34,12 +34,30 @@ import { Notice } from '../components/Notice'
 import { Title } from '../components/Title'
 
 /* A new public address: first the service, then the proxy server, kind, who may use it (signed in by default) and how
-   long it lasts, then Create public address. A service may be chosen ahead with ?service=<id>. */
+   long it lasts, then Create public address. A service may be chosen ahead with ?service=<id>.
+   The form is one account's: its services, and the one chosen, are never another's to create an address for, so it
+   starts over when another account is chosen (as pages/ProxyBasePage.tsx). */
 export const PublicAddressAddPage: React.FC = () => {
+  const accountId = useSelector(selectActiveAccountId)
+  // What is being created outlasts the form that asked: nothing more is created, under any account, until it ends.
+  const [busy, setBusy] = useState(false)
+  return <AccountAddressAdd key={accountId} accountId={accountId} busy={busy} setBusy={setBusy} />
+}
+
+type FormProps = { accountId: string; busy: boolean; setBusy: (busy: boolean) => void }
+
+const AccountAddressAdd: React.FC<FormProps> = ({ accountId, busy, setBusy }) => {
+  // Whether this is still the form shown: one left for another account's goes nowhere when its create ends.
+  const here = useRef(true)
+  useEffect(
+    () => () => {
+      here.current = false
+    },
+    []
+  )
   const { t } = useTranslation()
   const history = useHistory()
   const location = useLocation()
-  const accountId = useSelector(selectActiveAccountId)
   const [services, setServices] = useState<ServiceChoice[] | 'ERROR'>()
   const [proxies, setProxies] = useState<ProxyChoice[]>([])
   const [search, setSearch] = useState('')
@@ -50,7 +68,6 @@ export const PublicAddressAddPage: React.FC = () => {
   const [lifetime, setLifetime] = useState<EndpointLifetime>('permanent')
   const [lockedIp, setLockedIp] = useState('')
   const [allow, setAllow] = useState('')
-  const [busy, setBusy] = useState(false)
   const [refusal, setRefusal] = useState<string>()
 
   // Read again once the account is let in; an answer from a read made before — another account's, or one refused
@@ -92,7 +109,7 @@ export const PublicAddressAddPage: React.FC = () => {
     setBusy(false)
     const errors = result === 'ERROR' ? true : graphQLGetErrors(result)
     if (errors) return setRefusal(t('publicAddressAdd.failed', 'Couldn’t create the public address. Try again.'))
-    history.push('/public-addresses')
+    if (here.current) history.push('/public-addresses')
   }
 
   return (

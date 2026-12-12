@@ -2,14 +2,15 @@ import React, { act } from 'react'
 import { createRoot } from 'react-dom/client'
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 
-const { createProxy, addDevice, reload, push } = vi.hoisted(() => ({
+const { createProxy, addDevice, reload, push, active } = vi.hoisted(() => ({
+  active: { account: 'ACCOUNT' },
   createProxy: vi.fn(async (_set: any) => ({} as any)),
   addDevice: vi.fn(async (_proxy: string, _deviceId: string) => ({ runs: { proxy: null, exit: null } } as any)),
   reload: vi.fn(),
   push: vi.fn(),
 }))
 vi.mock('react-redux', () => ({ useSelector: (select: any) => select({}) }))
-vi.mock('../selectors/accounts', () => ({ selectActiveAccountId: () => 'ACCOUNT' }))
+vi.mock('../selectors/accounts', () => ({ selectActiveAccountId: () => active.account }))
 vi.mock('react-router-dom', () => ({ useHistory: () => ({ push }) }))
 vi.mock('../services/graphQLProxy', () => ({ graphQLCreateProxy: createProxy }))
 vi.mock('../services/graphQLDeviceRuns', () => ({ graphQLAddProxyDevice: addDevice }))
@@ -108,7 +109,7 @@ const field = (label: string) =>
     | undefined
 const input = (label: string) => field(label)!.querySelector('input') as HTMLInputElement
 const button = (text: string) => [...document.body.querySelectorAll('button')].find(b => b.textContent === text)!
-const make = () => ($('[data-create]') as HTMLButtonElement)
+const make = () => $('[data-create]') as HTMLButtonElement
 const kind = (value: 'internet' | 'local') => $(`input[type=radio][value="${value}"]`) as HTMLInputElement
 async function type(label: string, text: string) {
   const element = input(label)
@@ -130,6 +131,7 @@ beforeEach(() => {
   addDevice.mockReset().mockResolvedValue({ runs: { proxy: null, exit: null } })
   reload.mockReset()
   push.mockReset()
+  active.account = 'ACCOUNT'
 })
 
 describe('a new proxy server, in one step', () => {
@@ -265,5 +267,25 @@ describe('a new proxy server, in one step', () => {
     await render()
     await click(button('Cancel'))
     expect(push).toHaveBeenCalledWith('/proxies')
+  })
+
+  it('another account chosen meanwhile: the form starts over, and no device of the account left is added', async () => {
+    document.body.innerHTML = ''
+    const container = document.createElement('div')
+    document.body.appendChild(container)
+    const root = createRoot(container)
+    await act(async () => root.render(<ProxyAddPage />))
+    await type(NAME, 'Gateway')
+    await click($('[data-choose]'))
+    active.account = 'OTHER'
+    await act(async () => root.render(<ProxyAddPage />))
+    expect($('[data-picker]')?.getAttribute('data-owner')).toBe('OTHER')
+    expect(input(NAME).value).toBe('')
+    expect(make().disabled).toBe(true)
+    await type(NAME, 'Gateway')
+    await click(make())
+    expect(createProxy).toHaveBeenCalledOnce()
+    expect(createProxy.mock.calls[0][0].accountId).toBe('OTHER')
+    expect(addDevice).not.toHaveBeenCalled()
   })
 })

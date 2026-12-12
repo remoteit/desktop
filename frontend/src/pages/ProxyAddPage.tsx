@@ -1,4 +1,4 @@
-import React, { useState } from 'react'
+import React, { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useSelector } from 'react-redux'
 import { useHistory } from 'react-router-dom'
@@ -21,11 +21,28 @@ import { Icon } from '../components/Icon'
 
 /* Creating a proxy server in one step: its name, where it is reached from, and the device to run it, then Create proxy
    server. Its host label and whether it takes public addresses for anyone sit under More options. A device refused is
-   said here, the proxy server kept. */
+   said here, the proxy server kept. The form is one account's: the device chosen, and a proxy server made, are never
+   sent with another's, so it starts over when another account is chosen (as pages/ProxyBasePage.tsx). */
 export const ProxyAddPage: React.FC = () => {
+  const accountId = useSelector(selectActiveAccountId)
+  // What is being created outlasts the form that asked: nothing more is created, under any account, until it ends.
+  const [busy, setBusy] = useState(false)
+  return <AccountProxyAdd key={accountId} accountId={accountId} busy={busy} setBusy={setBusy} />
+}
+
+type FormProps = { accountId: string; busy: boolean; setBusy: (busy: boolean) => void }
+
+const AccountProxyAdd: React.FC<FormProps> = ({ accountId, busy, setBusy }) => {
+  // Whether this is still the form shown: one left for another account's goes nowhere when its create ends.
+  const here = useRef(true)
+  useEffect(
+    () => () => {
+      here.current = false
+    },
+    []
+  )
   const { t } = useTranslation()
   const history = useHistory()
-  const accountId = useSelector(selectActiveAccountId)
   const { reload } = useAccountProxies()
   const [name, setName] = useState('')
   const [local, setLocal] = useState(false)
@@ -34,7 +51,6 @@ export const ProxyAddPage: React.FC = () => {
   const [more, setMore] = useState(false)
   const [device, setDevice] = useState<string>()
   const [proxy, setProxy] = useState<Proxy>()
-  const [busy, setBusy] = useState(false)
   const [refusal, setRefusal] = useState<string>()
   const labelProblem = label && !validLabel(label)
 
@@ -74,7 +90,7 @@ export const ProxyAddPage: React.FC = () => {
     }
     setBusy(false)
     reload()
-    history.push(`/proxies/${made.id}`)
+    if (here.current) history.push(`/proxies/${made.id}`)
   }
 
   return (

@@ -1,4 +1,4 @@
-import React, { useState } from 'react'
+import React, { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useSelector } from 'react-redux'
 import { useHistory } from 'react-router-dom'
@@ -16,15 +16,32 @@ import { Notice } from '../components/Notice'
 import { Title } from '../components/Title'
 
 /* Creating an exit in one step: its name and the device to carry its traffic, then Create exit. The exit is made, the
-   device added, and its page opens. A device refused is said here, the exit kept: choose another, or open the exit. */
+   device added, and its page opens. A device refused is said here, the exit kept: choose another, or open the exit.
+   The form is one account's: the device chosen, and an exit made, are never sent with another's, so it starts over
+   when another account is chosen (as pages/ProxyBasePage.tsx). */
 export const ExitAddPage: React.FC = () => {
+  const accountId = useSelector(selectActiveAccountId)
+  // What is being created outlasts the form that asked: nothing more is created, under any account, until it ends.
+  const [busy, setBusy] = useState(false)
+  return <AccountExitAdd key={accountId} accountId={accountId} busy={busy} setBusy={setBusy} />
+}
+
+type FormProps = { accountId: string; busy: boolean; setBusy: (busy: boolean) => void }
+
+const AccountExitAdd: React.FC<FormProps> = ({ accountId, busy, setBusy }) => {
+  // Whether this is still the form shown: one left for another account's goes nowhere when its create ends.
+  const here = useRef(true)
+  useEffect(
+    () => () => {
+      here.current = false
+    },
+    []
+  )
   const { t } = useTranslation()
   const history = useHistory()
-  const accountId = useSelector(selectActiveAccountId)
   const [name, setName] = useState('')
   const [device, setDevice] = useState<string>()
   const [exit, setExit] = useState<Exit>()
-  const [busy, setBusy] = useState(false)
   const [refusal, setRefusal] = useState<string>()
   const { reload } = useAccountExits()
 
@@ -58,7 +75,7 @@ export const ExitAddPage: React.FC = () => {
     }
     setBusy(false)
     reload()
-    history.push(`/exits/${made.id}`)
+    if (here.current) history.push(`/exits/${made.id}`)
   }
 
   return (
