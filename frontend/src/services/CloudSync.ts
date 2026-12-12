@@ -24,6 +24,8 @@ class CloudSync {
   reset() {
     this.initialized = false
     this.session++
+    // The spinner went with the rest of the state (ui.reset): a call out from before does not hold it after.
+    this.spinning.clear()
     network.off('active', this.onNetworkActive)
   }
 
@@ -38,8 +40,8 @@ class CloudSync {
   }
 
   async call(methods: Methods, parallel?: boolean, spinner: boolean = true) {
-    const call = {}
-    if (spinner) await this.spin(call, true)
+    const out = {}
+    if (spinner) await this.spin(out, true)
 
     // One failed fetch must not stop the rest (or leave the spinner on): a throw in sessions
     // would otherwise abort the sync before the device list is ever fetched.
@@ -53,7 +55,7 @@ class CloudSync {
     if (parallel) await Promise.all(methods.map(run))
     else for (const method of methods) await run(method)
 
-    if (spinner) await this.spin(call, false)
+    if (spinner) await this.spin(out, false)
   }
 
   // A call out, or ended: the spinner on while any is out. One let go of by cancel ends without turning it on again.

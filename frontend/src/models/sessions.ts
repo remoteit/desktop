@@ -41,7 +41,7 @@ export default createModel<RootModel>()({
       const unread = (index: number) => erred.has(`_${index}`) && !Array.isArray(login?.[`_${index}`]?.sessions)
       // Asked once parsed, just before it is written.
       const stale = ids.filter((id, index) => !current.get(id)?.() || unread(index))
-      if (stale.length === ids.length) return
+      if (!ids.some(id => current.get(id)?.())) return
       const read = parsed.filter(s => !stale.includes(s.target.accountId))
       console.log('SESSIONS', read)
       await dispatch.sessions.setAll({ read, stale })
