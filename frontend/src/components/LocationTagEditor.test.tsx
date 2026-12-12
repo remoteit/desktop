@@ -2,15 +2,16 @@ import React, { act } from 'react'
 import { createRoot } from 'react-dom/client'
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 
-const { account, create } = vi.hoisted(() => ({
-  account: { admin: true, tags: [] as ITag[] },
+const { account, create, fetch } = vi.hoisted(() => ({
+  account: { admin: true, tags: [] as ITag[], read: true },
   create: vi.fn(async (_: any) => undefined),
+  fetch: vi.fn(),
 }))
+// The location's owner's account (ACCOUNT), whichever is active: its tags, read once where none are yet.
 vi.mock('react-redux', () => ({
-  useSelector: (select: any) => select({}),
-  useDispatch: () => ({ tags: { create } }),
+  useSelector: (select: any) => select({ tags: { all: account.read ? { ACCOUNT: account.tags } : {} } }),
+  useDispatch: () => ({ tags: { create, fetch } }),
 }))
-vi.mock('../selectors/accounts', () => ({ selectActiveAccountId: () => 'ACCOUNT' }))
 vi.mock('../selectors/tags', () => ({
   selectTags: (_state: any, accountId: string) => (accountId === 'ACCOUNT' ? account.tags : []),
 }))
@@ -57,7 +58,7 @@ import { LocationTagEditor } from './LocationTagEditor'
 
 const LAB = { name: 'lab', color: 1 }
 const PROD = { name: 'prod', color: 2 }
-const LOCATION = { id: 'xaaa', tags: [LAB] }
+const LOCATION = { id: 'xaaa', tags: [LAB], owner: { id: 'ACCOUNT', email: 'owner@example.com' } }
 const find = (selector: string) => document.body.querySelector(selector) as HTMLElement
 
 async function render(props: Partial<React.ComponentProps<typeof LocationTagEditor>> = {}) {
@@ -72,6 +73,8 @@ async function render(props: Partial<React.ComponentProps<typeof LocationTagEdit
 
 beforeEach(() => {
   document.body.innerHTML = ''
+  account.read = true
+  fetch.mockClear()
   account.admin = true
   account.tags = [LAB, PROD]
   create.mockClear()
@@ -109,5 +112,14 @@ describe('a location’s tags', () => {
     await render({ disabled: true })
     expect(find('[data-delete="lab"]')).toBeNull()
     expect(find('[data-chip="lab"]')).not.toBeNull()
+  })
+
+  it('the owner’s tags, read where no page has read them yet', async () => {
+    await render()
+    expect(fetch).not.toHaveBeenCalled()
+    account.read = false
+    document.body.innerHTML = ''
+    await render()
+    expect(fetch).toHaveBeenCalledWith('ACCOUNT')
   })
 })

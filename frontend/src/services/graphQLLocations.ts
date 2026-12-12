@@ -542,7 +542,7 @@ export const graphQLSetNetworkLocation = (networkId: string, location: string, a
 
 // Each of the account's networks' locations, by network.
 export type NetworkLocation = Pick<Location, 'id' | 'name' | 'remoteit' | 'owner'> & {
-  exit: Pick<LocationExit, 'offered' | 'dormant'> | null
+  exit: Pick<LocationExit, 'dormant' | 'serving'> | null
 }
 
 export async function graphQLNetworkLocations(
@@ -551,7 +551,7 @@ export async function graphQLNetworkLocations(
   const result = await read<{ id: string; locations?: NetworkLocation[] }[]>(
     `query NetworkLocations($accountId: String) {
       login { account(id: $accountId) { networks { id locations { id name remoteit owner { id email }
-        exit { offered dormant } } } } }
+        exit { dormant ${SERVING_FIELDS} } } } } }
     }`,
     { accountId },
     'locations',

@@ -10,6 +10,8 @@ export type CloudExits = {
   serving: Map<string, ExitServing | null | undefined>
   // The location the account says the machine routes through, with the member of it in use (none while Protect is off).
   inUse: { id: string; through: { id: string; name: string | null } | null; serving?: ExitServing | null } | null
+  // The locations whose exit traffic is charged as the stage's (settings.policy STAGE), by id: where the usage shows.
+  charged?: Set<string>
 }
 
 export type ReadCloudExits = (deviceId: string) => Promise<CloudExits | null>

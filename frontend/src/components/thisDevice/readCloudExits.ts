@@ -14,8 +14,14 @@ export async function readCloudExits(deviceId: string): Promise<CloudExits | nul
   )
   const location = route?.location
   if (location && !serving.has(location.id)) serving.set(location.id, location.exit?.serving)
+  const charged = new Set(
+    [...(Array.isArray(offered) ? offered : []), ...(location ? [location] : [])]
+      .filter(each => each.settings.policy === 'STAGE')
+      .map(each => each.id)
+  )
   return {
     serving,
+    charged,
     inUse: location ? { id: location.id, through: route.through, serving: location.exit?.serving } : null,
   }
 }

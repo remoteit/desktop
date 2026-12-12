@@ -73,12 +73,31 @@ const location = (id: string, name: string, exit: any, extra: any = {}) => ({
   exit,
   ...extra,
 })
-const mac = location('xmac', 'Office Mac', { offered: true, dormant: false })
-const router = location('xrouter', 'Home router', { offered: true, dormant: false })
-const spare = location('xspare', 'Spare', { offered: false, dormant: true })
+const mac = location('xmac', 'Office Mac', {
+  dormant: false,
+  serving: { devices: 1, carrying: 1, healthy: 1, draining: 0 },
+})
+const router = location('xrouter', 'Home router', {
+  dormant: false,
+  serving: { devices: 1, carrying: 1, healthy: 1, draining: 0 },
+})
+const spare = location('xspare', 'Spare', {
+  dormant: true,
+  serving: { devices: 1, carrying: 0, healthy: 0, draining: 0 },
+})
 const off = location('xoff', 'Closet', null)
-const plan = location('xplan', 'Portland', { offered: true, dormant: false }, { settings: { offeredTo: 'PLAN' } })
-const theirs = location('xtheirs', 'Not mine', { offered: true, dormant: false }, { manage: false })
+const plan = location(
+  'xplan',
+  'Portland',
+  { dormant: false, serving: { devices: 1, carrying: 1, healthy: 1, draining: 0 } },
+  { settings: { offeredTo: 'PLAN' } }
+)
+const theirs = location(
+  'xtheirs',
+  'Not mine',
+  { dormant: false, serving: { devices: 1, carrying: 1, healthy: 1, draining: 0 } },
+  { manage: false }
+)
 
 async function render(props: any = {}) {
   document.body.innerHTML = ''
@@ -156,14 +175,22 @@ describe('a network’s locations', () => {
     expect((await render()).textContent).toBe('')
   })
 
-  it('says an exit off, with no device available, or not taking traffic, and whose it is when another account’s', () => {
+  it('says an exit off, with no device available, or none carrying it — not whether it is offered to the person looking — and whose it is when another account’s', () => {
     expect(locationLine(t, off as any, 'PAT')).toBe('Exit off')
-    expect(locationLine(t, { ...mac, exit: { offered: false, dormant: true } } as any, 'PAT')).toBe(
-      'Waiting for a device'
-    )
-    expect(locationLine(t, { ...mac, exit: { offered: false, dormant: false } } as any, 'PAT')).toBe(
-      'Not available now'
-    )
+    expect(
+      locationLine(
+        t,
+        { ...mac, exit: { dormant: true, serving: { devices: 1, carrying: 0, healthy: 0, draining: 0 } } } as any,
+        'PAT'
+      )
+    ).toBe('Waiting for a device')
+    expect(
+      locationLine(
+        t,
+        { ...mac, exit: { dormant: false, serving: { devices: 1, carrying: 0, healthy: 0, draining: 0 } } } as any,
+        'PAT'
+      )
+    ).toBe('Not available now')
     expect(locationLine(t, { ...mac, owner: { id: 'NED', email: 'ned@example.com' } } as any, 'PAT')).toBe(
       'Ready · from ned@example.com'
     )

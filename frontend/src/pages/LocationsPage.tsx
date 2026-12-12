@@ -4,7 +4,7 @@ import { Box, Chip, List, ListItem, ListItemText, ListSubheader, Typography } fr
 import { UNSUPPORTED } from '../services/graphQLDaemon'
 import { Location, graphQLOfferedLocations } from '../services/graphQLLocations'
 import { AccountProxyBase } from '../services/graphQLProxy'
-import { carrying, locationLine, tagged } from '../helpers/locationWords'
+import { carrying, exitCarried, locationLine, tagged } from '../helpers/locationWords'
 import { baseStateLine } from '../helpers/proxyBaseHelper'
 import { useAccountLocations, useAccountProxyBase } from '../hooks/useAccountLocations'
 import { useDisabledDevicesAccess } from '../hooks/useDeviceDisable'
@@ -150,8 +150,8 @@ export const LocationRow: React.FC<{
   )
 }
 
-// Its exit offered to you and carried by some device: devices routing through it go out there.
-const ready = (location: Location) => !!location.exit?.offered && !location.exit.dormant
+// Its exit carried by some device: devices routing through it go out there.
+const ready = (location: Location) => exitCarried(location.exit)
 
 // Its name, then Local network where its proxy server is reached only there, and the Remote.It badge.
 export const LocationTitle: React.FC<{ location: Pick<Location, 'name' | 'proxy' | 'remoteit'> }> = ({ location }) => {

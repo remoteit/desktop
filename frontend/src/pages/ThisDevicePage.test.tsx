@@ -916,8 +916,10 @@ describe('This device follows what the shell offers', () => {
   })
 
   describe('the account’s public-exit transfer under the exit picker', () => {
-    const US_WEST = MOCK_US_WEST // remote.it's (kind remoteit)
-    const OFFICE = MOCK_OFFICE // a device of the account's
+    const US_WEST = MOCK_US_WEST // charged as the stage's (its location's policy STAGE)
+    const OFFICE = MOCK_OFFICE // the account's own, policy NONE
+    // What the account knows of the engine's exits (signed in): which of them charge transfer.
+    const readExits = async (): Promise<CloudExits> => ({ serving: new Map(), inUse: null, charged: new Set([US_WEST]) })
     const resetsAt = '2026-12-01T00:00:00.000Z'
     const resets = new Date(resetsAt).toLocaleDateString('en-US', { year: 'numeric', month: 'short', day: 'numeric' })
     const exit = (fields = {}) => ({
@@ -939,20 +941,20 @@ describe('This device follows what the shell offers', () => {
       ['with an allowance', exit(), '8.2 of 10 GB this month'],
       ['over it', exit({ usedBytes: 12e9, over: true }), `Slowed to 5 Mbit/s until ${resets}`],
       ['with no allowance', exit({ allowanceBytes: null }), '8.2 GB this month'],
-    ])('routed through remote.it’s exit, %s', async (_, row, text) => {
+    ])('routed through a location charged as the stage’s, %s', async (_, row, text) => {
       usage.mockReset().mockResolvedValue([row])
-      const { container } = await render({ route: US_WEST, status: { vpn: { on: true } } as any }, { renderExitUsage })
+      const { container } = await render({ route: US_WEST, status: { vpn: { on: true } } as any }, { renderExitUsage, readExits })
       expect(usage).toHaveBeenCalledWith('USER')
       expect(hint(container)!.textContent).toBe(text)
       expect(hint(container)!.getAttribute('data-over')).toBe(row.over ? 'true' : null)
     })
 
-    it('nothing for a device’s exit, and nothing asked until remote.it’s is chosen', async () => {
+    it('nothing for an uncharged location, and nothing asked until a charged one is chosen', async () => {
       usage.mockReset().mockResolvedValue([exit()])
-      const { container } = await render({ route: OFFICE }, { renderExitUsage })
+      const { container } = await render({ route: OFFICE }, { renderExitUsage, readExits })
       expect(hint(container)).toBeNull()
       expect(usage).not.toHaveBeenCalled()
-      // Route through changed to remote.it's: asked then, and said under it.
+      // Route through changed to a charged one: asked then, and said under it.
       await choose(container, US_WEST)
       await act(async () => {})
       expect(usage).toHaveBeenCalledTimes(1)
@@ -961,25 +963,25 @@ describe('This device follows what the shell offers', () => {
 
     it('nothing where the usage cannot be read, and the page stands', async () => {
       usage.mockReset().mockResolvedValue('ERROR')
-      const { container } = await render({ route: US_WEST, status: { vpn: { on: true } } as any }, { renderExitUsage })
+      const { container } = await render({ route: US_WEST, status: { vpn: { on: true } } as any }, { renderExitUsage, readExits })
       expect(hint(container)).toBeNull()
       expect(sections(container)).toEqual(['device', 'controls', 'access', 'route', 'more'])
       expect(container.querySelector('.MuiAlert-root')).toBeNull()
       usage.mockReset().mockRejectedValue(new Error('network'))
-      expect(hint((await render({ route: US_WEST }, { renderExitUsage })).container)).toBeNull()
+      expect(hint((await render({ route: US_WEST }, { renderExitUsage, readExits })).container)).toBeNull()
       usage.mockReset().mockResolvedValue('UNSUPPORTED')
-      expect(hint((await render({ route: US_WEST }, { renderExitUsage })).container)).toBeNull()
+      expect(hint((await render({ route: US_WEST }, { renderExitUsage, readExits })).container)).toBeNull()
     })
 
-    it('a shell before Protect: under its exit picker, for remote.it’s exit', async () => {
+    it('a shell before Protect: under its exit picker, for a charged location', async () => {
       usage.mockReset().mockResolvedValue([exit()])
       const caps: Capability[] = ['status', 'vpn', 'exit', 'settings']
       const status = { vpn: { on: true }, exit: { id: US_WEST, name: 'US West', kind: 'remoteit', state: 'up' } } as any
-      const { container } = await render({ capabilities: caps, status }, { renderExitUsage })
+      const { container } = await render({ capabilities: caps, status }, { renderExitUsage, readExits })
       const line = () => container.querySelector('[data-section="route"] [data-testid="transfer-usage-hint"]')
       expect(line()!.textContent).toBe('8.2 of 10 GB this month')
       const office = { vpn: { on: true }, exit: { id: OFFICE, name: 'Office', kind: 'device', state: 'up' } } as any
-      const other = await render({ capabilities: caps, status: office }, { renderExitUsage })
+      const other = await render({ capabilities: caps, status: office }, { renderExitUsage, readExits })
       expect(other.container.querySelector('[data-testid="transfer-usage-hint"]')).toBeNull()
     })
 

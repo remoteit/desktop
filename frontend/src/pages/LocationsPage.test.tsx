@@ -171,7 +171,7 @@ describe('the Locations page', () => {
           devices: [member('D1'), member('D2', 'DRAINING')],
           place: { latitude: null, longitude: null, provider: 'Portland' },
         }),
-        location('L2', 'Lab', { exit: { ...EXIT, offered: false } }),
+        location('L2', 'Lab', { exit: { ...EXIT, serving: { devices: 1, carrying: 0, healthy: 0, draining: 0 } } }),
         location('L3', 'Spare'),
         location('L4', 'Printers', { proxy: { ...PROXY, local: true }, devices: [member('D3')] }),
       ],

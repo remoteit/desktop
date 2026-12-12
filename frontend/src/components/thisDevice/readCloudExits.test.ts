@@ -11,7 +11,13 @@ const OFFICE = '1f7d3e8a-5c2b-4a69-8d0e-3b4c5d6e7f80'
 const OLD = '9d8c7b6a-5f4e-4d3c-8b2a-1a0b9c8d7e6f'
 const two = { devices: 2, carrying: 2, healthy: 2, draining: 0 }
 const one = { devices: 1, carrying: 1, healthy: 1, draining: 0 }
-const location = (id: string, serving: any) => ({ id, name: id, exit: { offered: true, dormant: false, serving } })
+// Remote.It's Portland keeps the stage's policy (its exit traffic charged as the stage's); the others, none.
+const location = (id: string, serving: any, policy = id === PDX ? 'STAGE' : 'NONE') => ({
+  id,
+  name: id,
+  settings: { policy },
+  exit: { offered: true, dormant: false, serving },
+})
 const routed = (fields: any) => ({ location: null, through: null, dormant: false, ...fields })
 
 beforeEach(() => {
@@ -31,10 +37,17 @@ describe('what the account knows of the machine’s exits', () => {
       [OFFICE, one],
     ])
     expect(exits!.inUse).toEqual({ id: PDX, through: { id: 'E2', name: 'e2' }, serving: two })
+    expect([...exits!.charged!]).toEqual([PDX])
+  })
+
+  it('charged by the location’s policy, whoever owns it: the one in use too, though no longer offered', async () => {
+    offered.mockResolvedValue([location(OFFICE, one, 'STAGE'), location(PDX, two, 'NONE')])
+    route.mockResolvedValue(routed({ location: location(OLD, one, 'STAGE') }))
+    expect([...(await readCloudExits('MAC'))!.charged!].sort()).toEqual([OFFICE, OLD].sort())
   })
 
   it('a location offered for its proxy server alone is no exit', async () => {
-    offered.mockResolvedValue([{ id: OFFICE, name: 'Office', exit: null }])
+    offered.mockResolvedValue([{ id: OFFICE, name: 'Office', settings: { policy: 'NONE' }, exit: null }])
     route.mockResolvedValue(routed({}))
     expect((await readCloudExits('MAC'))!.serving.has(OFFICE)).toBe(false)
   })

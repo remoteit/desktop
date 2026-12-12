@@ -47,8 +47,8 @@ export const ThisDeviceMain: React.FC<{
   signedIn: boolean
   // The device's name, editable — the page's, signed in (it renames the device in the account); plain text without.
   nameEditor?: React.ReactNode
-  // The account's public-exit transfer, under Route through — the page's, signed in. shown: the exit chosen is one of
-  // Remote.It's, the only ones charged. Called whether shown or not, so what it renders keeps what it read.
+  // The account's public-exit transfer, under Route through — the page's, signed in. shown: the exit chosen is charged
+  // as the stage's (its location's policy). Called whether shown or not, so what it renders keeps what it read.
   renderExitUsage?: (shown: boolean) => React.ReactNode
   // What the account knows of the engine's exits — each one's devices counted, the device of the exit in use — the
   // page's, signed in (components/thisDevice/cloudExits). The engine's list alone without it.
@@ -415,7 +415,7 @@ const RouteRow: React.FC<{
       {through && <Note id="route.through" text={throughText(t, through)} />}
       {renderExitUsage && (
         <Box component="li" marginX={2} sx={{ '&:empty': { display: 'none' } }}>
-          {renderExitUsage(on && state.exit?.kind === 'remoteit')}
+          {renderExitUsage(on && !!state.exit && !!cloud?.charged?.has(state.exit.id))}
         </Box>
       )}
     </ControlRow>

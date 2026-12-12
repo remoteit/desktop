@@ -23,6 +23,7 @@ import { Notice } from './Notice'
 import { SelectSetting } from './SelectSetting'
 import { TransferUsageHintText, useTransferUsageHint } from './TransferUsage'
 import { useAccountLocked } from '../hooks/useAccountLocked'
+import { exitCarried } from '../helpers/locationWords'
 
 /* Route through (graphql-api docs/LOCATIONS.md §3.1, Device.route), one control as the device's own app and its menu
    show it: Off, or one of the locations whose exit the device may go out through (locations(deviceId): never the one
@@ -198,11 +199,11 @@ export type ProtectState = {
   route: string | null
   routeName: string | null
   dormant: boolean
-  offered: boolean // the location in use has a member taking its exit's traffic now
+  carried: boolean // the location in use has a member taking its exit's traffic now
 }
 
 export function protectState(
-  route: Pick<DeviceRoute, 'location' | 'dormant'>,
+  route: Pick<DeviceRoute, 'location' | 'dormant' | 'through'>,
   protect: ProtectInfo | null,
   offered: Pick<OfferedLocation, 'id' | 'name'>[],
   manage: boolean
@@ -217,7 +218,7 @@ export function protectState(
     route: id,
     routeName,
     dormant: route.dormant,
-    offered: location ? location.exit?.offered !== false : true,
+    carried: location ? exitCarried(location.exit) || !!route.through : true,
   }
 }
 
@@ -240,7 +241,7 @@ export function statusLine(
         exit,
       }
     )
-  if (!state.offered)
+  if (!state.carried)
     return t('deviceExit.statusWaiting', 'Waiting for exit. Traffic is blocked until a device of {{exit}} takes it.', {
       exit,
     })

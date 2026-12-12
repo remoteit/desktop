@@ -26,6 +26,7 @@ import { Gutters } from './Gutters'
 import { Icon } from './Icon'
 import { Notice } from './Notice'
 import { useAccountLocked } from '../hooks/useAccountLocked'
+import { exitCarried } from '../helpers/locationWords'
 
 /* A network's locations: those whose exit its devices that can reach may route through, whichever of the location's
    devices takes the traffic. Its managers add one of the account's own locations, and remove one; one another account
@@ -144,7 +145,7 @@ export const NetworkLocations: React.FC<{ network: DeviceNetwork; accountId: str
           }
         >
           <ListItemIcon>
-            <Icon name="door-open" size="md" color={location.exit?.offered ? undefined : 'grayDark'} />
+            <Icon name="door-open" size="md" color={exitCarried(location.exit) ? undefined : 'grayDark'} />
           </ListItemIcon>
           <ListItemText primary={location.name} secondary={locationLine(t, location, network.owner.id)} />
         </ListItem>
@@ -169,9 +170,10 @@ export const NetworkLocations: React.FC<{ network: DeviceNetwork; accountId: str
 
 // What a location's exit is now, for the network's devices — and whose it is, when not the network's account's.
 export function locationLine(t: TFunction, location: NetworkLocation, networkOwner: string): string {
+  // Carried or not, as the network's devices meet it: not whether it is offered to the person looking.
   const state = !location.exit
     ? t('networkLocations.exitOff', 'Exit off')
-    : location.exit.offered
+    : exitCarried(location.exit)
     ? t('networkLocations.offered', 'Ready')
     : location.exit.dormant
     ? t('networkLocations.dormant', 'Waiting for a device')

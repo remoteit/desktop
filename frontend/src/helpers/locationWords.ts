@@ -38,6 +38,11 @@ export function locationLine(t: TFunction, location: Location): string {
 
 export const placeOf = (location: Pick<Location, 'place'>) => location.place?.provider || ''
 
+// Its exit carried now: some member takes its traffic. Whether it is offered to the person looking (LocationExit.offered)
+// is another thing: a device may route through an exit its network offers, which its manager holds no grant to.
+export const exitCarried = (exit: Pick<NonNullable<Location['exit']>, 'dormant' | 'serving'> | null | undefined) =>
+  !!exit && !exit.dormant && (exit.serving ? exit.serving.carrying > 0 : true)
+
 // Some device of it carries its traffic now.
 export const carrying = (location: Pick<Location, 'devices'>) => location.devices.some(memberCarrying)
 

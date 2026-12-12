@@ -133,7 +133,7 @@ const router = offer('l-router', 'Home router', NED, ['NETWORK'])
 const spare = offer('l-spare', 'Spare', OWNER, ['OWN'])
 
 // A location as a device's route names it: its exit offered, and not dormant, unless said.
-const uses = (location: typeof office, fields: { offered?: boolean; dormant?: boolean } = {}) => ({
+const uses = (location: typeof office, fields: { offered?: boolean; dormant?: boolean; serving?: any } = {}) => ({
   id: location.id,
   name: location.name,
   label: location.name.toLowerCase().replace(/\W/g, ''),
@@ -295,8 +295,15 @@ describe('Route through, one control', () => {
     expect(routeStatus(await render())).toBe(
       'Waiting for exit. Office has no device available, so traffic goes out directly.'
     )
-    deviceRoute.mockResolvedValue(routeOf({ location: uses(office, { offered: false }) }))
+    // None of its devices carrying it, whether or not it is offered to whoever looks.
+    const none = { devices: 1, carrying: 0, healthy: 0, draining: 0 }
+    deviceRoute.mockResolvedValue(routeOf({ location: uses(office, { serving: none }) }))
     expect(routeStatus(await render())).toBe('Waiting for exit. Traffic is blocked until a device of Office takes it.')
+    // Offered to the viewer or not is not the device's state: a network's exit the manager holds no grant to.
+    deviceRoute.mockResolvedValue(
+      routeOf({ location: uses(office, { offered: false }), through: { id: 'M1', name: 'Mac' } })
+    )
+    expect(routeStatus(await render())).not.toContain('Waiting for exit')
   })
 
   it('a route no longer offered still shows, as itself; one the administrator does not allow is listed, not chosen', async () => {
@@ -451,14 +458,14 @@ describe('in words', () => {
       route: 'l-office',
       routeName: 'Office',
       dormant: false,
-      offered: true,
+      carried: true,
       ...fields,
     })
     expect(statusLine(t, state({}), 'Office Mac', null)).toBe('All traffic goes through Office (device Office Mac).')
     expect(statusLine(t, state({}), undefined, null)).toBe('All traffic goes through Office.')
     expect(statusLine(t, state({ on: false }), undefined, null)).toBe('Off. Traffic goes out directly.')
     expect(statusLine(t, state({ dormant: true }), undefined, null)).toContain('Office has no device available')
-    expect(statusLine(t, state({ offered: false }), undefined, null)).toContain('until a device of Office takes it')
+    expect(statusLine(t, state({ carried: false }), undefined, null)).toContain('until a device of Office takes it')
     expect(
       statusLine(t, state({}), 'Office Mac', {
         label: 'Exit not working on this device',

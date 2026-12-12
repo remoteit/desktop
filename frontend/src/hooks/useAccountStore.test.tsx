@@ -73,6 +73,29 @@ describe('something of the active account, shared by a list and the page beside 
     account.id = 'A'
   })
 
+  it('a read of a dropped account still out when it was dropped is not kept', async () => {
+    const answers: ((value: string) => void)[] = []
+    const read = vi.fn(
+      (accountId: string) => new Promise<string>(resolve => answers.push(v => resolve(`${accountId}:${v}`)))
+    )
+    const useStore = accountStore(read)
+    const Show: React.FC = () => <div>{useStore().value ?? 'reading'}</div>
+    const container = document.createElement('div')
+    const root = createRoot(container)
+    account.id = 'A'
+    await act(async () => root.render(<Show key="A" />))
+    account.id = 'B'
+    await act(async () => root.render(<Show key="B" />))
+    useStore.forgetOthers('B')
+    await act(async () => answers[0]('before the change'))
+    await act(async () => answers[1]('b'))
+    account.id = 'A'
+    await act(async () => root.render(<Show key="A2" />))
+    expect(read).toHaveBeenCalledTimes(3)
+    await act(async () => answers[2]('after'))
+    expect(container.textContent).toBe('A:after')
+  })
+
   it('can be read from what is already held, without reading it', async () => {
     let answer: (value: string) => void = () => {}
     const read = vi.fn(() => new Promise<string>(resolve => (answer = resolve)))
