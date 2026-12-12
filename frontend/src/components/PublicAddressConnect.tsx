@@ -50,9 +50,10 @@ export const PublicAddressConnect: React.FC<Props> = ({
   const viaSignedIn =
     reverseProxy && signedInAddresses && !unsupported && !browser.hasBackend && !!device && !connection.enabled
 
-  // A connection asked for on arrival at the page is Connect's to take up (buttons/ConnectButton). There is no Connect for an address that asks visitors to sign in, where no tab opens without a
-  // click, nor for a peer-to-peer service in a browser (buttons/ComboButton): the page shows what there is, and the
-  // request is not left to connect on a later visit.
+  // A connection asked for on arrival at the page is Connect's to take up (buttons/ConnectButton). There is no Connect
+  // for an address that asks visitors to sign in, where no tab opens without a click, nor for a peer-to-peer service
+  // in a browser (buttons/ComboButton): the page shows what there is, and the request is not left to connect on a
+  // later visit.
   const arrived = useSelector((state: State) => state.ui.autoConnect === service.id)
   const noConnect = viaSignedIn || (service.attributes.route === 'p2p' && !browser.hasBackend)
   useEffect(() => {

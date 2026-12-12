@@ -163,8 +163,10 @@ export const ServiceConnectButton: React.FC = () => {
         )
       case 'public':
         return (
+          // Its own for each service: an address opened for one is not shown, or copied, for the next gone to, whose
+          // page is this same one (routers/ServiceRouter).
           <PublicAddressConnect
-            key={kind}
+            key={`${kind} ${service.id}`}
             variant={variant}
             device={device}
             service={service}

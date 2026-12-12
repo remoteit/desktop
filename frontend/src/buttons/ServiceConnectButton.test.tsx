@@ -292,6 +292,28 @@ describe('ServiceConnectButton', () => {
     open.mockRestore()
   })
 
+  it('a signed-in public address opened for one service is not shown, or copied, for the next gone to', async () => {
+    const answer: { release?: (list: any) => void } = {}
+    listed.mockResolvedValueOnce([{ kind: 'https', access: 'signed-in', url: 'https://mine.example' }])
+    const tab = { location: { href: '' }, close: vi.fn(), opener: {} }
+    const open = vi.spyOn(window, 'open').mockReturnValue(tab as any)
+    const address = () => container.querySelector('[data-testid="route-address"]')?.textContent
+    await render(webService)
+    await act(async () => primary().querySelector('button')!.click())
+    expect(address()).toBe('https://mine.example')
+
+    await render({ ...webService, id: 'S3' })
+    expect(address()).toBeUndefined()
+
+    // Nor one asked for there, answered after the next service is shown.
+    listed.mockReturnValueOnce(new Promise(resolve => (answer.release = resolve)))
+    await act(async () => primary().querySelector('button')!.click())
+    await render({ ...webService, id: 'S4' })
+    await act(async () => answer.release!([{ kind: 'https', access: 'signed-in', url: 'https://third.example' }]))
+    expect(address()).toBeUndefined()
+    open.mockRestore()
+  })
+
   describe('a web service opened at its web address', () => {
     beforeEach(() => {
       web.value = true
