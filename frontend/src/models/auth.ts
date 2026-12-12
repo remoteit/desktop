@@ -489,7 +489,7 @@ export default createModel<RootModel>()({
       dispatch.contacts.fetch()
       await dispatch.accounts.fetch()
       await dispatch.networks.init()
-      await cloudSync.all()
+      // The full sync is the network's 'active', asked once by the sign-in (services/Network signedIn).
     },
     async signedIn(_: void, state) {
       dispatch.ui.init()
@@ -497,7 +497,7 @@ export default createModel<RootModel>()({
       analytics.signedIn(state.auth.user)
       cloudController.init()
       cloudSync.init()
-      network.tick()
+      network.signedIn()
       pushNotifications.register()
       // This browser's client signs in the page's own person, and no one else (services/browserSignIns): a switch of
       // account boots the page again as the new one. Loaded when used: the client's channel is no part of the store's.

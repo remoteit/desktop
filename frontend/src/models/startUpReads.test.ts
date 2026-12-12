@@ -102,22 +102,69 @@ afterEach(() => {
 })
 
 describe('start-up in the portal', () => {
-  it('reads each list of the row once', async () => {
+  it('a sign-in is one sync, and reads each list of the row once', async () => {
+    const all = vi.spyOn(cloudSync, 'all')
     await dispatch.auth.signedIn()
     await settled()
+    expect(all).toHaveBeenCalledTimes(1)
     expect(counted()).toEqual({ networks: 1, products: 1, jobs: 1 })
     expect(network.listenerCount('active')).toBe(1)
   })
 
-  it('reads each list once when the window gets focus after start-up', async () => {
-    const sync = vi.spyOn(cloudSync, 'sync')
+  it('a sign-in after a sign-out in the same page is one sync', async () => {
+    await dispatch.auth.signedIn()
+    await settled()
+    cloudSync.reset()
+    network.tick()
+    const all = vi.spyOn(cloudSync, 'all')
+    asked.length = 0
+    await dispatch.auth.signedIn()
+    await settled()
+    expect(all).toHaveBeenCalledTimes(1)
+    expect(counted().jobs).toBe(1)
+  })
+
+  it('a page loaded with what was read stored is one sync', async () => {
+    await dispatch.auth.signedIn()
+    await settled()
+    // The page again: what was read is kept (persisted), the network and the sync new.
+    cloudSync.reset()
+    network.then = 0
+    dispatch.backend.set({ initialized: false })
+    const all = vi.spyOn(cloudSync, 'all')
+    asked.length = 0
+    await dispatch.auth.signedIn()
+    await settled()
+    expect(all).toHaveBeenCalledTimes(1)
+    expect(counted().jobs).toBe(1)
+  })
+
+  it('a sign-in with the window behind is one sync, once it is in front', async () => {
+    const all = vi.spyOn(cloudSync, 'all')
     vi.mocked(document.hasFocus).mockReturnValue(false)
     await dispatch.auth.signedIn()
     await settled()
+    expect(all).not.toHaveBeenCalled()
     vi.mocked(document.hasFocus).mockReturnValue(true)
     window.dispatchEvent(new Event('focus'))
     await settled()
-    expect(sync).toHaveBeenCalledTimes(1)
+    expect(all).toHaveBeenCalledTimes(1)
+    expect(counted().jobs).toBe(1)
+  })
+
+  it('a reconnect is one sync, made once the window is in front', async () => {
+    await dispatch.auth.signedIn()
+    await settled()
+    const all = vi.spyOn(cloudSync, 'all')
+    vi.mocked(document.hasFocus).mockReturnValue(false)
+    window.dispatchEvent(new Event('online'))
+    await settled()
+    expect(all).not.toHaveBeenCalled()
+    vi.mocked(document.hasFocus).mockReturnValue(true)
+    window.dispatchEvent(new Event('focus'))
+    window.dispatchEvent(new Event('focus'))
+    await settled()
+    expect(all).toHaveBeenCalledTimes(1)
   })
 
   it('reads again once the sync before has ended', async () => {
@@ -126,22 +173,11 @@ describe('start-up in the portal', () => {
     expect(counted().jobs).toBe(2)
   })
 
-  it('reads another account while one account is being read', async () => {
-    const sync = vi.spyOn(cloudSync, 'sync')
-    const first = cloudSync.all()
-    await vi.waitFor(() => expect(sync).toHaveBeenCalledTimes(1))
-    await dispatch.accounts.set({ activeId: 'other' })
-    await Promise.all([first, cloudSync.all()])
-    expect(sync.mock.calls.map(call => call[0])).toEqual(['personal', 'other'])
-    expect(counted().jobs).toBe(2)
-  })
-
-  it('two asks that end at one account, another chosen while the memberships are read, read it once', async () => {
-    const sync = vi.spyOn(cloudSync, 'sync')
+  it('reads the account in use once the memberships are read', async () => {
     const first = cloudSync.all()
     await dispatch.accounts.set({ activeId: 'other' })
-    await Promise.all([first, cloudSync.all()])
-    expect(sync.mock.calls.map(call => call[0])).toEqual(['other'])
-    expect(counted().jobs).toBe(1)
+    await first
+    const jobs = vi.mocked(post).mock.calls.filter(([data]) => READS[2][1].test(data?.query || ''))
+    expect(jobs.map(([data]) => JSON.stringify(data))).toEqual([expect.stringContaining('"other"')])
   })
 })
