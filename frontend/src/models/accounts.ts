@@ -15,6 +15,8 @@ import {
   accountReached,
   forgetAccounts,
   forgetsAccounts,
+  newestReads,
+  readSignedIn,
   requestStarted,
   startOf,
 } from './accountScope'
@@ -52,8 +54,10 @@ function membershipFrom(data): IMembership {
   }
 }
 
-// Membership reads made: only the latest one's answer is taken.
-let membershipReads = 0
+// The person's memberships, and the organizations they are closing, as the newest read of each said while they are
+// signed in (accountScope newestReads): an older read answering after would look like the change back.
+const membershipReads = newestReads(readSignedIn)
+const closureReads = newestReads(readSignedIn)
 
 // Where the locks stand (settleLocks): when the newest access read applied started, and each account's newest refusal
 // since.
@@ -75,9 +79,9 @@ export default createModel<RootModel>()({
   effects: dispatch => ({
     /** The memberships read again. An account reached now with another role is read again too — but by a full sync
      *  that read them (`syncing`: CloudSync.core), which reads everything after them anyway. */
-    async fetch({ syncing }: { syncing?: boolean } = {}) {
+    async fetch({ syncing }: { syncing?: boolean } = {}, state) {
       void dispatch.accounts.fetchOrganizationClosures()
-      const read = ++membershipReads
+      const current = membershipReads(state.auth.user?.id || '')
       const result = await graphQLBasicRequest(
         ` query Accounts {
               login {
@@ -100,8 +104,7 @@ export default createModel<RootModel>()({
               }
             }`
       )
-      // Only the latest read's memberships: an older one answering after would look like the change back.
-      if (result === 'ERROR' || read !== membershipReads) return
+      if (result === 'ERROR' || !current()) return
       const changed: string[] = await dispatch.accounts.parse(result)
       if (syncing || !changed.length) return
       await Promise.all(changed.map(id => dispatch.accounts.reopen(id)))
@@ -139,12 +142,14 @@ export default createModel<RootModel>()({
     /** Every org's state for this sign-in (graphql `login { access }`): the locks, said again. Nothing from an API
      *  without it. Answers whether it was read: a caller acting on what no lock says (pruning) acts only on one. */
     async fetchAccess(): Promise<boolean> {
+      // The order of access reads is their stamps' to say (settleLocks); one answering after the sign-out says nothing.
+      const current = readSignedIn()
       const result = await graphQLBasicRequest(
         '{ login { access { organizationId status via as proofUntil url } } }',
         {},
         true
       )
-      if (result === 'ERROR') return false
+      if (result === 'ERROR' || !current()) return false
       const access = result.data?.data?.login?.access
       if (!Array.isArray(access)) return false
       // Loaded when used: the sign-in's module is no part of the store's.
@@ -240,9 +245,10 @@ export default createModel<RootModel>()({
       const { default: cloudSync } = await import('../services/CloudSync')
       await cloudSync.all({ prune: false })
     },
-    async fetchOrganizationClosures() {
+    async fetchOrganizationClosures(_: void, state) {
+      const current = closureReads(state.auth.user?.id || '')
       const result = await graphQLBasicRequest('{ pendingOrganizationClosures { organizationId name } }', {}, true)
-      if (result === 'ERROR') return
+      if (result === 'ERROR' || !current()) return
       const pending = result.data?.data?.pendingOrganizationClosures
       if (!Array.isArray(pending)) return
       dispatch.accounts.set({

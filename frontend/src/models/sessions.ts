@@ -8,7 +8,7 @@ import { isReverseProxy } from './applicationTypes'
 import { AxiosResponse } from 'axios'
 import { combinedName } from '@common/nameHelper'
 import { RootModel } from '.'
-import { accountReached, forgetsAccounts, readFor } from './accountScope'
+import { accountReached, forgetsAccounts, newestReads } from './accountScope'
 
 type ISessionsState = ILookup<ISession[]> & {
   all: ISession[]
@@ -18,22 +18,21 @@ const sessionsState: ISessionsState = {
   all: [],
 }
 
-// The sessions reads made: only the latest one's answer is taken.
-let sessionReads = 0
+// Each account's sessions as the newest read of them said (accountScope newestReads): one an earlier sync made, answering
+// after, says what is no longer so.
+const reads = newestReads()
 
 export default createModel<RootModel>()({
   state: sessionsState,
   effects: dispatch => ({
     async fetch(_: void, state) {
       const ids: string[] = getAccountIds(state)
-      const current = new Map(ids.map(id => [id, readFor(id)]))
-      // Only the latest read writes: one an earlier sync made, answering after, says what is no longer so.
-      const reading = ++sessionReads
+      const current = new Map(ids.map(id => [id, reads(id)]))
       const result = await graphQLFetchSessions(ids)
-      if (result === 'ERROR' || reading !== sessionReads) return
+      if (result === 'ERROR' || !ids.some(id => current.get(id)?.())) return
 
       // The accounts this read answers for: an account forgotten meanwhile is of a reach that ended (accountScope), and
-      // what a read made since says of it stays. So does what was read of one whose sessions it could not read —
+      // what a read made since says of it — or of one read again since — stays. So does what was read of one whose sessions it could not read —
       // refused (locked) or an error, no list: a refusal is no answer, and its sessions are read again once it is let in
       // (accounts.letIn). One answered with nothing and no error (no longer visible) has none.
       const parsed = await dispatch.sessions.parse({ result, ids })
@@ -42,7 +41,7 @@ export default createModel<RootModel>()({
       const unread = (index: number) => erred.has(`_${index}`) && !Array.isArray(login?.[`_${index}`]?.sessions)
       // Asked once parsed, just before it is written.
       const stale = ids.filter((id, index) => !current.get(id)?.() || unread(index))
-      if (reading !== sessionReads) return
+      if (stale.length === ids.length) return
       const read = parsed.filter(s => !stale.includes(s.target.accountId))
       console.log('SESSIONS', read)
       await dispatch.sessions.setAll({ read, stale })

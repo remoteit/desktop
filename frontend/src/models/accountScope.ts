@@ -1,4 +1,5 @@
 import type { State } from '../store'
+import { latestWins } from '../helpers/latestWins'
 
 /** The devices of connections that no account's list holds are kept under this key (models/connections), the signed-in
  *  person's beside their accounts'. */
@@ -77,6 +78,27 @@ export function readFor(accountId: string): () => boolean {
 export function readSince(): () => boolean {
   const at = epoch
   return () => epoch === at
+}
+
+/** Whether a read of the person signed in (their memberships, their settings), started now, is still current: not once
+ *  they signed out (every account forgotten, auth.resetAccountData). */
+export function readSignedIn(): () => boolean {
+  const at = everyGeneration
+  return () => everyGeneration === at
+}
+
+/** One kind of read the store keeps the answer of, by what it is of (an account's details, its tags; the person's
+ *  memberships): an answer lands only while its read is the newest of that thing started, and while what it is of is
+ *  still reached (readFor; readSignedIn for the person's own). Reads of one thing overlap wherever syncs do — a
+ *  reconnect's beside one still out (services/CloudSync) — and the older answering last must not undo the newer.
+ *  Lists keep their own (models/lists: a read replacing one voids those out), and items theirs (models/itemCache). */
+export function newestReads(stillReached: (key: string) => () => boolean = readFor) {
+  const newest = latestWins()
+  return (key: string): (() => boolean) => {
+    const latest = newest.take(key)
+    const reached = stillReached(key)
+    return () => latest() && reached()
+  }
 }
 
 /** How many forgettings so far, and who is told of the next: a view still shown reads its own again after one. */

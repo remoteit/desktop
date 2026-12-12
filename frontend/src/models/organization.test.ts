@@ -1,13 +1,16 @@
 import { describe, it, expect, vi } from 'vitest'
 
-const { graphQLFetchOrganizations, graphQLSetOrganization, selectOrganization } = vi.hoisted(() => ({
-  graphQLFetchOrganizations: vi.fn(),
-  graphQLSetOrganization: vi.fn(),
-  selectOrganization: vi.fn(),
-}))
+const { graphQLFetchOrganizations, graphQLFetchGuests, graphQLSetOrganization, selectOrganization } = vi.hoisted(
+  () => ({
+    graphQLFetchOrganizations: vi.fn(),
+    graphQLFetchGuests: vi.fn(),
+    graphQLSetOrganization: vi.fn(),
+    selectOrganization: vi.fn(),
+  })
+)
 vi.mock('../services/graphQLRequest', () => ({
   graphQLFetchOrganizations,
-  graphQLFetchGuests: vi.fn(),
+  graphQLFetchGuests,
   graphQLGetResellerReportUrl: vi.fn(),
 }))
 vi.mock('../services/graphQLMutation', () => ({ graphQLSetOrganization }))
@@ -17,6 +20,8 @@ vi.mock('../selectors/organizations', () => ({ selectOrganization, selectOrganiz
 vi.mock('../i18n', () => ({ default: { t: (k: string) => k } }))
 
 import organization from './organization'
+import { forgetAccounts } from './accountScope'
+import { heldCalls } from '../test/heldCalls'
 
 describe('organization.fetch', () => {
   it('applies the orgs that resolved and keeps what the failed ones had', async () => {
@@ -68,5 +73,63 @@ describe('organization.setOrganization', () => {
     const dispatch = await run('me', { id: '' })
     expect(graphQLSetOrganization).toHaveBeenCalledWith({ name: 'New name', accountId: 'me' })
     expect(dispatch.ui.set).toHaveBeenCalledWith({ successMessage: expect.any(String) })
+  })
+})
+
+/* Two syncs overlap (a reconnect's beside one still out): each reads the organizations, and the older answer may come
+   last. */
+describe('organization reads side by side', () => {
+  const effects = () => {
+    const dispatch: any = { organization: { set: vi.fn(), setAccounts: vi.fn(), setActive: vi.fn() } }
+    const fx = (organization as any).effects(dispatch)
+    dispatch.organization.parse = (params: any) => fx.parse(params)
+    return { dispatch, fx }
+  }
+  const named = (name: string) => ({
+    data: { data: { login: { _1: { organization: { id: 'org-a', name, members: [], roles: [] } } } } },
+  })
+  const guests = (email: string) => ({
+    data: { data: { login: { account: { guest: [{ user: { id: 'g', email }, devices: [], networks: [] }] } } } },
+  })
+  const written = (dispatch: any) =>
+    dispatch.organization.setAccounts.mock.calls.map(([accounts]: any) => accounts['org-a']?.name)
+
+  it('the newest read of an organization stands: an older one answering after it does not overwrite it', async () => {
+    vi.spyOn(console, 'log').mockImplementation(() => {})
+    const answer = heldCalls(graphQLFetchOrganizations)
+    const { dispatch, fx } = effects()
+    const older = fx.fetch(undefined, {})
+    const newer = fx.fetch(undefined, {})
+    answer(1, named('Newer'))
+    await newer
+    answer(0, named('Older'))
+    await older
+    expect(written(dispatch).filter(Boolean)).toEqual(['Newer'])
+  })
+
+  it('an organization forgotten while it is read gets nothing of the answer', async () => {
+    vi.spyOn(console, 'log').mockImplementation(() => {})
+    const answer = heldCalls(graphQLFetchOrganizations)
+    const { dispatch, fx } = effects()
+    const read = fx.fetch(undefined, {})
+    forgetAccounts(['org-a'])
+    answer(0, named('Gone'))
+    await read
+    expect(written(dispatch).filter(Boolean)).toEqual([])
+  })
+
+  it("the newest read of an account's guests stands", async () => {
+    vi.spyOn(console, 'log').mockImplementation(() => {})
+    const answer = heldCalls(graphQLFetchGuests)
+    const { dispatch, fx } = effects()
+    const older = fx.fetchGuests('org-a')
+    const newer = fx.fetchGuests('org-a')
+    answer(1, guests('newer@example.test'))
+    await newer
+    answer(0, guests('older@example.test'))
+    await older
+    expect(dispatch.organization.setActive.mock.calls.map(([set]: any) => set.guests[0].email)).toEqual([
+      'newer@example.test',
+    ])
   })
 })

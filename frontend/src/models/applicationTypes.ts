@@ -3,7 +3,8 @@ import { DEFAULT_SERVICE } from '@common/constants'
 import { UDP_TYPES, getApplicationType } from '@common/applications'
 import { graphQLBasicRequest } from '../services/graphQL'
 import { RootModel } from '.'
-import { accountReached, forgetsAccounts, readFor } from './accountScope'
+import { accountReached, forgetsAccounts, newestReads } from './accountScope'
+import { latestWins } from '../helpers/latestWins'
 import { State } from '../store'
 
 type IApplicationTypeState = {
@@ -31,11 +32,16 @@ const APPLICATION_TYPES_QUERY = `
     description
   }`
 
+// Each account's types, and every type there is, as the newest read of them said: pages and syncs read them side by side.
+// Every type there is is no account's (no forgetting voids it).
+const accountReads = newestReads()
+const allReads = latestWins()
+
 export default createModel<RootModel>()({
   state: { ...defaultState },
   effects: dispatch => ({
     async fetch(accountId: string) {
-      const current = readFor(accountId)
+      const current = accountReads(accountId)
       const result = await graphQLBasicRequest(
         ` query ApplicationTypes($accountId: String) {
             login {
@@ -60,12 +66,13 @@ export default createModel<RootModel>()({
       dispatch.applicationTypes.putAccount({ accountId, applicationTypes })
     },
     async fetchAll(_: void) {
+      const current = allReads.take()
       const result = await graphQLBasicRequest(
         ` query ApplicationTypesAll {
             ${APPLICATION_TYPES_QUERY}
           }`
       )
-      if (result === 'ERROR') return
+      if (result === 'ERROR' || !current()) return
       const all = result?.data?.data?.applicationTypes
       all.sort(sortFunction)
       dispatch.applicationTypes.set({ all })

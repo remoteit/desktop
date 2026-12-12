@@ -3,7 +3,7 @@ import { graphQLBasicRequest } from '../services/graphQL'
 import { graphQLReadNotice } from '../services/graphQLMutation'
 import { AxiosResponse } from 'axios'
 import { RootModel } from '.'
-import { store } from '../store'
+import { newestReads, readSignedIn } from './accountScope'
 
 type IAnnouncementsState = ILookup<IAnnouncement[]> & {
   all: IAnnouncement[]
@@ -13,11 +13,14 @@ const defaultState: IAnnouncementsState = {
   all: [],
 }
 
+// The notices as the newest read of them said, while the person who read them is signed in (accountScope newestReads).
+const reads = newestReads(readSignedIn)
+
 export default createModel<RootModel>()({
   state: defaultState,
   effects: dispatch => ({
     async fetch(_: void, state) {
-      const userId = state.auth.user?.id
+      const current = reads(state.auth.user?.id || '')
       const response = await graphQLBasicRequest(
         ` query Announcements {
             notices {
@@ -34,7 +37,7 @@ export default createModel<RootModel>()({
             }
           }`
       )
-      if (response === 'ERROR' || store.getState().auth.user?.id !== userId) return
+      if (response === 'ERROR' || !current()) return
       const all = await dispatch.announcements.parse(response)
       dispatch.announcements.set({ all })
       dispatch.ui.set({ announcementsFetched: true })
@@ -64,7 +67,10 @@ export default createModel<RootModel>()({
     async clearRead(_: void, state) {
       const read = state.announcements.all.filter(announcement => announcement.read)
       const results = await Promise.all(
-        read.map(async announcement => ({ id: announcement.id, response: await graphQLReadNotice(announcement.id, false) }))
+        read.map(async announcement => ({
+          id: announcement.id,
+          response: await graphQLReadNotice(announcement.id, false),
+        }))
       )
 
       results.forEach(({ id, response }) => {

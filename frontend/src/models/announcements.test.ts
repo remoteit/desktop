@@ -9,6 +9,8 @@ vi.mock('../services/graphQLMutation', () => ({ graphQLReadNotice: vi.fn() }))
 vi.mock('../store', () => ({ store: { getState: () => storeState } }))
 
 import announcements from './announcements'
+import { EVERY_ACCOUNT, forgetAccounts } from './accountScope'
+import { heldCalls } from '../test/heldCalls'
 
 const response = { data: { data: { notices: [] } } }
 const signedInAs = (id: string) => ({ auth: { user: { id } } })
@@ -34,12 +36,26 @@ describe('announcements.fetch', () => {
   })
 
   it('drops a response that lands after the requesting account signed out', async () => {
+    // Sign-out forgets every account's state, and voids each read of it still out (auth.resetAccountData).
     graphQLBasicRequest.mockImplementation(async () => {
       storeState.auth.user = undefined
+      forgetAccounts(EVERY_ACCOUNT)
       return response
     })
     await effects().fetch(undefined, signedInAs('USER-A'))
     expect(dispatch.announcements.set).not.toHaveBeenCalled()
     expect(dispatch.ui.set).not.toHaveBeenCalled()
+  })
+
+  it('the newest read stands: an older one answering after it does not overwrite it', async () => {
+    const answer = heldCalls(graphQLBasicRequest)
+    dispatch.announcements.parse.mockImplementation(async (result: any) => result.notices)
+    const older = effects().fetch(undefined, signedInAs('USER-A'))
+    const newer = effects().fetch(undefined, signedInAs('USER-A'))
+    answer(1, { notices: ['newer'] })
+    await newer
+    answer(0, { notices: ['older'] })
+    await older
+    expect(dispatch.announcements.set.mock.calls).toEqual([[{ all: ['newer'] }]])
   })
 })

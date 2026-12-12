@@ -9,6 +9,7 @@ import { apiAuthorized } from '../services/remoteit'
 import { store } from '../store'
 import { inOrder } from '../helpers/inOrder'
 import { latestWins } from '../helpers/latestWins'
+import { newestReads, readSignedIn } from './accountScope'
 
 type IUserState = {
   id: string
@@ -23,6 +24,9 @@ type IUserState = {
 
 const settingsWrites = inOrder(() => store.getState().auth.user?.id)
 const settingsTicket = latestWins()
+// The person's own account as the newest read of it said, while they are signed in: syncs overlap, and an older answer
+// coming last would put back the language a newer one set.
+const reads = newestReads(readSignedIn)
 
 const defaultState: IUserState = {
   id: '',
@@ -41,10 +45,11 @@ export default createModel<RootModel>()({
     async fetch(_: void, state) {
       const account = state.auth.user?.id
       if (!account) return
+      const current = reads(account)
       const result = await graphQLUser(account)
-      if (result === 'ERROR') return
+      if (result === 'ERROR' || !current()) return
       const data = await dispatch.user.parse(result)
-      if (data) {
+      if (data && current()) {
         dispatch.user.set(data)
         // The account is the source of truth for the app-language override, so it
         // wins across devices. Absent override (null/undefined) means follow the OS.

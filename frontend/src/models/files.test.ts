@@ -18,7 +18,8 @@ vi.mock('../services/graphQLRequest', () => ({ graphQLFiles: vi.fn() }))
 const { graphQLDeleteFile } = vi.hoisted(() => ({ graphQLDeleteFile: vi.fn() }))
 vi.mock('../services/graphQLMutation', () => ({ graphQLDeleteFile, graphQLModifyFile: vi.fn() }))
 vi.mock('../services/get', () => ({ get: vi.fn() }))
-vi.mock('../services/fileStorage', () => ({ fetchFileSizes: vi.fn() }))
+const { fetchFileSizes } = vi.hoisted(() => ({ fetchFileSizes: vi.fn() }))
+vi.mock('../services/fileStorage', () => ({ fetchFileSizes }))
 vi.mock('../selectors/accounts', () => ({ selectActiveAccountId: () => 'acct' }))
 vi.mock('../i18n', () => ({
   default: { t: (_key: string, options: any) => options.defaultValue.replace('{{message}}', options.message) },
@@ -26,6 +27,8 @@ vi.mock('../i18n', () => ({
 
 import files from './files'
 import { heldRows, rowsOf } from '../test/cacheState'
+import { forgetAccounts } from './accountScope'
+import { heldCalls } from '../test/heldCalls'
 
 const form: IFileForm = {
   name: 'run.sh',
@@ -132,7 +135,10 @@ describe('what each file stores', () => {
     const other = heldRows([{ id: 'F1' }])
     const state: any = { ids: { acct: acct.ids, other: other.ids }, items: { acct: acct.items, other: other.items } }
     const next = (files as any).reducers.setSizes(state, { accountId: 'acct', sizes: { F1: 5 } })
-    expect(rowsOf(next, 'acct')).toEqual([{ id: 'F1', storedSize: 5 }, { id: 'F2', storedSize: 7 }])
+    expect(rowsOf(next, 'acct')).toEqual([
+      { id: 'F1', storedSize: 5 },
+      { id: 'F2', storedSize: 7 },
+    ])
     expect(rowsOf(next, 'other')).toEqual([{ id: 'F1' }])
     const none = { ids: {}, items: {} }
     expect((files as any).reducers.setSizes(none, { accountId: 'acct', sizes: { F1: 5 } })).toEqual(none)
@@ -146,5 +152,31 @@ describe('files.delete', () => {
     await effects().delete({ fileId: 'f9', accountId: 'acct' })
     expect(graphQLDeleteFile).toHaveBeenCalledWith('f9')
     expect(dispatch.files.fetch).toHaveBeenCalledWith('acct')
+  })
+})
+
+/* Each read of the files reads what they store after it, so two syncs overlapping read the sizes twice: the older answer
+   may come last. */
+describe('files.fetchSizes', () => {
+  it('the newest read stands: an older one answering after it does not overwrite it', async () => {
+    const answer = heldCalls(fetchFileSizes)
+    dispatch.files.setSizes = vi.fn()
+    const older = effects().fetchSizes('acct')
+    const newer = effects().fetchSizes('acct')
+    answer(1, { f1: 2 })
+    await newer
+    answer(0, { f1: 1 })
+    await older
+    expect(dispatch.files.setSizes.mock.calls).toEqual([[{ accountId: 'acct', sizes: { f1: 2 } }]])
+  })
+
+  it('an account forgotten while they are read gets nothing', async () => {
+    const answer = heldCalls(fetchFileSizes)
+    dispatch.files.setSizes = vi.fn()
+    const read = effects().fetchSizes('acct')
+    forgetAccounts(['acct'])
+    answer(0, { f1: 1 })
+    await read
+    expect(dispatch.files.setSizes).not.toHaveBeenCalled()
   })
 })

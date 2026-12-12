@@ -4,7 +4,7 @@ import { createModel } from '@rematch/core'
 import { graphQLFiles } from '../services/graphQLRequest'
 import { graphQLDeleteFile, graphQLModifyFile } from '../services/graphQLMutation'
 import { RootModel } from '.'
-import { accountReached, forgetsAccounts, readFor, startOf } from './accountScope'
+import { accountReached, forgetsAccounts, newestReads, startOf } from './accountScope'
 import { detailKey, readList, loadsNow } from './lists'
 import { Cache, cacheComplete, cacheDrop, cacheListed, cacheItems, cacheOf, cacheWrite, listAsRead } from './itemCache'
 import { postFile } from '../services/post'
@@ -35,6 +35,9 @@ export const initialForm: IFileForm = {
 
 // Kept out of the store: an AbortController is not state, and cancel stops every upload in progress.
 const uploads = new Set<AbortController>()
+// What each account's files store, as the newest read of it said: every read of the files reads it after them, so two
+// syncs overlapping read it twice (accountScope newestReads).
+const sizeReads = newestReads()
 
 const defaultState: FilesState = {
   ids: {},
@@ -96,7 +99,7 @@ export default createModel<RootModel>()({
     // What each file stores, all its versions (services/fileStorage): read on its own and silently, so an API without
     // it lists files as before.
     async fetchSizes(accountId: string) {
-      const current = readFor(accountId)
+      const current = sizeReads(accountId)
       const sizes = await fetchFileSizes(accountId)
       if (sizes && typeof sizes === 'object' && current()) dispatch.files.setSizes({ accountId, sizes })
     },
