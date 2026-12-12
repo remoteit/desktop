@@ -167,28 +167,25 @@ describe('start-up in the portal', () => {
     expect(all).toHaveBeenCalledTimes(1)
   })
 
-  it('a sign-in with an organization left chosen that is no longer reached reads the account the memberships give', async () => {
+  it('a sign-in reads the memberships once, and an organization left chosen no longer reached is not read', async () => {
     await dispatch.accounts.set({ activeId: 'gone' })
-    // Two memberships reads out at once (appReady's, the sync's): the first answers once the second is made, and the
-    // second a while after the first.
-    let second = () => {}
-    const made = new Promise<void>(resolve => (second = resolve))
-    let reads = 0
-    post.mockImplementation(async (data: { query?: string }) => {
-      asked.push(data.query || '')
-      if (!/query Accounts/.test(data.query || '')) return answer
-      if (++reads === 1) await made
-      else {
-        second()
-        await new Promise(resolve => setTimeout(resolve, 50))
-      }
-      return answer
-    })
     await dispatch.auth.signedIn()
     await settled()
-    expect(reads).toBe(2)
+    expect(asked.filter(query => /query Accounts/.test(query))).toHaveLength(1)
     const jobs = vi.mocked(post).mock.calls.filter(([data]) => READS[2][1].test(data?.query || ''))
     expect(jobs.map(([data]) => JSON.stringify(data))).toEqual([expect.stringContaining('"personal"')])
+  })
+
+  it('the app is started though the sync has read the devices before it is ready (desktop)', async () => {
+    await dispatch.auth.signedIn()
+    await settled()
+    // The desktop's backend says it is ready after the sync has read the lists.
+    dispatch.backend.set({ initialized: false })
+    asked.length = 0
+    await dispatch.auth.appReady()
+    await settled()
+    expect(store.getState().backend.initialized).toBe(true)
+    expect(asked.some(query => /query Contacts/.test(query))).toBe(true)
   })
 
   it('reads again once the sync before has ended', async () => {

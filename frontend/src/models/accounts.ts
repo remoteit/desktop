@@ -52,10 +52,8 @@ function membershipFrom(data): IMembership {
   }
 }
 
-// Membership reads made: only the latest one's answer is taken. `newestTaken` settles once the latest has answered and
-// its answer is taken (or refused).
+// Membership reads made: only the latest one's answer is taken.
 let membershipReads = 0
-let newestTaken: Promise<void> = Promise.resolve()
 
 // Where the locks stand (settleLocks): when the newest access read applied started, and each account's newest refusal
 // since.
@@ -80,12 +78,8 @@ export default createModel<RootModel>()({
     async fetch({ syncing }: { syncing?: boolean } = {}) {
       void dispatch.accounts.fetchOrganizationClosures()
       const read = ++membershipReads
-      let taken = () => {}
-      newestTaken = new Promise<void>(resolve => (taken = resolve))
-      let changed: string[] = []
-      try {
-        const result = await graphQLBasicRequest(
-          ` query Accounts {
+      const result = await graphQLBasicRequest(
+        ` query Accounts {
               login {
                 membership {
                   created
@@ -105,15 +99,10 @@ export default createModel<RootModel>()({
                 }
               }
             }`
-        )
-        // Only the latest read's memberships: an older one answering after would look like the change back. Its caller
-        // waits for them instead: it goes on to read the account in use, which they may change (CloudSync.all).
-        if (read !== membershipReads) return await newestTaken
-        if (result === 'ERROR') return
-        changed = await dispatch.accounts.parse(result)
-      } finally {
-        taken()
-      }
+      )
+      // Only the latest read's memberships: an older one answering after would look like the change back.
+      if (result === 'ERROR' || read !== membershipReads) return
+      const changed: string[] = await dispatch.accounts.parse(result)
       if (syncing || !changed.length) return
       await Promise.all(changed.map(id => dispatch.accounts.reopen(id)))
       // Every account's sessions are read at once: those of one forgotten for its role are read again however it is shown.
