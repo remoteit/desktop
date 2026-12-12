@@ -154,6 +154,7 @@ export default createModel<RootModel>()({
       if (!Array.isArray(access)) return false
       // Loaded when used: the sign-in's module is no part of the store's.
       const { oidcUpgradeURL } = await import('../services/oidc')
+      if (!current()) return false
       const locks: ILookup<AccessNeed> = {}
       for (const each of access) {
         const code = ACCESS_STATUS[each?.status]

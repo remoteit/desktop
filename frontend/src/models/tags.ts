@@ -61,7 +61,8 @@ export default createModel<RootModel>()({
       )
       if (result === 'ERROR' || !current()) return
       const tags = await dispatch.tags.parse(result)
-      if (tags) dispatch.tags.setTags({ tags, accountId })
+      // Asked again where it is written: read again, or forgotten, while it was parsed.
+      if (tags && current()) dispatch.tags.setTags({ tags, accountId })
     },
 
     async fetchIfEmpty(accountId: string, state) {

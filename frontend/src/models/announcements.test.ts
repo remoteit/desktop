@@ -58,4 +58,14 @@ describe('announcements.fetch', () => {
     await older
     expect(dispatch.announcements.set.mock.calls).toEqual([[{ all: ['newer'] }]])
   })
+
+  it('a sign-out while the answer is parsed: nothing written', async () => {
+    dispatch.announcements.parse.mockImplementation(async () => {
+      forgetAccounts(EVERY_ACCOUNT)
+      return []
+    })
+    await effects().fetch(undefined, signedInAs('USER-A'))
+    expect(dispatch.announcements.set).not.toHaveBeenCalled()
+    expect(dispatch.ui.set).not.toHaveBeenCalled()
+  })
 })

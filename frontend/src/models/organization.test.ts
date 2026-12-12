@@ -23,6 +23,9 @@ import organization from './organization'
 import { forgetAccounts } from './accountScope'
 import { heldCalls } from '../test/heldCalls'
 
+// Signed in as 'me', looking at org-a.
+const signedIn = { auth: { user: { id: 'me' } }, accounts: { activeId: 'org-a', membership: [] } }
+
 describe('organization.fetch', () => {
   it('applies the orgs that resolved and keeps what the failed ones had', async () => {
     const dispatch: any = { organization: { set: vi.fn(), setAccounts: vi.fn() } }
@@ -41,7 +44,7 @@ describe('organization.fetch', () => {
       },
     })
 
-    await effects.fetch(undefined, {})
+    await effects.fetch(undefined, signedIn)
 
     // Only what resolved is written: org-b keeps what was read of it before, as the store has it then.
     const accounts = dispatch.organization.setAccounts.mock.calls[0][0]
@@ -98,8 +101,8 @@ describe('organization reads side by side', () => {
     vi.spyOn(console, 'log').mockImplementation(() => {})
     const answer = heldCalls(graphQLFetchOrganizations)
     const { dispatch, fx } = effects()
-    const older = fx.fetch(undefined, {})
-    const newer = fx.fetch(undefined, {})
+    const older = fx.fetch(undefined, signedIn)
+    const newer = fx.fetch(undefined, signedIn)
     answer(1, named('Newer'))
     await newer
     answer(0, named('Older'))
@@ -107,11 +110,25 @@ describe('organization reads side by side', () => {
     expect(written(dispatch).filter(Boolean)).toEqual(['Newer'])
   })
 
+  it('the organizations are said read by the newest read of the one looked at, not by an older one answering first', async () => {
+    vi.spyOn(console, 'log').mockImplementation(() => {})
+    const answer = heldCalls(graphQLFetchOrganizations)
+    const { dispatch, fx } = effects()
+    const older = fx.fetch(undefined, signedIn)
+    const newer = fx.fetch(undefined, signedIn)
+    answer(0, named('Older'))
+    await older
+    expect(dispatch.organization.set).not.toHaveBeenCalled()
+    answer(1, named('Newer'))
+    await newer
+    expect(dispatch.organization.set).toHaveBeenCalledWith({ initialized: true })
+  })
+
   it('an organization forgotten while it is read gets nothing of the answer', async () => {
     vi.spyOn(console, 'log').mockImplementation(() => {})
     const answer = heldCalls(graphQLFetchOrganizations)
     const { dispatch, fx } = effects()
-    const read = fx.fetch(undefined, {})
+    const read = fx.fetch(undefined, signedIn)
     forgetAccounts(['org-a'])
     answer(0, named('Gone'))
     await read
