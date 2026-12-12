@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react'
+import React, { useEffect, useState, useSyncExternalStore } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useDispatch, useSelector } from 'react-redux'
 import { Dispatch, State } from '../store'
@@ -25,6 +25,38 @@ type Props = {
 export const signedInAddress = (endpoints: Endpoint[]) =>
   endpoints.find(endpoint => endpoint.kind === 'https' && endpoint.access === 'signed-in' && !endpoint.webAddress)
 
+// Each service's signed-in address being found or made, while it is. Kept beside the page, which is remounted for each
+// service (buttons/ServiceConnectButton): gone to another and back, a second click while one is out would make a
+// second address and open a second tab.
+const opening = new Map<string, Promise<string | undefined | typeof UNSUPPORTED>>()
+const watching = new Set<() => void>()
+const changed = () => watching.forEach(watch => watch())
+const watch = (listener: () => void) => {
+  watching.add(listener)
+  return () => {
+    watching.delete(listener)
+  }
+}
+
+const findOrMake = async (deviceId: string, serviceId: string) => {
+  const listed = await graphQLServiceEndpoints(deviceId, serviceId)
+  if (listed === UNSUPPORTED) return UNSUPPORTED
+  const url = Array.isArray(listed) ? signedInAddress(listed)?.url : undefined
+  if (url) return url
+  const created = await graphQLCreateEndpoint(serviceId, { kind: 'https', access: 'signed-in', lifetime: 'temporary' })
+  return created === 'ERROR' ? undefined : (created?.data?.data?.createEndpoint?.url as string | undefined)
+}
+
+const openSignedInAddress = (deviceId: string, serviceId: string) => {
+  const out = findOrMake(deviceId, serviceId).finally(() => {
+    opening.delete(serviceId)
+    changed()
+  })
+  opening.set(serviceId, out)
+  changed()
+  return out
+}
+
 /** Connecting through a public address. A web service from a browser opens at a public address that asks visitors to
  *  sign in. Otherwise the connection's own address, which anyone with it can open while it is on for a web service:
  *  asked about first, as it is wherever it is started (components/PublicAddressConfirm), and only then made. */
@@ -41,7 +73,7 @@ export const PublicAddressConnect: React.FC<Props> = ({
 }) => {
   const { t } = useTranslation()
   const dispatch = useDispatch<Dispatch>()
-  const [busy, setBusy] = useState(false)
+  const busy = useSyncExternalStore(watch, () => opening.has(service.id))
   const [failed, setFailed] = useState(false)
   const [address, setAddress] = useState<string>()
   const [unsupported, setUnsupported] = useState(false)
@@ -61,28 +93,16 @@ export const PublicAddressConnect: React.FC<Props> = ({
   }, [noConnect, arrived])
 
   const openSignedIn = async () => {
-    if (!device) return
-    setBusy(true)
+    if (!device || opening.has(service.id)) return
     setFailed(false)
     // Reserved on the click: the popup blocker allows no tab opened after the requests.
     const tab = browser.isNative ? null : window.open('', '_blank')
-    const listed = await graphQLServiceEndpoints(device.id, service.id)
-    if (listed === UNSUPPORTED) {
+    const url = await openSignedInAddress(device.id, service.id)
+    if (url === UNSUPPORTED) {
       tab?.close()
       setUnsupported(true)
-      setBusy(false)
       return
     }
-    let url = Array.isArray(listed) ? signedInAddress(listed)?.url : undefined
-    if (!url) {
-      const created = await graphQLCreateEndpoint(service.id, {
-        kind: 'https',
-        access: 'signed-in',
-        lifetime: 'temporary',
-      })
-      url = created === 'ERROR' ? undefined : created?.data?.data?.createEndpoint?.url
-    }
-    setBusy(false)
     if (!url) {
       tab?.close()
       setFailed(true)

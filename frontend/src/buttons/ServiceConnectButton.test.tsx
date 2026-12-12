@@ -314,6 +314,32 @@ describe('ServiceConnectButton', () => {
     open.mockRestore()
   })
 
+  it('a signed-in public address being made for one service is made once, gone to another and back meanwhile', async () => {
+    const answer: { release?: (made: any) => void } = {}
+    listed.mockResolvedValue([])
+    create.mockReturnValueOnce(new Promise(resolve => (answer.release = resolve)))
+    const tab = { location: { href: '' }, close: vi.fn(), opener: {} }
+    const open = vi.spyOn(window, 'open').mockReturnValue(tab as any)
+    await render(webService)
+    await act(async () => primary().querySelector('button')!.click())
+    expect(create).toHaveBeenCalledTimes(1)
+
+    await render({ ...webService, id: 'S3' })
+    await render(webService)
+    await act(async () => primary().querySelector('button')!.click())
+    expect(create).toHaveBeenCalledTimes(1)
+    expect(open).toHaveBeenCalledTimes(1)
+
+    await act(async () => answer.release!({ data: { data: { createEndpoint: { url: 'https://made.example' } } } }))
+    expect(tab.location.href).toBe('https://made.example')
+    // Made: the next click opens it again.
+    listed.mockResolvedValue([{ kind: 'https', access: 'signed-in', url: 'https://made.example' }])
+    await act(async () => primary().querySelector('button')!.click())
+    expect(create).toHaveBeenCalledTimes(1)
+    expect(open).toHaveBeenCalledTimes(2)
+    open.mockRestore()
+  })
+
   describe('a web service opened at its web address', () => {
     beforeEach(() => {
       web.value = true
