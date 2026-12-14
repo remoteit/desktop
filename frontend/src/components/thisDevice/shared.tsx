@@ -314,17 +314,28 @@ export type RouteState = {
 }
 
 /* Route through, one control: Off, or the exit all of this machine's traffic goes through, and what is happening to it,
-   in words that follow the state. From Protect where the shell has it (1.2.0), else the 1.0 VPN and exit. An exit
-   chosen and taken but not applied yet (1.18.0's pending) is the one shown, connecting: the route the shell still says
-   is the one it replaces. */
-export function routeState(s: DeviceStatus | undefined, kind: string, t: T, exitsListed: number): RouteState {
+   in words that follow the state. From Protect where the shell has it (1.2.0), else the 1.0 VPN and exit.
+   An exit chosen and taken but not applied yet (1.18.0's pending) is the route, the one the shell still says being the
+   one it replaces. Pending does not say whether the choice turns Protect on (exit.set does, the route alone does not),
+   so it is shown connecting only where Protect is on already or this page asked for it on (askedOn: the exit it chose);
+   else it is the route kept with Protect off, as any route is. */
+export function routeState(
+  s: DeviceStatus | undefined,
+  kind: string,
+  t: T,
+  exitsListed: number,
+  askedOn?: string
+): RouteState {
   const p = s?.protect
-  if (p?.pending) {
-    const { id, name, kind: exitKind, label } = p.pending
-    return connecting({ id, name, kind: exitKind, ...(label ? { label } : {}) }, t)
+  const pending: ExitRef | undefined = p?.pending && {
+    id: p.pending.id,
+    name: p.pending.name,
+    kind: p.pending.kind,
+    ...(p.pending.label ? { label: p.pending.label } : {}),
   }
+  if (pending && (p!.on || pending.id === askedOn)) return connecting(pending, t)
   const on = p ? p.on : !!s?.vpn.on
-  const exit: ExitRef | undefined = p ? p.route : s?.exit
+  const exit: ExitRef | undefined = p ? pending ?? p.route : s?.exit
   const error = p ? p.error : s?.vpn.error || s?.exit?.error
   const changing = p ? p.changing : s?.vpn.changing
   const name = exit?.name
@@ -400,7 +411,11 @@ export function routeRefusal(e: any, kind: string, t: T): string {
     case 'not-an-exit':
       return t('thisDevice.refusedNotAnExit', 'That isn’t a location you can route through. Choose another.')
     case 'no-one-behind':
-      return t('thisDevice.refusedNoOneBehind', 'Sign in on this {{kind}} again, then try again.', { kind })
+      return t(
+        'thisDevice.refusedNoOneBehind',
+        'Sign in on this {{kind}} with an account that can change Route through, then try again.',
+        { kind }
+      )
     case 'cloud-control':
       return t(
         'thisDevice.refusedCloudControl',

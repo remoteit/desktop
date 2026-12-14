@@ -125,7 +125,8 @@
    Remote.It, taken or refused at once; the exit itself arrives with the device's settings a few hundred ms after it is
    taken. ProtectStatus.pending is such a choice, taken and not applied yet — its exit and since (when it was made on the
    machine) —, absent otherwise; route stays the one before it until it lands, so the page shows the pending exit, never
-   the one it replaces. A refusal (BridgeError 'refused') carries reason, its stable word ('policy', 'dormant', …), for
+   the one it replaces. pending does not say whether the choice turns Protect on (an exit chosen does, the route alone
+   does not): the page says it connecting only with Protect on, or where it asked for Protect on itself. A refusal (BridgeError 'refused') carries reason, its stable word ('policy', 'dormant', …), for
    the page to say in its own words; a word the page does not know is said in the shell's words. Such a request can take
    up to 25 s. A shell before 1.18.0 says neither: the route is the exit, and a refusal is its words alone. */
 

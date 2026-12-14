@@ -5368,7 +5368,7 @@
     "refusedCloudControl": "This {{kind}}’s administrator lets only Remote.It change Route through. Change it on this {{kind}}’s page there.",
     "refusedDormant": "No device of that location is available. Choose another, or try later.",
     "refusedExitOff": "That location’s exit is off. Choose another, or turn its exit on.",
-    "refusedNoOneBehind": "Sign in on this {{kind}} again, then try again.",
+    "refusedNoOneBehind": "Sign in on this {{kind}} with an account that can change Route through, then try again.",
     "refusedNoSuchExit": "That location no longer exists. Choose another.",
     "refusedNotAllowed": "You can’t use that location. Ask its owner to share it with you.",
     "refusedNotAnExit": "That isn’t a location you can route through. Choose another.",

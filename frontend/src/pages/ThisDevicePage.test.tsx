@@ -253,11 +253,12 @@ describe('This device', () => {
         'connecting',
         'Connecting to Office…',
       ],
+      // Pending with Protect off, not asked on here: the route alone, maybe — kept for Protect, not connecting.
       [
         'pending, Protect off',
         { on: false, route: usWest, pending: { ...office, since: '2026-12-13T20:00:00.000Z' } },
-        'connecting',
-        'Connecting to Office…',
+        'off',
+        'Send all of this Mac’s internet traffic through one of your locations.',
       ],
       ['off', { on: false, route: office }, 'off', 'Send all of this Mac’s internet traffic through one of your locations.'],
     ]
@@ -276,7 +277,7 @@ describe('This device', () => {
         key,
         words,
       ])
-      expect(routeValue(container)).toBe(protect.on || protect.pending ? office.id : '')
+      expect(routeValue(container)).toBe(protect.on ? office.id : '')
     }
   })
 

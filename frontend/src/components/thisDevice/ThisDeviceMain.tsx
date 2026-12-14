@@ -360,7 +360,13 @@ const RouteRow: React.FC<{
     const timer = setTimeout(() => heldNow.current === held && hold(undefined), HOLD_MS)
     return () => clearTimeout(timer)
   }, [held])
-  const live = routeState(status, kind, t, exits.length)
+  // The exit this page last chose with Protect on (every pick of an exit asks it on), kept while its choice is on its
+  // way: what makes a pending exit with Protect still off read as connecting rather than as the route alone.
+  const [askedOn, setAskedOn] = useState<string>()
+  useEffect(() => {
+    if (askedOn && !held && status?.protect?.pending?.id !== askedOn) setAskedOn(undefined)
+  }, [askedOn, held, status])
+  const live = routeState(status, kind, t, exits.length, askedOn)
   const state =
     held && held.id !== live.value
       ? chosenRouteState(
@@ -375,7 +381,9 @@ const RouteRow: React.FC<{
   const mayChoose = !protect?.chooseRefusal
   const on = state.value !== ''
   const cloud = useCloudExits(readExits, status?.device?.uid, `${state.value}|${state.key === 'up'}`)
-  const through = on ? throughOf(cloud, state.value) : null
+  // The member carrying its traffic is said only once the route is up: while it connects, the account's word may still be
+  // of a choice before it.
+  const through = state.key === 'up' ? throughOf(cloud, state.value) : null
   const listed = state.exit && !exits.some(x => x.id === state.exit!.id) ? [state.exit, ...exits] : exits
   const picker = has('exit') || has('protect')
 
@@ -388,6 +396,7 @@ const RouteRow: React.FC<{
     hold(id === undefined ? undefined : { id })
     try {
       await m.answer(call)
+      if (id !== undefined) setAskedOn(id || undefined)
       const now = heldNow.current
       if (now) hold(now.said || !has('status') ? undefined : { ...now, answered: true })
     } catch (e: any) {
