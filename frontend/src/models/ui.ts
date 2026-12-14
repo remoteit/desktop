@@ -302,7 +302,9 @@ export default createModel<RootModel>()({
       states = migrateColumnStates(states)
       states = migrateApiTarget(states)
       dispatch.ui.set(states)
-      dispatch.ui.setTheme(states.themeMode)
+      // The account's own theme, or the default where it keeps none: never the one in force before it (the app's own,
+      // signed out), which setTheme would keep as the account's.
+      dispatch.ui.setTheme(states.themeMode || defaultState.themeMode)
       dispatch.ui.setLanguage(states.language)
     },
     async setupUpdated(count: number, state) {

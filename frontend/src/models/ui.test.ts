@@ -153,3 +153,12 @@ describe('ui — the theme at app start, signed in or not', () => {
     vi.unstubAllGlobals()
   })
 })
+
+describe('ui — a sign-in with no theme of its own', () => {
+  it('takes the default, never the signed-out theme in force before it', async () => {
+    vi.mocked(getLocalStorage).mockImplementation(() => null)
+    const dispatch = { ui: { set: vi.fn(), setTheme: vi.fn(), setLanguage: vi.fn() } }
+    await (uiModel as any).effects(dispatch).restoreState(undefined, { ui: { apis: {}, themeMode: 'dark' } })
+    expect(dispatch.ui.setTheme).toHaveBeenCalledWith('system')
+  })
+})

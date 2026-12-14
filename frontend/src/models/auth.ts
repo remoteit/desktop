@@ -583,6 +583,8 @@ export default createModel<RootModel>()({
       // re-resolved so signed-out screens follow the OS rather than the previous
       // account's language override.
       dispatch.ui.setLanguage('system')
+      // And the theme: the app's own again, signed out, as at a start (ui.startTheme).
+      dispatch.ui.startTheme()
 
       cloudSync.reset()
       dispatch.accounts.set({ activeId: undefined })
