@@ -360,6 +360,9 @@ export function routeState(s: DeviceStatus | undefined, kind: string, t: T, exit
   }
 }
 
+// The exit Route through shows for a status ('' for Off): its select's value.
+export const routeValue = (s: DeviceStatus) => routeState(s, '', (_key, text) => text, 0).value
+
 const offLine = (kind: string, t: T) =>
   t('thisDeviceRoute.off', 'Send all of this {{kind}}’s internet traffic through one of your locations.', { kind })
 
@@ -397,9 +400,7 @@ export function routeRefusal(e: any, kind: string, t: T): string {
     case 'not-an-exit':
       return t('thisDevice.refusedNotAnExit', 'That isn’t a location you can route through. Choose another.')
     case 'no-one-behind':
-      return t('thisDevice.refusedNoOneBehind', 'Sign in as someone who manages this {{kind}}, then try again.', {
-        kind,
-      })
+      return t('thisDevice.refusedNoOneBehind', 'Sign in on this {{kind}} again, then try again.', { kind })
     case 'cloud-control':
       return t(
         'thisDevice.refusedCloudControl',

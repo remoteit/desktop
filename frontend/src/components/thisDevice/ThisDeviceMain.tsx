@@ -32,6 +32,7 @@ import {
   rangeLines,
   routeRefusal,
   routeState,
+  routeValue,
   servicesLine,
   servicesProblems,
   when,
@@ -175,7 +176,7 @@ const DeviceHeader: React.FC<{ device: ThisDevice; m: ThisDeviceModel; nameEdito
             variant="contained"
             disabled={m.busy}
             data-control="start"
-            onClick={() => m.act(async () => m.setStatus(await device.call('device.start', {})))}
+            onClick={() => m.act(() => m.answer(() => device.call('device.start', {})))}
           >
             {t('thisDevice.start', 'Start Remote.It')}
           </Button>
@@ -293,7 +294,7 @@ const AccessRow: React.FC<{ device: ThisDevice; m: ThisDeviceModel }> = ({ devic
           disabled={m.held || !access || access.changing || access.locked}
           inputProps={{ 'aria-label': t('thisDevice.access', 'Reach devices by name') }}
           data-control="access"
-          onChange={() => m.act(async () => m.setStatus(await device.call('access.set', { on: !on })))}
+          onChange={() => m.act(() => m.answer(() => device.call('access.set', { on: !on })))}
         />
       }
     >
@@ -333,19 +334,33 @@ const RouteRow: React.FC<{
   const [choosing, setChoosing] = useState(false)
   // The change asked, at once: a second pick in the same turn, before the control is drawn disabled, asks nothing.
   const asking = useRef(false)
+  /* The choice made here, shown over the status until the shell's status stream says it: on its way (pending) or
+     landed. The stream is in order, so once it says the choice, what it says after is newer; before that, an event the
+     shell sent before taking the choice — or one of an earlier choice still landing — is older, and the control must
+     not flip back to it. The status wins again HOLD_MS after the answer whatever the stream said: a change made
+     elsewhere since, or one that never landed. A shell with no stream ('status') is shown as its answer says. */
   const [held, setHeld] = useState<Held>()
-  const live = routeState(status, kind, t, exits.length)
-  // Released once the status says the choice has landed. A status event the shell sent before its answer can come after
-  // it, and the choice must not flip back to the exit it replaced: the status wins again only once it shows the choice,
-  // or HOLD_MS after the answer (a change made elsewhere since, or one that never landed).
-  useEffect(() => {
-    if (held?.answered && landed(status, live.value, held.id)) setHeld(undefined)
-  }, [held, status, live.value])
+  const heldNow = useRef<Held>()
+  const hold = (next: Held | undefined) => {
+    heldNow.current = next
+    setHeld(next)
+  }
+  useEffect(
+    () =>
+      device.on('status', next => {
+        const now = heldNow.current
+        if (!now || !saysChoice(next, now.id)) return
+        if (now.answered) hold(undefined)
+        else heldNow.current = { ...now, said: true }
+      }),
+    [device]
+  )
   useEffect(() => {
     if (!held?.answered) return
-    const timer = setTimeout(() => setHeld(now => (now === held ? undefined : now)), HOLD_MS)
+    const timer = setTimeout(() => heldNow.current === held && hold(undefined), HOLD_MS)
     return () => clearTimeout(timer)
   }, [held])
+  const live = routeState(status, kind, t, exits.length)
   const state =
     held && held.id !== live.value
       ? chosenRouteState(
@@ -370,15 +385,15 @@ const RouteRow: React.FC<{
     asking.current = true
     setChoosing(true)
     setRefusal(undefined)
-    const hold: Held | undefined = id === undefined ? undefined : { id }
-    setHeld(hold)
+    hold(id === undefined ? undefined : { id })
     try {
-      m.setStatus(await call())
-      if (hold) setHeld({ ...hold, answered: true })
+      await m.answer(call)
+      const now = heldNow.current
+      if (now) hold(now.said || !has('status') ? undefined : { ...now, answered: true })
     } catch (e: any) {
-      setHeld(undefined)
+      // Refused, nothing changed: the control shows the status as the stream has it.
+      hold(undefined)
       if (e?.code !== 'cancelled') setRefusal(routeRefusal(e, kind, t))
-      if (has('status')) await device.call('status', {}).then(m.setStatus, () => {})
     } finally {
       asking.current = false
       setChoosing(false)
@@ -484,7 +499,7 @@ const ShareRow: React.FC<{ device: ThisDevice; m: ThisDeviceModel }> = ({ device
           data-control="services"
           onChange={() =>
             m.act(async () => {
-              m.setStatus(await device.call(`${servicesVia!}.set`, { on: !on }))
+              await m.answer(() => device.call(`${servicesVia!}.set`, { on: !on }))
               // Turning it on may have asked for the Local Network permission.
               if (has('permissions')) m.setPermissions(await device.call('permissions.get', {}))
             })
@@ -509,7 +524,7 @@ const ShareRow: React.FC<{ device: ThisDevice; m: ThisDeviceModel }> = ({ device
               m.act(async () => {
                 const state = await device.call('permissions.request', { name: 'localNetwork' })
                 m.setPermissions(p => ({ ...p, localNetwork: state }))
-                m.setStatus(await device.call('status', {}))
+                await m.answer(() => device.call('status', {}))
               })
             }
           >
@@ -564,18 +579,19 @@ const exitItem = (x: ExitRef, cloud: CloudExits | null, t: T, disabled: boolean,
   )
 }
 
-// A choice of Route through made on this page: the exit's id ('' for Off), and whether the shell has answered it.
-type Held = { id: string; answered?: boolean }
+// A choice of Route through made on this page: the exit's id ('' for Off), whether the shell has answered it, and
+// whether its status stream has said it already.
+type Held = { id: string; answered?: boolean; said?: boolean }
 
 // How long a choice the shell took is shown over a status that does not say it yet. The exit lands a few hundred ms
 // after it is taken.
 const HOLD_MS = 10000
 
-// Whether the status says the choice has landed: no choice of the exit still on its way, and the route shown is the one
-// chosen; or another choice is on its way (made elsewhere since).
-const landed = (s: DeviceStatus | undefined, shown: string, id: string) => {
-  const pending = s?.protect?.pending
-  return pending ? pending.id !== id : shown === id
+// Whether a status says the choice: on its way (pending), or landed — no choice on its way, the route it shows the one
+// chosen. Another exit pending is an earlier choice still landing, not this one.
+const saysChoice = (s: DeviceStatus, id: string) => {
+  const pending = s.protect?.pending
+  return pending ? pending.id === id : routeValue(s) === id
 }
 
 // The member of the machine's location its traffic goes through now, where the account says so of the one chosen here.

@@ -281,25 +281,80 @@ describe('This device', () => {
   })
 
   it('1.18.0: an exit chosen is shown connecting until it lands, whatever status came before the answer', async () => {
-    const { container, bridge } = await render({ landLater: true })
+    let answer: () => void = () => {}
+    const answerAfter = new Promise<void>(resolve => (answer = resolve))
+    const { container, bridge } = await render({ landLater: true, answerAfter })
     const before = bridge.status
     await choose(container, MOCK_OFFICE)
+    expect(routeValue(container)).toBe(MOCK_OFFICE)
+    expect(routeLine(container).textContent).toBe('Connecting to Office…')
+    // A status the shell sent before it took the choice, arriving while it is asked: no flip back to Off.
+    await act(async () => bridge.emit('status', before))
+    expect(routeValue(container)).toBe(MOCK_OFFICE)
+    await act(async () => answer())
     expect(bridge.calls.filter(c => c.method === 'exit.set').map(c => c.args)).toEqual([{ id: MOCK_OFFICE }])
     expect(bridge.status.protect?.pending?.id).toBe(MOCK_OFFICE)
     expect(routeValue(container)).toBe(MOCK_OFFICE)
     expect(routeLine(container).getAttribute('data-route')).toBe('connecting')
     expect(routeLine(container).textContent).toBe('Connecting to Office…')
-    // A status the shell sent before its answer, arriving after it: the choice does not flip back to Off.
-    await act(async () => bridge.emit('status', before))
-    expect(routeValue(container)).toBe(MOCK_OFFICE)
-    expect(routeLine(container).textContent).toBe('Connecting to Office…')
     await act(async () => bridge.land())
     expect(bridge.status.protect?.pending).toBeUndefined()
     expect(routeValue(container)).toBe(MOCK_OFFICE)
     expect(routeLine(container).getAttribute('data-route')).toBe('up')
-    // Landed, the status is the state again: a change made elsewhere since is shown.
+    // The stream said the choice: what it says after is newer, a change made elsewhere since among it.
     await act(async () => bridge.emit('status', before))
     expect(routeValue(container)).toBe('')
+  })
+
+  // The shell's answer, and its status stream, as two channels: the test says what each carries and when.
+  const answeredApart = (bridge: MockBridge, answers: (args: any) => Promise<any>) => {
+    const call = bridge.transport.call
+    bridge.transport.call = ((method: any, args: any) =>
+      method === 'exit.set' ? (bridge.calls.push({ method, args }), answers(args)) : call(method, args)) as any
+  }
+
+  it('1.18.0: the answer reaching the page after the stream said the exit landed changes nothing', async () => {
+    const bridge = createMockBridge()
+    const office = { id: MOCK_OFFICE, name: 'Office', kind: 'device' as const }
+    const pending = (s: any) => ({ ...s, protect: { ...s.protect, pending: { ...office, since: '2026-12-13T20:00:00.000Z' } } })
+    answeredApart(bridge, async () => {
+      const taken = pending(bridge.status)
+      await act(async () => bridge.emit('status', taken))
+      // Landed, said by the stream before the answer arrives.
+      await act(async () =>
+        bridge.emit('status', { ...bridge.status, vpn: { on: true }, exit: { ...office, state: 'up' }, protect: { ...bridge.status.protect!, on: true, route: office } })
+      )
+      return taken
+    })
+    const { container } = await mount(bridge)
+    await choose(container, MOCK_OFFICE)
+    expect(routeLine(container).getAttribute('data-route')).toBe('up')
+    expect(routeValue(container)).toBe(MOCK_OFFICE)
+  })
+
+  it('1.18.0: an earlier choice still landing does not take the place of the one chosen after it', async () => {
+    const bridge = createMockBridge({ route: MOCK_OFFICE, status: { vpn: { on: true } } as any })
+    const usWest = { id: MOCK_US_WEST, name: 'US West', kind: 'remoteit' as const }
+    const office = { id: MOCK_OFFICE, name: 'Office', kind: 'device' as const }
+    const since = '2026-12-13T20:00:00.000Z'
+    const withPending = (exit: typeof office | typeof usWest) => ({
+      ...bridge.status,
+      protect: { ...bridge.status.protect!, pending: { ...exit, since } },
+    })
+    // Taken; the stream has not said it yet.
+    answeredApart(bridge, async () => withPending(usWest))
+    const { container } = await mount(bridge)
+    await choose(container, MOCK_US_WEST)
+    expect(routeValue(container)).toBe(MOCK_US_WEST)
+    // An earlier choice of Office, still on its way in the stream: not the choice made here.
+    await act(async () => bridge.emit('status', withPending(office)))
+    expect(routeValue(container)).toBe(MOCK_US_WEST)
+    expect(routeLine(container).textContent).toBe('Connecting to US West…')
+    await act(async () => bridge.emit('status', withPending(usWest)))
+    expect(routeValue(container)).toBe(MOCK_US_WEST)
+    // Said by the stream: newer than anything before it, so a change made since is shown.
+    await act(async () => bridge.emit('status', withPending(office)))
+    expect(routeValue(container)).toBe(MOCK_OFFICE)
   })
 
   it('1.18.0: while Remote.It answers, the control waits, shows the exit connecting and asks nothing more', async () => {

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useThisDeviceInfo } from '../../hooks/useThisDeviceInfo'
 import {
@@ -32,6 +32,19 @@ export const useThisDeviceModel = (device: ThisDevice) => {
   const [error, setError] = useState<string>()
   const [notice, setNotice] = useState<string>()
   const [busy, setBusy] = useState(false)
+  // Status events received: the shell's stream of its status, in order. An answer's status (a call's, or the read as
+  // the page opens) travels apart from the stream and can reach the page after a newer event; it is shown only where
+  // no event came while it was asked, and the stream, which follows every change, says the rest.
+  const events = useRef(0)
+  const answer = useCallback(
+    async (call: () => Promise<DeviceStatus>) => {
+      const asked = events.current
+      const next = await call()
+      if (events.current === asked || !device.has('status')) setStatus(next)
+      return next
+    },
+    [device]
+  )
 
   const act = useCallback(async (run: () => Promise<unknown>) => {
     setBusy(true)
@@ -60,9 +73,10 @@ export const useThisDeviceModel = (device: ThisDevice) => {
       if (device.has('logging')) device.call('logging.get', {}).then(setLogging, () => setLogging(undefined))
     }
     if (device.has('status')) {
-      device.call('status', {}).then(setStatus, fail)
+      answer(() => device.call('status', {})).catch(fail)
       offs.push(
         device.on('status', next => {
+          events.current++
           setStatus(next)
           engineReads(() => {})
         })
@@ -122,6 +136,7 @@ export const useThisDeviceModel = (device: ThisDevice) => {
     has,
     status,
     setStatus,
+    answer,
     exits,
     settings,
     permissions,
