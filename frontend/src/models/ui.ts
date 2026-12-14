@@ -265,15 +265,28 @@ export const defaultState: UIState = {
   announcementsFetched: false,
 }
 
+// Whether the system's light or dark is followed already (followScheme): once for the page's life, whoever signs in or
+// out and however often.
+let schemeFollowed = false
+const followScheme = (setTheme: () => void) => {
+  if (schemeFollowed) return
+  schemeFollowed = true
+  window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', setTheme)
+}
+
 export default createModel<RootModel>()({
   state: { ...defaultState },
   effects: dispatch => ({
+    /* The theme as the app starts, signed in or not — This device on a phone is used signed out: the one kept here (the
+       app's own, signed out) applied, the page's colors and a phone's status bar, and the system's light or dark
+       followed from now on. A sign-in restores its own (init, restoreState). */
+    async startTheme(_: void, state) {
+      followScheme(() => dispatch.ui.setTheme(undefined))
+      await dispatch.ui.setTheme(getLocalStorage(state, 'ui-themeMode') || undefined)
+    },
     async init() {
       console.log('UI INIT')
-      // add color scheme listener
-      window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => {
-        dispatch.ui.setTheme(undefined)
-      })
+      followScheme(() => dispatch.ui.setTheme(undefined))
       await dispatch.ui.restoreState()
     },
     async restoreState(_: void, state) {

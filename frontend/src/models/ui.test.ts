@@ -125,3 +125,31 @@ describe('ui — pop', () => {
     expect(await pop('chatAgent', ['chatAgent'])).not.toHaveBeenCalled()
   })
 })
+
+describe('ui — the theme at app start, signed in or not', () => {
+  it('signed out, applies the theme kept here and follows the system’s; a sign-in after follows it no second time', async () => {
+    const listeners: (() => void)[] = []
+    const media = { matches: false, addEventListener: vi.fn((_: string, listener: () => void) => listeners.push(listener)) }
+    vi.stubGlobal('matchMedia', vi.fn(() => media))
+    vi.mocked(getLocalStorage).mockImplementation((_state: any, key: string) => (key === 'ui-themeMode' ? 'dark' : null))
+    const dispatch = { ui: { setTheme: vi.fn(), restoreState: vi.fn() } }
+    const effects = (uiModel as any).effects(dispatch)
+
+    await effects.startTheme(undefined, { auth: { user: undefined }, ui: {} })
+    expect(dispatch.ui.setTheme).toHaveBeenCalledWith('dark')
+    expect(media.addEventListener).toHaveBeenCalledTimes(1)
+    expect(media.addEventListener).toHaveBeenCalledWith('change', expect.any(Function))
+
+    // The system turns light or dark while the app runs, no one signed in: the theme follows.
+    dispatch.ui.setTheme.mockClear()
+    listeners[0]()
+    expect(dispatch.ui.setTheme).toHaveBeenCalledWith(undefined)
+
+    // Signed in, then out and in again: the sign-in's theme restored, the system's followed once all along.
+    await effects.init()
+    await effects.init()
+    expect(dispatch.ui.restoreState).toHaveBeenCalledTimes(2)
+    expect(media.addEventListener).toHaveBeenCalledTimes(1)
+    vi.unstubAllGlobals()
+  })
+})
