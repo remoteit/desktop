@@ -61,13 +61,10 @@ import { SecurityPage } from '../pages/SecurityPage'
 import { FeedbackPage } from '../pages/FeedbackPage'
 import { ThisDevicePage } from '../pages/ThisDevicePage'
 import { DisabledDevicesPage } from '../pages/DisabledDevicesPage'
-import { ExitsPage } from '../pages/ExitsPage'
-import { ExitPage } from '../pages/ExitPage'
-import { ExitAddPage } from '../pages/ExitAddPage'
-import { ProxiesPage } from '../pages/ProxiesPage'
+import { LocationsPage } from '../pages/LocationsPage'
+import { LocationPage } from '../pages/LocationPage'
+import { LocationAddPage } from '../pages/LocationAddPage'
 import { ProxyBasePage } from '../pages/ProxyBasePage'
-import { ProxyPage } from '../pages/ProxyPage'
-import { ProxyAddPage } from '../pages/ProxyAddPage'
 import { PublicAddressesPage } from '../pages/PublicAddressesPage'
 import { PublicAddressAddPage } from '../pages/PublicAddressAddPage'
 import { ChooseOne } from '../components/ChooseOne'
@@ -203,50 +200,32 @@ export const Router: React.FC<{ layout: ILayout }> = ({ layout }) => {
           <NetworkRouter layout={layout} />
         </DeviceContextWrapper>
       </Route>
-      {/* Exits and proxies: what devices run (graphql-api docs/PROXY-GROUPS.md §13). The exit share mail links #exits. */}
+      {/* Locations: what devices serve, as exits and proxy servers (graphql-api docs/LOCATIONS.md). The old pages' URLs,
+          the exit share mail's #/exits among them, land on the list: their ids name no location. */}
+      <Redirect from="/proxies/base" to="/locations/base" exact />
+      <Redirect from="/exits" to="/locations" />
+      <Redirect from="/proxies" to="/locations" />
       {deviceSessions && (
-        <Route path="/exits">
+        <Route path="/locations">
           <DynamicPanel
-            primary={<ExitsPage />}
+            primary={<LocationsPage />}
             secondary={
               <Switch>
-                <Route path="/exits/new">
-                  <ExitAddPage />
+                <Route path="/locations/new">
+                  <LocationAddPage />
                 </Route>
-                <Route path="/exits/:exitID">
-                  <ExitPage />
-                </Route>
-                <Route path="/exits">
-                  <ChooseOne kind="exit" />
-                </Route>
-              </Switch>
-            }
-            root="/exits"
-            layout={layout}
-          />
-        </Route>
-      )}
-      {deviceSessions && (
-        <Route path="/proxies">
-          <DynamicPanel
-            primary={<ProxiesPage />}
-            secondary={
-              <Switch>
-                <Route path="/proxies/new">
-                  <ProxyAddPage />
-                </Route>
-                <Route path="/proxies/base">
+                <Route path="/locations/base">
                   <ProxyBasePage />
                 </Route>
-                <Route path="/proxies/:proxyID">
-                  <ProxyPage />
+                <Route path="/locations/:locationID">
+                  <LocationPage />
                 </Route>
-                <Route path="/proxies">
-                  <ChooseOne kind="proxy" />
+                <Route path="/locations">
+                  <ChooseOne kind="location" />
                 </Route>
               </Switch>
             }
-            root="/proxies"
+            root="/locations"
             layout={layout}
           />
         </Route>

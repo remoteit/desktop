@@ -8,15 +8,17 @@ vi.mock('./graphQL', () => ({
 }))
 vi.mock('./post', () => ({ post: vi.fn() }))
 vi.mock('./graphQLDaemon', () => ({ UNSUPPORTED: 'UNSUPPORTED', withoutDeviceSessions: () => false }))
-vi.mock('./graphQLDeviceRuns', () => ({ PROXY_DEVICE_FIELDS: '' }))
+vi.mock('./deviceCarries', () => ({ setDeviceCarries: vi.fn(), deviceCarriesSince: () => () => true }))
 
+import { graphQLCreateEndpoint, graphQLRemoveEndpoint } from './graphQLProxy'
 import {
-  graphQLCreateEndpoint,
-  graphQLDeleteProxy,
-  graphQLMoveProxyEndpoints,
-  graphQLRemoveEndpoint,
-  graphQLSetProxyPublicEndpoints,
-} from './graphQLProxy'
+  graphQLDeleteLocation,
+  graphQLMoveLocationEndpoints,
+  graphQLRemoveLocationOwnName,
+  graphQLSetLocationProxy,
+  graphQLSetLocationSettings,
+  graphQLVerifyLocationOwnName,
+} from './graphQLLocations'
 import { endpointsChanged, endpointsRead, followEndpoints } from './endpointChanges'
 
 const NEW = { kind: 'https', access: 'signed-in', lifetime: 'permanent' } as const
@@ -60,23 +62,32 @@ describe('every list of endpoints reads again when one is made, removed or moved
     expect(read).toHaveBeenCalledTimes(3)
   })
 
-  it('moved to another proxy: read again once the move is asked for, not when it is only said', async () => {
-    withReason.mockResolvedValueOnce({ data: { data: { moveProxyEndpoints: { addresses: [], applied: false } } } })
-    await graphQLMoveProxyEndpoints('P1', 'P2', false)
+  it('moved to another location: read again once the move is asked for, not when it is only said', async () => {
+    withReason.mockResolvedValueOnce({ data: { data: { moveLocationEndpoints: { addresses: [], applied: false } } } })
+    await graphQLMoveLocationEndpoints('L1', 'L2', false)
     expect(read).not.toHaveBeenCalled()
-    withReason.mockResolvedValueOnce({ data: { data: { moveProxyEndpoints: { addresses: [], applied: true } } } })
-    expect(await graphQLMoveProxyEndpoints('P1', 'P2', true)).toEqual({ addresses: [], applied: true })
+    withReason.mockResolvedValueOnce({ data: { data: { moveLocationEndpoints: { addresses: [], applied: true } } } })
+    expect(await graphQLMoveLocationEndpoints('L1', 'L2', true)).toEqual({ addresses: [], applied: true })
     expect(read).toHaveBeenCalledTimes(1)
   })
 
-  it('a proxy deleted or closed to public addresses with those it had: read again; asked without, nothing changes', async () => {
+  it('a location deleted, its proxy server turned off, or its public addresses turned off with those it had: read again; asked without, nothing changes', async () => {
     withReason.mockResolvedValue({ data: { data: {} } })
-    await graphQLDeleteProxy('P1', false)
-    await graphQLSetProxyPublicEndpoints('P1', false, false)
-    await graphQLSetProxyPublicEndpoints('P1', true, true)
+    await graphQLDeleteLocation('L1')
+    await graphQLSetLocationProxy('L1', false)
+    await graphQLSetLocationSettings('L1', { publicEndpoints: false })
+    await graphQLSetLocationSettings('L1', { publicEndpoints: false }, false)
     expect(read).not.toHaveBeenCalled()
-    await graphQLDeleteProxy('P1', true)
-    await graphQLSetProxyPublicEndpoints('P1', false, true)
+    await graphQLDeleteLocation('L1', true)
+    await graphQLSetLocationProxy('L1', false, { confirm: true })
+    await graphQLSetLocationSettings('L1', { publicEndpoints: false }, true)
+    expect(read).toHaveBeenCalledTimes(3)
+  })
+
+  it('an own name verified or given up: its addresses move, so every list reads again', async () => {
+    withReason.mockResolvedValue({ data: { data: {} } })
+    await graphQLVerifyLocationOwnName('L1')
+    await graphQLRemoveLocationOwnName('L1')
     expect(read).toHaveBeenCalledTimes(2)
   })
 

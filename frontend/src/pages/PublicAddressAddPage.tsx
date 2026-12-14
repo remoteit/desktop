@@ -16,14 +16,9 @@ import {
   Typography,
 } from '@mui/material'
 import { selectActiveAccountId } from '../selectors/accounts'
-import {
-  EndpointAccess,
-  EndpointKind,
-  EndpointLifetime,
-  ProxyChoice,
-  graphQLCreateEndpoint,
-  graphQLProxies,
-} from '../services/graphQLProxy'
+import { EndpointAccess, EndpointKind, EndpointLifetime, graphQLCreateEndpoint } from '../services/graphQLProxy'
+import { Location, graphQLOfferedLocations } from '../services/graphQLLocations'
+import { locationChoice } from '../helpers/publicAddressWords'
 import { ServiceChoice, graphQLServiceChoices } from '../services/graphQLPublicAddresses'
 import { graphQLGetErrors } from '../services/graphQL'
 import { LoadingMessage } from '../components/LoadingMessage'
@@ -33,7 +28,8 @@ import { Gutters } from '../components/Gutters'
 import { Notice } from '../components/Notice'
 import { Title } from '../components/Title'
 
-/* A new public address: first the service, then the proxy server, kind, who may use it (signed in by default) and how
+/* A new public address: first the service, then the location (one offered with its proxy server on, or the nearest
+   pool location where none is chosen), kind, who may use it (signed in by default) and how
    long it lasts, then Create public address. A service may be chosen ahead with ?service=<id>.
    The form is one account's: its services, and the one chosen, are never another's to create an address for, so it
    starts over when another account is chosen (as pages/ProxyBasePage.tsx). */
@@ -59,10 +55,10 @@ const AccountAddressAdd: React.FC<FormProps> = ({ accountId, busy, setBusy }) =>
   const history = useHistory()
   const location = useLocation()
   const [services, setServices] = useState<ServiceChoice[] | 'ERROR'>()
-  const [proxies, setProxies] = useState<ProxyChoice[]>([])
+  const [locations, setLocations] = useState<Location[]>([])
   const [search, setSearch] = useState('')
   const [serviceId, setServiceId] = useState(new URLSearchParams(location.search).get('service') ?? '')
-  const [proxyId, setProxyId] = useState('')
+  const [locationId, setLocationId] = useState('')
   const [kind, setKind] = useState<EndpointKind>('https')
   const [access, setAccess] = useState<EndpointAccess>('signed-in')
   const [lifetime, setLifetime] = useState<EndpointLifetime>('permanent')
@@ -74,11 +70,14 @@ const AccountAddressAdd: React.FC<FormProps> = ({ accountId, busy, setBusy }) =>
   // while this one was locked — lands nowhere (hooks/useLastRead).
   const locked = useAccountLocked(accountId)
   const latestServices = useLastRead(accountId)
-  const latestProxies = useLastRead(accountId)
+  const latestLocations = useLastRead(accountId)
   useEffect(() => {
     latestServices(() => graphQLServiceChoices(accountId), setServices)
-    latestProxies(graphQLProxies, list => Array.isArray(list) && setProxies(list))
-  }, [latestServices, latestProxies, accountId, locked])
+    latestLocations(
+      () => graphQLOfferedLocations(),
+      list => Array.isArray(list) && setLocations(list.filter(each => each.proxy))
+    )
+  }, [latestServices, latestLocations, accountId, locked])
 
   const list = Array.isArray(services) ? services : []
   const service = list.find(each => each.id === serviceId)
@@ -86,7 +85,7 @@ const AccountAddressAdd: React.FC<FormProps> = ({ accountId, busy, setBusy }) =>
   const shown = query ? list.filter(each => `${each.name} ${each.device.name}`.toLowerCase().includes(query)) : list
   const accesses = accessChoices(t, kind, !!service?.manage)
   const chosenAccess = accesses.some(each => each.key === access) ? access : accesses[0].key
-  const usable = proxies.filter(proxy => proxy.publicEndpoints || chosenAccess !== 'public')
+  const usable = locations.filter(each => each.proxy?.publicEndpoints || chosenAccess !== 'public')
 
   const create = async () => {
     if (!service) return
@@ -96,7 +95,7 @@ const AccountAddressAdd: React.FC<FormProps> = ({ accountId, busy, setBusy }) =>
       kind,
       access: chosenAccess,
       lifetime,
-      proxy: proxyId || undefined,
+      location: locationId || undefined,
       lockedIp: chosenAccess === 'ip-locked' ? lockedIp : undefined,
       allow:
         chosenAccess === 'cidr'
@@ -240,18 +239,17 @@ const AccountAddressAdd: React.FC<FormProps> = ({ accountId, busy, setBusy }) =>
             <TextField
               select
               variant="filled"
-              label={t('publicAddressAdd.proxy', 'Proxy server')}
-              value={proxyId}
+              label={t('publicAddressAdd.location', 'Location')}
+              value={locationId}
               SelectProps={{ displayEmpty: true }}
               InputLabelProps={{ shrink: true }}
-              onChange={event => setProxyId(event.target.value)}
+              onChange={event => setLocationId(event.target.value)}
+              inputProps={{ 'data-location': true }}
             >
-              <MenuItem value="">{t('publicAddressAdd.nearest', 'Remote.It, nearest the device')}</MenuItem>
-              {usable.map(proxy => (
-                <MenuItem key={proxy.id} value={proxy.id}>
-                  {proxy.remoteit
-                    ? [proxy.name, proxy.location || proxy.provider].filter(Boolean).join(' · ')
-                    : [proxy.name, proxy.local ? t('proxies.local', 'Local network') : ''].filter(Boolean).join(' · ')}
+              <MenuItem value="">{t('publicAddressAdd.nearestPool', 'The nearest shared location')}</MenuItem>
+              {usable.map(each => (
+                <MenuItem key={each.id} value={each.id}>
+                  {locationChoice(t, each)}
                 </MenuItem>
               ))}
             </TextField>
@@ -280,7 +278,7 @@ const AccountAddressAdd: React.FC<FormProps> = ({ accountId, busy, setBusy }) =>
           {t('publicAddressAdd.create', 'Create public address')}
         </Button>
         <Button disabled={busy} onClick={() => history.push('/public-addresses')}>
-          {t('exitAdd.cancel', 'Cancel')}
+          {t('publicAddressAdd.cancel', 'Cancel')}
         </Button>
       </Gutters>
     </Container>

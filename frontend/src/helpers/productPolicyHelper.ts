@@ -77,17 +77,11 @@ export function itemCount(t: TFunction, kind: string, count: number): string {
         defaultValue_one: '{{count}} setting',
         defaultValue_other: '{{count}} settings',
       })
-    case 'proxy':
-      return t('productPolicy.proxyCount', {
+    case 'location':
+      return t('productPolicy.locationCount', {
         count,
-        defaultValue_one: '{{count}} proxy',
-        defaultValue_other: '{{count}} proxies',
-      })
-    case 'exit':
-      return t('productPolicy.exitCount', {
-        count,
-        defaultValue_one: '{{count}} exit to run',
-        defaultValue_other: '{{count}} exits to run',
+        defaultValue_one: '{{count}} location',
+        defaultValue_other: '{{count}} locations',
       })
     case 'app':
       return t('productPolicy.appCount', {
@@ -131,10 +125,8 @@ export function itemName(t: TFunction, item: ProductItem): string {
       return t('productPolicy.serviceItem', 'Service {{name}}', { name: item.name })
     case 'setting':
       return t('productPolicy.settingItem', 'Setting {{name}}', { name: item.name })
-    case 'proxy':
-      return t('productPolicy.proxyItem', 'Proxy {{name}}', { name: item.name })
-    case 'exit':
-      return t('productPolicy.exitItem', 'Runs exit {{name}}', { name: item.name })
+    case 'location':
+      return t('productPolicy.locationItem', 'Location {{name}}', { name: item.name })
     case 'app':
       // Its state where the preview gives one (enabled, disabled, removed); on or off from an API before them.
       return item.value === 'enabled' || item.value === true

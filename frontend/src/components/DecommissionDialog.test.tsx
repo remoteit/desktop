@@ -9,9 +9,10 @@ vi.mock('react-redux', () => ({
   useSelector: (select: any) => select({ ui: { destroying: false } }),
 }))
 vi.mock('./Icon', () => ({ Icon: () => null }))
-// What the device runs is its own component's (RunActionDialog.test.tsx): here, which device and action it was given.
-vi.mock('./RunActionDialog', () => ({
-  DeviceRunEffects: ({ deviceId, action }: any) => <div data-run-effects={`${action}:${deviceId}`} />,
+// What it does to the device's location is its own component's (MemberActionDialog.test.tsx): here, which device and
+// action it was given.
+vi.mock('./MemberActionDialog', () => ({
+  DeviceLocationEffects: ({ deviceId, action }: any) => <div data-location-effects={`${action}:${deviceId}`} />,
 }))
 vi.mock('react-i18next', () => {
   const fill = (text: string, values?: any) => text.replace(/{{(\w+)}}/g, (_, k) => values?.[k] ?? '')
@@ -65,15 +66,15 @@ describe('DecommissionDialog', () => {
     expect(text).not.toMatch(/[Dd]ecommission/)
   })
 
-  it('one device: says what it runs, taken out of each; several: not', async () => {
+  it('one device: says what it does to the location it serves, which it leaves; several: not', async () => {
     const root = await render([{ id: 'd1', name: 'Kitchen Pi' }])
-    expect(document.body.querySelector('[data-run-effects]')?.getAttribute('data-run-effects')).toBe('DECOMMISSION:d1')
+    expect(document.body.querySelector('[data-location-effects]')?.getAttribute('data-location-effects')).toBe('DECOMMISSION:d1')
     await act(async () => root.unmount())
     await render([
       { id: 'd1', name: 'a' },
       { id: 'd2', name: 'b' },
     ])
-    expect(document.body.querySelector('[data-run-effects]')).toBeNull()
+    expect(document.body.querySelector('[data-location-effects]')).toBeNull()
   })
 
   it('one device: confirmed only by its name typed', async () => {

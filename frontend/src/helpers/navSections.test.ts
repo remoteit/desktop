@@ -50,7 +50,7 @@ function oldSidebar(g: NavGates): NavPageId[] {
   if (g.thisDevice) items.push('thisDevice')
   items.push('connections', 'devices', 'networks')
   if (g.services) items.push('services')
-  if (g.deviceSessions) items.push('exits', 'proxies')
+  if (g.deviceSessions) items.push('locations')
   if (g.publicAddresses) items.push('publicAddresses')
   items.push('scripting', 'apps', 'products', 'organization')
   if (g.partner) items.push('partnerStats')
@@ -66,9 +66,8 @@ const LINKS: Record<NavPageId, string[]> = {
   connections: ['/connections', '/connections/svc', '/connections/svc/session/other'],
   services: ['/services'],
   networks: ['/networks', '/networks/net', '/networks/add', '/networks/net/svc/lan'],
-  exits: ['/exits', '/exits/new', '/exits/e1'],
+  locations: ['/locations', '/locations/new', '/locations/base', '/locations/l1'],
   publicAddresses: ['/public-addresses', '/public-addresses/new'],
-  proxies: ['/proxies', '/proxies/base', '/proxies/p1'],
   products: ['/products', '/products/select', '/products/add', '/products/p1/details'],
   scripting: ['/scripts', '/scripts/add', '/script/f1/latest/run', '/runs', '/runs/job/j1', '/files', '/file/f1'],
   apps: ['/apps', '/apps/build', '/apps/com.x.app'],
@@ -135,8 +134,7 @@ describe('navSections', () => {
     for (const page of [
       'thisDevice',
       'services',
-      'exits',
-      'proxies',
+      'locations',
       'publicAddresses',
       'partnerStats',
       'connectAi',
@@ -144,7 +142,7 @@ describe('navSections', () => {
     ])
       expect(pages).not.toContain(page)
     expect(navSections(none).map(section => section.id)).toEqual(['devices', 'network', 'fleet', 'team'])
-    expect(navSectionAt(navSections(none), '/exits')).toBeUndefined()
+    expect(navSectionAt(navSections(none), '/locations')).toBeUndefined()
     expect(navSectionAt(navSections(none), '/partner-stats')).toBeUndefined()
   })
 
@@ -157,15 +155,17 @@ describe('navSections', () => {
     expect(navSections(none).find(s => s.id === 'team')!.label(((_: string, text: string) => text) as never)).toBe('Organization')
   })
 
-  it('lists public addresses between exits and proxy servers, pointing at /public-addresses', () => {
+  it('lists locations, then public addresses, pointing at /locations and /public-addresses', () => {
     const network = navSections({ ...none, deviceSessions: true, publicAddresses: true }).find(s => s.id === 'network')!
-    expect(network.pages).toEqual(['networks', 'exits', 'publicAddresses', 'proxies'])
+    expect(network.pages).toEqual(['networks', 'locations', 'publicAddresses'])
+    expect(NAV_PAGES.locations.to).toBe('/locations')
+    expect(NAV_PAGES.locations.label(((_: string, text: string) => text) as never)).toBe('Locations')
     expect(NAV_PAGES.publicAddresses.to).toBe('/public-addresses')
     expect(navPageAt([network], '/public-addresses/new')).toBe('publicAddresses')
+    expect(navPageAt([network], '/locations/base')).toBe('locations')
     expect(navSections({ ...none, deviceSessions: true }).find(s => s.id === 'network')!.pages).toEqual([
       'networks',
-      'exits',
-      'proxies',
+      'locations',
     ])
   })
 
@@ -186,7 +186,7 @@ describe('navSections', () => {
     const section = (id: string) => sections.find(s => s.id === id)!
     expect(sectionLanding(section('devices'), {}, 'connections')).toBe('connections')
     expect(sectionLanding(section('fleet'), { products: 2 }, 'apps')).toBe('apps')
-    expect(sectionLanding(section('devices'), {}, 'exits')).toBe('devices')
+    expect(sectionLanding(section('devices'), {}, 'locations')).toBe('devices')
     expect(sectionLanding(section('network'), {}, 'partnerStats')).toBe('networks')
     expect(sectionLanding(section('team'), {}, 'logs')).toBe('organization')
     expect(
@@ -216,8 +216,8 @@ describe('navSections', () => {
     expect(pageTitleShown('devices', '/devices/transfer', 2)).toBe(true)
     expect(pageTitleShown('networks', '/networks/net', 1)).toBe(false)
     expect(pageTitleShown('networks', '/networks/net', 2)).toBe(true)
-    expect(pageTitleShown('exits', '/exits/new', 1)).toBe(false)
-    expect(pageTitleShown('exits', '/exits/new', 2)).toBe(true)
+    expect(pageTitleShown('locations', '/locations/new', 1)).toBe(false)
+    expect(pageTitleShown('locations', '/locations/new', 2)).toBe(true)
     expect(pageTitleShown('products', '/products/p1/details', 2)).toBe(false)
     expect(pageTitleShown('products', '/products/p1/details', 3)).toBe(true)
     expect(pageTitleShown('products', '/products/add', 2)).toBe(true)

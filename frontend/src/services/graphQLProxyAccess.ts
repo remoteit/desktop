@@ -2,10 +2,11 @@ import { post } from './post'
 import { graphQLGetErrors } from './graphQL'
 import { UNSUPPORTED, withoutDeviceSessions } from './graphQLDaemon'
 
-/* A proxy's access log (graphql resolvers/proxy-access-resolver.ts, presence-server docs/proxy-plan.md "Access log"):
-   each visitor connection through an endpoint — when, from where, how it ended. A service's managers read its
-   endpoints' visitors; a proxy's managers every visitor on it; remote.it admins remote.it's proxies'. The visitor's
-   address comes masked (73.92.100.x, an IPv6 /48) to whoever does not manage the proxy. Device-session API only. */
+/* A location's proxy access log (graphql resolvers/proxy-access-resolver.ts, presence-server docs/proxy-plan.md "Access
+   log"): each visitor connection through a public address — when, from where, how it ended. A service's managers read
+   its addresses' visitors; whoever manages a device and its location, every visitor it served there; staff, the pool's
+   (adminProxyAccess). The visitor's address comes masked (73.92.100.x, an IPv6 /48) to whoever does not manage the
+   location. Device-session API only. */
 
 export const ACCESS_OUTCOMES = [
   'served',
@@ -26,7 +27,7 @@ export type AccessOutcome = (typeof ACCESS_OUTCOMES)[number]
 
 export type ProxyAccess = {
   id: string
-  proxyId: string | null // the proxy it came through (Proxy.id); none in a record kept before records named it
+  proxyId: string | null // the location it came through (Location.id); none in a record kept before records named it
   deviceId: string // the device that served it
   endpointId: string | null
   serviceId: string | null
@@ -50,13 +51,13 @@ export type ProxyAccess = {
 
 export type ProxyAccessPage = { items: ProxyAccess[]; hasMore: boolean; last: string | null }
 
-// Whose visitors: a service's, a proxy's, those a device served, or — admins — remote.it's proxies' (one proxy's, one
+// Whose visitors: a service's, a location's, those a device served, or — staff — the pool's (one location's, one
 // device's, or all of them).
 export type AccessScope =
   | { serviceId: string }
-  | { proxy: string }
+  | { location: string }
   | { deviceId: string }
-  | { admin: true; proxy?: string; deviceId?: string }
+  | { admin: true; location?: string; deviceId?: string }
 
 const FIELDS = `items { id proxyId deviceId endpointId serviceId kind name port visitor visitorPort masked started ended durationMs
   bytesIn bytesOut outcome code reason userEmail passwordFailures } hasMore last`
@@ -68,19 +69,19 @@ export async function graphQLProxyAccess(scope: AccessScope, outcomes?: string[]
   const admin = 'admin' in scope
   const field = admin ? 'adminProxyAccess' : 'proxyAccess'
   const query = admin
-    ? `query AdminProxyAccess($proxy: String, $deviceId: String, $outcomes: [String!], $after: String, $size: Int) {
-        adminProxyAccess(proxy: $proxy, deviceId: $deviceId, outcomes: $outcomes, after: $after, size: $size) {
+    ? `query AdminProxyAccess($location: ID, $deviceId: String, $outcomes: [String!], $after: String, $size: Int) {
+        adminProxyAccess(location: $location, deviceId: $deviceId, outcomes: $outcomes, after: $after, size: $size) {
           ${FIELDS}
         }
       }`
-    : `query ProxyAccess($serviceId: String, $proxy: String, $deviceId: String, $outcomes: [String!], $after: String,
+    : `query ProxyAccess($serviceId: String, $location: ID, $deviceId: String, $outcomes: [String!], $after: String,
         $size: Int) {
-        proxyAccess(serviceId: $serviceId, proxy: $proxy, deviceId: $deviceId, outcomes: $outcomes, after: $after,
+        proxyAccess(serviceId: $serviceId, location: $location, deviceId: $deviceId, outcomes: $outcomes, after: $after,
           size: $size) { ${FIELDS} }
       }`
   const variables = {
     serviceId: 'serviceId' in scope ? scope.serviceId : undefined,
-    proxy: 'proxy' in scope ? scope.proxy : undefined,
+    location: 'location' in scope ? scope.location : undefined,
     deviceId: 'deviceId' in scope ? scope.deviceId : undefined,
     outcomes: outcomes?.length ? outcomes : undefined,
     after,

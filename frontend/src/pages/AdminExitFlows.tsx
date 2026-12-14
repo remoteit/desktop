@@ -23,11 +23,10 @@ import {
   LATER_HOURS,
   LIMITS,
   WITHIN_MINUTES,
-  adminExitFlowsServed,
   fetchAdminExitFlows,
   flowOpener,
 } from '../services/adminExitFlows'
-import { graphQLRemoteitMachines } from '../services/graphQLRemoteit'
+import { memberNames, remoteitLocations } from '../services/adminRemoteitLocations'
 import { humanizeDuration } from '../helpers/dateHelper'
 import { formatBytes } from '../helpers/usageHelper'
 import { LoadingMessage } from '../components/LoadingMessage'
@@ -43,10 +42,11 @@ export const localInputValue = (date: Date) =>
 
 type Form = { at: string; address: string; port: string; withinMinutes: number; laterHours: number; limit: number }
 
-// What narrows the flows found, each by ID: one exit's, one account's, one client device's, one person's.
-type Narrow = { exit: string; account: string; client: string; person: string }
+// What narrows the flows found, each by ID: one location's, one exit device's, one account's, one client device's, one
+// person's.
+type Narrow = { location: string; exit: string; account: string; client: string; person: string }
 
-const EVERY: Narrow = { exit: '', account: '', client: '', person: '' }
+const EVERY: Narrow = { location: '', exit: '', account: '', client: '', person: '' }
 
 type Result = ExitFlowsFound | { reason: string } | 'ERROR' | 'loading'
 
@@ -61,6 +61,7 @@ export const lookupReady = (form: Form) => {
 }
 
 const narrows = (flow: ExitFlow, narrow: Narrow) =>
+  (!narrow.location || flow.location?.id === narrow.location) &&
   (!narrow.exit || flow.exitId === narrow.exit) &&
   (!narrow.account || flow.accountId === narrow.account) &&
   (!narrow.client || flow.clientId === narrow.client) &&
@@ -80,14 +81,13 @@ function choices(
   return [...seen].map(([key, name]) => ({ key, name })).sort((a, b) => a.name.localeCompare(b.name))
 }
 
-/* The flows through remote.it's public exits (services/adminExitFlows), on Admin → Proxies & exits: a complaint's
-   address, port, or both and its time looked up across every exit, gone ones too, each flow found with the exit, the
-   client device, the account charged, the OS account and person on the client that opened it, its destination, how
-   long it lasted and what it carried. graphql narrows by nothing else, so the flows found are narrowed here — by exit,
-   account, device or person — and shown a page at a time. A lookup runs only when asked: graphql logs each one.
-   Admins only; English only, as the rest of /admin. */
+/* The flows through Remote.It's public exits (services/adminExitFlows), on Admin → Remote.It locations: a complaint's
+   address, port, or both and its time looked up across every exit, gone ones too, each flow found with its location
+   and the device that carried it, the client device, the account charged, the OS account and person on the client
+   that opened it, its destination, how long it lasted and what it carried. graphql narrows by nothing else, so the
+   flows found are narrowed here — by location, exit device, account, device or person — and shown a page at a time. A
+   lookup runs only when asked: graphql logs each one. Admins only; English only, as the rest of /admin. */
 export const AdminExitFlows: React.FC = () => {
-  const [served, setServed] = useState<boolean>()
   const [form, setForm] = useState<Form>(() => ({
     at: localInputValue(new Date()),
     address: '',
@@ -100,10 +100,8 @@ export const AdminExitFlows: React.FC = () => {
   const [exits, setExits] = useState<ILookup<string>>({})
 
   useEffect(() => {
-    adminExitFlowsServed().then(setServed)
-    graphQLRemoteitMachines().then(machines => {
-      if (Array.isArray(machines))
-        setExits(Object.fromEntries(machines.filter(m => m.name).map(m => [m.id, m.name as string])))
+    remoteitLocations().then(locations => {
+      if (Array.isArray(locations)) setExits(memberNames(locations))
     })
   }, [])
 
@@ -120,16 +118,8 @@ export const AdminExitFlows: React.FC = () => {
       laterHours: form.laterHours,
       limit: form.limit,
     }).catch(() => 'ERROR' as const)
-    setResult(found === 'UNSUPPORTED' ? 'ERROR' : found)
+    setResult(found)
   }
-
-  if (served === undefined) return <LoadingMessage />
-  if (!served)
-    return (
-      <Notice severity="info" fullWidth>
-        This API has no exit flow lookup. Point Test Settings → API Target at a stage whose graphql has adminExitFlows.
-      </Notice>
-    )
 
   const set = (change: Partial<Form>) => setForm(f => ({ ...f, ...change }))
 
@@ -140,7 +130,7 @@ export const AdminExitFlows: React.FC = () => {
       </List>
       <Gutters>
         <Typography variant="caption" color="textSecondary" component="p" gutterBottom>
-          The flows through remote.it's public exits, gone ones too, from one of our addresses, a port, or both, open
+          The flows through Remote.It's public exits, gone ones too, from one of our addresses, a port, or both, open
           around a time. Each lookup is logged with who asked.
         </Typography>
         <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap" useFlexGap>
@@ -257,7 +247,16 @@ const Found: React.FC<FoundProps> = ({ result, narrow, page, exits, onNarrow, on
   const at = Math.min(page, pages - 1)
   const rows = shown.slice(at * PAGE_SIZE, (at + 1) * PAGE_SIZE)
   const narrowers: { key: keyof Narrow; label: string; values: { key: string; name: string }[] }[] = [
-    { key: 'exit' as const, label: 'Exit', values: choices(result.flows, f => f.exitId, exitName) },
+    {
+      key: 'location' as const,
+      label: 'Location',
+      values: choices(
+        result.flows,
+        f => f.location?.id,
+        f => f.location?.name || (f.location?.id as string)
+      ),
+    },
+    { key: 'exit' as const, label: 'Exit device', values: choices(result.flows, f => f.exitId, exitName) },
     {
       key: 'account' as const,
       label: 'Account',
@@ -384,7 +383,8 @@ const Found: React.FC<FoundProps> = ({ result, narrow, page, exits, onNarrow, on
   )
 }
 
-// One flow. The exit says the address and port the internet saw beneath it: what a complaint names.
+// One flow. The exit says its location, the device that carried it, and the address and port the internet saw beneath
+// them: what a complaint names.
 const FlowRow: React.FC<{ flow: ExitFlow; exitName: string }> = ({ flow, exitName }) => {
   const opener = flowOpener(flow)
   const lasted = new Date(flow.end).getTime() - new Date(flow.start).getTime()
@@ -394,9 +394,16 @@ const FlowRow: React.FC<{ flow: ExitFlow; exitName: string }> = ({ flow, exitNam
         <Timestamp date={new Date(flow.start)} />
       </TableCell>
       <TableCell data-cell="exit">
-        <Link component={RouterLink} to={`/admin/devices/${flow.exitId}`}>
-          {exitName}
-        </Link>
+        {flow.location && (
+          <Link component={RouterLink} to={`/locations/${flow.location.id}`} data-flow-location>
+            {flow.location.name}
+          </Link>
+        )}
+        <Typography variant="caption" component="p">
+          <Link component={RouterLink} to={`/admin/devices/${flow.exitId}`}>
+            {exitName}
+          </Link>
+        </Typography>
         {flow.address && (
           <Typography variant="caption" color="textSecondary" component="p">
             {flow.address}

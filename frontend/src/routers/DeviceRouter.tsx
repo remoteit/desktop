@@ -10,7 +10,7 @@ import { DeviceDetailPage } from '../pages/DeviceDetailPage'
 import { DeviceUsersPage } from '../pages/DeviceUsersPage'
 import { LoadingMessage } from '../components/LoadingMessage'
 import { DeviceEditPage } from '../pages/DeviceEditPage'
-import { DeviceRunsPage } from '../pages/DeviceRunsPage'
+import { DeviceLocationPage } from '../pages/DeviceLocationPage'
 import { DeviceServicesPage } from '../pages/DeviceServicesPage'
 import { DeviceActivityPage } from '../pages/DeviceActivityPage'
 import { useDeviceCarries } from '../hooks/useDeviceCarries'
@@ -25,6 +25,9 @@ import { DeviceTransferPage } from '../pages/DeviceTransferPage'
 import { DeviceAppCatalogPage } from '../pages/DeviceAppCatalogPage'
 import { DeviceAppPage } from '../pages/DeviceAppPage'
 import { DeviceAppsPage } from '../pages/DeviceAppsPage'
+
+// Old addresses, the Exit tab's with its section.
+export const LEGACY_PATH = `/devices/:deviceID/:page(${LEGACY_PAGES.join('|')})/:section?`
 
 export const DeviceRouter: React.FC<{ layout: ILayout }> = ({ layout }) => {
   const { deviceID } = useParams<{ deviceID?: string; serviceID?: string; networkID?: string }>()
@@ -87,15 +90,15 @@ export const DeviceRouter: React.FC<{ layout: ILayout }> = ({ layout }) => {
             <DeviceActivityPage />
           </Route>
           {deviceSessions && !device?.virtual ? (
-            <Route path="/devices/:deviceID/exit/:section?">
-              <DeviceRunsPage />
+            <Route path="/devices/:deviceID/location/:section?">
+              <DeviceLocationPage />
             </Route>
           ) : (
-            <Route path="/devices/:deviceID/exit">
+            <Route path="/devices/:deviceID/location">
               <Redirect to={`/devices/${deviceID}/overview`} />
             </Route>
           )}
-          <Route path={`/devices/:deviceID/:page(${LEGACY_PAGES.join('|')})`}>
+          <Route path={LEGACY_PATH}>
             <LegacyRedirect />
           </Route>
           {/* An app id always holds a dot, so add never reads as one; both before a service's routes. */}
@@ -105,7 +108,7 @@ export const DeviceRouter: React.FC<{ layout: ILayout }> = ({ layout }) => {
           <Route path="/devices/:deviceID/apps/:appID">
             <DeviceAppPage />
           </Route>
-          {/* As Exit: only a device that can run apps has the page. */}
+          {/* As Location: only a device that can run apps has the page. */}
           <Route path="/devices/:deviceID/apps">
             {deviceSessions && !device?.virtual ? (
               <DeviceAppsPage />
@@ -126,11 +129,11 @@ export const DeviceRouter: React.FC<{ layout: ILayout }> = ({ layout }) => {
   )
 }
 
-// An address from before the tabs, sent to its tab and section.
+// An address from before the tabs, or of the Exit tab, sent to its tab and section.
 export const LegacyRedirect: React.FC = () => {
-  const { deviceID, page } = useParams<{ deviceID: string; page: LegacyPage }>()
+  const { deviceID, page, section } = useParams<{ deviceID: string; page: LegacyPage; section?: string }>()
   const { device } = React.useContext(DeviceContext)
-  const target = legacyTarget(page, useDeviceCarries(device))
+  const target = legacyTarget(page, useDeviceCarries(device), section)
   if (!target) return <LoadingMessage />
   return <Redirect to={{ pathname: `/devices/${deviceID}/${target}`, state: { isRedirect: true } }} />
 }

@@ -1,10 +1,10 @@
 import React from 'react'
 import { useTranslation } from 'react-i18next'
-import type { ExitDevice, ProxyDevice } from '../services/graphQLDeviceRuns'
-import { carrierColor, carrierState } from '../helpers/exitWords'
+import { MemberOf, memberColor, memberState } from '../helpers/memberWords'
 import { ColorChip } from './ColorChip'
 
-export const CarrierStateChip: React.FC<{ run: ExitDevice | ProxyDevice }> = ({ run }) => {
+// A member's state in its location, in a word or two.
+export const CarrierStateChip: React.FC<{ member: MemberOf }> = ({ member }) => {
   const { t } = useTranslation()
-  return <ColorChip size="small" label={carrierState(t, run)} color={carrierColor(run)} data-run-state />
+  return <ColorChip size="small" label={memberState(t, member)} color={memberColor(member)} data-member-state />
 }

@@ -61,7 +61,7 @@ const usedText = (usage: AdminTransferKindUsage) =>
 
 type Filter = { month?: string; search: string; overOnly: boolean; sort: AdminTransferSort }
 
-/* Each account's public transfer in a month (services/adminTransferUsage), on Admin → Proxies & exits: the month's
+/* Each account's public transfer in a month (services/adminTransferUsage), on Admin → Remote.It locations: the month's
    totals, the accounts — searchable, the over-allowance ones alone, sorted by either kind or both — a page at a time,
    and what each of remote.it's exits carried. Each read that fails says so in its own section and no more. */
 export const AdminTransferUsage: React.FC = () => {

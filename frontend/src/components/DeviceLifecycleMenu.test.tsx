@@ -24,7 +24,7 @@ vi.mock('../hooks/useDeviceDisable', () => ({
   disabledWhen: () => undefined,
 }))
 vi.mock('../hooks/useVirtualDevices', () => ({ useVirtualDevices: () => false }))
-vi.mock('./RunActionDialog', () => ({ DeviceRunEffects: () => null }))
+vi.mock('./MemberActionDialog', () => ({ DeviceLocationEffects: () => null }))
 vi.mock('./DisableDevice', () => ({ DisableDevice: () => <li>Disable device…</li> }))
 vi.mock('./DeleteDevice', () => ({ DeleteDevice: () => null }))
 vi.mock('./LeaveDevice', () => ({ LeaveDevice: () => null }))

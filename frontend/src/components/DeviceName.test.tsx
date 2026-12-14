@@ -34,10 +34,13 @@ async function render(element: React.ReactElement) {
 const device = (fields: Partial<IDevice> = {}) =>
   ({ id: 'LAPTOP', name: 'Laptop', license: 'LICENSED', owner: { email: 'o@example.com' }, ...fields } as IDevice)
 
+// Protect on, as the list's query reads it (graphQLLocations routeAdaptor): the location routed through, by its id.
+const OFFICE = { id: '1f7d3e8a-5c2b-4a69-8d0e-3b4c5d6e7f80', name: 'Office' }
+
 describe('the device list’s Route through mark', () => {
-  it('a shield on a device routing through an exit, that exit in its tooltip', async () => {
-    const page = await render(<DeviceName device={device({ protectExit: { id: 'xoffice', name: 'Office' } })} />)
-    const mark = page.querySelector('[data-protect="xoffice"]')
+  it('a shield on a device routing through a location, its name in the tooltip', async () => {
+    const page = await render(<DeviceName device={device({ protectExit: OFFICE })} />)
+    const mark = page.querySelector(`[data-protect="${OFFICE.id}"]`)
     expect(mark?.querySelector('[data-icon="shield"]')).not.toBeNull()
     expect(mark?.parentElement?.getAttribute('data-tip')).toBe('Routing through Office')
   })
@@ -46,9 +49,7 @@ describe('the device list’s Route through mark', () => {
     for (const protectExit of [null, undefined])
       expect((await render(<DeviceName device={device({ protectExit })} />)).querySelector('[data-protect]')).toBeNull()
     const service = { id: 'SVC', name: 'ssh' } as IService
-    const page = await render(
-      <DeviceName device={device({ protectExit: { id: 'xoffice', name: 'Office' } })} service={service} />
-    )
+    const page = await render(<DeviceName device={device({ protectExit: OFFICE })} service={service} />)
     expect(page.querySelector('[data-protect]')).toBeNull()
   })
 })

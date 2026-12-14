@@ -425,9 +425,10 @@ export const attributes: Attribute[] = [
     value: ({ device }) => device?.geo?.connectionType,
   }),
   new DeviceAttribute({
+    // Where the device is, from its address: "Place", apart from a Location (the record devices serve).
     id: 'location',
     query: 'endpoint',
-    label: 'Location',
+    label: 'Place',
     column: false,
     value: ({ device, session }) => {
       const geo = device?.geo || session?.geo

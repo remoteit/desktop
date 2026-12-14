@@ -1,15 +1,26 @@
-import { describe, it, expect, vi } from 'vitest'
+import { describe, it, expect, vi, beforeEach } from 'vitest'
 
-vi.mock('./post', () => ({ post: vi.fn() }))
-vi.mock('./graphQL', () => ({ graphQLGetErrors: vi.fn() }))
-vi.mock('./graphQLDaemon', () => ({ UNSUPPORTED: 'UNSUPPORTED', withoutDeviceSessions: () => false }))
-vi.mock('./graphQLProxy', () => ({ ENDPOINT_FIELDS: '' }))
-import { publicAddressesOf } from './graphQLPublicAddresses'
+const { post } = vi.hoisted(() => ({ post: vi.fn() }))
+vi.mock('./post', () => ({ post }))
+vi.mock('./graphQL', () => ({ graphQLGetErrors: (response: any) => response.data?.errors }))
+vi.mock('./graphQLDaemon', () => ({
+  UNSUPPORTED: 'UNSUPPORTED',
+  withoutDeviceSessions: (errors: any[] | undefined, marker: string) =>
+    !!errors?.some(error => error.message.includes(`"${marker}"`)),
+}))
+vi.mock('./graphQLProxy', () => ({ ENDPOINT_FIELDS: 'id location { id name }' }))
+import { graphQLPublicAddresses, publicAddressesOf } from './graphQLPublicAddresses'
 
 const endpoint = (id: string, created: string) => ({
   id,
   serviceId: 'S',
-  proxy: { id: 'P', name: 'remote.it pdx1a', host: 'pdx1a-r3.example', remoteit: true, local: false },
+  location: {
+    id: 'L',
+    name: 'Portland',
+    remoteit: true,
+    settings: { policy: 'STAGE' as const },
+    proxy: { host: 'pdx1a-r3.example', local: false },
+  },
   kind: 'https' as const,
   lifetime: 'permanent' as const,
   access: 'signed-in' as const,
@@ -20,7 +31,9 @@ const endpoint = (id: string, created: string) => ({
   url: `https://${id}.example`,
   localAddresses: [],
   created,
+  createdBy: null,
   expires: null,
+  webAddress: false,
 })
 
 describe('publicAddressesOf', () => {
@@ -50,9 +63,34 @@ describe('publicAddressesOf', () => {
   })
 
   it('is empty when nothing has an address, and says when the account has more devices than were read', () => {
-    const read = publicAddressesOf({ total: 2500, items: [{ id: 'D', name: 'pi', services: [{ id: 'S', name: 'Web' }] }] })
+    const read = publicAddressesOf({
+      total: 2500,
+      items: [{ id: 'D', name: 'pi', services: [{ id: 'S', name: 'Web' }] }],
+    })
     expect(read.addresses).toEqual([])
     expect(read.total).toBeGreaterThan(read.devices)
     expect(publicAddressesOf(null)).toEqual({ addresses: [], devices: 0, total: 0 })
+  })
+})
+
+describe('graphQLPublicAddresses', () => {
+  beforeEach(() => post.mockReset())
+
+  it('reads the account’s devices once, their services’ endpoints with them', async () => {
+    post.mockResolvedValue({ data: { data: { login: { account: { devices: { total: 0, items: [] } } } } } })
+    expect(await graphQLPublicAddresses('A1')).toEqual({ addresses: [], devices: 0, total: 0 })
+    expect(post).toHaveBeenCalledTimes(1)
+    const { query, variables } = post.mock.calls[0][0]
+    expect(variables).toEqual({ accountId: 'A1', size: 1000 })
+    expect(query).toContain('endpoints { id location { id name } }')
+  })
+
+  it('none from an API without them, and an error is one', async () => {
+    post.mockResolvedValueOnce({ data: { errors: [{ message: 'Cannot query field "endpoints" on type "Service".' }] } })
+    expect(await graphQLPublicAddresses()).toBe('UNSUPPORTED')
+    post.mockResolvedValueOnce({ data: { errors: [{ message: 'no' }] } })
+    expect(await graphQLPublicAddresses()).toBe('ERROR')
+    post.mockResolvedValueOnce('ERROR')
+    expect(await graphQLPublicAddresses()).toBe('ERROR')
   })
 })

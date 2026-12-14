@@ -9,7 +9,7 @@ vi.mock('react-redux', () => ({
   useSelector: (select: any) => select({ ui: { destroying: false }, auth: { user: { id: 'me' } } }),
 }))
 vi.mock('../hooks/useDeviceDisable', () => ({ useDeviceDisable: () => false }))
-vi.mock('./RunActionDialog', () => ({ DeviceRunEffects: () => null }))
+vi.mock('./MemberActionDialog', () => ({ DeviceLocationEffects: () => null }))
 vi.mock('../buttons/DeleteButton', () => ({ DeleteButton: ({ warning }: any) => <div>{warning}</div> }))
 vi.mock('react-i18next', () => {
   const fill = (text: string, values?: any) => text.replace(/{{(\w+)}}/g, (_, k) => values?.[k] ?? '')

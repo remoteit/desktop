@@ -7,10 +7,10 @@
    and every change arrives as an event.
 
    - Desktop: POST `bridge/<method>` (relative to the page, which the menu serves under its token path), body the args
-     as JSON; 200 with the result as JSON, or 4xx/5xx with `{ "error": { "code", "message" } }`. Events: GET
+     as JSON; 200 with the result as JSON, or 4xx/5xx with `{ "error": { "code", "message", "reason"? } }`. Events: GET
      `bridge/events`, server-sent events, `event: <name>` with the payload as JSON data.
    - Phone: the Capacitor plugin `ThisDevice`, `call({ method, args })` resolving to `{ result }` or rejecting with
-     the error's code; events through `addListener('event', { name, payload })`.
+     the error's code (and a refusal's reason as its data, `{ reason }`); events through `addListener('event', { name, payload })`.
 
    The page decides what to show from `info().capabilities` only, never from the platform. Versioning is semver on
    BRIDGE_VERSION: a new method or capability is a minor version; a different major is "update the app".
@@ -110,9 +110,31 @@
    1.15.0 (additive): a sign-in older than the app. A shell's sign-in is a grant written from what its build declared
    then; a newer build declares more, and a refresh never widens a grant — only an authorize round does, which a shell
    never opens by itself. AuthAccount.grantStale says so of the active account, and auth.renew is that round, asked for
-   by the person from the page. */
+   by the person from the page.
 
-export const BRIDGE_VERSION = '1.15.0'
+   1.16.0 (additive) is the menu's Sign in to Wi-Fi (ProtectStatus.wifiSignIn and blocked, protect.wifiSignIn,
+   capability 'wifiSignIn'); nothing here asks for it yet.
+
+   1.17.0 (additive): exits are locations (graphql-api docs/LOCATIONS.md §4.4). An exit's id is its location's id, a
+   lowercase uuid: still opaque here, compared and passed back as it is (exit.set, protect.route, exitNode.join).
+   ExitRef gains `label`, the location's label (never changes, unique within its owner: what the device's command line
+   takes), shown beside its name only from a shell at 1.17.0 or later. exitNode.create makes a location owned by the
+   device's owner with its exit on and this machine its member; the cloud picks its label.
+
+   1.18.0 (additive; graphql-api docs/EXIT-REFS.md §3.4): an exit chosen here is one request the engine makes to
+   Remote.It, taken or refused at once; the exit itself arrives with the device's settings a few hundred ms after it is
+   taken. ProtectStatus.pending is such a choice, taken and not applied yet — its exit and since (when it was made on the
+   machine), and protect (true where the choice turns Protect on: exit.set naming an exit, or Protect on alone; false for
+   the route alone; absent from an older engine, not known) —, absent otherwise; route stays the one before it until it
+   lands, so the page shows the pending exit, never the one it replaces, connecting where Protect is on or turns on.
+   Every status a 1.18.0 shell hands the page — a call's answer and the status event alike — carries seq (from 1, only
+   increasing within the shell's process, one counter for both) and epoch (random per process): the page keeps the
+   highest seq of one epoch, and starts over at another epoch. The event does not leave the page on a state only an
+   answer showed: once an answer went out, it sends its next snapshot even where it equals its last. A refusal (BridgeError 'refused') carries reason, its stable word ('policy', 'dormant', …), for
+   the page to say in its own words; a word the page does not know is said in the shell's words. Such a request can take
+   up to 25 s. A shell before 1.18.0 says neither: the route is the exit, and a refusal is its words alone. */
+
+export const BRIDGE_VERSION = '1.18.0'
 
 export type Capability =
   | 'status' // status() and the 'status' event
@@ -155,7 +177,13 @@ export type BridgeInfo = {
 export type EngineState = 'starting' | 'online' | 'offline' | 'signedOut' | 'stopped'
 export type NetworkKind = 'wifi' | 'wired' | 'cellular' | 'none' | 'unknown'
 
-export type ExitRef = { id: string; name: string; kind: 'device' | 'remoteit' }
+// An exit to route through: a location whose exit is on, by its id (opaque). kind 'remoteit': one of Remote.It's.
+// 1.17.0: label, the location's label.
+export type ExitRef = { id: string; name: string; kind: 'device' | 'remoteit'; label?: string }
+
+// 1.18.0: the exit of a choice Remote.It took and the engine has not applied yet, since — when it was made on the
+// machine (RFC 3339, to the ms) —, and whether it turns Protect on (absent: not known).
+export type ExitPending = ExitRef & { since: string; protect?: boolean }
 
 // 1.2.0: Access remote devices — this machine reaching its devices by name (connectd's subnet setting). locked: the
 // machine's administrator holds it.
@@ -165,11 +193,14 @@ export type AccessStatus = { on: boolean; changing?: boolean; error?: string; lo
 // 1.2.0: remote.it Protect — all of this machine's traffic through an exit. route is the exit it routes through, said
 // while Protect is off too (the engine keeps it): Protect on goes through it. killSwitch: traffic stops while the exit
 // cannot be reached, rather than going out the usual way (always on a desktop; a phone's setting). error: why the
-// exit chosen is not used (refused, or another stage's Protect on), or that it cannot be reached. locked: pinned by
-// the machine's administrator.
+// exit chosen is not used (refused, or another stage's Protect on), or that it cannot be reached. locked: held by the
+// machine's administrator (Protect's own control) or its product.
+// 1.18.0 pending: an exit chosen here that Remote.It took and the engine has not applied yet; route is still the one
+// before it. changing: Protect on and its exit still connecting.
 export type ProtectStatus = {
   on: boolean
   route?: ExitRef
+  pending?: ExitPending
   changing?: boolean
   error?: string
   killSwitch?: boolean
@@ -207,6 +238,10 @@ export type SubnetRange = {
 }
 
 export type DeviceStatus = {
+  // 1.18.0: the snapshot's place among every status the shell hands the page, answers and events alike (seq, from 1,
+  // only increasing), and the shell process it is of (epoch, 16 hex). Absent before 1.18.0.
+  seq?: number
+  epoch?: string
   stage: string
   // 1.5.0: owner, since (online since, RFC 3339), package and connectd (versions), and removal — what device.remove is
   // here: 'remove' (this stage's device off this machine) or 'uninstall' (the machine's only one: the app goes too).
@@ -273,8 +308,9 @@ export type ListedPort = {
    its own local network (its administrator keeps its exit node local), whatever the exit's setting says. */
 export type ExitNodeStatus = { held?: 'viewer' | 'forbidden' | 'portal' | string; lanLocal?: boolean }
 
-// One of the owner's exits to join: its devices, those in service, the devices using it, whether none is in service
-// (dormant), and whether its users reach the local network of each device running it (lan, the exit's setting).
+// One of the owner's locations with its exit on, to join as its member: its devices, those in service, the devices
+// using it, whether none is in service (dormant), and whether its users reach the local network of each of its devices
+// (lan, the location's setting).
 export type ExitNodeExit = {
   id: string
   name: string
@@ -289,8 +325,8 @@ export type ExitNodeExit = {
 // itself; else failed, something to put right.
 export type ExitNodeCheck = { name: string; passed: boolean; pending: boolean; reason: string }
 
-// The exit this machine runs: its state there ('active', 'draining', 'retired'), joining until its checks pass, its
-// LAN open, and the checks — after a join or a create.
+// The location this machine serves as a member: its state there ('active', 'draining', 'retired'), joining until its
+// checks pass, its LAN open, and the checks — after a join or a create.
 export type ExitNodeRuns = {
   id: string
   name: string
@@ -301,7 +337,7 @@ export type ExitNodeRuns = {
 }
 
 export type ExitNodeList = { exits: ExitNodeExit[] | null; runs: ExitNodeRuns | null }
-// created: the cloud made the exit; turnedOn: the engine turned the machine's exit node on itself (its administrator
+// created: the cloud made the location; turnedOn: the engine turned the machine's exit node on itself (its administrator
 // keeps it local).
 export type ExitNodeJoined = {
   exit: { id: string; name: string }
@@ -310,7 +346,7 @@ export type ExitNodeJoined = {
   turnedOn: boolean
 }
 
-// left: the exit the machine ran; turnedOff: the engine turned the machine's exit node off itself (its administrator
+// left: the location the machine served; turnedOff: the engine turned the machine's exit node off itself (its administrator
 // keeps it local).
 export type ExitNodeLeft = { left: { id: string; name: string }; turnedOff?: boolean }
 
@@ -374,8 +410,15 @@ export type BridgeErrorCode =
   | 'cancelled' // the person cancelled (a sign-in, a permission prompt)
   | 'failed'
 
+/* reason (1.18.0): a refusal's stable word, where it has one — Remote.It's for an exit chosen here ('policy',
+   'own-location', 'not-allowed', 'no-such-exit', 'exit-off', 'dormant', 'not-an-exit', 'no-one-behind',
+   'cloud-control', 'product-lock', 'out-of-order', 'unsigned', and words added later), or the engine's own ('offline',
+   'not-taken', and 'no-answer': asked, and Remote.It did not answer in time — no refusal; nothing taken as far as the
+   device knows, though Remote.It may still take it), or Remote.It's limit on how often a device changes its exit
+   ('too-often'). The message is the shell's words for it, said where the page does
+   not know the word. */
 export class BridgeError extends Error {
-  constructor(public code: BridgeErrorCode, message?: string) {
+  constructor(public code: BridgeErrorCode, message?: string, public reason?: string) {
     super(message || code)
     this.name = 'BridgeError'
   }
@@ -456,9 +499,9 @@ export type BridgeMethods = {
   // The cloud's answers, through the engine; join and create are confirmed by the machine's administrator first.
   'exitNode.list': { args: {}; result: ExitNodeList }
   'exitNode.join': { args: { id: string }; result: ExitNodeJoined }
-  // name: the new exit's; absent or empty, "<device> exit".
+  // A new location with its exit on, this machine its member. name: the location's; absent or empty, "<device> exit".
   'exitNode.create': { args: { name?: string }; result: ExitNodeJoined }
-  // Out of the exit it runs: no administrator asked; the cloud refuses while the exit serves others through it.
+  // Out of the location it serves: no administrator asked; the cloud refuses while it serves others through it.
   'exitNode.leave': { args: {}; result: ExitNodeLeft }
   'stages.list': { args: {}; result: StageStatus[] }
   'stages.join': { args: { stage: string }; result: StageStatus }

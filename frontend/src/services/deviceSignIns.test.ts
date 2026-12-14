@@ -9,20 +9,9 @@ vi.mock('../helpers/apiHelper', () => ({ getApiURL: () => 'https://api.test/grap
 vi.mock('./Network', () => ({ default: { offline: vi.fn() } }))
 vi.mock('axios', () => ({ default: { request, isAxiosError: () => false } }))
 
-import {
-  deviceSignInsServed,
-  exitErrorFields,
-  exitSignInFields,
-  graphQLDeviceSignIns,
-  resetDeviceSignIns,
-  settingSignInFields,
-} from './deviceSignIns'
+import { graphQLDeviceSignIns, portalUserModeServed, resetDeviceSignIns } from './deviceSignIns'
 
-// Sign-ins per OS account (graphql-api docs/PROXY-GROUPS.md §15): Device.signIns, asked only where the schema has it.
-const named = (names: string[]) => ({ fields: names.map(name => ({ name })) })
-const schema = (device: string[], setting: string[] = ['name', 'value']) => ({
-  data: { data: { device: named(device), setting: named(setting) } },
-})
+// Sign-ins per OS account (graphql-api docs/PROXY-GROUPS.md §15): Device.signIns, for whoever manages the device.
 const pat = {
   account: '501',
   name: 'pat',
@@ -46,78 +35,48 @@ beforeEach(() => {
 })
 
 describe('a device’s sign-ins per account', () => {
-  it('an API without Device.signIns: none, and the device is never asked', async () => {
-    request.mockResolvedValueOnce(schema(['id', 'actsFor']))
-    expect(await deviceSignInsServed()).toBe(false)
-    expect(await graphQLDeviceSignIns('LAPTOP')).toBeNull()
-    expect(request).toHaveBeenCalledTimes(1)
-  })
-
-  it('one with it: each account, its name, the person, since when, and whether they manage the device', async () => {
-    request
-      .mockResolvedValueOnce(schema(['id', 'signIns']))
-      .mockResolvedValueOnce({ data: { data: { login: { device: [{ id: 'LAPTOP', signIns: [pat, sam] }] } } } })
+  it('each account, its name, the person, since when, and whether they manage the device', async () => {
+    request.mockResolvedValueOnce({ data: { data: { login: { device: [{ id: 'LAPTOP', signIns: [pat, sam] }] } } } })
     expect(await graphQLDeviceSignIns('LAPTOP')).toEqual([pat, sam])
-    expect(sent(1).query).toContain('signIns { account name person { id email } since manages }')
-    expect(sent(1).variables).toEqual({ id: ['LAPTOP'] })
+    expect(request).toHaveBeenCalledTimes(1)
+    expect(sent(0).query).toContain('signIns { account name person { id email } since manages }')
+    expect(sent(0).variables).toEqual({ id: ['LAPTOP'] })
   })
 
   it('every part of a page asking at once: one read', async () => {
-    request
-      .mockResolvedValueOnce(schema(['signIns']))
-      .mockResolvedValueOnce({ data: { data: { login: { device: [{ id: 'LAPTOP', signIns: [] }] } } } })
+    request.mockResolvedValueOnce({ data: { data: { login: { device: [{ id: 'LAPTOP', signIns: [] }] } } } })
     const [a, b] = await Promise.all([graphQLDeviceSignIns('LAPTOP'), graphQLDeviceSignIns('LAPTOP')])
     expect(a).toEqual([])
     expect(b).toEqual([])
-    expect(request).toHaveBeenCalledTimes(2)
-  })
-
-  it('a probe that failed is asked again', async () => {
-    request.mockRejectedValueOnce(new Error('offline')).mockResolvedValueOnce(schema(['signIns']))
-    expect(await deviceSignInsServed()).toBe(false)
-    expect(await deviceSignInsServed()).toBe(true)
+    expect(request).toHaveBeenCalledTimes(1)
   })
 
   it('a device not managed, or an error: none', async () => {
-    request
-      .mockResolvedValueOnce(schema(['signIns']))
-      .mockResolvedValueOnce({ data: { data: { login: { device: [{ id: 'LAPTOP', signIns: null }] } } } })
+    request.mockResolvedValueOnce({ data: { data: { login: { device: [{ id: 'LAPTOP', signIns: null }] } } } })
+    expect(await graphQLDeviceSignIns('LAPTOP')).toBeNull()
+    request.mockResolvedValueOnce({ data: { errors: [{ message: 'Device not found' }] } })
     expect(await graphQLDeviceSignIns('LAPTOP')).toBeNull()
   })
 })
 
-describe('who set the exit and Protect on the machine', () => {
-  it('asked for only where the API has each', async () => {
-    request.mockResolvedValueOnce(
-      schema(
-        ['signIns', 'exitSetOnDeviceSignedIn', 'exitSetOnDeviceAdmin', 'exitThroughPerson'],
-        ['name', 'signedIn', 'admin']
-      )
-    )
-    expect(await exitSignInFields()).toBe(
-      'exitSetOnDeviceSignedIn { id email } exitSetOnDeviceAdmin exitThroughPerson { id email }'
-    )
-    expect(await settingSignInFields()).toBe('signedIn { id email } admin')
-    resetDeviceSignIns()
-    request.mockResolvedValueOnce(schema(['signIns', 'exitThroughPerson']))
-    expect(await exitSignInFields()).toBe('exitThroughPerson { id email }')
-    expect(await settingSignInFields()).toBe('')
-    resetDeviceSignIns()
-    request.mockResolvedValueOnce(schema(['id']))
-    expect(await exitSignInFields()).toBe('')
-    expect(await settingSignInFields()).toBe('')
-    expect(request).toHaveBeenCalledTimes(3)
-  })
-})
+describe('user mode per account, chosen in the portal', () => {
+  const schema = (names: string[]) => ({ data: { data: { device: { fields: names.map(name => ({ name })) } } } })
 
-describe('why the exit is not working on the device', () => {
-  it('asked for only where the API has Device.exitError, from the same probe', async () => {
-    request.mockResolvedValueOnce(schema(['signIns', 'exitError']))
-    expect(await exitErrorFields()).toBe('exitError { code message at }')
-    expect(await exitSignInFields()).toBe('')
+  it('offered where the API has both its fields, read once', async () => {
+    request.mockResolvedValueOnce(schema(['signIns', 'portalUserMode', 'userModeEligibility']))
+    expect(await portalUserModeServed()).toBe(true)
+    expect(await portalUserModeServed()).toBe(true)
+    expect(request).toHaveBeenCalledTimes(1)
     resetDeviceSignIns()
-    request.mockResolvedValueOnce(schema(['signIns']))
-    expect(await exitErrorFields()).toBe('')
-    expect(request).toHaveBeenCalledTimes(2)
+    request.mockResolvedValueOnce(schema(['signIns', 'portalUserMode']))
+    expect(await portalUserModeServed()).toBe(false)
+  })
+
+  it('a probe that failed says so, and is asked again', async () => {
+    request
+      .mockRejectedValueOnce(new Error('offline'))
+      .mockResolvedValueOnce(schema(['portalUserMode', 'userModeEligibility']))
+    expect(await portalUserModeServed()).toBe('ERROR')
+    expect(await portalUserModeServed()).toBe(true)
   })
 })

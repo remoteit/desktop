@@ -4,7 +4,7 @@ import Controller from './services/Controller'
 import browser from './services/browser'
 import brand from '@common/brand/config'
 import { App } from './components/App'
-import { store } from './store'
+import { dispatch, store } from './store'
 import { ErrorBoundary } from './components/ErrorBoundary'
 import { createRoot } from 'react-dom/client'
 import { CssBaseline } from '@mui/material'
@@ -32,6 +32,8 @@ import { startTitleBar } from './services/titleBar'
 // browser or the prod mobile app.
 if (!registerCapacitorBridge() && EMBEDDED) registerHttpBridge(browser.isMobile)
 startTitleBar()
+// The theme before anyone signs in: This device on a phone is used signed out, its status bar and colors the theme's.
+dispatch.ui.startTheme()
 
 declare const window: Window & { authCallback?: typeof liveAuthCallback; authFlowPending?: typeof oidcFlowPending }
 

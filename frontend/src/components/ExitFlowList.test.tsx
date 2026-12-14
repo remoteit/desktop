@@ -3,7 +3,7 @@ import { createRoot } from 'react-dom/client'
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 
 // A device's connections through exits: the last day's first, newest first, each with where it went, who on the
-// computer opened it and through which exit — or that the device carried it as one —; more pages from next, a flow
+// computer opened it and through which location — or that the device carried it as a member —; more pages from next, a flow
 // shown once however often it comes; an empty page with more to read says so and offers to look further; a refusal in
 // graphql's words; nothing at all on an API without exitFlows.
 const { flows } = vi.hoisted(() => ({ flows: vi.fn() }))
@@ -31,8 +31,7 @@ const DEVICE = 'D1'
 const flow = (id: string, fields = {}) => ({
   id,
   exitId: 'E1',
-  exit: 'pdx1a',
-  exitName: 'remote.it pdx1a',
+  location: { id: '4c1e1d3a-0000-4000-8000-000000000001', name: 'Portland' },
   start: '2026-11-10T18:00:00.000Z',
   end: '2026-11-10T18:02:00.000Z',
   clientId: DEVICE,
@@ -66,20 +65,23 @@ const testId = (c: HTMLElement, id: string) => c.querySelector<HTMLElement>(`[da
 beforeEach(() => flows.mockReset())
 
 describe('ExitFlowList', () => {
-  it("the last day's, newest first, each with where, who and through which exit — or carried by this device", async () => {
+  it("the last day's, newest first, each with where, who and through which location — or carried by this device", async () => {
     flows.mockResolvedValueOnce({
       flows: [
         flow('a'),
         flow('b', { exitId: DEVICE, clientId: 'C9', personId: null, personEmail: null, localAccount: null }),
+        flow('c', { location: null }),
       ],
       next: null,
     })
     const c = await render()
     expect(flows).toHaveBeenCalledWith({ deviceId: DEVICE }, expect.objectContaining({ hours: 24 }), undefined)
-    expect(rows(c)).toHaveLength(2)
+    expect(rows(c)).toHaveLength(3)
     expect(rows(c)[0].textContent).toContain('93.184.216.34:443 · tcp · pat@example.com on account 501')
-    expect(rows(c)[0].textContent).toContain('through remote.it pdx1a')
-    expect(rows(c)[1].textContent).toContain('as an exit device')
+    expect(rows(c)[0].textContent).toContain('through Portland')
+    expect(rows(c)[1].textContent).toContain('carried by this device')
+    // A location gone since: the member that carried it named.
+    expect(rows(c)[2].textContent).toContain('through E1')
     expect(testId(c, 'exit-flows-more')).toBeNull()
   })
 
@@ -106,9 +108,9 @@ describe('ExitFlowList', () => {
   })
 
   it("a refusal in graphql's words; no flow log kept is said plainly; nothing on an API without exitFlows", async () => {
-    flows.mockResolvedValueOnce({ reason: 'That exit is not there' })
+    flows.mockResolvedValueOnce({ reason: 'that location is not there' })
     let c = await render()
-    expect(testId(c, 'exit-flows-error')!.textContent).toBe('That exit is not there')
+    expect(testId(c, 'exit-flows-error')!.textContent).toBe('that location is not there')
     flows.mockResolvedValueOnce({ reason: 'This stage keeps no exit flow log' })
     c = await render()
     expect(testId(c, 'exit-flows-error')).toBeNull()

@@ -13,6 +13,8 @@ export function accountStore<T>(read: (accountId: string) => Promise<T>) {
   const byAccount = new Map<string, T>()
   const reading = new Map<string, Promise<void>>()
   const again = new Set<string>()
+  // How many times each account's answer was dropped by forgetOthers: a read begun before is not kept.
+  const dropped = new Map<string, number>()
   const listeners = new Set<() => void>()
 
   accountCache(forgotten => {
@@ -47,8 +49,9 @@ export function accountStore<T>(read: (accountId: string) => Promise<T>) {
         do {
           again.delete(key)
           const current = readFor(accountId)
+          const drops = dropped.get(accountId)
           const value = await read(accountId)
-          if (current()) byAccount.set(accountId, value)
+          if (current() && dropped.get(accountId) === drops) byAccount.set(accountId, value)
           listeners.forEach(listener => listener())
           owed = again.has(key)
         } while (owed && key === keyOf(accountId))
@@ -84,5 +87,15 @@ export function accountStore<T>(read: (accountId: string) => Promise<T>) {
     return { value, reload }
   }
 
-  return Object.assign(useAccountStore, { useCached, reload: load })
+  /** Every account's kept answer but one's dropped, and any read of theirs still out not kept: each is read again when
+   *  next shown. */
+  function forgetOthers(accountId: string) {
+    for (const id of new Set([...byAccount.keys(), ...[...reading.keys()].map(key => key.split(' ')[0])]))
+      if (id !== accountId) {
+        byAccount.delete(id)
+        dropped.set(id, (dropped.get(id) || 0) + 1)
+      }
+  }
+
+  return Object.assign(useAccountStore, { useCached, reload: load, forgetOthers })
 }

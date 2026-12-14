@@ -3,26 +3,21 @@ import { createRoot } from 'react-dom/client'
 import { MemoryRouter, Route } from 'react-router-dom'
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 
-// Admin → Proxies & exits as tabs: Proxies · Exits · Machines · Access log · Exit flows · Limits & policy · Usage, the
-// tab in the URL's ?view=, each tab its own sections; Exit flows only where the API has the lookup; Usage and Exit flows
-// shown whatever became of the exit policy.
-const { policy, flowsServed } = vi.hoisted(() => ({ policy: vi.fn(), flowsServed: vi.fn() }))
+// Admin → Remote.It locations as tabs: Locations · Access log · Exit flows · Limits & policy · Usage, the tab in the
+// URL's ?view=, each tab its own sections; Locations, Access log, Usage and Exit flows shown whatever became of the
+// exit policy.
+const { policy } = vi.hoisted(() => ({ policy: vi.fn() }))
 vi.mock('../services/graphQLExitPolicy', () => ({
   graphQLExitPolicy: policy,
   graphQLSetExitPolicy: vi.fn(),
   graphQLSetExitSuspended: vi.fn(),
 }))
 vi.mock('../services/graphQLDaemon', () => ({ UNSUPPORTED: 'UNSUPPORTED' }))
-vi.mock('./AdminRemoteit', () => ({
-  AdminRemoteitProxies: () => <div data-section="proxies" />,
-  AdminRemoteitExits: () => <div data-section="exits" />,
-  AdminRemoteitMachines: () => <div data-section="machines" />,
-}))
+vi.mock('./AdminLocations', () => ({ AdminLocations: () => <div data-section="locations" /> }))
 vi.mock('./AdminProxyAccess', () => ({ AdminProxyAccess: () => <div data-section="access" /> }))
 vi.mock('./AdminProxyLimits', () => ({ AdminProxyLimits: () => <div data-section="limits" /> }))
 vi.mock('./AdminTransferUsage', () => ({ AdminTransferUsage: () => <div data-section="usage" /> }))
 vi.mock('./AdminExitFlows', () => ({ AdminExitFlows: () => <div data-section="flows" /> }))
-vi.mock('../services/adminExitFlows', () => ({ adminExitFlowsServed: flowsServed }))
 vi.mock('../components/InlineTextFieldSetting', () => ({
   InlineTextFieldSetting: ({ label }: any) => <div data-setting>{label}</div>,
 }))
@@ -84,46 +79,35 @@ describe('AdminProxiesPage', () => {
   beforeEach(() => {
     policy.mockReset()
     policy.mockResolvedValue(POLICY)
-    flowsServed.mockReset().mockResolvedValue(true)
   })
 
-  it('reads the tab from ?view=, the Proxies tab without one', () => {
-    expect(proxiesView('')).toBe('proxies')
-    expect(proxiesView('?view=exits')).toBe('exits')
-    expect(proxiesView('?view=machines')).toBe('machines')
+  it('reads the tab from ?view=, the Locations tab without one', () => {
+    expect(proxiesView('')).toBe('locations')
     expect(proxiesView('?view=access')).toBe('access')
     expect(proxiesView('?view=flows')).toBe('flows')
     expect(proxiesView('?view=limits')).toBe('limits')
     expect(proxiesView('?view=usage')).toBe('usage')
-    expect(proxiesView('?view=nonsense')).toBe('proxies')
+    expect(proxiesView('?view=proxies')).toBe('locations')
+    expect(proxiesView('?view=nonsense')).toBe('locations')
   })
 
-  it('shows seven tabs, the Proxies tab first, with remote.it’s proxies alone', async () => {
+  it('shows five tabs, the Locations tab first, with Remote.It’s locations alone', async () => {
     const c = await render()
+    expect(c.querySelector('h1')!.textContent).toBe('Remote.It locations')
     expect([...c.querySelectorAll('[data-tab]')].map(t => t.textContent)).toEqual([
-      'Proxies',
-      'Exits',
-      'Machines',
+      'Locations',
       'Access log',
       'Exit flows',
       'Limits & policy',
       'Usage',
     ])
-    expect(tab(c, 'proxies').getAttribute('aria-selected')).toBe('true')
-    expect(sections(c)).toEqual(['proxies'])
+    expect(tab(c, 'locations').getAttribute('aria-selected')).toBe('true')
+    expect(sections(c)).toEqual(['locations'])
     expect(c.textContent).not.toContain('Suspended accounts')
   })
 
   it('switches tab into the URL, each with its own sections', async () => {
     const c = await render()
-
-    await act(async () => tab(c, 'exits').click())
-    expect(location.search).toBe('?view=exits')
-    expect(sections(c)).toEqual(['exits'])
-
-    await act(async () => tab(c, 'machines').click())
-    expect(location.search).toBe('?view=machines')
-    expect(sections(c)).toEqual(['machines'])
 
     await act(async () => tab(c, 'access').click())
     expect(location.search).toBe('?view=access')
@@ -137,7 +121,7 @@ describe('AdminProxiesPage', () => {
     await act(async () => tab(c, 'limits').click())
     expect(location.search).toBe('?view=limits')
     expect(sections(c)).toEqual(['limits'])
-    expect(c.textContent).toContain('Exit nodes: refused')
+    expect(c.textContent).toContain('Exits: refused')
     expect(c.textContent).toContain('Days the access log is kept')
     expect(c.textContent).toContain('Suspended accounts')
 
@@ -145,10 +129,10 @@ describe('AdminProxiesPage', () => {
     expect(location.search).toBe('?view=usage')
     expect(sections(c)).toEqual(['usage'])
 
-    await act(async () => tab(c, 'proxies').click())
+    await act(async () => tab(c, 'locations').click())
     expect(location.pathname).toBe('/admin/proxies')
     expect(location.search).toBe('')
-    expect(sections(c)).toEqual(['proxies'])
+    expect(sections(c)).toEqual(['locations'])
   })
 
   it('lands on the tab the URL names', async () => {
@@ -157,29 +141,18 @@ describe('AdminProxiesPage', () => {
     expect(sections(c)).toEqual(['limits'])
   })
 
-  it('shows Usage when the exit policy could not be read, and the other tabs say so', async () => {
+  it('shows every tab but Limits & policy when the exit policy could not be read, and that one says so', async () => {
     policy.mockResolvedValue('ERROR')
     const c = await render('/admin/proxies?view=usage')
     expect(sections(c)).toEqual(['usage'])
-    await act(async () => tab(c, 'proxies').click())
+    await act(async () => tab(c, 'locations').click())
+    expect(sections(c)).toEqual(['locations'])
+    await act(async () => tab(c, 'access').click())
+    expect(sections(c)).toEqual(['access'])
+    await act(async () => tab(c, 'flows').click())
+    expect(sections(c)).toEqual(['flows'])
+    await act(async () => tab(c, 'limits').click())
     expect(sections(c)).toEqual([])
     expect(c.textContent).toContain('Could not read the exit policy.')
-  })
-
-  it('has no Exit flows tab where the API has no lookup, but a link to it still lands there', async () => {
-    flowsServed.mockResolvedValue(false)
-    const c = await render()
-    expect(tab(c, 'flows')).toBeNull()
-    expect(c.querySelectorAll('[data-tab]')).toHaveLength(6)
-
-    const linked = await render('/admin/proxies?view=flows')
-    expect(tab(linked, 'flows').getAttribute('aria-selected')).toBe('true')
-    expect(sections(linked)).toEqual(['flows'])
-  })
-
-  it('shows Exit flows when the exit policy could not be read', async () => {
-    policy.mockResolvedValue('ERROR')
-    const c = await render('/admin/proxies?view=flows')
-    expect(sections(c)).toEqual(['flows'])
   })
 })

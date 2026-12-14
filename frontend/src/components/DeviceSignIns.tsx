@@ -5,8 +5,8 @@ import { ListItemSetting } from './ListItemSetting'
 import { Timestamp } from './Timestamp'
 
 /* Who is signed in on the device, one per OS account (services/deviceSignIns): the person, the account, since when,
-   and whether they manage it — a manager may choose the machine's exit and Protect there, anyone else sees them. An
-   older daemon's one sign-in is the machine's, on no account. Nothing where the API has no sign-ins per account. */
+   and whether they manage it — a manager may choose the machine's route and Protect there (Device.route says whose
+   choice stands), anyone else sees them. An older daemon's one sign-in is the machine's, on no account. */
 export const DeviceSignIns: React.FC<{ deviceId: string }> = ({ deviceId }) => {
   const { t } = useTranslation()
   const signIns = useDeviceSignIns(deviceId)

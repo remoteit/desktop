@@ -1,4 +1,4 @@
-import React, { useState } from 'react'
+import React, { useEffect, useRef, useState } from 'react'
 import {
   Box,
   Button,
@@ -10,7 +10,8 @@ import {
   TextField,
   Typography,
 } from '@mui/material'
-import { ExitRef, ThisDevice } from '../../services/thisDevice'
+import { DeviceStatus, ExitRef, ThisDevice } from '../../services/thisDevice'
+import { dispatch } from '../../store'
 import { servingLine } from '../../helpers/exitServingHelper'
 import { Icon } from '../Icon'
 import { ThisDeviceModel } from './model'
@@ -25,10 +26,12 @@ import {
   RowIcon,
   SettingRow,
   accessLine,
+  chosenRouteState,
   engineLine,
   exitLabel,
   lockedLine,
   rangeLines,
+  routeRefusal,
   routeState,
   servicesLine,
   servicesProblems,
@@ -47,8 +50,8 @@ export const ThisDeviceMain: React.FC<{
   signedIn: boolean
   // The device's name, editable — the page's, signed in (it renames the device in the account); plain text without.
   nameEditor?: React.ReactNode
-  // The account's public-exit transfer, under Route through — the page's, signed in. shown: the exit chosen is one of
-  // Remote.It's, the only ones charged. Called whether shown or not, so what it renders keeps what it read.
+  // The account's public-exit transfer, under Route through — the page's, signed in. shown: the exit chosen is charged
+  // as the stage's (its location's policy). Called whether shown or not, so what it renders keeps what it read.
   renderExitUsage?: (shown: boolean) => React.ReactNode
   // What the account knows of the engine's exits — each one's devices counted, the device of the exit in use — the
   // page's, signed in (components/thisDevice/cloudExits). The engine's list alone without it.
@@ -173,7 +176,7 @@ const DeviceHeader: React.FC<{ device: ThisDevice; m: ThisDeviceModel; nameEdito
             variant="contained"
             disabled={m.busy}
             data-control="start"
-            onClick={() => m.act(async () => m.setStatus(await device.call('device.start', {})))}
+            onClick={() => m.act(async () => m.offer(await device.call('device.start', {})))}
           >
             {t('thisDevice.start', 'Start Remote.It')}
           </Button>
@@ -291,7 +294,7 @@ const AccessRow: React.FC<{ device: ThisDevice; m: ThisDeviceModel }> = ({ devic
           disabled={m.held || !access || access.changing || access.locked}
           inputProps={{ 'aria-label': t('thisDevice.access', 'Reach devices by name') }}
           data-control="access"
-          onChange={() => m.act(async () => m.setStatus(await device.call('access.set', { on: !on })))}
+          onChange={() => m.act(async () => m.offer(await device.call('access.set', { on: !on })))}
         />
       }
     >
@@ -312,12 +315,14 @@ const AccessRow: React.FC<{ device: ThisDevice; m: ThisDeviceModel }> = ({ devic
   )
 }
 
-/* Route through, one control: Off, or one of the exits. Choosing an exit routes all of this machine's traffic through
-   it, Off stops — one call, exit.set, which every shell offers (the menu's, a phone's); a shell with Protect alone does
-   it as protect.route then protect.set. A refusal is said under the control, which then shows the machine's state as
-   the shell reads it again. Who may not choose the exit here (1.10.0's chooseRefusal) may still choose Off. The exit
-   names no device: Remote.It picks which of its devices carries each new connection, so each exit is listed with its
-   devices counted, and the device in use is said, where the account says (readExits). */
+/* Route through, one control: Off, or one of the exits — locations, by their ids. Choosing one routes all of this
+   machine's traffic through it, Off stops — one call, exit.set, which every shell offers (the menu's, a phone's); a
+   shell with Protect alone does it as protect.route then protect.set. The call is Remote.It's answer, which can take up
+   to 25 s, shown meanwhile as the exit chosen connecting; nothing waits for it, and the newest change wins. A refusal
+   is said under the control in the page's words (routeRefusal), which then shows the machine's state as the shell
+   reads it again. Who may not choose the exit here (1.10.0's chooseRefusal) may still choose Off. A location names no device:
+   Remote.It picks which of its members carries each new connection, so each is listed with its devices counted, and
+   the member in use is said, where the account says (readExits); and, from a 1.17.0 shell, with its label. */
 const RouteRow: React.FC<{
   device: ThisDevice
   m: ThisDeviceModel
@@ -326,33 +331,92 @@ const RouteRow: React.FC<{
 }> = ({ device, m, renderExitUsage, readExits }) => {
   const { t, has, status, kind, exits } = m
   const [refusal, setRefusal] = useState<string>()
-  const [choosing, setChoosing] = useState(false)
-  const state = routeState(status, kind, t, exits.length)
+  // The exit the newest change asked here chose ('' for Off), shown while its call is out. Nothing waits for another
+  // change: Off and a pick go at once, whatever is out, and the newest wins (latest) — the newest status the shell hands
+  // the page says the rest (model.ts offer), an answer or a refusal of an older change saying nothing.
+  const [held, setHeld] = useState<string>()
+  // The 1.0 VPN switch, while its own call is out: it says no exit and turns by the status, so a second tap before the
+  // status moves would ask the same again.
+  const [vpnAsked, setVpnAsked] = useState(false)
+  // A refusal that comes once this row is gone (another of This device's pages open) is said as the app's notice.
+  const drawn = useRef(true)
+  useEffect(
+    () => () => {
+      drawn.current = false
+    },
+    []
+  )
+  const live = routeState(status, kind, t, exits.length)
+  // The choice out is shown as chosen whatever the status says until it is answered: a status matching it may be of a
+  // change before it (Office up, US West picked, Office picked again).
+  const state =
+    held !== undefined
+      ? chosenRouteState(
+          held,
+          exits.find(x => x.id === held) ?? (live.exit?.id === held ? live.exit : undefined),
+          kind,
+          t
+        )
+      : live
   const protect = status?.protect
   const locked = !!protect?.locked
   const mayChoose = !protect?.chooseRefusal
   const on = state.value !== ''
-  const cloud = useCloudExits(readExits, status?.device?.uid, `${state.value}|${on}`)
-  const through = on ? throughOf(cloud, state.value) : null
+  const cloud = useCloudExits(readExits, status?.device?.uid, `${state.value}|${state.key === 'up'}`)
+  // The member carrying its traffic is said only once the route is up: while it connects, the account's word may still be
+  // of a choice before it.
+  const through = state.key === 'up' ? throughOf(cloud, state.value) : null
   const listed = state.exit && !exits.some(x => x.id === state.exit!.id) ? [state.exit, ...exits] : exits
   const picker = has('exit') || has('protect')
 
-  const choose = async (id: string) => {
-    if (id === state.value || choosing) return
-    setChoosing(true)
+  // A change asked of the shell: the exit it chose shown while it is out (id; none for the VPN switch, which names no
+  // exit). Its refusal is said in the page's words, and the machine's state read again, only while it is the newest.
+  const change = async (call: (newest: () => boolean) => Promise<DeviceStatus>, id?: string) => {
+    const asked = (latest.get(device) ?? 0) + 1
+    latest.set(device, asked)
+    const newest = () => latest.get(device) === asked
     setRefusal(undefined)
+    setHeld(id)
     try {
-      if (has('exit')) m.setStatus(await device.call('exit.set', { id: id || null }))
-      else if (id) {
-        await device.call('protect.route', { id })
-        m.setStatus(await device.call('protect.set', { on: true }))
-      } else m.setStatus(await device.call('protect.set', { on: false }))
+      const answered = await call(newest)
+      // A shell before 1.18.0 numbers no status: an older change's answer says nothing over a newer one.
+      if (newest() || answered?.seq !== undefined) m.offer(answered)
     } catch (e: any) {
-      if (e?.code !== 'cancelled') setRefusal(e?.message || String(e))
-      if (has('status')) await device.call('status', {}).then(m.setStatus, () => {})
+      if (!newest()) return
+      if (e?.code !== 'cancelled') {
+        // no-answer is no refusal: said as it is, not as a change that could not be made.
+        const why =
+          e?.reason === 'no-answer'
+            ? routeRefusal(e, kind, t)
+            : t('thisDevice.routeRefused', 'Couldn’t change Route through. {{why}}', {
+                why: routeRefusal(e, kind, t),
+              })
+        if (drawn.current) setRefusal(why)
+        else dispatch.ui.set({ errorMessage: why })
+      }
+      if (has('status'))
+        device.call('status', {}).then(
+          next => newest() && m.offer(next),
+          () => {}
+        )
     } finally {
-      setChoosing(false)
+      if (newest()) setHeld(undefined)
     }
+  }
+
+  // Off always goes to the shell, the row showing Off or not: it may show Off for a pick still out that it no longer
+  // shows (drawn again after another of This device's pages), which Off then supersedes.
+  const choose = (id: string) => {
+    if (id && id === state.value) return
+    change(async newest => {
+      if (has('exit')) return device.call('exit.set', { id: id || null })
+      if (id) {
+        const routed = await device.call('protect.route', { id })
+        // A shell with Protect alone takes a pick in two calls: a newer change made between them (Off) is not undone.
+        return newest() ? device.call('protect.set', { on: true }) : routed
+      }
+      return device.call('protect.set', { on: false })
+    }, id)
   }
 
   const control = picker ? (
@@ -362,7 +426,7 @@ const RouteRow: React.FC<{
       select
       fullWidth
       value={state.value}
-      disabled={m.held || choosing || !status || locked || (!on && (!mayChoose || listed.length === 0))}
+      disabled={m.held || !status || locked || (!on && (!mayChoose || listed.length === 0))}
       SelectProps={{
         displayEmpty: true,
         renderValue: value => {
@@ -373,19 +437,23 @@ const RouteRow: React.FC<{
       inputProps={{ 'aria-label': t('thisDevice.route', 'Route through'), 'data-control': 'route' }}
       onChange={e => choose(e.target.value)}
     >
-      <MenuItem value="" data-exit="">
+      <MenuItem value="" data-exit="" onClick={() => state.value === '' && choose('')}>
         <ListItemText primary={t('thisDevice.off', 'Off')} />
       </MenuItem>
-      {listed.map(x => exitItem(x, cloud, t, !mayChoose))}
+      {listed.map(x => exitItem(x, cloud, t, !mayChoose, device.since('1.17.0')))}
     </TextField>
   ) : (
     <Switch
       edge="end"
       checked={on || !!status?.vpn.on}
-      disabled={m.held || choosing || status?.vpn.changing}
+      disabled={m.held || vpnAsked || status?.vpn.changing}
       inputProps={{ 'aria-label': t('thisDevice.route', 'Route through') }}
       data-control="vpn"
-      onChange={() => m.act(async () => m.setStatus(await device.call('vpn.set', { on: !status?.vpn.on })))}
+      onChange={async () => {
+        setVpnAsked(true)
+        await change(() => device.call('vpn.set', { on: !status?.vpn.on }))
+        setVpnAsked(false)
+      }}
     />
   )
 
@@ -404,7 +472,7 @@ const RouteRow: React.FC<{
       {refusal && (
         <ListItem data-note="route.refused">
           <ListItemText
-            secondary={t('thisDevice.routeRefused', 'Couldn’t change Route through. {{why}}', { why: refusal })}
+            secondary={refusal}
             secondaryTypographyProps={{ color: 'error' }}
           />
         </ListItem>
@@ -414,7 +482,7 @@ const RouteRow: React.FC<{
       {through && <Note id="route.through" text={throughText(t, through)} />}
       {renderExitUsage && (
         <Box component="li" marginX={2} sx={{ '&:empty': { display: 'none' } }}>
-          {renderExitUsage(on && state.exit?.kind === 'remoteit')}
+          {renderExitUsage(on && !!state.exit && !!cloud?.charged?.has(state.exit.id))}
         </Box>
       )}
     </ControlRow>
@@ -442,7 +510,7 @@ const ShareRow: React.FC<{ device: ThisDevice; m: ThisDeviceModel }> = ({ device
           data-control="services"
           onChange={() =>
             m.act(async () => {
-              m.setStatus(await device.call(`${servicesVia!}.set`, { on: !on }))
+              m.offer(await device.call(`${servicesVia!}.set`, { on: !on }))
               // Turning it on may have asked for the Local Network permission.
               if (has('permissions')) m.setPermissions(await device.call('permissions.get', {}))
             })
@@ -467,7 +535,7 @@ const ShareRow: React.FC<{ device: ThisDevice; m: ThisDeviceModel }> = ({ device
               m.act(async () => {
                 const state = await device.call('permissions.request', { name: 'localNetwork' })
                 m.setPermissions(p => ({ ...p, localNetwork: state }))
-                m.setStatus(await device.call('status', {}))
+                m.offer(await device.call('status', {}))
               })
             }
           >
@@ -505,23 +573,35 @@ const servicesCount = (n: number, t: T) =>
 const connectionsCount = (n: number, t: T) =>
   n === 1 ? t('thisDevice.connectionsOne', '1 connection') : t('thisDevice.connectionsCount', '{{n}} connections', { n })
 
-// An exit in the picker: its name, and under it its devices counted where the account says. Not chosen by one who may
-// not choose the exit here.
-const exitItem = (x: ExitRef, cloud: CloudExits | null, t: T, disabled: boolean) => {
+// An exit in the picker: its name, and under it its label (a 1.17.0 shell's) and its devices counted where the account
+// says. Not chosen by one who may not choose the exit here.
+const exitItem = (x: ExitRef, cloud: CloudExits | null, t: T, disabled: boolean, labelled: boolean) => {
   const counted = servingLine(t, cloud?.serving.get(x.id))
+  const label = labelled ? x.label : undefined
   return (
     <MenuItem key={x.id} value={x.id} data-exit={x.id} disabled={disabled}>
-      <ListItemText primary={exitLabel(x)} secondary={counted} data-serving={counted ?? undefined} />
+      <ListItemText
+        primary={exitLabel(x)}
+        secondary={[label, counted].filter(Boolean).join(' · ') || undefined}
+        data-label={label || undefined}
+        data-serving={counted ?? undefined}
+      />
     </MenuItem>
   )
 }
 
-// The device of the machine's exit its traffic goes through now, where the account says so of the exit chosen here.
+// The newest change of Route through asked of each shell, by its number: whichever row asked it, the one This device
+// shows now or one drawn before another of its pages opened.
+const latest = new WeakMap<ThisDevice, number>()
+
+// The member of the machine's location its traffic goes through now, where the account says so of the one chosen here.
 const throughOf = (cloud: CloudExits | null, exitId: string) =>
   exitId && cloud?.inUse?.id === exitId && cloud.inUse.through ? cloud.inUse : null
 
 const throughText = (t: T, inUse: NonNullable<CloudExits['inUse']>) => {
-  const now = t('thisDevice.throughNow', 'Going out through {{device}} now', { device: inUse.through!.name })
+  const now = t('thisDevice.throughNow', 'Going out through {{device}} now', {
+    device: inUse.through!.name || inUse.through!.id,
+  })
   const counted = servingLine(t, inUse.serving)
   return counted ? `${now} · ${t('thisDevice.throughOf', 'one of {{counted}}', { counted })}` : now
 }

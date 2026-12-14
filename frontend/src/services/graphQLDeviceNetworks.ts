@@ -5,8 +5,8 @@ import { memberPolicyFields } from './productPolicy'
 
 /* Networks of devices (presence-server docs/device-principals.md §2, §8): each network's devices — initiators, targets
    or both, and what a target exposes (the services the network lists, or all of them) — its tag
-   rules, the services it lists, and the people it is shared with. The exits it makes available are
-   services/graphQLExits.ts's. The fields exist only where the API serves device sessions, so the read is silent and an
+   rules, the services it lists, and the people it is shared with. The locations it offers are
+   services/graphQLLocations.ts's. The fields exist only where the API serves device sessions, so the read is silent and an
    API without them answers UNSUPPORTED. */
 
 export type NetworkDeviceRole = 'INITIATOR' | 'TARGET' | 'BOTH'

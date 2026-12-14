@@ -15,7 +15,7 @@ import {
   graphQLDeviceProductPreview,
   graphQLProductChoices,
   graphQLProductPolicy,
-  graphQLProductProxies,
+  graphQLProductLocations,
   graphQLProductSyncPreview,
   appPolicyFields,
   graphQLSetDeviceProduct,
@@ -88,8 +88,6 @@ const WAVE4: Desc = {
       type: nonNull(object('DeviceProduct')),
       args: { productId: nonNull(scalar('ID')), networkId: nonNull(scalar()) },
     },
-    addProxyProduct: { type: object('Proxy'), args: { proxy: nonNull(scalar()), productId: nonNull(scalar('ID')) } },
-    removeProxyProduct: { type: object('Proxy'), args: { proxy: nonNull(scalar()), productId: nonNull(scalar('ID')) } },
   },
   Device: {
     id: { type: scalar() },
@@ -109,7 +107,7 @@ const WAVE4: Desc = {
     sync: { type: nonNull(scalar()) },
     settings: { type: nonNull(list(nonNull(object('DeviceProductSetting')))) },
     networks: { type: nonNull(list(nonNull(object('DeviceProductNetwork')))) },
-    proxies: { type: nonNull(list(nonNull(object('Proxy')))) },
+    locations: { type: nonNull(list(nonNull(object('Location')))) },
     deviceCount: { type: scalar('Int') },
     devices: {
       type: nonNull(list(nonNull(object('Device')))),
@@ -153,19 +151,17 @@ const WAVE4: Desc = {
   DeviceSetting: { name: { type: scalar() }, fromProduct: { type: nonNull(scalar('Boolean')) } },
   DeviceTag: { name: { type: scalar() }, fromProduct: { type: nonNull(scalar('Boolean')) } },
   Service: { id: { type: scalar() }, fromProduct: { type: nonNull(scalar('Boolean')) } },
-  Proxy: { id: { type: scalar() }, products: { type: list(object('DeviceProduct')) } },
 }
 
 // An API from before wave 4: none of it.
 const OLDER: Desc = {
   Query: { devices: { type: list(object('Device')) } },
-  Mutation: { addProxyProduct: { type: object('Proxy') } },
+  Mutation: { addLocationProduct: { type: object('Location') } },
   Device: { id: { type: scalar() } },
   DeviceProduct: { id: { type: scalar('ID') }, lifecycle: { type: scalar() } },
   DeviceSetting: { name: { type: scalar() } },
   DeviceTag: { name: { type: scalar() } },
   Service: { id: { type: scalar() } },
-  Proxy: { id: { type: scalar() }, products: { type: list(object('DeviceProduct')) } },
 }
 
 const asked = (call: number) => request.mock.calls[call][0].data
@@ -211,7 +207,6 @@ describe('whether the API serves product policy', () => {
       product: false,
       settings: false,
       networks: false,
-      proxies: false,
       devices: false,
       bulk: false,
       apps: false,
@@ -227,7 +222,6 @@ describe('whether the API serves product policy', () => {
       product: true,
       settings: true,
       networks: true,
-      proxies: true,
       devices: true,
       bulk: true,
       apps: false,
@@ -498,11 +492,11 @@ describe('reads', () => {
     expect(await graphQLDeviceProduct('D1')).toEqual({ product: null, origin: null, tags: [], services: [] })
   })
 
-  it('the account’s proxies, and whether the product’s devices join each', async () => {
+  it('the account’s locations it manages, and whether the product’s new devices join each', async () => {
     serve(WAVE4, () => ({
       login: {
         account: {
-          proxies: [
+          locations: [
             { id: 'x1', name: 'Office', manage: true, products: [{ id: 'P1' }] },
             { id: 'x2', name: 'Lab', manage: true, products: [] },
             { id: 'x3', name: 'Theirs', manage: false, products: [] },
@@ -510,10 +504,12 @@ describe('reads', () => {
         },
       },
     }))
-    expect(await graphQLProductProxies('P1', 'A1')).toEqual([
+    expect(await graphQLProductLocations('P1', 'A1')).toEqual([
       { id: 'x1', name: 'Office', joined: true },
       { id: 'x2', name: 'Lab', joined: false },
     ])
+    expect(asked(request.mock.calls.length - 1).query).toContain('locations { id name manage products { id } }')
+    expect(asked(request.mock.calls.length - 1).variables).toEqual({ accountId: 'A1' })
   })
 
   it('the account’s products to choose from, with their levels where the API has them', async () => {
@@ -782,7 +778,11 @@ describe('product apps', () => {
         account: {
           deviceProducts: {
             items: [
-              { id: 'P1', sync: 'synced', apps: [{ ...consoleApp, state: null, rootConsent: null, needsConsent: true }] },
+              {
+                id: 'P1',
+                sync: 'synced',
+                apps: [{ ...consoleApp, state: null, rootConsent: null, needsConsent: true }],
+              },
             ],
           },
         },

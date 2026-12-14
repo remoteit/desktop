@@ -18,10 +18,6 @@ vi.mock('./productPolicy', async importOriginal => ({
   settingPolicyFields: policyFields,
 }))
 
-// What a setting adds where the API has sign-ins per account (deviceSignIns.test.ts).
-const { signInFields } = vi.hoisted(() => ({ signInFields: vi.fn(async () => '') }))
-vi.mock('./deviceSignIns', () => ({ settingSignInFields: signInFields }))
-
 import { UNSUPPORTED } from './graphQLDaemon'
 import {
   graphQLDeviceSettings,
@@ -55,8 +51,7 @@ describe('a device’s settings', () => {
     expect(await graphQLDeviceSettings('D')).toEqual([subnet])
   })
 
-  it('who set the exit and Protect on the machine, where the API has sign-ins per account', async () => {
-    signInFields.mockResolvedValueOnce('signedIn { id email } admin')
+  it('who set the route and Protect on the machine: the person signed in there, or its administrator', async () => {
     const protect = { ...subnet, name: 'protect', signedIn: { id: 'PAT', email: 'pat@example.com' }, admin: false }
     request.mockResolvedValue({
       data: { data: { login: { device: [{ id: 'D', settings: [protect] }] } } },
@@ -104,13 +99,15 @@ describe('a device’s settings', () => {
       headers: {},
     })
     const read = await graphQLDeviceSettings('D')
-    expect(request.mock.calls[0][0].data.query).toContain('settings { name value at by onDevice control fromProduct }')
+    expect(request.mock.calls[0][0].data.query).toContain(
+      'settings { name value at by onDevice control signedIn { id email } admin fromProduct }'
+    )
     // Its product's name and level are the device's (Device.product), not the setting's.
     expect(read).toEqual([{ ...subnet, fromProduct: true, locked: { product: null, level: null } }, subnet])
     expect(settingLocked((read as any)[0])).toBe(true)
     expect(settingLocked({ ...subnet, fromProduct: true, locked: null } as any)).toBe(false)
 
-    // The exit and Protect are never a product's: whatever graphql says of them, they are not shown as held.
+    // The route and Protect are never a product's: whatever graphql says of them, they are not shown as held.
     for (const name of ['exit', 'protect']) {
       const own = { ...held, name }
       request.mockResolvedValue({ data: { data: { login: { device: [{ id: 'D', settings: [own] }] } } }, headers: {} })
@@ -123,7 +120,9 @@ describe('a device’s settings', () => {
       headers: {},
     })
     expect(await graphQLSetDeviceSetting('D', 'subnet', true)).toEqual({ ...subnet, fromProduct: false, locked: null })
-    expect(request.mock.calls[0][0].data.query).toContain('{ name value at by onDevice control fromProduct }')
+    expect(request.mock.calls[0][0].data.query).toContain(
+      '{ name value at by onDevice control signedIn { id email } admin fromProduct }'
+    )
   })
 
   it('where the API names the product and its level: the row says which, and how firmly', async () => {
@@ -132,11 +131,11 @@ describe('a device’s settings', () => {
     request.mockResolvedValue({ data: { data: { login: { device: [{ id: 'D', settings: [named] }] } } }, headers: {} })
     const read = await graphQLDeviceSettings('D')
     expect(request.mock.calls[0][0].data.query).toContain(
-      'settings { name value at by onDevice control fromProduct locked { product level } }'
+      'settings { name value at by onDevice control signedIn { id email } admin fromProduct locked { product level } }'
     )
     expect(read).toEqual([{ ...named, locked: { product: 'Pumps', level: 'enforced' } }])
     expect(settingLocked((read as any)[0])).toBe(true)
-    // A level graphql does not name here is not guessed at; the exit and Protect are never a product's.
+    // A level graphql does not name here is not guessed at; the route and Protect are never a product's.
     const odd = { ...named, locked: { product: 'Pumps', level: 'template' } }
     const exit = { ...named, name: 'exit' }
     request.mockResolvedValue({

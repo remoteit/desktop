@@ -59,7 +59,7 @@ export const DeviceName: React.FC<Props> = ({ connection, service, device, inlin
           </sup>
         </Tooltip>
       )}
-      {/* Route through on: the exit it goes out through, where the list's query read it (services/deviceProtect). */}
+      {/* Route through on: the location it goes out through, as the list's query read it (graphQLLocations routeAdaptor). */}
       {device?.protectExit && !service && (
         <Tooltip
           title={t('deviceName.protect', 'Routing through {{exit}}', { exit: device.protectExit.name })}

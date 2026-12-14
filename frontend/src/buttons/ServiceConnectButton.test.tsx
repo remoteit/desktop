@@ -76,7 +76,11 @@ vi.mock('../services/graphQLDetectedScheme', () => ({
   graphQLDetectedSchemes: async () => ({}),
   redirectLoops: () => false,
 }))
-vi.mock('../services/graphQLProxy', () => ({ graphQLServiceEndpoints: listed, graphQLCreateEndpoint: create }))
+vi.mock('../services/graphQLProxy', () => ({
+  ENDPOINT_FIELDS: '',
+  graphQLServiceEndpoints: listed,
+  graphQLCreateEndpoint: create,
+}))
 vi.mock('../services/graphQLDaemon', () => ({ UNSUPPORTED: 'UNSUPPORTED' }))
 vi.mock('../components/LocalSignInNotice', () => ({ LocalSignInNotice: () => null }))
 vi.mock('../services/localPorts', () => ({

@@ -77,7 +77,7 @@ export const ThisDevicePage: React.FC = () => {
               signedIn ? shown => <TransferUsageHint accountId={userId} kind="exit" shown={shown} /> : undefined
             }
             readExits={signedIn ? readCloudExits : undefined}
-            exitRunsHref={signedIn && deviceSessions ? uid => `#/devices/${uid}/runs` : undefined}
+            locationHref={signedIn && deviceSessions ? uid => `#/devices/${uid}/location` : undefined}
             renderDevices={uid => (signedIn ? <ThisDeviceDevices uid={uid} /> : <ThisDeviceSignIn />)}
             renderRegistration={
               signedIn && device.has('registration')

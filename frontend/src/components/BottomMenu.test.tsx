@@ -126,7 +126,7 @@ describe('BottomMenu', () => {
   })
 
   it("selects the current page's section, and More for the rest", () => {
-    render({ pathname: '/exits/e1' })
+    render({ pathname: '/locations/l1' })
     expect(selected()).toBe('Network')
     render({ pathname: '/connections' })
     expect(selected()).toBe('Devices')
@@ -142,9 +142,9 @@ describe('BottomMenu', () => {
     render()
     act(() => action('Network').click())
     expect(push).toHaveBeenLastCalledWith('/networks')
-    render({ sectionPage: { network: 'exits' } })
+    render({ sectionPage: { network: 'locations' } })
     act(() => action('Network').click())
-    expect(push).toHaveBeenLastCalledWith('/exits')
+    expect(push).toHaveBeenLastCalledWith('/locations')
     expect(set).not.toHaveBeenCalled()
   })
 

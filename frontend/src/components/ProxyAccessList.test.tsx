@@ -92,20 +92,20 @@ describe('ProxyAccessList', () => {
   })
 
   it('filters by outcome, and pages on from the last', async () => {
-    const el = await render({ proxy: 'P1' })
+    const el = await render({ location: 'L1' })
     const select = el.querySelector('select[data-filter]') as HTMLSelectElement
     await act(async () => {
       select.value = 'failures'
       select.dispatchEvent(new Event('change', { bubbles: true }))
     })
-    expect(access).toHaveBeenLastCalledWith({ proxy: 'P1' }, [...FAILURES], undefined)
+    expect(access).toHaveBeenLastCalledWith({ location: 'L1' }, [...FAILURES], undefined)
     const more = [...el.querySelectorAll('button')].find(b => b.textContent === 'More')!
     await act(async () => more.click())
-    expect(access).toHaveBeenLastCalledWith({ proxy: 'P1' }, [...FAILURES], '1:a2')
+    expect(access).toHaveBeenLastCalledWith({ location: 'L1' }, [...FAILURES], '1:a2')
   })
 
   it('names the device that served each visit, where asked to — its id where it has no name', async () => {
-    let el = await render({ proxy: 'P1' }, { E1: 'e1-r3.solo.r3proxy.com' })
+    let el = await render({ location: 'L1' }, { E1: 'e1-r3.solo.r3proxy.com' })
     expect(el.textContent).toContain(' · e1-r3.solo.r3proxy.com')
     document.body.innerHTML = ''
     el = await render({ admin: true }, {})

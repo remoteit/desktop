@@ -30,7 +30,7 @@ async function read(): Promise<NavGates> {
 }
 
 describe('the navigation’s gates', () => {
-  it('shows Public addresses wherever Exits and Proxy servers show: with device sessions', async () => {
+  it('shows Public addresses wherever Locations show: with device sessions', async () => {
     gates.deviceSessions = true
     expect(await read()).toMatchObject({ deviceSessions: true, publicAddresses: true })
     gates.deviceSessions = false

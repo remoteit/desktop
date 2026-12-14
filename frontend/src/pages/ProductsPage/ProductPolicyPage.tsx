@@ -20,7 +20,7 @@ import { selectPermissions } from '../../selectors/organizations'
 import { dispatch } from '../../store'
 
 /* A product's policy (graphql-api docs/PROXY-GROUPS.md §11, wave 4), for its Control Link devices: its sync level,
-   the settings it sets, the apps it turns on or off with their settings, what it grants — networks, proxies; its tags are on its page — and the devices that
+   the settings it sets, the apps it turns on or off with their settings, what it grants — networks, a location; its tags are on its page — and the devices that
    belong to it. Its managers change them; a grant changed reads the product's registration warning again, as one with
    grants is warned of while it registers with reusable codes. Nothing where the API has no product policy. */
 export const ProductPolicyPage: React.FC = () => {

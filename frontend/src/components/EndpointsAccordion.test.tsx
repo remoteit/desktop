@@ -7,48 +7,41 @@ vi.mock('react-redux', async importOriginal => ({
   useSelector: (select: any) => select({}),
 }))
 
-// Making an endpoint: the proxy choice defaults to remote.it's nearest the device, which shows its name like any other
-// choice and sends no proxy; a proxy chosen — remote.it's by its name and where, an own one by its name and host, and a
-// local network one marked so — is sent by its id.
-const { create, endpoints, usage } = vi.hoisted(() => ({
+// Making a public address: the location choice defaults to the nearest shared location, which shows its name like any
+// other choice and sends no location; a location chosen — Remote.It's by its badge and place, an own one by its proxy
+// server's host, a local network one marked so — is sent by its id. Only locations with their proxy server on are
+// offered.
+const { create, endpoints, usage, offered } = vi.hoisted(() => ({
   create: vi.fn(async () => ({} as any)),
   endpoints: vi.fn(async () => [] as any),
   usage: vi.fn(async (_accountId?: string) => [] as any),
+  offered: vi.fn(async () => [] as any),
 }))
+const location = (id: string, name: string, fields: any) => ({
+  id,
+  name,
+  remoteit: false,
+  place: null,
+  settings: { policy: 'NONE' },
+  exit: null,
+  ...fields,
+})
+const LOCATIONS = [
+  location('L1', 'Portland', {
+    remoteit: true,
+    place: { provider: 'AWS us-west-2 (Boardman)' },
+    settings: { policy: 'STAGE' },
+    proxy: { host: 'pdx1a-r3.solo.r3proxy.com', local: false, publicEndpoints: true },
+  }),
+  location('L2', 'Office gateway', {
+    proxy: { host: 'gw-acme.solo.r3proxy.com', local: false, publicEndpoints: true },
+  }),
+  location('L3', 'Printers', { proxy: { host: 'printers-acme.solo.r3proxy.com', local: true, publicEndpoints: true } }),
+  location('L4', 'Home exit', { proxy: null, exit: { offered: true } }),
+]
+vi.mock('../services/graphQLLocations', () => ({ graphQLOfferedLocations: offered }))
 vi.mock('../services/graphQLProxy', () => ({
   graphQLServiceEndpoints: endpoints,
-  graphQLProxies: async () => [
-    {
-      id: 'P1',
-      name: 'remote.it pdx1a',
-      host: 'pdx1a-r3.solo.r3proxy.com',
-      remoteit: true,
-      local: false,
-      publicEndpoints: true,
-      location: 'pdx1',
-      provider: 'AWS us-west-2 (Boardman)',
-    },
-    {
-      id: 'P2',
-      name: 'Office gateway',
-      host: 'gw-acme.solo.r3proxy.com',
-      remoteit: false,
-      local: false,
-      publicEndpoints: true,
-      location: null,
-      provider: '',
-    },
-    {
-      id: 'P3',
-      name: 'Printers',
-      host: 'printers-acme.solo.r3proxy.com',
-      remoteit: false,
-      local: true,
-      publicEndpoints: true,
-      location: null,
-      provider: '',
-    },
-  ],
   graphQLCreateEndpoint: create,
   graphQLRemoveEndpoint: vi.fn(),
   // As graphQLProxy's own: graphql's url, a tcp or udp one's without its scheme.
@@ -82,7 +75,7 @@ vi.mock('react-i18next', () => ({
 import { EndpointsAccordion } from './EndpointsAccordion'
 ;(globalThis as any).IS_REACT_ACT_ENVIRONMENT = true
 
-const NEAREST = "Remote.It's, nearest the device"
+const NEAREST = 'The nearest shared location'
 
 async function openForm() {
   const container = document.createElement('div')
@@ -97,7 +90,7 @@ async function openForm() {
 
 const proxyField = (container: HTMLElement) =>
   [...container.querySelectorAll('.MuiFormControl-root')].find(
-    f => f.querySelector('label')?.textContent === 'Proxy server'
+    f => f.querySelector('label')?.textContent === 'Location'
   )!
 
 const makeIt = async (container: HTMLElement) => {
@@ -105,9 +98,12 @@ const makeIt = async (container: HTMLElement) => {
   await act(async () => button.click())
 }
 
-describe('the endpoint form’s proxy choice', () => {
+beforeEach(() => offered.mockReset().mockResolvedValue(LOCATIONS))
+
+describe('the public address form’s location choice', () => {
   beforeEach(() => {
     create.mockClear()
+    endpoints.mockResolvedValue([])
     document.body.innerHTML = ''
   })
 
@@ -117,28 +113,33 @@ describe('the endpoint form’s proxy choice', () => {
     expect(field.querySelector('label')?.getAttribute('data-shrink')).toBe('true')
   })
 
-  it('sends no proxy for the nearest choice', async () => {
+  it('sends no location for the nearest choice', async () => {
     await makeIt(await openForm())
     expect(create).toHaveBeenCalledTimes(1)
-    expect((create.mock.calls[0] as any[])[1].proxy).toBeUndefined()
+    expect((create.mock.calls[0] as any[])[1].location).toBeUndefined()
   })
 
-  it('shows and sends a named proxy', async () => {
+  it('shows and sends a named location, never one with its proxy server off', async () => {
     const container = await openForm()
     const field = proxyField(container)
     await act(async () => (field.closest('.MuiListItemButton-root') as HTMLElement).click())
     const options = [...document.querySelectorAll('[role="option"]')].map(o => o.textContent)
-    expect(options).toContain('remote.it pdx1a · AWS us-west-2 (Boardman)')
+    expect(options).toEqual([
+      NEAREST,
+      'Portland · Remote.It · AWS us-west-2 (Boardman)',
+      'Office gateway · gw-acme.solo.r3proxy.com',
+      'Printers · printers-acme.solo.r3proxy.com · Local network',
+    ])
     const option = [...document.querySelectorAll('[role="option"]')].find(o =>
       o.textContent?.includes('gw-acme.solo.r3proxy.com')
     ) as HTMLElement
     await act(async () => option.click())
     expect(field.querySelector('.MuiSelect-select')?.textContent).toBe('Office gateway · gw-acme.solo.r3proxy.com')
     await makeIt(container)
-    expect((create.mock.calls[0] as any[])[1].proxy).toBe('P2')
+    expect((create.mock.calls[0] as any[])[1].location).toBe('L2')
   })
 
-  it('marks a proxy reached on its devices’ own network only', async () => {
+  it('marks a location reached on its devices’ own network only', async () => {
     const field = proxyField(await openForm())
     await act(async () => (field.closest('.MuiListItemButton-root') as HTMLElement).click())
     const options = [...document.querySelectorAll('[role="option"]')].map(o => o.textContent)
@@ -192,11 +193,17 @@ describe('a new public address: who may use it', () => {
   })
 })
 
-describe('an endpoint on a local network proxy', () => {
+describe('a public address on a local network proxy server', () => {
   const local = (kind: 'https' | 'tcp') => ({
     id: `EP-${kind}`,
     serviceId: 'SERVICE',
-    proxy: { id: 'P3', name: 'Printers', host: 'printers-acme.solo.r3proxy.com', remoteit: false, local: true },
+    location: {
+      id: 'L3',
+      name: 'Printers',
+      remoteit: false,
+      settings: { policy: 'NONE' },
+      proxy: { host: 'printers-acme.solo.r3proxy.com', local: true },
+    },
     kind,
     lifetime: 'permanent',
     access: 'public',
@@ -208,6 +215,7 @@ describe('an endpoint on a local network proxy', () => {
     // An https one at its .local name alone: at an IP, no name tells its devices which endpoint is asked for.
     localAddresses: kind === 'https' ? ['https://ipp-acme.local'] : ['printers-acme.local:40001', '192.168.1.20:40001'],
     created: '2026-11-01T00:00:00.000Z',
+    createdBy: kind === 'https' ? { id: 'U1', email: 'pat@example.com' } : null,
     expires: null,
   })
 
@@ -227,8 +235,10 @@ describe('an endpoint on a local network proxy', () => {
     const [https, tcp] = [...container.querySelectorAll('li.MuiListItem-root')]
     expect(https.querySelector('.MuiListItemText-primary')?.textContent).toBe('https://ipp-acme.solo.r3proxy.com')
     expect(https.querySelector('.MuiListItemText-secondary')?.textContent).toContain(
-      'via printers-acme.solo.r3proxy.com · Local network only'
+      'at Printers · Local network only · Made by pat@example.com'
     )
+    // One graphql names no maker of says nothing of it.
+    expect(tcp.querySelector('.MuiListItemText-secondary')?.textContent).not.toContain('Made by')
     expect([...https.querySelectorAll('[data-local-address]')].map(line => line.textContent)).toEqual([
       'https://ipp-acme.local · the browser warns about the certificate here',
     ])
@@ -240,12 +250,18 @@ describe('an endpoint on a local network proxy', () => {
   })
 })
 
-describe('an endpoint on a proxy with an own name', () => {
+describe('a public address on a proxy server with an own name', () => {
   // As graphql gives them once its own name is active: an https one under it, a tcp one at it.
   const named = (kind: 'https' | 'tcp') => ({
     id: `EP-${kind}`,
     serviceId: 'SERVICE',
-    proxy: { id: 'P2', name: 'Office gateway', host: 'gw-acme.solo.r3proxy.com', remoteit: false, local: false },
+    location: {
+      id: 'L2',
+      name: 'Office gateway',
+      remoteit: false,
+      settings: { policy: 'NONE' },
+      proxy: { host: 'gw-acme.solo.r3proxy.com', local: false },
+    },
     kind,
     lifetime: 'permanent',
     access: 'public',
@@ -285,7 +301,13 @@ describe('a service’s web address', () => {
   const endpoint = (id: string, webAddress?: boolean) => ({
     id,
     serviceId: 'SERVICE',
-    proxy: { id: 'P1', name: 'remote.it pdx1a', host: 'pdx1a-r3.solo.r3proxy.com', remoteit: true, local: false },
+    location: {
+      id: 'L1',
+      name: 'Portland',
+      remoteit: true,
+      settings: { policy: 'STAGE' },
+      proxy: { host: 'pdx1a-r3.solo.r3proxy.com', local: false },
+    },
     kind: 'https',
     lifetime: 'temporary',
     access: 'signed-in',
@@ -311,7 +333,7 @@ describe('a service’s web address', () => {
     )
     const items = [...container.querySelectorAll('li.MuiListItem-root')].slice(0, 3)
     const second = items.map(item => item.querySelector('.MuiListItemText-secondary')?.textContent)
-    expect(second[0]).toBe('Web address · People who may connect, signed in')
+    expect(second[0]).toBe('Web address · People who may connect, signed in · at Portland')
     expect(second[1]).toContain('People who may connect, signed in · ends if unused')
     expect(second[2]).toBe(second[1])
     expect(items.map(item => !!item.querySelector('[data-action="Remove"]'))).toEqual([false, true, true])
@@ -340,7 +362,7 @@ describe('who used the endpoints', () => {
   })
 })
 
-describe('the account’s public-proxy transfer under the endpoints', () => {
+describe('the account’s public transfer under the public addresses', () => {
   const resetsAt = '2026-12-01T00:00:00.000Z'
   const resets = new Date(resetsAt).toLocaleDateString('en-US', { year: 'numeric', month: 'short', day: 'numeric' })
   const row = (fields = {}) => ({
@@ -354,16 +376,27 @@ describe('the account’s public-proxy transfer under the endpoints', () => {
     devices: [],
     ...fields,
   })
-  const endpoint = (kind: 'remoteit' | 'own') => ({
+  // On a location charged as the stage's (Portland: policy STAGE), or on one of one's own (policy NONE): each address
+  // says its own location's policy.
+  const endpoint = (kind: 'charged' | 'own') => ({
     id: `EP-${kind}`,
     serviceId: 'SERVICE',
-    proxy: {
-      id: 'P',
-      name: kind === 'remoteit' ? 'remote.it pdx1a' : 'Office gateway',
-      host: kind === 'remoteit' ? 'pdx1a-r3.solo.r3proxy.com' : 'gw-acme.solo.r3proxy.com',
-      remoteit: kind === 'remoteit',
-      local: false,
-    },
+    location:
+      kind === 'charged'
+        ? {
+            id: 'L1',
+            name: 'Portland',
+            remoteit: true,
+            settings: { policy: 'STAGE' },
+            proxy: { host: 'pdx1a-r3.solo.r3proxy.com', local: false },
+          }
+        : {
+            id: 'L2',
+            name: 'Office gateway',
+            remoteit: false,
+            settings: { policy: 'NONE' },
+            proxy: { host: 'gw-acme.solo.r3proxy.com', local: false },
+          },
     kind: 'https',
     lifetime: 'temporary',
     access: 'public',
@@ -398,16 +431,16 @@ describe('the account’s public-proxy transfer under the endpoints', () => {
     ['with an allowance', row(), '8.2 of 10 GB this month'],
     ['over it', row({ usedBytes: 12e9, over: true }), `Slowed to 5 Mbit/s until ${resets}`],
     ['with no allowance', row({ allowanceBytes: null }), '8.2 GB this month'],
-  ])('an endpoint on remote.it’s proxy, %s: the service’s owner’s', async (_, answer, text) => {
+  ])('a public address on a location charged as the stage’s, %s: the service’s owner’s', async (_, answer, text) => {
     usage.mockResolvedValue([answer])
-    const page = await render([endpoint('own'), endpoint('remoteit')])
+    const page = await render([endpoint('own'), endpoint('charged')])
     expect(usage).toHaveBeenCalledTimes(1)
     expect(usage).toHaveBeenCalledWith('OWNER')
     expect(hint(page)!.textContent).toBe(text)
     expect(hint(page)!.getAttribute('data-over')).toBe(answer.over ? 'true' : null)
   })
 
-  it('nothing for endpoints only on one’s own proxies, or none, and nothing asked', async () => {
+  it('nothing for public addresses only on uncharged locations, or none, and nothing asked', async () => {
     usage.mockResolvedValue([row()])
     expect(hint(await render([endpoint('own')]))).toBeNull()
     expect(hint(await render([]))).toBeNull()
@@ -416,12 +449,12 @@ describe('the account’s public-proxy transfer under the endpoints', () => {
 
   it('nothing where the usage cannot be read, the endpoints still listed', async () => {
     usage.mockRejectedValue(new Error('network'))
-    let page = await render([endpoint('remoteit')])
+    let page = await render([endpoint('charged')])
     expect(hint(page)).toBeNull()
     expect(page.querySelector('li')).not.toBeNull()
     for (const answer of ['ERROR', 'UNSUPPORTED', [], [{ ...row(), kind: 'exit' }]]) {
       usage.mockReset().mockResolvedValue(answer)
-      page = await render([endpoint('remoteit')])
+      page = await render([endpoint('charged')])
       expect(hint(page)).toBeNull()
       expect(page.querySelector('li')).not.toBeNull()
     }

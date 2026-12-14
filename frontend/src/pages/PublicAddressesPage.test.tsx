@@ -9,6 +9,7 @@ const { read, removed, pushed, opened, usage } = vi.hoisted(() => ({
   opened: vi.fn(),
   usage: { value: null as null | { text: string; over: boolean } },
 }))
+// Portland charges public transfer as the stage's (policy STAGE); Office, the account's own, does not.
 const store = vi.hoisted(() => ({
   active: 'ACCOUNT',
   accounts: {} as { locks?: Record<string, boolean>; letIn?: number },
@@ -29,7 +30,7 @@ vi.mock('../services/graphQLProxy', () => ({
 }))
 vi.mock('../services/browser', () => ({ windowOpen: opened }))
 vi.mock('../components/TransferUsage', () => ({
-  useTransferUsageHint: () => usage.value,
+  useTransferUsageHint: (_accountId: string, _kind: string, shown: boolean) => (shown ? usage.value : null),
   TransferUsageHintText: ({ hint }: any) => <span data-usage>{hint.text}</span>,
 }))
 vi.mock('../buttons/CopyIconButton', () => ({ CopyIconButton: ({ value }: any) => <button data-copy={value} /> }))
@@ -82,7 +83,13 @@ import { endpointsChanged } from '../services/endpointChanges'
 const address = (id: string, more: any = {}) => ({
   id,
   serviceId: `S-${id}`,
-  proxy: { id: 'P', name: 'remote.it pdx1a', host: 'pdx1a-r3.example', remoteit: true, local: false },
+  location: {
+    id: 'L1',
+    name: 'Portland',
+    remoteit: true,
+    settings: { policy: 'STAGE' },
+    proxy: { host: 'pdx1a-r3.example', local: false },
+  },
   kind: 'https',
   lifetime: 'permanent',
   access: 'signed-in',
@@ -93,6 +100,7 @@ const address = (id: string, more: any = {}) => ({
   url: `https://${id}.example`,
   localAddresses: [],
   created: '2026-11-01',
+  createdBy: null,
   expires: null,
   device: { id: 'D1', name: 'lab-printer' },
   service: { id: `S-${id}`, name: 'web' },
@@ -128,16 +136,19 @@ describe('public addresses', () => {
     })
     await render()
     const row = host.querySelector('[data-address]')!
-    expect(row.querySelector('[data-who]')!.textContent).toBe('Web address · People who may connect, signed in')
+    expect(row.querySelector('[data-who]')!.textContent).toBe(
+      'Web address · People who may connect, signed in · At Portland'
+    )
     expect(row.querySelector('[data-remove]')).toBeNull()
     expect(row.querySelector('[data-copy]')).not.toBeNull()
   })
 
-  it('lists every address with its service, device, who may use it and when it expires', async () => {
+  it('lists every address with its service, device, who may use it, when it expires and who made it', async () => {
     read.mockResolvedValue({
       addresses: [
-        address('a'),
+        address('a', { createdBy: { id: 'U1', email: 'pat@example.com' } }),
         address('b', {
+          createdBy: { id: 'ORG-1', email: null },
           kind: 'tcp',
           host: 'pdx1a-r3.example',
           port: 30001,
@@ -145,7 +156,13 @@ describe('public addresses', () => {
           access: 'public',
           lifetime: 'temporary',
           expires: null,
-          proxy: { id: 'O', name: 'Office', host: 'office-acme.example', remoteit: false, local: false },
+          location: {
+            id: 'L2',
+            name: 'Office',
+            remoteit: false,
+            settings: { policy: 'NONE' },
+            proxy: { host: 'office-acme.example', local: false },
+          },
           device: { id: 'D2', name: 'nas' },
           service: { id: 'S2', name: 'smb' },
         }),
@@ -160,10 +177,12 @@ describe('public addresses', () => {
     expect(rows[0].textContent).toContain('https://a.example')
     expect(rows[0].textContent).toContain('web')
     expect(rows[0].textContent).toContain('lab-printer')
-    expect(rows[0].textContent).toContain('People who may connect, signed in · Never expires')
+    expect(rows[0].textContent).toContain(
+      'People who may connect, signed in · Never expires · At Portland · Made by pat@example.com'
+    )
     expect(rows[0].querySelector('a')?.getAttribute('data-to')).toBe('/devices/D1/S-a')
     expect(rows[1].textContent).toContain('pdx1a-r3.example:30001')
-    expect(rows[1].textContent).toContain('Anyone with the address · Expires when unused · Through Office')
+    expect(rows[1].textContent).toContain('Anyone with the address · Expires when unused · At Office · Made by ORG-1')
   })
 
   it('copies any address, opens only a web one, and removes one after confirming, then reads them again', async () => {
@@ -208,11 +227,31 @@ describe('public addresses', () => {
     expect(text()).toContain('Showing addresses for the first 1000 of your 1500 devices.')
   })
 
-  it('shows the month’s transfer through Remote.It’s proxy servers where the API has it', async () => {
+  it('shows the month’s public transfer where an address is on a location that charges it', async () => {
     read.mockResolvedValue({ addresses: [address('a')], devices: 1, total: 1 })
     usage.value = { text: '1.2 of 5 GB this month', over: false }
     await render()
     expect(host.querySelector('[data-usage]')?.textContent).toBe('1.2 of 5 GB this month')
+    expect(text()).toContain('Public transfer this month, charged to your plan')
+  })
+
+  it('no transfer where every address is on a location that does not charge it, or there are none', async () => {
+    usage.value = { text: '1.2 of 5 GB this month', over: false }
+    read.mockResolvedValue({
+      addresses: [
+        address('a', {
+          location: { id: 'L2', name: 'Office', remoteit: false, settings: { policy: 'NONE' }, proxy: null },
+        }),
+      ],
+      devices: 1,
+      total: 1,
+    })
+    await render()
+    expect(host.querySelector('[data-usage]')).toBeNull()
+    act(() => root.unmount())
+    read.mockResolvedValue({ addresses: [], devices: 1, total: 1 })
+    await render()
+    expect(host.querySelector('[data-usage]')).toBeNull()
   })
 
   it('loading, a server without them, and a failed read', async () => {

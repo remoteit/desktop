@@ -2,14 +2,14 @@ import React, { act } from 'react'
 import { createRoot, Root } from 'react-dom/client'
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 
-const { readBase, setBase, verify, remove, reloadEntry, reloadProxies, push, access, account, limits, inline } =
+const { readBase, setBase, verify, remove, reloadEntry, reloadLocations, push, access, account, limits, inline } =
   vi.hoisted(() => ({
     readBase: vi.fn(async (_accountId: string) => null as any),
     setBase: vi.fn(async (_accountId: string, _base: string) => ({} as any)),
     verify: vi.fn(async (_accountId: string, _apply: boolean) => [] as any),
     remove: vi.fn(async (_accountId: string, _apply: boolean) => [] as any),
     reloadEntry: vi.fn(),
-    reloadProxies: vi.fn(),
+    reloadLocations: vi.fn(),
     push: vi.fn(),
     access: { admin: true },
     // The account the portal is acting as, and its plan's limits — read, or not yet.
@@ -34,10 +34,10 @@ vi.mock('../selectors/organizations', () => ({
   selectLimitsLookup: (_state: any, accountId: string) => (accountId === account.id ? limits.value : {}),
 }))
 vi.mock('../hooks/useAccountAdmin', () => ({ useAccountAdmin: () => access.admin }))
-// The Proxies page's line for the base and the account's proxies are the shared store's: here, their reloads.
-vi.mock('../hooks/useAccountExits', () => ({
+// The Locations page's line for the base and the account's locations are the shared store's: here, their reloads.
+vi.mock('../hooks/useAccountLocations', () => ({
   useAccountProxyBase: () => ({ value: undefined, reload: reloadEntry }),
-  useAccountProxies: () => ({ value: undefined, reload: reloadProxies }),
+  useAccountLocations: () => ({ value: undefined, reload: reloadLocations }),
 }))
 vi.mock('../components/InlineTextFieldSetting', () => ({
   InlineTextFieldSetting: (props: any) => {
@@ -158,7 +158,7 @@ const ACTIVE = based('active', { proxies: 3 })
 // What moving under it does, proxy by proxy: one with endpoints, one with none; the base's certificate after.
 const MOVES = [
   {
-    proxy: { id: 'P1', name: 'Gateway' },
+    location: { id: 'P1', name: 'Gateway' },
     host: 'gw-acme.dev.r3proxy.com',
     ownName: 'gw.proxies.example.com',
     addresses: [
@@ -174,7 +174,7 @@ const MOVES = [
     applied: false,
   },
   {
-    proxy: { id: 'P2', name: 'NAS' },
+    location: { id: 'P2', name: 'NAS' },
     host: 'nas-acme.dev.r3proxy.com',
     ownName: 'nas.proxies.example.com',
     addresses: [],
@@ -255,7 +255,7 @@ beforeEach(() => {
   setBase.mockReset().mockResolvedValue({ ...PENDING })
   verify.mockReset().mockResolvedValue(said(MOVES))
   remove.mockReset().mockResolvedValue(said(BACK))
-  for (const each of [reloadEntry, reloadProxies, push]) each.mockReset()
+  for (const each of [reloadEntry, reloadLocations, push]) each.mockReset()
   for (const key of Object.keys(inline)) delete inline[key]
 })
 
@@ -537,7 +537,7 @@ describe('pending', () => {
     await click($('[data-confirm-action]'))
     expect(verify).toHaveBeenLastCalledWith('ACCOUNT', true)
     expect($('[data-confirm]')).toBeNull()
-    expect(reloadProxies).toHaveBeenCalledTimes(1)
+    expect(reloadLocations).toHaveBeenCalledTimes(1)
     expect(section()).toBe('active')
   })
 })
@@ -567,7 +567,7 @@ describe('verified', () => {
     reads(ACTIVE)
     await click($('[data-confirm-action]'))
     expect(verify).toHaveBeenLastCalledWith('ACCOUNT', true)
-    expect(reloadProxies).toHaveBeenCalledTimes(1)
+    expect(reloadLocations).toHaveBeenCalledTimes(1)
     expect(section()).toBe('active')
   })
 
@@ -591,7 +591,7 @@ describe('verified', () => {
       'Proxies.example.com is no longer delegated: check it again'
     )
     expect(($('[data-confirm-action]') as HTMLButtonElement).disabled).toBe(true)
-    expect(reloadProxies).not.toHaveBeenCalled()
+    expect(reloadLocations).not.toHaveBeenCalled()
     expect(readBase).toHaveBeenCalledTimes(1)
     await click($('[data-deny]'))
     expect($('[data-confirm]')).toBeNull()
@@ -725,7 +725,7 @@ describe('removing it', () => {
     await click($('[data-confirm-action]'))
     expect(remove).toHaveBeenLastCalledWith('ACCOUNT', true)
     expect($('[data-confirm]')).toBeNull()
-    expect(reloadProxies).toHaveBeenCalledTimes(1)
+    expect(reloadLocations).toHaveBeenCalledTimes(1)
     expect(reloadEntry).toHaveBeenCalledTimes(1)
     expect(section()).toBe('none')
     expect(inline[LABEL].value).toBe('')
@@ -762,7 +762,7 @@ describe('removing it', () => {
     expect($('[data-confirm] [data-notice="error"]')?.textContent).toBe(
       'The zone for proxies.example.com could not be deleted: try again'
     )
-    expect(reloadProxies).not.toHaveBeenCalled()
+    expect(reloadLocations).not.toHaveBeenCalled()
     expect(section()).toBe('active')
   })
 })

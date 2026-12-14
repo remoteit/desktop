@@ -1,10 +1,10 @@
-import type { DeviceRuns } from './graphQLDeviceRuns'
+import type { LocationMember } from './graphQLLocations'
 import { accountCache } from '../models/accountScope'
 
-/* Whether each device carries an exit or a proxy: what its page shows an Exit tab and its sharing controls by
-   (hooks/useDeviceCarries). Kept by device, and told in ONE place by everything that knows what a device runs: each
-   read of its runs, and each change to them as graphql answers it (services/graphQLDeviceRuns: added to an exit or a
-   proxy, drained, resumed, retired, removed) — wherever the change is made, an exit's page or the device's own. A
+/* Whether each device serves a location (is its member): what its page shows a Location tab and its sharing controls by
+   (hooks/useDeviceCarries). Kept by device, and told in ONE place by everything that knows it: each read of its
+   membership, and each change to it as graphql answers it (services/graphQLLocations: added to a location, drained,
+   resumed, retired, removed) — wherever the change is made, a location's page or the device's own. A
    change answered stands over any read begun before it: that read's answer lands nowhere. Dropped with any account
    forgotten (models/accountScope), and asked again for a device still shown. */
 const carried = new Map<string, boolean>()
@@ -33,7 +33,7 @@ export const deviceCarriesDropped = () => generation
 
 export const deviceCarries = (deviceId: string): boolean | undefined => carried.get(deviceId)
 
-export const runsCarry = (runs?: DeviceRuns | null) => !!(runs?.exit || runs?.proxy)
+export const memberCarries = (member?: LocationMember | null) => !!member
 
 /** Whether an answer to what is asked now is still current when it comes: not once the cache was dropped since. */
 export function deviceCarriesSince(): () => boolean {
@@ -41,35 +41,35 @@ export function deviceCarriesSince(): () => boolean {
   return () => at === generation
 }
 
-/** What a device runs, as a change to it answered. */
-export function setDeviceCarries(deviceId: string, runs?: DeviceRuns | null) {
+/** Whether a device serves a location, as a change to its membership answered. */
+export function setDeviceCarries(deviceId: string, carries: boolean) {
   told.set(deviceId, (told.get(deviceId) || 0) + 1)
-  carried.set(deviceId, runsCarry(runs))
+  carried.set(deviceId, carries)
   notify()
 }
 
-/** A read of what a device runs, begun now: how to tell its answer. Kept only if no change to the device was answered
+/** A read of a device's membership, begun now: how to tell its answer. Kept only if no change to the device was answered
  *  and the cache was not dropped since — every read is told through here, whichever page made it. */
-export function deviceRunsRead(deviceId: string): (runs?: DeviceRuns | null) => void {
+export function deviceMemberRead(deviceId: string): (member?: LocationMember | null) => void {
   const at = generation
   const before = told.get(deviceId)
-  return runs => {
+  return member => {
     if (at !== generation || told.get(deviceId) !== before) return
-    carried.set(deviceId, runsCarry(runs))
+    carried.set(deviceId, memberCarries(member))
     notify()
   }
 }
 
-/** Asks what a device runs, once, with the read given; again after one that failed. */
+/** Asks whether a device serves a location, once, with the read given; again after one that failed. */
 export async function askDeviceCarries(
   deviceId: string,
-  read: (deviceId: string) => Promise<DeviceRuns | null | 'ERROR' | 'UNSUPPORTED'>
+  read: (deviceId: string) => Promise<LocationMember | null | 'ERROR' | 'UNSUPPORTED'>
 ) {
   if (asked.has(deviceId)) return
   asked.add(deviceId)
   const at = generation
-  const tell = deviceRunsRead(deviceId)
-  const runs = await read(deviceId)
-  if (runs === 'ERROR' && at === generation) asked.delete(deviceId)
-  tell(typeof runs === 'object' ? runs : null)
+  const tell = deviceMemberRead(deviceId)
+  const member = await read(deviceId)
+  if (member === 'ERROR' && at === generation) asked.delete(deviceId)
+  tell(typeof member === 'object' ? member : null)
 }

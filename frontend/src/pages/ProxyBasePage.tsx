@@ -17,7 +17,7 @@ import {
 import { selectActiveAccountId } from '../selectors/accounts'
 import { selectLimitsLookup } from '../selectors/organizations'
 import { useAccountAdmin } from '../hooks/useAccountAdmin'
-import { useAccountProxies, useAccountProxyBase } from '../hooks/useAccountExits'
+import { useAccountLocations, useAccountProxyBase } from '../hooks/useAccountLocations'
 import { baseLine, baseMoveCertificateLine } from '../helpers/proxyBaseHelper'
 import { DnsRecords, dnsNameOf, dnsNameShape } from '../components/DnsRecords'
 import { InlineTextFieldSetting } from '../components/InlineTextFieldSetting'
@@ -47,8 +47,8 @@ const BUTTON_ROOM = '120px'
 // their names before. What a check said already is not asked again.
 type Moving = { mode: 'verify' | 'remove'; said?: BaseMove }
 
-/* The account's base for its proxies' names (graphql-api docs/PROXY-GROUPS.md §14, decision 48, wave 3b), on the
-   Proxies page's side (/proxies/base), for an admin of the account the portal is acting as: a paid feature — said
+/* The account's base for its proxy servers' names (graphql-api docs/PROXY-GROUPS.md §14, decision 48, wave 3b), on the
+   Locations page's side (/locations/base), for an admin of the account the portal is acting as: a paid feature — said
    plainly before anything; to an account whose plan does not include it, only that, with no form —, one per account.
    A subdomain the account controls, proxies.example.com, is entered and claimed: pending — another may take its place
    until its delegation is seen —, with the NS records to add where its DNS is hosted, each with its copy buttons and
@@ -74,7 +74,7 @@ const AccountBase: React.FC<{ accountId: string }> = ({ accountId }) => {
   const [notice, setNotice] = useState<string>()
   const [moving, setMoving] = useState<Moving>()
   const { reload: reloadEntry } = useAccountProxyBase()
-  const { reload: reloadProxies } = useAccountProxies()
+  const { reload: reloadLocations } = useAccountLocations()
   const latest = useLastRead(accountId)
   const locked = useAccountLocked(accountId)
 
@@ -85,7 +85,7 @@ const AccountBase: React.FC<{ accountId: string }> = ({ accountId }) => {
     if (admin) load()
   }, [admin, load, locked])
 
-  // The base read again after a change, and the Proxies page's line for it.
+  // The base read again after a change, and the Locations page's line for it.
   const refresh = async () => {
     reloadEntry()
     const answer = await load()
@@ -121,12 +121,12 @@ const AccountBase: React.FC<{ accountId: string }> = ({ accountId }) => {
     if (read?.state === 'verified') setMoving({ mode: 'verify', said })
   }
 
-  // Moved: the base and the account's proxies — their names — read again.
+  // Moved: the base and the account's locations — their proxy servers' names — read again.
   const moved = async () => {
     setMoving(undefined)
     setNotice(undefined)
     setBusy(true)
-    reloadProxies()
+    reloadLocations()
     await refresh()
     setBusy(false)
   }
@@ -419,10 +419,10 @@ const BaseMoveDialog: React.FC<
           {said.moves.length ? (
             said.moves.map(each => (
               // Its name after as a line of its own: a list subheader's capitals would change how a DNS name reads.
-              <Box key={each.proxy.id} data-proxy-base-move={each.proxy.id} marginTop={1}>
+              <Box key={each.location.id} data-proxy-base-move={each.location.id} marginTop={1}>
                 <Typography variant="body2" fontWeight={500} data-proxy-base-move-name>
                   {t('proxyBase.moveProxy', '{{proxy}}: {{name}}', {
-                    proxy: each.proxy.name,
+                    proxy: each.location.name,
                     name: each.ownName ?? each.host,
                   })}
                 </Typography>

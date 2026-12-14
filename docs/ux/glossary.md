@@ -7,10 +7,12 @@ One name per concept. Every user-facing string in the portal and the tray menu u
 | The brand | Remote.It | remote.it (in prose; addresses such as `x.on.remote.it` keep their spelling) |
 | This computer reaching your devices by name | Reach devices by name (as a label); "reaches devices by name" in a sentence; "Reach by name" only where two or three words fit | Access (as this feature's name), Device subnet, subnet |
 | Sending a device's traffic through another device | Route through | Protect, remote.it Protect, VPN |
-| The thing you route through | exit; the device behind it is an "exit device" | exit node, "Runs on" |
+| A place devices serve from, as a proxy server, an exit or both | Location (the page "Locations"); a device "serves" it | Exits, Proxies, Proxy servers (as page names) |
+| The thing you route through | exit (a location's role); the device behind it is an "exit device" | exit node, "Runs on" |
 | A device's or service's `.on.remote.it` name | address | DNS name, subnet name, Name on your network |
 | A web address for a service through a proxy | public address | proxy endpoint, endpoint |
-| A proxy you run yourself | proxy server | Proxy (as a page name) |
+| A location's role that takes public addresses | proxy server | Proxy (as a page name) |
+| A device's geographic place (the device attribute) | Place | Location (in this sense) |
 | Network roles | "Can reach" and "Can be reached" | Initiator, Target |
 | The software on a device | agent | daemon, connectd, device package, remote.it device, Control Link, Classic |
 | Getting a newer agent | update | upgrade |

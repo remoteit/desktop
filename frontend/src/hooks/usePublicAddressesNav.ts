@@ -4,7 +4,7 @@ import { useDeviceSessions } from './useDeviceSessions'
 export const PUBLIC_ADDRESSES_ROUTE = '/public-addresses'
 export const PUBLIC_ADDRESSES_ICON = 'globe'
 
-// What the navigation needs for the Public addresses page: shown behind the same gate as Exits and Proxy servers.
+// What the navigation needs for the Public addresses page: shown behind the same gate as Locations.
 export function usePublicAddressesNav() {
   const { t } = useTranslation()
   return {

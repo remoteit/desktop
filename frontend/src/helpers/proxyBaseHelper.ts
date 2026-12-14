@@ -2,7 +2,7 @@ import type { TFunction } from 'i18next'
 import type { AccountProxyBase, ProxyMove } from '../services/graphQLProxy'
 
 /* The account's base for its proxies' names (graphql-api docs/PROXY-GROUPS.md §14, wave 3b), as the portal says it:
-   where it stands — on its page (pages/ProxyBasePage.tsx), and in a line on the Proxies page — and the certificate a
+   where it stands — on its page (pages/ProxyBasePage.tsx), and in a line on the Locations page — and the certificate a
    move under it or back leaves the moved proxies' https endpoints with. */
 
 export type BaseLine = { icon: string; color: 'warning' | 'success' | 'danger'; label: string; hint: string }
@@ -65,7 +65,7 @@ export function baseLine(t: TFunction, base: AccountProxyBase): BaseLine {
   return { icon: 'hourglass', color: 'warning', label: base.state, hint: '' }
 }
 
-// Where it stands, in a line: the Proxies page's.
+// Where it stands, in a line: the Locations page's.
 export const baseStateLine = (t: TFunction, base: AccountProxyBase) => baseLine(t, base).label
 
 // The certificate the moved proxies' https endpoints are served with after: the base's moving under it, remote.it's

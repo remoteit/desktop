@@ -30,8 +30,20 @@ describe('capacitorTransport', () => {
     const e = await t.call('vpn.set', { on: false }).catch(e => e)
     expect(e).toBeInstanceOf(BridgeError)
     expect(e.code).toBe('busy')
+    expect(e.reason).toBeUndefined()
     expect(bridgeError(new Error('boom')).code).toBe('failed')
     expect(bridgeError({ code: 'UNIMPLEMENTED', message: 'no' }).code).toBe('unsupported')
+  })
+
+  it('1.18.0: a refusal’s stable word comes as the rejection’s data', async () => {
+    const { plugin } = fakePlugin()
+    plugin.call.mockRejectedValueOnce(
+      Object.assign(new Error('not connected'), { code: 'refused', data: { reason: 'offline' } })
+    )
+    const e = await capacitorTransport(plugin)
+      .call('exit.set', { id: 'l-office' })
+      .catch(e => e)
+    expect([e.code, e.message, e.reason]).toEqual(['refused', 'not connected', 'offline'])
   })
 
   it('events reach the listeners of their name until they unsubscribe, through one native listener', async () => {

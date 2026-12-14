@@ -48,7 +48,7 @@ import { Icon } from '../components/Icon'
 import { Tag } from '../components/Tag'
 import { DeviceNetworkGraph } from '../components/DeviceNetworkGraph'
 import { devicesText, peopleText, ruleSentence, tagsText } from '../components/DeviceNetworkWords'
-import { NetworkExits } from '../components/NetworkExits'
+import { NetworkLocations } from '../components/NetworkLocations'
 import { spacing } from '../styling'
 
 /* A network of devices: its map, its devices — for each, whether it can reach the devices that can be reached, and
@@ -494,7 +494,7 @@ export const DeviceNetworkPage: React.FC = () => {
               )}
             </Box>
           )}
-          <NetworkExits network={network} accountId={accountId} />
+          <NetworkLocations network={network} accountId={accountId} />
         </List>
       ) : (
         <List disablePadding>

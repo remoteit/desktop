@@ -3,15 +3,14 @@ import { useTranslation } from 'react-i18next'
 import { List, ListItem, ListItemIcon, ListItemText } from '@mui/material'
 import { ExitFlowList } from '../components/ExitFlowList'
 import { DeviceSection } from '../components/DeviceSection'
-import { useExitFlowsServed } from '../hooks/useExitFlowsServed'
 import { useDeviceSessions } from '../hooks/useDeviceSessions'
 import { LOOK_BACK_DAYS } from '../services/exitFlows'
 
-/* A device's connections through exits (graphql exitFlows; graphql-api docs/PROXY-GROUPS.md §15): to whoever manages
-   it, every one it made or carried; to anyone else, their own. Only Remote.It's exits keep a flow log. */
+/* A device's connections through exits (graphql exitFlows): to whoever manages it, every one it made or carried as a
+   location's member; to anyone else, their own. Only exits whose location keeps a flow log have any. */
 export const DeviceExitFlows: React.FC<{ device: IDevice }> = ({ device }) => {
   const { t } = useTranslation()
-  const served = useExitFlowsServed(useDeviceSessions() && !device.virtual)
+  const served = useDeviceSessions() && !device.virtual
   if (!served) return null
   const manage = device.permissions.includes('MANAGE')
 
@@ -24,15 +23,15 @@ export const DeviceExitFlows: React.FC<{ device: IDevice }> = ({ device }) => {
             secondary={
               manage
                 ? t(
-                    'exitFlows.managerNote',
-                    'Every connection through Remote.It exits from or by this device, last {{days}} days.',
+                    'exitFlows.managerNoteAny',
+                    'Every connection through an exit from or by this device, last {{days}} days.',
                     {
                       days: LOOK_BACK_DAYS,
                     }
                   )
                 : t(
-                    'exitFlows.ownNote',
-                    'Your own connections from this device through Remote.It exits, last {{days}} days.',
+                    'exitFlows.ownNoteAny',
+                    'Your own connections from this device through an exit, last {{days}} days.',
                     {
                       days: LOOK_BACK_DAYS,
                     }

@@ -17,6 +17,7 @@ import {
   ExitNodeJoined,
   ExitNodeRuns,
   ExitNodeStatus,
+  ExitPending,
   ExitRef,
   LoggingState,
   PermissionState,
@@ -26,6 +27,10 @@ import {
 /* A stand-in shell for thisDevice: a machine's state in memory, every method of the bridge over it, and its events —
    what the page and the sign-in seam are tested against, on any platform, without a shell. Only the capabilities it is
    given answer; the rest are 'unsupported', as a shell's would be. */
+
+// The mock's two exits, by their locations' ids.
+export const MOCK_OFFICE = '1f7d3e8a-5c2b-4a69-8d0e-3b4c5d6e7f80'
+export const MOCK_US_WEST = '6b1c0a52-34a4-4b8e-9f1e-0d2c5a7e9b10'
 
 export type MockBridgeOptions = {
   capabilities?: Capability[]
@@ -45,8 +50,18 @@ export type MockBridgeOptions = {
   // refused with it, as the shell refuses; Protect off still taken. None unless said.
   chooseRefusal?: string
   // The engine refusing a route (exit.set, protect.route, Protect on) with this reason, the state left as it was, as a
-  // policy or a stage holding the exit would. Not said in the status.
+  // policy or a stage holding the exit would. Not said in the status. refusalReason: its stable word (1.18.0's reason).
   routeRefusal?: string
+  refusalReason?: string
+  // 1.18.0: an exit chosen with exit.set is taken and lands later, as the engine's does: answered with it pending
+  // (protect.pending, the route the one before it) until land() applies it. Unless said, it lands at once.
+  landLater?: boolean
+  // exit.set answers only once this settles (Remote.It's answer, which can take up to 25 s): a choice taken is applied
+  // at once and its answer, its status then, arrives late; a refusal arrives then.
+  answerAfter?: Promise<unknown>
+  // 1.18.0: every status handed out (answers and events) numbered with seq and epoch, as a 1.18.0 shell does; false for
+  // a shell before it, which numbers none.
+  numbered?: boolean
   // With 'services' or 'lanServices': whether it is on a local network (true unless said), and — a phone's, with
   // 'permissions' — its Local Network permission ('notAsked' unless said; services.set on asks, and a person not
   // refusing grants it).
@@ -68,8 +83,9 @@ export type MockBridgeOptions = {
   renew?: 'renewed' | 'unchanged' | 'cancelled' | 'failed' | 'busy'
 }
 
-// The owner's exits and the one the machine runs (none unless said); a join or a create puts it in one, joining, with
-// checks; refusal refuses every join and create as the cloud would, leaveRefusal a leave; confirm false is the administrator saying no ('cancelled').
+// The owner's locations with their exit on and the one the machine serves (none unless said); a join or a create puts
+// it in one, joining, with checks; refusal refuses every join and create as the cloud would, leaveRefusal a leave;
+// confirm false is the administrator saying no ('cancelled').
 export type MockExitNode = {
   status?: ExitNodeStatus
   exits?: ExitNodeExit[]
@@ -96,6 +112,11 @@ export type MockBridge = {
   // 1.7.0: what the shell offers changes (its engine came, went or changed): info's answer, the status said from it,
   // and the info event, as a shell sends it.
   offer(capabilities: Capability[]): void
+  // 1.18.0, with landLater: the exit chosen and pending applied, and the status event for it.
+  land(): void
+  // 1.18.0: the epoch its snapshots carry, and the seq the last one handed out took.
+  epoch: string
+  seq(): number
 }
 
 const CAPABILITY_OF: { [method: string]: Capability | undefined } = {
@@ -148,9 +169,10 @@ export function createMockBridge(options: MockBridgeOptions = {}): MockBridge {
     deviceKind: 'Mac',
     ...options.info,
   }
+  // Locations with their exit on, by their ids (opaque uuids), with their labels as a 1.17.0 shell says them.
   const exits: ExitRef[] = options.exits ?? [
-    { id: '80:00:00:00:01:0B:00:01', name: 'Office', kind: 'device' },
-    { id: '80:00:00:00:01:0B:00:03', name: 'US West', kind: 'remoteit' },
+    { id: MOCK_OFFICE, name: 'Office', kind: 'device', label: 'office' },
+    { id: MOCK_US_WEST, name: 'US West', kind: 'remoteit', label: 'uswest' },
   ]
   const listeners: { [event: string]: Set<(payload: any) => void> } = {}
   const calls: MockBridge['calls'] = []
@@ -160,6 +182,15 @@ export function createMockBridge(options: MockBridgeOptions = {}): MockBridge {
   let notifications: PermissionState = 'notAsked'
   // How many times the sign-in's grant was replaced (auth.renew): a token says which grant it is of.
   let grants = 0
+  // 1.18.0: the exit chosen with exit.set, taken and not applied yet (landLater).
+  let pending: ExitPending | undefined
+  // 1.18.0: one counter for every status handed out, answers and events alike.
+  let seq = 0
+  const epoch = '0123456789abcdef'
+  const snapshot = (): DeviceStatus =>
+    options.numbered === false ? bridge.status : { ...bridge.status, seq: ++seq, epoch }
+  // A refusal as the engine says it: its words, and its stable word where it has one.
+  const refused = (words: string) => new BridgeError('refused', words, options.refusalReason)
   // A phone's shell: the one with a Local Network permission to ask (lanServices was a phone's alone).
   const phone = capabilities.includes('permissions') || capabilities.includes('lanServices')
 
@@ -196,7 +227,15 @@ export function createMockBridge(options: MockBridgeOptions = {}): MockBridge {
       info = { ...info, capabilities: next }
       derive()
       bridge.emit('info', info)
-      bridge.emit('status', bridge.status)
+      bridge.emit('status', snapshot())
+    },
+    epoch,
+    seq: () => seq,
+    land() {
+      const exit = exits.find(e => e.id === pending?.id)
+      pending = undefined
+      use(exit)
+      bridge.emit('status', snapshot())
     },
     transport: {
       async call<M extends BridgeMethod>(method: M, args: BridgeMethods[M]['args']): Promise<any> {
@@ -211,26 +250,26 @@ export function createMockBridge(options: MockBridgeOptions = {}): MockBridge {
           throw new BridgeError('unavailable', 'its stage is not known yet')
         const a = args as any
         const active = () => bridge.accounts.find(x => x.active)
-        const changed = () => bridge.emit('status', bridge.status)
+        const changed = () => bridge.emit('status', snapshot())
         switch (method) {
           case 'info':
             return info
           case 'status':
-            return bridge.status
+            return snapshot()
           case 'vpn.set':
           case 'protect.set':
             if (a.on && options.chooseRefusal) throw new BridgeError('refused', options.chooseRefusal)
-            if (a.on && options.routeRefusal) throw new BridgeError('refused', options.routeRefusal)
+            if (a.on && options.routeRefusal) throw refused(options.routeRefusal)
             if (a.on) {
               const exit = exits.find(e => e.id === route) ?? (exits.length === 1 ? exits[0] : undefined)
               if (!exit) throw new BridgeError('refused', 'choose an exit to route through first')
               use(exit)
             } else use(undefined)
             changed()
-            return bridge.status
+            return snapshot()
           case 'protect.route': {
             if (options.chooseRefusal) throw new BridgeError('refused', options.chooseRefusal)
-            if (options.routeRefusal) throw new BridgeError('refused', options.routeRefusal)
+            if (options.routeRefusal) throw refused(options.routeRefusal)
             const exit = exits.find(e => e.id === a.id)
             if (!exit) throw new BridgeError('refused', `${a.id} is not among this device's exits`)
             if (bridge.status.vpn.on) use(exit)
@@ -239,13 +278,13 @@ export function createMockBridge(options: MockBridgeOptions = {}): MockBridge {
               derive()
             }
             changed()
-            return bridge.status
+            return snapshot()
           }
           case 'access.set':
             bridge.status = { ...bridge.status, subnet: { ...bridge.status.subnet, on: !!a.on } }
             derive()
             changed()
-            return bridge.status
+            return snapshot()
           case 'services.set':
           case 'lanServices.set': {
             const setting = bridge.settings.find(s => s.name === 'services')
@@ -260,21 +299,33 @@ export function createMockBridge(options: MockBridgeOptions = {}): MockBridge {
             derive()
             changed()
             bridge.emit('settings', bridge.settings)
-            return bridge.status
+            return snapshot()
           }
           case 'exit.list':
             return exits
           case 'exit.set': {
-            if (a.id !== null && options.chooseRefusal) throw new BridgeError('refused', options.chooseRefusal)
-            if (a.id !== null && options.routeRefusal) throw new BridgeError('refused', options.routeRefusal)
-            if (a.id === null) use(undefined)
-            else {
+            // Refused once Remote.It answers; taken, applied at once and answered then (answerAfter).
+            if (a.id !== null && (options.chooseRefusal || options.routeRefusal)) {
+              if (options.answerAfter) await options.answerAfter
+              if (options.chooseRefusal) throw new BridgeError('refused', options.chooseRefusal)
+              throw refused(options.routeRefusal!)
+            }
+            if (a.id === null) {
+              // Off is the machine's own, at once: no choice of the exit stays on its way.
+              pending = undefined
+              use(undefined)
+            } else {
               const exit = exits.find(e => e.id === a.id)
-              if (!exit) throw new BridgeError('refused', 'no such exit')
-              use(exit)
+              if (!exit) throw new BridgeError('refused', 'no such exit', 'no-such-exit')
+              if (options.landLater) {
+                pending = { ...exit, since: new Date().toISOString(), protect: true }
+                derive()
+              } else use(exit)
             }
             changed()
-            return bridge.status
+            const answer = snapshot()
+            if (a.id !== null && options.answerAfter) await options.answerAfter
+            return answer
           }
           case 'settings.get':
             return bridge.settings
@@ -344,7 +395,7 @@ export function createMockBridge(options: MockBridgeOptions = {}): MockBridge {
             if (method === 'exitNode.leave') {
               const ran = bridge.exitNode.runs
               if (options.exitNode?.leaveRefusal) throw new BridgeError('refused', options.exitNode.leaveRefusal)
-              if (!ran) throw new BridgeError('refused', 'it runs no exit')
+              if (!ran) throw new BridgeError('refused', 'it serves no location')
               bridge.exitNode.runs = null
               return { left: { id: ran.id, name: ran.name } }
             }
@@ -358,8 +409,9 @@ export function createMockBridge(options: MockBridgeOptions = {}): MockBridge {
             let exit = bridge.exitNode.exits.find(x => x.id === a.id)
             const created = method === 'exitNode.create'
             if (created) {
+              // The cloud makes a location and picks its id.
               exit = {
-                id: `gmock${bridge.exitNode.exits.length + 1}`,
+                id: `00000000-0000-4000-8000-${String(bridge.exitNode.exits.length + 1).padStart(12, '0')}`,
                 name: a.name?.trim() || `${bridge.status.device?.name} exit`,
                 devices: 1,
                 inService: 0,
@@ -369,7 +421,7 @@ export function createMockBridge(options: MockBridgeOptions = {}): MockBridge {
               }
               bridge.exitNode.exits = [...bridge.exitNode.exits, exit]
             }
-            if (!exit) throw new BridgeError('refused', 'no such exit of its owner’s')
+            if (!exit) throw new BridgeError('refused', 'no such location of its owner’s')
             const runs: ExitNodeRuns = {
               id: exit.id,
               name: exit.name,
@@ -387,7 +439,7 @@ export function createMockBridge(options: MockBridgeOptions = {}): MockBridge {
               bridge.status = { ...bridge.status, engine: 'online' }
               changed()
             }
-            return bridge.status
+            return snapshot()
           case 'auth.accessToken': {
             const who = active()
             if (!who) throw new BridgeError('notSignedIn')
@@ -467,6 +519,7 @@ export function createMockBridge(options: MockBridgeOptions = {}): MockBridge {
         ? {
             on: s.vpn.on,
             route: exits.find(e => e.id === route),
+            ...(pending ? { pending } : {}),
             killSwitch: options.killSwitch ?? true,
             ...(options.chooseRefusal ? { chooseRefusal: options.chooseRefusal } : {}),
           }

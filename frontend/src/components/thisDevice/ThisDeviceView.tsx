@@ -17,7 +17,7 @@ export const CONTENT_WIDTH = 720
 // signedIn false: nothing of the account's (the device's page in remote.it, renaming it) — the bridge's parts alone.
 // renderName: the device's name as the page draws it, editable where it can be (the page's, signed in); plain without.
 // renderExitUsage: the account's public-exit transfer under the exit picker (the page's, signed in); nothing without.
-// exitRunsHref: the device's page of what it runs, where leaving an exit is (the page's, signed in); nothing without.
+// locationHref: the device's Location tab, where its location is managed (the page's, signed in); nothing without.
 // readExits: what the account knows of the engine's exits — each one's devices counted, the device of the exit in use
 // (the page's, signed in); the engine's list alone without it.
 // renderDevices: "Your devices" — what this machine can reach, signed in, or the sign-in, signed out (the page's).
@@ -29,7 +29,7 @@ export const ThisDeviceView: React.FC<{
   renderExitUsage?: (shown: boolean) => React.ReactNode
   readExits?: ReadCloudExits
   renderRegistration?: (status: DeviceStatus | undefined) => React.ReactNode
-  exitRunsHref?: (uid: string) => string
+  locationHref?: (uid: string) => string
   renderDevices?: (uid: string | undefined) => React.ReactNode
 }> = ({
   device,
@@ -39,7 +39,7 @@ export const ThisDeviceView: React.FC<{
   renderExitUsage,
   readExits,
   renderRegistration,
-  exitRunsHref,
+  locationHref,
   renderDevices,
 }) => {
   const m = useThisDeviceModel(device)
@@ -76,7 +76,7 @@ export const ThisDeviceView: React.FC<{
       ) : part === 'details' ? (
         <ThisDeviceDetails m={m} />
       ) : part === 'advanced' ? (
-        <ThisDeviceAdvanced device={device} m={m} exitRunsHref={exitRunsHref} />
+        <ThisDeviceAdvanced device={device} m={m} locationHref={locationHref} />
       ) : (
         <ThisDeviceMain
           device={device}

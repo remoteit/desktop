@@ -131,9 +131,9 @@ export const AdminSidebarNav: React.FC = () => {
           onClick={() => handleNavClick('/admin/proxies')}
         >
           <ListItemIcon>
-            <Icon name="door-open" size="md" />
+            <Icon name="map-marker-alt" size="md" />
           </ListItemIcon>
-          <ListItemText primary="Proxies & exits" />
+          <ListItemText primary="Remote.It locations" />
         </ListItemButton>
       )}
 

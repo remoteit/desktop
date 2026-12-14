@@ -132,7 +132,7 @@ describe('the app, signed in', () => {
 
   it("shows a section's page itself on a phone, with no list of the section's pages in its place", async () => {
     viewport.width = 400
-    expect(await shown({ authenticated: true, user: { id: 'U' } }, null, '/exits')).toEqual([
+    expect(await shown({ authenticated: true, user: { id: 'U' } }, null, '/locations')).toEqual([
       'sidebarMenu',
       'router',
       'bottomMenu',

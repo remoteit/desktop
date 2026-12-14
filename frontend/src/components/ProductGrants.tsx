@@ -13,14 +13,13 @@ import {
   Typography,
 } from '@mui/material'
 import { NetworkDeviceRole } from '../services/graphQLDeviceNetworks'
-import { graphQLSetProxyProduct } from '../services/graphQLProxy'
-import { refusalOf } from '../services/graphQL'
+import { graphQLSetLocationProduct, isRefused } from '../services/graphQLLocations'
 import {
+  LocationGrant,
   ProductNetwork,
   ProductPolicyServed,
-  ProxyGrant,
   graphQLAddDeviceProductNetwork,
-  graphQLProductProxies,
+  graphQLProductLocations,
   graphQLRemoveDeviceProductNetwork,
 } from '../services/productPolicy'
 import { useDeviceNetworks } from '../hooks/useDeviceNetworks'
@@ -50,11 +49,11 @@ const ROLES: NetworkDeviceRole[] = ['INITIATOR', 'TARGET', 'BOTH']
 type Changed = true | 'ERROR' | { reason: string }
 
 /* What a product grants its devices (graphql-api docs/PROXY-GROUPS.md §11, "Products as principals"): membership of
-   networks, as initiator or target; membership of the account's own proxies; and its tags, which a network's tag rules
-   turn into access (on the product's page). The exit a device goes out through is never a product's: each device's own.
-   A grant needs manage on the product and on what it grants — a network's, a proxy's —: graphql refuses it otherwise,
-   in its words. A product with grants that still registers with reusable codes is warned of: join keys or one-time
-   codes are recommended. */
+   networks, as initiator or target; the location its new devices join, one at most; and its tags, which a network's
+   tag rules turn into access (on the product's page). The location a device routes through is never a product's: each
+   device's own. A grant needs manage on the product and on what it grants — a network's, a location's —: graphql
+   refuses it otherwise, in its words. A product with grants that still registers with reusable codes is warned of:
+   join keys or one-time codes are recommended. */
 export const ProductGrants: React.FC<Props> = ({
   productId,
   accountId,
@@ -100,9 +99,7 @@ export const ProductGrants: React.FC<Props> = ({
       {served.networks && networks && (
         <Networks productId={productId} name={name} networks={networks} manage={manage && !saving} change={change} />
       )}
-      {served.proxies && (
-        <Proxies productId={productId} accountId={accountId} manage={manage && !saving} change={change} />
-      )}
+      <Locations productId={productId} accountId={accountId} manage={manage && !saving} change={change} />
       {refusal && (
         <Gutters>
           <Notice severity="error" fullWidth onClose={() => setRefusal(undefined)}>
@@ -243,56 +240,57 @@ const Networks: React.FC<{
   )
 }
 
-// The account's own proxies, each joined or not: a member's devices run it, each going into service as it says.
-const Proxies: React.FC<{ productId: string; accountId: string; manage: boolean; change: Change }> = ({
+// The account's locations, each joined or not: each device the product registers is added to the one it joins, and
+// goes into service as that location says.
+const Locations: React.FC<{ productId: string; accountId: string; manage: boolean; change: Change }> = ({
   productId,
   accountId,
   manage,
   change,
 }) => {
   const { t } = useTranslation()
-  const [proxies, setProxies] = useState<ProxyGrant[]>()
+  const [locations, setLocations] = useState<LocationGrant[]>()
   const locked = useAccountLocked(accountId)
 
   // Only the last read asked for lands: one made while the account was locked may answer after it was let in.
   const reads = useRef(0)
   const load = async () => {
     const read = ++reads.current
-    const answer = await graphQLProductProxies(productId, accountId)
+    const answer = await graphQLProductLocations(productId, accountId)
     if (read !== reads.current) return
-    setProxies(answer === 'ERROR' ? [] : answer)
+    setLocations(answer === 'ERROR' ? [] : answer)
   }
 
   useEffect(() => {
     load()
   }, [productId, accountId, locked])
 
-  if (!proxies?.length) return null
+  if (!locations?.length) return null
 
   return (
-    <Box data-product-proxies>
+    <Box data-product-locations>
       <Gutters top="sm" bottom={null}>
-        <Typography variant="body2">{t('productGrants.proxies', 'Proxies')}</Typography>
+        <Typography variant="body2">{t('productGrants.locations', 'Location')}</Typography>
       </Gutters>
       <List dense disablePadding>
-        {proxies.map(proxy => (
+        {locations.map(location => (
           <ListItemSetting
-            key={proxy.id}
-            icon="server"
-            label={proxy.name}
+            key={location.id}
+            icon="map-marker-alt"
+            label={location.name}
             subLabel={
-              proxy.joined
-                ? t('productGrants.proxyJoined', 'Its devices run this proxy')
-                : t('productGrants.proxyNotJoined', 'Its devices do not run this proxy')
+              location.joined
+                ? t('productGrants.locationJoined', 'Its new devices join this location')
+                : t('productGrants.locationNotJoined', 'Its new devices do not join this location')
             }
-            toggle={proxy.joined}
+            toggle={location.joined}
             disabled={!manage}
             onClick={async () => {
               await change(
-                graphQLSetProxyProduct(proxy.id, productId, !proxy.joined).then(result =>
-                  refusalOf(result) === undefined ? true : { reason: refusalOf(result) || '' }
+                graphQLSetLocationProduct(location.id, productId, !location.joined).then(result =>
+                  isRefused(result) ? result : true
                 ),
-                t('productGrants.proxyNotChanged', 'Its proxies were not changed.')
+                t('productGrants.locationNotChanged', 'Its location was not changed.')
               )
               await load()
             }}

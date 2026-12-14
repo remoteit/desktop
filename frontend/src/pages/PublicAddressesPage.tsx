@@ -9,7 +9,7 @@ import { selectActiveAccountId } from '../selectors/accounts'
 import { UNSUPPORTED } from '../services/graphQLDaemon'
 import { endpointAddress, graphQLRemoveEndpoint } from '../services/graphQLProxy'
 import { PublicAddress, PublicAddresses, graphQLPublicAddresses } from '../services/graphQLPublicAddresses'
-import { expiresLine, kindLabel, openable, whoMayUse } from '../helpers/publicAddressWords'
+import { expiresLine, kindLabel, madeBy, openable, whoMayUse } from '../helpers/publicAddressWords'
 import { TransferUsageHintText, useTransferUsageHint } from '../components/TransferUsage'
 import { ConfirmIconButton } from '../buttons/ConfirmIconButton'
 import { CopyIconButton } from '../buttons/CopyIconButton'
@@ -31,7 +31,7 @@ const KIND_ICON: Record<PublicAddress['kind'], string> = {
 }
 
 /* Every public address across the account's services: the address, its service and device, who may use it, when it
-   expires, and the account's proxy transfer this month where the API has it. Copy, open and remove each; Add public
+   expires, the location it is on, and the account's public transfer this month where its locations charge it. Copy, open and remove each; Add public
    address starts from choosing a service (pages/PublicAddressAddPage.tsx). */
 export const PublicAddressesPage: React.FC = () => {
   const { t } = useTranslation()
@@ -65,7 +65,7 @@ export const PublicAddressesPage: React.FC = () => {
   const usage = useTransferUsageHint(
     accountId,
     'proxy',
-    addresses.some(address => address.proxy.remoteit)
+    addresses.some(address => address.location.settings.policy === 'STAGE')
   )
 
   const remove = async (id: string) => {
@@ -136,7 +136,7 @@ export const PublicAddressesPage: React.FC = () => {
           {usage && (
             <Gutters>
               <Typography variant="caption" component="p" color="textSecondary">
-                {t('publicAddresses.usage', 'Transfer through Remote.It proxy servers')}
+                {t('publicAddresses.usageCharged', 'Public transfer this month, charged to your plan')}
               </Typography>
               <TransferUsageHintText hint={usage} />
             </Gutters>
@@ -211,9 +211,8 @@ const AddressRow: React.FC<{ address: PublicAddress; busy: boolean; onRemove: ()
                 address.webAddress && t('endpoints.webAddress', 'Web address'),
                 whoMayUse(t, address),
                 !address.webAddress && expiresLine(t, address),
-                address.proxy.remoteit
-                  ? ''
-                  : t('publicAddresses.via', 'Through {{proxy}}', { proxy: address.proxy.name }),
+                t('publicAddresses.at', 'At {{location}}', { location: address.location.name }),
+                madeBy(t, address),
               ]
                 .filter(Boolean)
                 .join(' · ')}

@@ -50,9 +50,9 @@ export function outcomeLabel(t: TFunction, outcome: AccessOutcome | string): str
 const bytes = (n: number) =>
   n < 1024 ? `${n} B` : n < 1048576 ? `${(n / 1024).toFixed(1)} KB` : `${(n / 1048576).toFixed(1)} MB`
 
-/* Who used a proxy endpoint, when, and how it ended (services/graphQLProxyAccess.ts): a service's endpoints, a proxy's,
-   a device's, or remote.it's proxies'; newest first, filtered by outcome, a page at a time. The visitor's address is
-   masked by graphql for whoever does not manage the proxy. Device-session API only: on an API without it, nothing
+/* Who used a public address, when, and how it ended (services/graphQLProxyAccess.ts): a service's, a location's proxy
+   server's, a device's, or the pool's; newest first, filtered by outcome, a page at a time. The visitor's address is
+   masked by graphql for whoever does not manage the location. Device-session API only: on an API without it, nothing
    shows. */
 export const ProxyAccessList: React.FC<Props> = ({ scope, showEndpoint, devices }) => {
   const { t } = useTranslation()
