@@ -430,6 +430,50 @@ describe('This device', () => {
     expect(routeLine(container).getAttribute('data-route')).toBe('off')
   })
 
+  it('Off always goes to the shell: a pick still out, the row drawn again showing Off, Off chosen there', async () => {
+    let answer: () => void = () => {}
+    const answerAfter = new Promise<void>(resolve => (answer = resolve))
+    const bridge = createMockBridge({ answerAfter })
+    const device = new ThisDevice(bridge.transport, await bridge.transport.call('info', {}))
+    const container = document.createElement('div')
+    document.body.appendChild(container)
+    const root = createRoot(container)
+    const show = async (part?: ThisDevicePart) => {
+      await act(async () => root.render(<ThisDeviceView device={device} part={part} />))
+      await act(async () => {})
+    }
+    await show()
+    await choose(container, MOCK_US_WEST)
+    await show('settings')
+    await show()
+    // As a person does it: the menu opened, Off clicked though Off is what the control shows.
+    const opener = container.querySelector('[data-section="route"] [role="combobox"]') as HTMLElement
+    await act(async () => opener.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, button: 0 })))
+    const off = document.querySelector('li[data-exit=""]') as HTMLElement
+    await act(async () => off.click())
+    expect(bridge.calls.filter(c => c.method === 'exit.set').map(c => c.args)).toEqual([{ id: MOCK_US_WEST }, { id: null }])
+    await act(async () => answer())
+    await act(async () => root.unmount())
+  })
+
+  it('the 1.0 VPN switch takes no second tap while its call is out', async () => {
+    let answer: () => void = () => {}
+    const answered = new Promise<void>(resolve => (answer = resolve))
+    const bridge = createMockBridge({ capabilities: ['status', 'vpn'] })
+    const call = bridge.transport.call
+    bridge.transport.call = (async (method: any, args: any) => {
+      if (method === 'vpn.set') await answered
+      return call(method, args)
+    }) as any
+    const { container } = await mount(bridge)
+    const vpn = () => container.querySelector('[data-control="vpn"] input') as HTMLInputElement
+    await act(async () => vpn().click())
+    expect(vpn().disabled).toBe(true)
+    await act(async () => answer())
+    expect(vpn().disabled).toBe(false)
+    expect(bridge.calls.filter(c => c.method === 'vpn.set').map(c => c.args)).toEqual([{ on: true }])
+  })
+
   it('a shell with Protect alone: Off between a pick’s two calls is not undone by its second', async () => {
     let routed: () => void = () => {}
     const routing = new Promise<void>(resolve => (routed = resolve))

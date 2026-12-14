@@ -335,6 +335,9 @@ const RouteRow: React.FC<{
   // change: Off and a pick go at once, whatever is out, and the newest wins (latest) — the newest status the shell hands
   // the page says the rest (model.ts offer), an answer or a refusal of an older change saying nothing.
   const [held, setHeld] = useState<string>()
+  // The 1.0 VPN switch, while its own call is out: it says no exit and turns by the status, so a second tap before the
+  // status moves would ask the same again.
+  const [vpnAsked, setVpnAsked] = useState(false)
   // A refusal that comes once this row is gone (another of This device's pages open) is said as the app's notice.
   const drawn = useRef(true)
   useEffect(
@@ -395,8 +398,10 @@ const RouteRow: React.FC<{
     }
   }
 
+  // Off always goes to the shell, the row showing Off or not: it may show Off for a pick still out that it no longer
+  // shows (drawn again after another of This device's pages), which Off then supersedes.
   const choose = (id: string) => {
-    if (id === state.value) return
+    if (id && id === state.value) return
     change(async newest => {
       if (has('exit')) return device.call('exit.set', { id: id || null })
       if (id) {
@@ -426,7 +431,7 @@ const RouteRow: React.FC<{
       inputProps={{ 'aria-label': t('thisDevice.route', 'Route through'), 'data-control': 'route' }}
       onChange={e => choose(e.target.value)}
     >
-      <MenuItem value="" data-exit="">
+      <MenuItem value="" data-exit="" onClick={() => state.value === '' && choose('')}>
         <ListItemText primary={t('thisDevice.off', 'Off')} />
       </MenuItem>
       {listed.map(x => exitItem(x, cloud, t, !mayChoose, device.since('1.17.0')))}
@@ -435,10 +440,14 @@ const RouteRow: React.FC<{
     <Switch
       edge="end"
       checked={on || !!status?.vpn.on}
-      disabled={m.held || status?.vpn.changing}
+      disabled={m.held || vpnAsked || status?.vpn.changing}
       inputProps={{ 'aria-label': t('thisDevice.route', 'Route through') }}
       data-control="vpn"
-      onChange={() => change(() => device.call('vpn.set', { on: !status?.vpn.on }))}
+      onChange={async () => {
+        setVpnAsked(true)
+        await change(() => device.call('vpn.set', { on: !status?.vpn.on }))
+        setVpnAsked(false)
+      }}
     />
   )
 
