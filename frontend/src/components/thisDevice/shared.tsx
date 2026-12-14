@@ -444,6 +444,10 @@ export function routeRefusal(e: any, kind: string, t: T): string {
         'Remote.It doesn’t take this change from this {{kind}} yet. Change it on this {{kind}}’s page there.',
         { kind }
       )
+    // Not a refusal: asked, and Remote.It did not answer in time. Nothing was taken as far as the device knows, though
+    // Remote.It may still take it.
+    case 'no-answer':
+      return t('thisDevice.noAnswer', 'No answer from Remote.It yet. Try again.')
   }
   return words
 }

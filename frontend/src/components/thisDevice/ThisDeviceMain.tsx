@@ -384,9 +384,13 @@ const RouteRow: React.FC<{
     } catch (e: any) {
       if (!newest()) return
       if (e?.code !== 'cancelled') {
-        const why = t('thisDevice.routeRefused', 'Couldn’t change Route through. {{why}}', {
-          why: routeRefusal(e, kind, t),
-        })
+        // no-answer is no refusal: said as it is, not as a change that could not be made.
+        const why =
+          e?.reason === 'no-answer'
+            ? routeRefusal(e, kind, t)
+            : t('thisDevice.routeRefused', 'Couldn’t change Route through. {{why}}', {
+                why: routeRefusal(e, kind, t),
+              })
         if (drawn.current) setRefusal(why)
         else dispatch.ui.set({ errorMessage: why })
       }

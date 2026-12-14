@@ -583,6 +583,8 @@ describe('This device', () => {
     expect(await said('cloud-control')).toBe(
       'Couldn’t change Route through. This Mac’s administrator lets only Remote.It change Route through. Change it on this Mac’s page there.'
     )
+    // Not a refusal: said as it is.
+    expect(await said('no-answer')).toBe('No answer from Remote.It yet. Try again.')
     expect(await said('a-word-added-later')).toBe('Couldn’t change Route through. graphql’s words')
     expect(await said(undefined)).toBe('Couldn’t change Route through. graphql’s words')
   })

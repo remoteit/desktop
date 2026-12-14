@@ -5338,6 +5338,7 @@
     "manageExitDevice": "Open device page",
     "name": "Name",
     "newExitPlaceholder": "{{device}} exit",
+    "noAnswer": "No answer from Remote.It yet. Try again.",
     "noRange": "Reaching devices by name is off. No free address range on this computer.",
     "notifications": "Notifications",
     "notServed": "Not shared while sharing is off",
