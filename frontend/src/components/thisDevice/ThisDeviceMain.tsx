@@ -347,8 +347,10 @@ const RouteRow: React.FC<{
     []
   )
   const live = routeState(status, kind, t, exits.length)
+  // The choice out is shown as chosen whatever the status says until it is answered: a status matching it may be of a
+  // change before it (Office up, US West picked, Office picked again).
   const state =
-    held !== undefined && held !== live.value
+    held !== undefined
       ? chosenRouteState(
           held,
           exits.find(x => x.id === held) ?? (live.exit?.id === held ? live.exit : undefined),

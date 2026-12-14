@@ -474,6 +474,25 @@ describe('This device', () => {
     expect(bridge.calls.filter(c => c.method === 'vpn.set').map(c => c.args)).toEqual([{ on: true }])
   })
 
+  it('a pick out is shown connecting until it is answered, though the status shows that exit up from before', async () => {
+    const answers: (() => void)[] = []
+    const bridge = createMockBridge({ route: MOCK_OFFICE, status: { vpn: { on: true } } as any })
+    answeredApart(
+      bridge,
+      ({ id }) =>
+        new Promise(resolve =>
+          answers.push(() => resolve(numbered(bridge, pendingOf(bridge.status, id === MOCK_OFFICE ? office : usWest), 200)))
+        )
+    )
+    const { container } = await mount(bridge)
+    expect(routeLine(container).getAttribute('data-route')).toBe('up')
+    await choose(container, MOCK_US_WEST)
+    await choose(container, MOCK_OFFICE)
+    expect(routeValue(container)).toBe(MOCK_OFFICE)
+    expect(routeLine(container).textContent).toBe('Connecting to Office…')
+    await act(async () => answers.forEach(answer => answer()))
+  })
+
   it('a shell with Protect alone: Off between a pick’s two calls is not undone by its second', async () => {
     let routed: () => void = () => {}
     const routing = new Promise<void>(resolve => (routed = resolve))
