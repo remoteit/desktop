@@ -124,9 +124,13 @@
    1.18.0 (additive; graphql-api docs/EXIT-REFS.md §3.4): an exit chosen here is one request the engine makes to
    Remote.It, taken or refused at once; the exit itself arrives with the device's settings a few hundred ms after it is
    taken. ProtectStatus.pending is such a choice, taken and not applied yet — its exit and since (when it was made on the
-   machine) —, absent otherwise; route stays the one before it until it lands, so the page shows the pending exit, never
-   the one it replaces. pending does not say whether the choice turns Protect on (an exit chosen does, the route alone
-   does not): the page says it connecting only with Protect on, or where it asked for Protect on itself. A refusal (BridgeError 'refused') carries reason, its stable word ('policy', 'dormant', …), for
+   machine), and protect (true where the choice turns Protect on: exit.set naming an exit, or Protect on alone; false for
+   the route alone; absent from an older engine, not known) —, absent otherwise; route stays the one before it until it
+   lands, so the page shows the pending exit, never the one it replaces, connecting where Protect is on or turns on.
+   Every status a 1.18.0 shell hands the page — a call's answer and the status event alike — carries seq (from 1, only
+   increasing within the shell's process, one counter for both) and epoch (random per process): the page keeps the
+   highest seq of one epoch, and starts over at another epoch. The event does not leave the page on a state only an
+   answer showed: once an answer went out, it sends its next snapshot even where it equals its last. A refusal (BridgeError 'refused') carries reason, its stable word ('policy', 'dormant', …), for
    the page to say in its own words; a word the page does not know is said in the shell's words. Such a request can take
    up to 25 s. A shell before 1.18.0 says neither: the route is the exit, and a refusal is its words alone. */
 
@@ -177,9 +181,9 @@ export type NetworkKind = 'wifi' | 'wired' | 'cellular' | 'none' | 'unknown'
 // 1.17.0: label, the location's label.
 export type ExitRef = { id: string; name: string; kind: 'device' | 'remoteit'; label?: string }
 
-// 1.18.0: the exit of a choice Remote.It took and the engine has not applied yet, and since — when it was made on the
-// machine (RFC 3339, to the ms).
-export type ExitPending = ExitRef & { since: string }
+// 1.18.0: the exit of a choice Remote.It took and the engine has not applied yet, since — when it was made on the
+// machine (RFC 3339, to the ms) —, and whether it turns Protect on (absent: not known).
+export type ExitPending = ExitRef & { since: string; protect?: boolean }
 
 // 1.2.0: Access remote devices — this machine reaching its devices by name (connectd's subnet setting). locked: the
 // machine's administrator holds it.
@@ -234,6 +238,10 @@ export type SubnetRange = {
 }
 
 export type DeviceStatus = {
+  // 1.18.0: the snapshot's place among every status the shell hands the page, answers and events alike (seq, from 1,
+  // only increasing), and the shell process it is of (epoch, 16 hex). Absent before 1.18.0.
+  seq?: number
+  epoch?: string
   stage: string
   // 1.5.0: owner, since (online since, RFC 3339), package and connectd (versions), and removal — what device.remove is
   // here: 'remove' (this stage's device off this machine) or 'uninstall' (the machine's only one: the app goes too).

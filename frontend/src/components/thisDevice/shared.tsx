@@ -316,16 +316,9 @@ export type RouteState = {
 /* Route through, one control: Off, or the exit all of this machine's traffic goes through, and what is happening to it,
    in words that follow the state. From Protect where the shell has it (1.2.0), else the 1.0 VPN and exit.
    An exit chosen and taken but not applied yet (1.18.0's pending) is the route, the one the shell still says being the
-   one it replaces. Pending does not say whether the choice turns Protect on (exit.set does, the route alone does not),
-   so it is shown connecting only where Protect is on already or this page asked for it on (askedOn: the exit it chose);
-   else it is the route kept with Protect off, as any route is. */
-export function routeState(
-  s: DeviceStatus | undefined,
-  kind: string,
-  t: T,
-  exitsListed: number,
-  askedOn?: string
-): RouteState {
+   one it replaces. It is connecting where Protect is on already, or where the choice turns it on (pending.protect:
+   exit.set, Protect on); else — the route alone, or a daemon that does not say — it is the route kept, as any is. */
+export function routeState(s: DeviceStatus | undefined, kind: string, t: T, exitsListed: number): RouteState {
   const p = s?.protect
   const pending: ExitRef | undefined = p?.pending && {
     id: p.pending.id,
@@ -333,7 +326,7 @@ export function routeState(
     kind: p.pending.kind,
     ...(p.pending.label ? { label: p.pending.label } : {}),
   }
-  if (pending && (p!.on || pending.id === askedOn)) return connecting(pending, t)
+  if (pending && (p!.on || p!.pending!.protect === true)) return connecting(pending, t)
   const on = p ? p.on : !!s?.vpn.on
   const exit: ExitRef | undefined = p ? pending ?? p.route : s?.exit
   const error = p ? p.error : s?.vpn.error || s?.exit?.error
@@ -370,9 +363,6 @@ export function routeState(
       : t('thisDevice.on', 'On'),
   }
 }
-
-// The exit Route through shows for a status ('' for Off): its select's value.
-export const routeValue = (s: DeviceStatus) => routeState(s, '', (_key, text) => text, 0).value
 
 const offLine = (kind: string, t: T) =>
   t('thisDeviceRoute.off', 'Send all of this {{kind}}’s internet traffic through one of your locations.', { kind })

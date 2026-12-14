@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useThisDeviceInfo } from '../../hooks/useThisDeviceInfo'
 import {
@@ -32,19 +32,11 @@ export const useThisDeviceModel = (device: ThisDevice) => {
   const [error, setError] = useState<string>()
   const [notice, setNotice] = useState<string>()
   const [busy, setBusy] = useState(false)
-  // Status events received: the shell's stream of its status, in order. An answer's status (a call's, or the read as
-  // the page opens) travels apart from the stream and can reach the page after a newer event; it is shown only where
-  // no event came while it was asked, and the stream, which follows every change, says the rest.
-  const events = useRef(0)
-  const answer = useCallback(
-    async (call: () => Promise<DeviceStatus>) => {
-      const asked = events.current
-      const next = await call()
-      if (events.current === asked || !device.has('status')) setStatus(next)
-      return next
-    },
-    [device]
-  )
+  /* A status the shell handed the page — a call's answer, the read as the page opens, or a status event. Answers and
+     events travel apart and can cross on the way; from a 1.18.0 shell each carries seq and epoch, and the newest stands:
+     the highest seq of one epoch, and any snapshot of another epoch (the shell restarted). A shell before 1.18.0
+     numbers none, and each is shown as it comes. */
+  const offer = useCallback((next: DeviceStatus) => setStatus(held => (newer(next, held) ? next : held)), [])
 
   const act = useCallback(async (run: () => Promise<unknown>) => {
     setBusy(true)
@@ -73,11 +65,10 @@ export const useThisDeviceModel = (device: ThisDevice) => {
       if (device.has('logging')) device.call('logging.get', {}).then(setLogging, () => setLogging(undefined))
     }
     if (device.has('status')) {
-      answer(() => device.call('status', {})).catch(fail)
+      device.call('status', {}).then(offer, fail)
       offs.push(
         device.on('status', next => {
-          events.current++
-          setStatus(next)
+          offer(next)
           engineReads(() => {})
         })
       )
@@ -136,7 +127,7 @@ export const useThisDeviceModel = (device: ThisDevice) => {
     has,
     status,
     setStatus,
-    answer,
+    offer,
     exits,
     settings,
     permissions,
@@ -172,3 +163,10 @@ export const useThisDeviceModel = (device: ThisDevice) => {
 }
 
 export type ThisDeviceModel = ReturnType<typeof useThisDeviceModel>
+
+/** Whether a status the shell handed the page is newer than the one it shows (bridge 1.18.0's seq and epoch). */
+export const newer = (next: DeviceStatus, held: DeviceStatus | undefined) =>
+  next?.seq === undefined ||
+  held?.seq === undefined ||
+  next.epoch !== held.epoch ||
+  next.seq > held.seq
