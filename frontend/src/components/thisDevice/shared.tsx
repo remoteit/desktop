@@ -391,7 +391,11 @@ export function routeRefusal(e: any, kind: string, t: T): string {
         kind,
       })
     case 'not-allowed':
-      return t('thisDevice.refusedNotAllowed', 'You can’t use that location. Ask its owner to share it with you.')
+      return t(
+        'thisDevice.refusedNotAllowed',
+        'This {{kind}} can’t use that location. Choose another, or sign in with an account that can use it.',
+        { kind }
+      )
     case 'no-such-exit':
       return t('thisDevice.refusedNoSuchExit', 'That location no longer exists. Choose another.')
     case 'exit-off':

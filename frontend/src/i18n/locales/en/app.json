@@ -5370,7 +5370,7 @@
     "refusedExitOff": "That location’s exit is off. Choose another, or turn its exit on.",
     "refusedNoOneBehind": "Sign in on this {{kind}} with an account that can change Route through, then try again.",
     "refusedNoSuchExit": "That location no longer exists. Choose another.",
-    "refusedNotAllowed": "You can’t use that location. Ask its owner to share it with you.",
+    "refusedNotAllowed": "This {{kind}} can’t use that location. Choose another, or sign in with an account that can use it.",
     "refusedNotAnExit": "That isn’t a location you can route through. Choose another.",
     "refusedNotTaken": "Remote.It doesn’t take this change from this {{kind}} yet. Change it on this {{kind}}’s page there.",
     "refusedOffline": "This {{kind}} is offline. Try again once it’s online.",

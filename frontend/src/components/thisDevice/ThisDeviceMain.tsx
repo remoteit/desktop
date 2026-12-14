@@ -1,4 +1,4 @@
-import React, { useRef, useState } from 'react'
+import React, { useEffect, useState } from 'react'
 import {
   Box,
   Button,
@@ -330,12 +330,24 @@ const RouteRow: React.FC<{
 }> = ({ device, m, renderExitUsage, readExits }) => {
   const { t, has, status, kind, exits } = m
   const [refusal, setRefusal] = useState<string>()
-  const [choosing, setChoosing] = useState(false)
-  // The change asked, at once: a second pick in the same turn, before the control is drawn disabled, asks nothing.
-  const asking = useRef(false)
-  // The exit chosen here ('' for Off), shown while its request is out: the status says the rest, the newest the shell
-  // handed the page (model.ts offer).
-  const [held, setHeld] = useState<string>()
+  // The change asked and not answered yet, the shell's (changes): kept across This device's pages, which remount this
+  // row, so a row drawn while it is out shows it and asks nothing more. Its exit ('' for Off) is shown while it is out;
+  // the status says the rest, the newest the shell handed the page (model.ts offer).
+  const [asked, setAsked] = useState(() => changes.get(device))
+  useEffect(() => {
+    if (!asked) return
+    let shown = true
+    asked.done.then(refused => {
+      if (!shown) return
+      setAsked(undefined)
+      if (refused) setRefusal(refused)
+    })
+    return () => {
+      shown = false
+    }
+  }, [asked])
+  const choosing = !!asked
+  const held = asked?.id
   const live = routeState(status, kind, t, exits.length)
   const state =
     held !== undefined && held !== live.value
@@ -357,24 +369,25 @@ const RouteRow: React.FC<{
   const listed = state.exit && !exits.some(x => x.id === state.exit!.id) ? [state.exit, ...exits] : exits
   const picker = has('exit') || has('protect')
 
-  // One change at a time, the choice held (id; none for the 1.0 VPN switch, which names no exit) while it is asked.
-  const change = async (call: () => Promise<DeviceStatus>, id?: string) => {
-    if (asking.current) return
-    asking.current = true
-    setChoosing(true)
+  // One change at a time, the shell's: the choice shown (id; none for the 1.0 VPN switch, which names no exit) while it
+  // is asked. A refusal ends it at once, said in the page's words; the machine's state is read again after it.
+  const change = (call: () => Promise<DeviceStatus>, id?: string) => {
+    if (changes.has(device)) return
     setRefusal(undefined)
-    setHeld(id)
-    try {
-      m.offer(await call())
-    } catch (e: any) {
-      if (e?.code !== 'cancelled') setRefusal(routeRefusal(e, kind, t))
-      // The control shows the machine's state as the shell reads it again.
-      if (has('status')) await device.call('status', {}).then(m.offer, () => {})
-    } finally {
-      setHeld(undefined)
-      asking.current = false
-      setChoosing(false)
-    }
+    const done = (async () => {
+      try {
+        m.offer(await call())
+        return undefined
+      } catch (e: any) {
+        if (has('status')) device.call('status', {}).then(m.offer, () => {})
+        return e?.code === 'cancelled' ? undefined : routeRefusal(e, kind, t)
+      } finally {
+        changes.delete(device)
+      }
+    })()
+    const now: Change = { id, done }
+    changes.set(device, now)
+    setAsked(now)
   }
 
   const choose = (id: string) => {
@@ -555,6 +568,11 @@ const exitItem = (x: ExitRef, cloud: CloudExits | null, t: T, disabled: boolean,
     </MenuItem>
   )
 }
+
+// A change of Route through asked of a shell and not answered yet: the exit chosen ('' for Off; none for the VPN switch),
+// and its end — the refusal's words, or none. One a shell at a time, kept while This device's pages come and go.
+type Change = { id?: string; done: Promise<string | undefined> }
+const changes = new WeakMap<ThisDevice, Change>()
 
 // The member of the machine's location its traffic goes through now, where the account says so of the one chosen here.
 const throughOf = (cloud: CloudExits | null, exitId: string) =>

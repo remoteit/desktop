@@ -424,6 +424,47 @@ describe('This device', () => {
     expect(routeValue(container)).toBe(MOCK_US_WEST)
   })
 
+  it('1.18.0: a refusal ends the change at once, though the shell is slow to say its state again', async () => {
+    const bridge = createMockBridge({ routeRefusal: 'graphql’s words', refusalReason: 'dormant' })
+    const call = bridge.transport.call
+    bridge.transport.call = ((method: any, args: any) =>
+      method === 'status' && bridge.calls.some(c => c.method === 'exit.set')
+        ? new Promise(() => {})
+        : call(method, args)) as any
+    const { container } = await mount(bridge)
+    await choose(container, MOCK_OFFICE)
+    expect(container.querySelector('[data-note="route.refused"]')).not.toBeNull()
+    expect(routeValue(container)).toBe('')
+    expect(routeLine(container).getAttribute('data-route')).toBe('off')
+    expect(routeInput(container).disabled).toBe(false)
+  })
+
+  it('1.18.0: a change still out is kept across This device’s pages, and no second one is asked', async () => {
+    let answer: () => void = () => {}
+    const answerAfter = new Promise<void>(resolve => (answer = resolve))
+    const bridge = createMockBridge({ answerAfter })
+    const device = new ThisDevice(bridge.transport, await bridge.transport.call('info', {}))
+    const container = document.createElement('div')
+    document.body.appendChild(container)
+    const root = createRoot(container)
+    const show = async (part?: ThisDevicePart) => {
+      await act(async () => root.render(<ThisDeviceView device={device} part={part} />))
+      await act(async () => {})
+    }
+    await show()
+    await choose(container, MOCK_US_WEST)
+    await show('settings')
+    await show()
+    expect(routeValue(container)).toBe(MOCK_US_WEST)
+    expect(routeLine(container).textContent).toBe('Connecting to US West…')
+    expect(routeInput(container).disabled).toBe(true)
+    await choose(container, MOCK_OFFICE)
+    expect(bridge.calls.filter(c => c.method === 'exit.set').map(c => c.args)).toEqual([{ id: MOCK_US_WEST }])
+    await act(async () => answer())
+    expect(routeInput(container).disabled).toBe(false)
+    expect(routeLine(container).getAttribute('data-route')).toBe('up')
+  })
+
   it('1.18.0: a refusal said in the page’s words by its reason; an unknown one in the shell’s words', async () => {
     const said = async (refusalReason: string | undefined) => {
       const { container } = await render({ routeRefusal: 'graphql’s words', refusalReason })
