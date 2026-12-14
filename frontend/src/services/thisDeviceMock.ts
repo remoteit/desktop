@@ -56,7 +56,8 @@ export type MockBridgeOptions = {
   // 1.18.0: an exit chosen with exit.set is taken and lands later, as the engine's does: answered with it pending
   // (protect.pending, the route the one before it) until land() applies it. Unless said, it lands at once.
   landLater?: boolean
-  // exit.set answers only once this settles (Remote.It's answer, which can take up to 25 s).
+  // exit.set answers only once this settles (Remote.It's answer, which can take up to 25 s): a choice taken is applied
+  // at once and its answer, its status then, arrives late; a refusal arrives then.
   answerAfter?: Promise<unknown>
   // 1.18.0: every status handed out (answers and events) numbered with seq and epoch, as a 1.18.0 shell does; false for
   // a shell before it, which numbers none.
@@ -303,9 +304,12 @@ export function createMockBridge(options: MockBridgeOptions = {}): MockBridge {
           case 'exit.list':
             return exits
           case 'exit.set': {
-            if (a.id !== null && options.answerAfter) await options.answerAfter
-            if (a.id !== null && options.chooseRefusal) throw new BridgeError('refused', options.chooseRefusal)
-            if (a.id !== null && options.routeRefusal) throw refused(options.routeRefusal)
+            // Refused once Remote.It answers; taken, applied at once and answered then (answerAfter).
+            if (a.id !== null && (options.chooseRefusal || options.routeRefusal)) {
+              if (options.answerAfter) await options.answerAfter
+              if (options.chooseRefusal) throw new BridgeError('refused', options.chooseRefusal)
+              throw refused(options.routeRefusal!)
+            }
             if (a.id === null) {
               // Off is the machine's own, at once: no choice of the exit stays on its way.
               pending = undefined
@@ -319,7 +323,9 @@ export function createMockBridge(options: MockBridgeOptions = {}): MockBridge {
               } else use(exit)
             }
             changed()
-            return snapshot()
+            const answer = snapshot()
+            if (a.id !== null && options.answerAfter) await options.answerAfter
+            return answer
           }
           case 'settings.get':
             return bridge.settings

@@ -331,10 +331,9 @@ const RouteRow: React.FC<{
 }> = ({ device, m, renderExitUsage, readExits }) => {
   const { t, has, status, kind, exits } = m
   const [refusal, setRefusal] = useState<string>()
-  // The newest change asked here (its number) and the exit it chose ('' for Off), shown while its call is out. Nothing
-  // waits for another change: Off and a pick go at once, whatever is out, and the newest wins — the status the shell
-  // hands the page last says the rest (model.ts offer), an answer or a refusal of an older change saying nothing.
-  const latest = useRef(0)
+  // The exit the newest change asked here chose ('' for Off), shown while its call is out. Nothing waits for another
+  // change: Off and a pick go at once, whatever is out, and the newest wins (latest) — the newest status the shell hands
+  // the page says the rest (model.ts offer), an answer or a refusal of an older change saying nothing.
   const [held, setHeld] = useState<string>()
   // A refusal that comes once this row is gone (another of This device's pages open) is said as the app's notice.
   const drawn = useRef(true)
@@ -367,14 +366,18 @@ const RouteRow: React.FC<{
 
   // A change asked of the shell: the exit it chose shown while it is out (id; none for the VPN switch, which names no
   // exit). Its refusal is said in the page's words, and the machine's state read again, only while it is the newest.
-  const change = async (call: () => Promise<DeviceStatus>, id?: string) => {
-    const asked = ++latest.current
+  const change = async (call: (newest: () => boolean) => Promise<DeviceStatus>, id?: string) => {
+    const asked = (latest.get(device) ?? 0) + 1
+    latest.set(device, asked)
+    const newest = () => latest.get(device) === asked
     setRefusal(undefined)
     setHeld(id)
     try {
-      m.offer(await call())
+      const answered = await call(newest)
+      // A shell before 1.18.0 numbers no status: an older change's answer says nothing over a newer one.
+      if (newest() || answered?.seq !== undefined) m.offer(answered)
     } catch (e: any) {
-      if (asked !== latest.current) return
+      if (!newest()) return
       if (e?.code !== 'cancelled') {
         const why = t('thisDevice.routeRefused', 'Couldn’t change Route through. {{why}}', {
           why: routeRefusal(e, kind, t),
@@ -384,21 +387,22 @@ const RouteRow: React.FC<{
       }
       if (has('status'))
         device.call('status', {}).then(
-          next => asked === latest.current && m.offer(next),
+          next => newest() && m.offer(next),
           () => {}
         )
     } finally {
-      if (asked === latest.current) setHeld(undefined)
+      if (newest()) setHeld(undefined)
     }
   }
 
   const choose = (id: string) => {
     if (id === state.value) return
-    change(async () => {
+    change(async newest => {
       if (has('exit')) return device.call('exit.set', { id: id || null })
       if (id) {
-        await device.call('protect.route', { id })
-        return device.call('protect.set', { on: true })
+        const routed = await device.call('protect.route', { id })
+        // A shell with Protect alone takes a pick in two calls: a newer change made between them (Off) is not undone.
+        return newest() ? device.call('protect.set', { on: true }) : routed
       }
       return device.call('protect.set', { on: false })
     }, id)
@@ -570,6 +574,10 @@ const exitItem = (x: ExitRef, cloud: CloudExits | null, t: T, disabled: boolean,
     </MenuItem>
   )
 }
+
+// The newest change of Route through asked of each shell, by its number: whichever row asked it, the one This device
+// shows now or one drawn before another of its pages opened.
+const latest = new WeakMap<ThisDevice, number>()
 
 // The member of the machine's location its traffic goes through now, where the account says so of the one chosen here.
 const throughOf = (cloud: CloudExits | null, exitId: string) =>

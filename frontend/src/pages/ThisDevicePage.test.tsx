@@ -414,7 +414,7 @@ describe('This device', () => {
   it('1.18.0: while Remote.It answers a pick, the exit shows connecting, and Off goes through at once', async () => {
     let answer: () => void = () => {}
     const answerAfter = new Promise<void>(resolve => (answer = resolve))
-    const { container, bridge } = await render({ answerAfter })
+    const { container, bridge } = await render({ answerAfter, landLater: true })
     await choose(container, MOCK_US_WEST)
     expect(routeInput(container).disabled).toBe(false)
     expect(routeValue(container)).toBe(MOCK_US_WEST)
@@ -423,9 +423,44 @@ describe('This device', () => {
     expect(bridge.calls.filter(c => c.method === 'exit.set').map(c => c.args)).toEqual([{ id: MOCK_US_WEST }, { id: null }])
     expect(routeValue(container)).toBe('')
     expect(routeLine(container).getAttribute('data-route')).toBe('off')
-    // The pick answered after the Off: the newest status the shell hands the page stands, whichever change it follows.
+    // The pick's answer, its status before the Off, arrives after it: older, it says nothing.
     await act(async () => answer())
-    expect(routeValue(container)).toBe(bridge.status.protect?.on ? MOCK_US_WEST : '')
+    expect(bridge.status.protect?.on).toBe(false)
+    expect(routeValue(container)).toBe('')
+    expect(routeLine(container).getAttribute('data-route')).toBe('off')
+  })
+
+  it('a shell with Protect alone: Off between a pick’s two calls is not undone by its second', async () => {
+    let routed: () => void = () => {}
+    const routing = new Promise<void>(resolve => (routed = resolve))
+    // Its exits are the route kept alone (no exit.list): Office, chosen again.
+    const bridge = createMockBridge({ capabilities: ['status', 'settings', 'access', 'protect'], route: MOCK_OFFICE })
+    const call = bridge.transport.call
+    bridge.transport.call = (async (method: any, args: any) => {
+      if (method === 'protect.route') await routing
+      return call(method, args)
+    }) as any
+    const { container } = await mount(bridge)
+    await choose(container, MOCK_OFFICE)
+    await choose(container, '')
+    await act(async () => routed())
+    expect(bridge.calls.filter(c => /^protect\./.test(c.method)).map(c => [c.method, c.args])).toEqual([
+      ['protect.set', { on: false }],
+      ['protect.route', { id: MOCK_OFFICE }],
+    ])
+    expect(bridge.status.protect?.on).toBe(false)
+    expect(routeValue(container)).toBe('')
+  })
+
+  it('a shell before 1.18.0: an older change’s answer, arriving after a newer one’s, says nothing', async () => {
+    let answer: () => void = () => {}
+    const answerAfter = new Promise<void>(resolve => (answer = resolve))
+    const { container, bridge } = await render({ answerAfter, numbered: false, info: { bridgeVersion: '1.17.0' } })
+    await choose(container, MOCK_US_WEST)
+    await choose(container, '')
+    await act(async () => answer())
+    expect(bridge.status.protect?.on).toBe(false)
+    expect(routeValue(container)).toBe('')
   })
 
   it('1.18.0: a refusal that comes while another of This device’s pages is open is said as the app’s notice', async () => {
