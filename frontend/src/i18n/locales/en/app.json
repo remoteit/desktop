@@ -5378,6 +5378,7 @@
     "refusedOwnLocation": "This {{kind}} serves that location, so it can’t route through it.",
     "refusedPolicy": "This {{kind}}’s administrator doesn’t allow this change. Ask them if you need it.",
     "refusedProductLock": "This {{kind}}’s product sets where its traffic goes. Ask whoever manages the product to change it.",
+    "refusedTooOften": "Too many changes in a short time. Try again in a minute.",
     "refusedUnsigned": "Remote.It couldn’t confirm the change came from this {{kind}}. Try again.",
     "relay": "Relay",
     "relayAuto": "Automatic",

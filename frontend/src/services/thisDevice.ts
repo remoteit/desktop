@@ -414,7 +414,8 @@ export type BridgeErrorCode =
    'own-location', 'not-allowed', 'no-such-exit', 'exit-off', 'dormant', 'not-an-exit', 'no-one-behind',
    'cloud-control', 'product-lock', 'out-of-order', 'unsigned', and words added later), or the engine's own ('offline',
    'not-taken', and 'no-answer': asked, and Remote.It did not answer in time — no refusal; nothing taken as far as the
-   device knows, though Remote.It may still take it). The message is the shell's words for it, said where the page does
+   device knows, though Remote.It may still take it), or Remote.It's limit on how often a device changes its exit
+   ('too-often'). The message is the shell's words for it, said where the page does
    not know the word. */
 export class BridgeError extends Error {
   constructor(public code: BridgeErrorCode, message?: string, public reason?: string) {

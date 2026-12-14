@@ -585,6 +585,9 @@ describe('This device', () => {
     )
     // Not a refusal: said as it is.
     expect(await said('no-answer')).toBe('No answer from Remote.It yet. Try again.')
+    expect(await said('too-often')).toBe(
+      'Couldn’t change Route through. Too many changes in a short time. Try again in a minute.'
+    )
     expect(await said('a-word-added-later')).toBe('Couldn’t change Route through. graphql’s words')
     expect(await said(undefined)).toBe('Couldn’t change Route through. graphql’s words')
   })

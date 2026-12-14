@@ -448,6 +448,9 @@ export function routeRefusal(e: any, kind: string, t: T): string {
     // Remote.It may still take it.
     case 'no-answer':
       return t('thisDevice.noAnswer', 'No answer from Remote.It yet. Try again.')
+    // Remote.It's limit on how often a device changes its exit.
+    case 'too-often':
+      return t('thisDevice.refusedTooOften', 'Too many changes in a short time. Try again in a minute.')
   }
   return words
 }

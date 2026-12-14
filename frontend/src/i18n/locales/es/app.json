@@ -5489,6 +5489,7 @@
     "refusedOwnLocation": "",
     "refusedPolicy": "",
     "refusedProductLock": "",
+    "refusedTooOften": "",
     "refusedUnsigned": "",
     "relay": "",
     "relayAuto": "",
