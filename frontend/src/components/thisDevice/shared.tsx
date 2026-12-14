@@ -421,7 +421,11 @@ export function routeRefusal(e: any, kind: string, t: T): string {
         { kind }
       )
     case 'product-lock':
-      return t('thisDevice.refusedProductLock', 'This {{kind}}’s product sets where its traffic goes.', { kind })
+      return t(
+        'thisDevice.refusedProductLock',
+        'This {{kind}}’s product sets where its traffic goes. Ask whoever manages the product to change it.',
+        { kind }
+      )
     case 'out-of-order':
       return t('thisDevice.refusedOutOfOrder', 'A newer change on this {{kind}} came first. Try again.', { kind })
     case 'unsigned':
@@ -440,8 +444,6 @@ export function routeRefusal(e: any, kind: string, t: T): string {
         'Remote.It doesn’t take this change from this {{kind}} yet. Change it on this {{kind}}’s page there.',
         { kind }
       )
-    case 'busy':
-      return t('thisDevice.refusedBusy', 'Another change is still on its way. Try again in a moment.')
   }
   return words
 }

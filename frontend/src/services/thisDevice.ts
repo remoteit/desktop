@@ -413,7 +413,7 @@ export type BridgeErrorCode =
 /* reason (1.18.0): a refusal's stable word, where it has one — Remote.It's for an exit chosen here ('policy',
    'own-location', 'not-allowed', 'no-such-exit', 'exit-off', 'dormant', 'not-an-exit', 'no-one-behind',
    'cloud-control', 'product-lock', 'out-of-order', 'unsigned', and words added later), or the engine's own ('offline',
-   'not-taken', 'busy'). The message is the shell's words for it, said where the page does not know the word. */
+   'not-taken'). The message is the shell's words for it, said where the page does not know the word. */
 export class BridgeError extends Error {
   constructor(public code: BridgeErrorCode, message?: string, public reason?: string) {
     super(message || code)

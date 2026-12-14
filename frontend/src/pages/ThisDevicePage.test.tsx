@@ -18,6 +18,9 @@ vi.mock('../hooks/useDeviceApps', () => ({
   useDeviceApps: (uid?: string) => ({ apps: uid ? deviceApps(uid) : undefined }),
 }))
 vi.mock('../services/transferUsage', () => ({ fetchTransferUsage: usage, UNSUPPORTED: 'UNSUPPORTED' }))
+// The app's notices: a refusal that comes once Route through is no longer drawn is said there.
+const { uiSet } = vi.hoisted(() => ({ uiSet: vi.fn() }))
+vi.mock('../store', () => ({ dispatch: { ui: { set: uiSet } } }))
 vi.mock('../helpers/dateHelper', async importOriginal => ({
   ...(await importOriginal<object>()),
   getLocale: () => 'en-US',
@@ -408,41 +411,27 @@ describe('This device', () => {
     expect(routeValue(container)).toBe('')
   })
 
-  it('1.18.0: while Remote.It answers, the control waits, shows the exit connecting and asks nothing more', async () => {
+  it('1.18.0: while Remote.It answers a pick, the exit shows connecting, and Off goes through at once', async () => {
     let answer: () => void = () => {}
     const answerAfter = new Promise<void>(resolve => (answer = resolve))
     const { container, bridge } = await render({ answerAfter })
     await choose(container, MOCK_US_WEST)
-    expect(routeInput(container).disabled).toBe(true)
+    expect(routeInput(container).disabled).toBe(false)
     expect(routeValue(container)).toBe(MOCK_US_WEST)
     expect(routeLine(container).textContent).toBe('Connecting to US West…')
-    await choose(container, MOCK_OFFICE)
-    expect(bridge.calls.filter(c => c.method === 'exit.set').map(c => c.args)).toEqual([{ id: MOCK_US_WEST }])
-    await act(async () => answer())
-    expect(routeInput(container).disabled).toBe(false)
-    expect(routeLine(container).getAttribute('data-route')).toBe('up')
-    expect(routeValue(container)).toBe(MOCK_US_WEST)
-  })
-
-  it('1.18.0: a refusal ends the change at once, though the shell is slow to say its state again', async () => {
-    const bridge = createMockBridge({ routeRefusal: 'graphql’s words', refusalReason: 'dormant' })
-    const call = bridge.transport.call
-    bridge.transport.call = ((method: any, args: any) =>
-      method === 'status' && bridge.calls.some(c => c.method === 'exit.set')
-        ? new Promise(() => {})
-        : call(method, args)) as any
-    const { container } = await mount(bridge)
-    await choose(container, MOCK_OFFICE)
-    expect(container.querySelector('[data-note="route.refused"]')).not.toBeNull()
+    await choose(container, '')
+    expect(bridge.calls.filter(c => c.method === 'exit.set').map(c => c.args)).toEqual([{ id: MOCK_US_WEST }, { id: null }])
     expect(routeValue(container)).toBe('')
     expect(routeLine(container).getAttribute('data-route')).toBe('off')
-    expect(routeInput(container).disabled).toBe(false)
+    // The pick answered after the Off: the newest status the shell hands the page stands, whichever change it follows.
+    await act(async () => answer())
+    expect(routeValue(container)).toBe(bridge.status.protect?.on ? MOCK_US_WEST : '')
   })
 
-  it('1.18.0: a change still out is kept across This device’s pages, and no second one is asked', async () => {
+  it('1.18.0: a refusal that comes while another of This device’s pages is open is said as the app’s notice', async () => {
     let answer: () => void = () => {}
     const answerAfter = new Promise<void>(resolve => (answer = resolve))
-    const bridge = createMockBridge({ answerAfter })
+    const bridge = createMockBridge({ answerAfter, routeRefusal: 'graphql’s words', refusalReason: 'dormant' })
     const device = new ThisDevice(bridge.transport, await bridge.transport.call('info', {}))
     const container = document.createElement('div')
     document.body.appendChild(container)
@@ -452,42 +441,23 @@ describe('This device', () => {
       await act(async () => {})
     }
     await show()
-    await choose(container, MOCK_US_WEST)
-    await show('settings')
-    await show()
-    expect(routeValue(container)).toBe(MOCK_US_WEST)
-    expect(routeLine(container).textContent).toBe('Connecting to US West…')
-    expect(routeInput(container).disabled).toBe(true)
+    uiSet.mockClear()
     await choose(container, MOCK_OFFICE)
-    expect(bridge.calls.filter(c => c.method === 'exit.set').map(c => c.args)).toEqual([{ id: MOCK_US_WEST }])
+    await show('settings')
     await act(async () => answer())
-    expect(routeInput(container).disabled).toBe(false)
-    expect(routeLine(container).getAttribute('data-route')).toBe('up')
+    expect(uiSet).toHaveBeenCalledWith({
+      errorMessage: 'Couldn’t change Route through. No device of that location is available. Choose another, or try later.',
+    })
+    await show()
+    expect(routeValue(container)).toBe('')
   })
 
-  it('1.18.0: a change answered while another page was shown: its answer reaches the row drawn now', async () => {
-    let answer: () => void = () => {}
-    const answered = new Promise<void>(resolve => (answer = resolve))
-    const bridge = createMockBridge()
-    answeredApart(bridge, async () => {
-      await answered
-      return numbered(bridge, pendingOf(bridge.status, office), 101)
-    })
-    const device = new ThisDevice(bridge.transport, await bridge.transport.call('info', {}))
-    const container = document.createElement('div')
-    document.body.appendChild(container)
-    const root = createRoot(container)
-    const show = async (part?: ThisDevicePart) => {
-      await act(async () => root.render(<ThisDeviceView device={device} part={part} />))
-      await act(async () => {})
-    }
-    await show()
+  it('1.18.0: a refusal under the control while it is drawn, not as a notice', async () => {
+    uiSet.mockClear()
+    const { container } = await render({ routeRefusal: 'graphql’s words', refusalReason: 'dormant' })
     await choose(container, MOCK_OFFICE)
-    await show('settings')
-    await show()
-    await act(async () => answer())
-    expect(routeValue(container)).toBe(MOCK_OFFICE)
-    expect(routeLine(container).textContent).toBe('Connecting to Office…')
+    expect(container.querySelector('[data-note="route.refused"]')).not.toBeNull()
+    expect(uiSet).not.toHaveBeenCalled()
   })
 
   it('1.18.0: a shell process replaced: a late status of the one before never stands over the new one', async () => {
