@@ -385,7 +385,11 @@ export function routeRefusal(e: any, kind: string, t: T): string {
   const words = e?.message || String(e)
   switch (e?.reason) {
     case 'policy':
-      return t('thisDevice.refusedPolicy', 'This {{kind}}’s administrator doesn’t allow that location here.', { kind })
+      return t(
+        'thisDevice.refusedPolicy',
+        'This {{kind}}’s administrator doesn’t allow this change. Ask them if you need it.',
+        { kind }
+      )
     case 'own-location':
       return t('thisDevice.refusedOwnLocation', 'This {{kind}} serves that location, so it can’t route through it.', {
         kind,

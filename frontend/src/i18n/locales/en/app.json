@@ -5376,7 +5376,7 @@
     "refusedOffline": "This {{kind}} is offline. Try again once it’s online.",
     "refusedOutOfOrder": "A newer change on this {{kind}} came first. Try again.",
     "refusedOwnLocation": "This {{kind}} serves that location, so it can’t route through it.",
-    "refusedPolicy": "This {{kind}}’s administrator doesn’t allow that location here.",
+    "refusedPolicy": "This {{kind}}’s administrator doesn’t allow this change. Ask them if you need it.",
     "refusedProductLock": "This {{kind}}’s product sets where its traffic goes.",
     "refusedUnsigned": "Remote.It couldn’t confirm the change came from this {{kind}}. Try again.",
     "relay": "Relay",

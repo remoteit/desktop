@@ -465,6 +465,42 @@ describe('This device', () => {
     expect(routeLine(container).getAttribute('data-route')).toBe('up')
   })
 
+  it('1.18.0: a change answered while another page was shown: its answer reaches the row drawn now', async () => {
+    let answer: () => void = () => {}
+    const answered = new Promise<void>(resolve => (answer = resolve))
+    const bridge = createMockBridge()
+    answeredApart(bridge, async () => {
+      await answered
+      return numbered(bridge, pendingOf(bridge.status, office), 101)
+    })
+    const device = new ThisDevice(bridge.transport, await bridge.transport.call('info', {}))
+    const container = document.createElement('div')
+    document.body.appendChild(container)
+    const root = createRoot(container)
+    const show = async (part?: ThisDevicePart) => {
+      await act(async () => root.render(<ThisDeviceView device={device} part={part} />))
+      await act(async () => {})
+    }
+    await show()
+    await choose(container, MOCK_OFFICE)
+    await show('settings')
+    await show()
+    await act(async () => answer())
+    expect(routeValue(container)).toBe(MOCK_OFFICE)
+    expect(routeLine(container).textContent).toBe('Connecting to Office…')
+  })
+
+  it('1.18.0: a shell process replaced: a late status of the one before never stands over the new one', async () => {
+    const { container, bridge } = await render()
+    await act(async () => bridge.emit('status', numbered(bridge, routedThrough(bridge, office), 100)))
+    expect(routeValue(container)).toBe(MOCK_OFFICE)
+    const restarted = { ...bridge.status, vpn: { on: false }, exit: undefined }
+    await act(async () => bridge.emit('status', numbered(bridge, restarted, 1, 'fedcba9876543210')))
+    expect(routeValue(container)).toBe('')
+    await act(async () => bridge.emit('status', numbered(bridge, routedThrough(bridge, office), 101)))
+    expect(routeValue(container)).toBe('')
+  })
+
   it('1.18.0: a refusal said in the page’s words by its reason; an unknown one in the shell’s words', async () => {
     const said = async (refusalReason: string | undefined) => {
       const { container } = await render({ routeRefusal: 'graphql’s words', refusalReason })

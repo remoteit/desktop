@@ -337,10 +337,14 @@ const RouteRow: React.FC<{
   useEffect(() => {
     if (!asked) return
     let shown = true
-    asked.done.then(refused => {
+    asked.done.then(({ status: answered, refused, failed }) => {
       if (!shown) return
+      // The answer's status to this row's model, the one shown now, before the choice stops being shown.
+      if (answered) m.offer(answered)
       setAsked(undefined)
       if (refused) setRefusal(refused)
+      // The machine's state as the shell reads it again.
+      if (failed && has('status')) device.call('status', {}).then(m.offer, () => {})
     })
     return () => {
       shown = false
@@ -370,17 +374,16 @@ const RouteRow: React.FC<{
   const picker = has('exit') || has('protect')
 
   // One change at a time, the shell's: the choice shown (id; none for the 1.0 VPN switch, which names no exit) while it
-  // is asked. A refusal ends it at once, said in the page's words; the machine's state is read again after it.
+  // is asked. Its end goes to the row drawn then: the answer's status, or a refusal in the page's words — at once, the
+  // machine's state read again after it.
   const change = (call: () => Promise<DeviceStatus>, id?: string) => {
     if (changes.has(device)) return
     setRefusal(undefined)
-    const done = (async () => {
+    const done: Change['done'] = (async () => {
       try {
-        m.offer(await call())
-        return undefined
+        return { status: await call() }
       } catch (e: any) {
-        if (has('status')) device.call('status', {}).then(m.offer, () => {})
-        return e?.code === 'cancelled' ? undefined : routeRefusal(e, kind, t)
+        return { failed: true, refused: e?.code === 'cancelled' ? undefined : routeRefusal(e, kind, t) }
       } finally {
         changes.delete(device)
       }
@@ -570,8 +573,12 @@ const exitItem = (x: ExitRef, cloud: CloudExits | null, t: T, disabled: boolean,
 }
 
 // A change of Route through asked of a shell and not answered yet: the exit chosen ('' for Off; none for the VPN switch),
-// and its end — the refusal's words, or none. One a shell at a time, kept while This device's pages come and go.
-type Change = { id?: string; done: Promise<string | undefined> }
+// and its end — the answer's status, or its failure with the refusal's words (none where the person cancelled). One a
+// shell at a time, kept while This device's pages come and go.
+type Change = {
+  id?: string
+  done: Promise<{ status?: DeviceStatus; failed?: boolean; refused?: string }>
+}
 const changes = new WeakMap<ThisDevice, Change>()
 
 // The member of the machine's location its traffic goes through now, where the account says so of the one chosen here.
