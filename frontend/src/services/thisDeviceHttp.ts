@@ -11,7 +11,7 @@ import {
 
 /* The desktop's transport for thisDevice (thisDevice.ts, "Desktop"): the menu app serves this bundle from its
    token-protected local server, and the bridge is paths beside the page — POST `bridge/<method>` with the args as
-   JSON, answered 200 with the result or 4xx/5xx with `{ "error": { "code", "message" } }`; the events are server-sent
+   JSON, answered 200 with the result or 4xx/5xx with `{ "error": { "code", "message", "reason"? } }`; the events are server-sent
    at GET `bridge/events`, `event: <name>` with the payload as JSON data. Every path is relative to the page, so the
    token the menu put in the page's path rides every call and nothing here knows it. */
 
@@ -20,7 +20,10 @@ const CODES: BridgeErrorCode[] = ['unsupported', 'notSignedIn', 'refused', 'busy
 /** The bridge's URL for `path`, beside the page (its directory, whatever file the page itself is). */
 export const bridgeURL = (path: string, base: string = document.baseURI) => new URL('bridge/' + path, base).toString()
 
-export function httpTransport(base?: string, fetcher: typeof fetch = (input, init) => fetch(input, init)): BridgeTransport {
+export function httpTransport(
+  base?: string,
+  fetcher: typeof fetch = (input, init) => fetch(input, init)
+): BridgeTransport {
   let source: EventSource | undefined
   const listeners: { [event: string]: Set<(payload: any) => void> } = {}
 
@@ -60,7 +63,8 @@ export function httpTransport(base?: string, fetcher: typeof fetch = (input, ini
       const body: any = await response.json().catch(() => undefined)
       if (!response.ok) {
         const code: BridgeErrorCode = CODES.includes(body?.error?.code) ? body.error.code : 'failed'
-        throw new BridgeError(code, body?.error?.message || `${method}: ${response.status}`)
+        const reason = typeof body?.error?.reason === 'string' && body.error.reason ? body.error.reason : undefined
+        throw new BridgeError(code, body?.error?.message || `${method}: ${response.status}`, reason)
       }
       return body as BridgeMethods[M]['result']
     },

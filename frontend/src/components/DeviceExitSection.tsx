@@ -31,8 +31,8 @@ import { exitCarried } from '../helpers/locationWords'
    of the device's traffic through its exit (setDeviceRoute(location)); Off stops (setDeviceRoute(none)), the route
    kept by the device for next time. Underneath they are the device's `exit` and `protect` settings, the machine's: who
    set them — in Remote.It, on the machine by a signed-in person (ending at their sign-out), or by its administrator —
-   and what its administrator holds (its policy: the route kept local, none allowed, some allowed, one pinned; the
-   protect setting's control) are said under it, as the menu says them. Only someone who manages the device changes
+   and what its administrator holds (its policy: the route kept local, none allowed, some allowed; the protect
+   setting's control) are said under it, as the menu says them. Only someone who manages the device changes
    it; anyone else sees it read-only, and why. With none of its location's members carrying its traffic the route is
    dormant: traffic goes its usual way until one does. Where the exit is not working on the device (route.error: its
    routes could not be set there) the line says so, in the device's words. A refusal is graphql's, shown as it is.
@@ -79,11 +79,10 @@ export const DeviceExitChoice: React.FC<{ device: IDevice }> = ({ device }) => {
   if (!route || !state) return null
   const { on, routeName } = state
 
-  // The machine's administrator holds over Remote.It (device-package docs/menu-app.md §3): the route kept local or
-  // pinned, the protect setting's own control — read-only here. With no exit allowed, Off is still everyone's.
+  // The machine's administrator holds over Remote.It (device-package docs/menu-app.md §3): the route kept local, the
+  // protect setting's own control — read-only here. With no exit allowed, Off is still everyone's.
   const policy = policyLine(t, route)
-  const held =
-    protectLocked(protectSetting) || route.policy === 'local' || !!route.pinned || (route.policy === 'never' && !on)
+  const held = protectLocked(protectSetting) || route.policy === 'local' || (route.policy === 'never' && !on)
   const onlyOff = route.policy === 'never'
   const failing = on ? exitErrorLine(t, route.error) : null
 
@@ -257,12 +256,11 @@ export function statusLine(
 export const protectLocked = (setting?: DeviceSetting) =>
   setting?.control === 'local' || setting?.control === 'on' || setting?.control === 'off'
 
-// Why Route through is not Remote.It's to change where the protect setting's control does not say: the route's policy —
-// kept local, or pinned (the menu's "Set by this machine's administrator").
-export function protectPolicyLine(t: T, route: Pick<DeviceRoute, 'policy' | 'pinned'>): string | undefined {
+// Why Route through is not Remote.It's to change where the protect setting's control does not say: the route's policy,
+// kept local.
+export function protectPolicyLine(t: T, route: Pick<DeviceRoute, 'policy'>): string | undefined {
   if (route.policy === 'local')
     return t('deviceExit.protectPolicyLocal', 'Set on the device only. Its administrator keeps the exit local.')
-  if (route.pinned) return t('deviceExit.protectPinned', 'Set by this device’s administrator')
   return undefined
 }
 
@@ -370,7 +368,7 @@ export function lentLine(t: T, route: Chooser | null): string | null {
 // What the machine's administrator decided of its route on the device, if anything.
 export function policyLine(
   t: T,
-  route: Pick<DeviceRoute, 'policy' | 'pinned' | 'allowed'> | null
+  route: Pick<DeviceRoute, 'policy' | 'allowed'> | null
 ): { label: string; hint?: string } | null {
   if (!route) return null
   if (route.policy === 'never')
@@ -382,13 +380,6 @@ export function policyLine(
     return {
       label: t('deviceExit.policyLocal', 'This device’s administrator keeps the exit local'),
       hint: t('deviceExit.policyLocalHint', 'The exit is chosen on the device only. Remote.It can’t change it.'),
-    }
-  if (route.pinned)
-    return {
-      label: t('deviceRoute.policyPinned', 'Fixed by this device’s administrator to {{location}}', {
-        location: route.pinned.name,
-      }),
-      hint: t('deviceExit.policyPinnedHint', 'The fixed exit holds over any chosen here.'),
     }
   if (route.allowed)
     return {

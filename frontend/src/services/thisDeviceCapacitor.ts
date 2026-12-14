@@ -24,11 +24,13 @@ export interface ThisDevicePlugin {
 
 const CODES: BridgeErrorCode[] = ['unsupported', 'notSignedIn', 'refused', 'busy', 'unavailable', 'cancelled', 'failed']
 
-// A rejection as the bridge says it: the plugin rejects with a BridgeErrorCode as its code; anything else (Capacitor's
-// own "not implemented", a crash in the shell) is 'failed', or 'unsupported' where Capacitor says the method is missing.
+// A rejection as the bridge says it: the plugin rejects with a BridgeErrorCode as its code, and a refusal that has one
+// with its reason as the rejection's data ({ reason }); anything else (Capacitor's own "not implemented", a crash in the
+// shell) is 'failed', or 'unsupported' where Capacitor says the method is missing.
 export function bridgeError(error: any): BridgeError {
   const code = error?.code
-  if (CODES.includes(code)) return new BridgeError(code, error?.message)
+  const reason = typeof error?.data?.reason === 'string' && error.data.reason ? error.data.reason : undefined
+  if (CODES.includes(code)) return new BridgeError(code, error?.message, reason)
   if (code === 'UNIMPLEMENTED') return new BridgeError('unsupported', error?.message)
   return new BridgeError('failed', error?.message || String(error))
 }

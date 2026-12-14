@@ -1434,8 +1434,6 @@
     "policyLocal": "This device’s administrator keeps the exit local",
     "policyLocalHint": "The exit is chosen on the device only. Remote.It can’t change it.",
     "policyNever": "This device’s administrator allows no exit",
-    "policyPinnedHint": "The fixed exit holds over any chosen here.",
-    "protectPinned": "Set by this device’s administrator",
     "protectPolicyLocal": "Set on the device only. Its administrator keeps the exit local.",
     "readOnly": "Only someone who manages this device can change Route through.",
     "route": "Route through",
@@ -1858,8 +1856,7 @@
     "vpn": "Allow the system VPN prompt so Remote.It can register this device."
   },
   "deviceRoute": {
-    "noLocations": "No locations for this device to route through yet.",
-    "policyPinned": "Fixed by this device’s administrator to {{location}}"
+    "noLocations": "No locations for this device to route through yet."
   },
   "devicesActionMenu": {
     "confirmTitle": "Confirm Device Deletion",
@@ -5367,6 +5364,21 @@
     "rangeMoved": "Moved to {{to}} because another network took {{from}} ({{when}})",
     "rangeShared": "Address range shared with another network",
     "reachedAs": "This {{kind}}’s address is {{name}}.",
+    "refusedBusy": "Another change is still on its way. Try again in a moment.",
+    "refusedCloudControl": "This {{kind}}’s administrator lets only Remote.It change Route through. Change it on this {{kind}}’s page there.",
+    "refusedDormant": "No device of that location is available. Choose another, or try later.",
+    "refusedExitOff": "That location’s exit is off. Choose another, or turn its exit on.",
+    "refusedNoOneBehind": "Sign in as someone who manages this {{kind}}, then try again.",
+    "refusedNoSuchExit": "That location no longer exists. Choose another.",
+    "refusedNotAllowed": "You can’t use that location. Ask its owner to share it with you.",
+    "refusedNotAnExit": "That isn’t a location you can route through. Choose another.",
+    "refusedNotTaken": "Remote.It doesn’t take this change from this {{kind}} yet. Change it on this {{kind}}’s page there.",
+    "refusedOffline": "This {{kind}} is offline. Try again once it’s online.",
+    "refusedOutOfOrder": "A newer change on this {{kind}} came first. Try again.",
+    "refusedOwnLocation": "This {{kind}} serves that location, so it can’t route through it.",
+    "refusedPolicy": "This {{kind}}’s administrator doesn’t allow that location here.",
+    "refusedProductLock": "This {{kind}}’s product sets where its traffic goes.",
+    "refusedUnsigned": "Remote.It couldn’t confirm the change came from this {{kind}}. Try again.",
     "relay": "Relay",
     "relayAuto": "Automatic",
     "relayAutoLine": "Uses the relay only when a direct connection fails",

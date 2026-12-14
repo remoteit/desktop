@@ -35,6 +35,15 @@ describe('the desktop bridge transport', () => {
     expect(error.message).toBe('the VPN is starting')
     const odd = await httpTransport(PAGE, answer(500, { what: 1 }) as any).call('status', {}).catch(e => e)
     expect(odd.code).toBe('failed')
+    expect(error.reason).toBeUndefined()
+  })
+
+  it('1.18.0: a refusal carries its stable word, beside the shell’s words', async () => {
+    const fetcher = answer(403, { error: { code: 'refused', message: 'Office has no device in service', reason: 'dormant' } })
+    const error = await httpTransport(PAGE, fetcher as any)
+      .call('exit.set', { id: 'l-office' })
+      .catch(e => e)
+    expect([error.code, error.message, error.reason]).toEqual(['refused', 'Office has no device in service', 'dormant'])
   })
 
   it('1.12.0: an exit joined by its id, the administrator’s no as cancelled', async () => {

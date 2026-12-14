@@ -314,9 +314,15 @@ export type RouteState = {
 }
 
 /* Route through, one control: Off, or the exit all of this machine's traffic goes through, and what is happening to it,
-   in words that follow the state. From Protect where the shell has it (1.2.0), else the 1.0 VPN and exit. */
+   in words that follow the state. From Protect where the shell has it (1.2.0), else the 1.0 VPN and exit. An exit
+   chosen and taken but not applied yet (1.18.0's pending) is the one shown, connecting: the route the shell still says
+   is the one it replaces. */
 export function routeState(s: DeviceStatus | undefined, kind: string, t: T, exitsListed: number): RouteState {
   const p = s?.protect
+  if (p?.pending) {
+    const { id, name, kind: exitKind, label } = p.pending
+    return connecting({ id, name, kind: exitKind, ...(label ? { label } : {}) }, t)
+  }
   const on = p ? p.on : !!s?.vpn.on
   const exit: ExitRef | undefined = p ? p.route : s?.exit
   const error = p ? p.error : s?.vpn.error || s?.exit?.error
@@ -326,18 +332,10 @@ export function routeState(s: DeviceStatus | undefined, kind: string, t: T, exit
     if (error) return { key: 'refused', value: '', exit, line: error, warn: true }
     if (!exitsListed && !exit)
       return { key: 'none', value: '', line: t('thisDeviceRoute.none', 'No locations to route through yet.') }
-    return {
-      key: 'off',
-      value: '',
-      exit,
-      line: t('thisDeviceRoute.off', 'Send all of this {{kind}}’s internet traffic through one of your locations.', {
-        kind,
-      }),
-    }
+    return { key: 'off', value: '', exit, line: offLine(kind, t) }
   }
   const value = exit?.id ?? ''
-  if (changing || s?.exit?.state === 'connecting')
-    return { key: 'connecting', value, exit, line: t('thisDevice.connecting', 'Connecting to {{name}}…', { name }) }
+  if (changing || s?.exit?.state === 'connecting') return connecting(exit, t)
   if (error === BRIDGE_BLOCKED || (!error && s?.exit?.state === 'down'))
     return {
       key: 'blocked',
@@ -360,6 +358,78 @@ export function routeState(s: DeviceStatus | undefined, kind: string, t: T, exit
       ? t('thisDevice.routeUp', 'All traffic from this {{kind}} goes through {{name}}.', { kind, name })
       : t('thisDevice.on', 'On'),
   }
+}
+
+const offLine = (kind: string, t: T) =>
+  t('thisDeviceRoute.off', 'Send all of this {{kind}}’s internet traffic through one of your locations.', { kind })
+
+const connecting = (exit: ExitRef | undefined, t: T): RouteState => ({
+  key: 'connecting',
+  value: exit?.id ?? '',
+  exit,
+  line: t('thisDevice.connecting', 'Connecting to {{name}}…', { name: exit?.name }),
+})
+
+/* Route through as chosen on this page, while the shell's status does not say it yet: the exit connecting, or Off.
+   exit: the one chosen, from the engine's list. */
+export const chosenRouteState = (id: string, exit: ExitRef | undefined, kind: string, t: T): RouteState =>
+  id ? connecting(exit ?? { id, name: id, kind: 'device' }, t) : { key: 'off', value: '', line: offLine(kind, t) }
+
+/* A refused change of Route through in the page's words, by the refusal's stable word (1.18.0's reason: Remote.It's,
+   or the engine's own); a word not known here, or none (a shell before 1.18.0), is said in the shell's words. */
+export function routeRefusal(e: any, kind: string, t: T): string {
+  const words = e?.message || String(e)
+  switch (e?.reason) {
+    case 'policy':
+      return t('thisDevice.refusedPolicy', 'This {{kind}}’s administrator doesn’t allow that location here.', { kind })
+    case 'own-location':
+      return t('thisDevice.refusedOwnLocation', 'This {{kind}} serves that location, so it can’t route through it.', {
+        kind,
+      })
+    case 'not-allowed':
+      return t('thisDevice.refusedNotAllowed', 'You can’t use that location. Ask its owner to share it with you.')
+    case 'no-such-exit':
+      return t('thisDevice.refusedNoSuchExit', 'That location no longer exists. Choose another.')
+    case 'exit-off':
+      return t('thisDevice.refusedExitOff', 'That location’s exit is off. Choose another, or turn its exit on.')
+    case 'dormant':
+      return t('thisDevice.refusedDormant', 'No device of that location is available. Choose another, or try later.')
+    case 'not-an-exit':
+      return t('thisDevice.refusedNotAnExit', 'That isn’t a location you can route through. Choose another.')
+    case 'no-one-behind':
+      return t('thisDevice.refusedNoOneBehind', 'Sign in as someone who manages this {{kind}}, then try again.', {
+        kind,
+      })
+    case 'cloud-control':
+      return t(
+        'thisDevice.refusedCloudControl',
+        'This {{kind}}’s administrator lets only Remote.It change Route through. Change it on this {{kind}}’s page there.',
+        { kind }
+      )
+    case 'product-lock':
+      return t('thisDevice.refusedProductLock', 'This {{kind}}’s product sets where its traffic goes.', { kind })
+    case 'out-of-order':
+      return t('thisDevice.refusedOutOfOrder', 'A newer change on this {{kind}} came first. Try again.', { kind })
+    case 'unsigned':
+      return t(
+        'thisDevice.refusedUnsigned',
+        'Remote.It couldn’t confirm the change came from this {{kind}}. Try again.',
+        {
+          kind,
+        }
+      )
+    case 'offline':
+      return t('thisDevice.refusedOffline', 'This {{kind}} is offline. Try again once it’s online.', { kind })
+    case 'not-taken':
+      return t(
+        'thisDevice.refusedNotTaken',
+        'Remote.It doesn’t take this change from this {{kind}} yet. Change it on this {{kind}}’s page there.',
+        { kind }
+      )
+    case 'busy':
+      return t('thisDevice.refusedBusy', 'Another change is still on its way. Try again in a moment.')
+  }
+  return words
 }
 
 // Share's line: who can reach what. A phone's services are hosts on the network it is on.

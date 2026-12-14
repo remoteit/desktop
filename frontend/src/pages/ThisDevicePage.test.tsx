@@ -228,6 +228,7 @@ describe('This device', () => {
 
   it('each state of Route through in its own words', async () => {
     const office = { id: MOCK_OFFICE, name: 'Office', kind: 'device' as const }
+    const usWest = { id: MOCK_US_WEST, name: 'US West', kind: 'remoteit' as const }
     const cases: [string, any, string, string][] = [
       ['connecting', { on: true, route: office, changing: true }, 'connecting', 'Connecting to Office…'],
       [
@@ -245,6 +246,19 @@ describe('This device', () => {
       ['refused', { on: true, route: office, error: 'Exit Office is not allowed here' }, 'refused', 'Exit Office is not allowed here'],
       ['held off', { on: false, route: office, error: 'Protect is on in dev' }, 'refused', 'Protect is on in dev'],
       ['up', { on: true, route: office }, 'up', 'All traffic from this Mac goes through Office.'],
+      // 1.18.0: a choice taken and not applied yet is the exit shown, the route still the one before it.
+      [
+        'pending',
+        { on: true, route: usWest, pending: { ...office, since: '2026-12-13T20:00:00.000Z' } },
+        'connecting',
+        'Connecting to Office…',
+      ],
+      [
+        'pending, Protect off',
+        { on: false, route: usWest, pending: { ...office, since: '2026-12-13T20:00:00.000Z' } },
+        'connecting',
+        'Connecting to Office…',
+      ],
       ['off', { on: false, route: office }, 'off', 'Send all of this Mac’s internet traffic through one of your locations.'],
     ]
     for (const [name, protect, key, words] of cases) {
@@ -262,8 +276,64 @@ describe('This device', () => {
         key,
         words,
       ])
-      expect(routeValue(container)).toBe(protect.on ? office.id : '')
+      expect(routeValue(container)).toBe(protect.on || protect.pending ? office.id : '')
     }
+  })
+
+  it('1.18.0: an exit chosen is shown connecting until it lands, whatever status came before the answer', async () => {
+    const { container, bridge } = await render({ landLater: true })
+    const before = bridge.status
+    await choose(container, MOCK_OFFICE)
+    expect(bridge.calls.filter(c => c.method === 'exit.set').map(c => c.args)).toEqual([{ id: MOCK_OFFICE }])
+    expect(bridge.status.protect?.pending?.id).toBe(MOCK_OFFICE)
+    expect(routeValue(container)).toBe(MOCK_OFFICE)
+    expect(routeLine(container).getAttribute('data-route')).toBe('connecting')
+    expect(routeLine(container).textContent).toBe('Connecting to Office…')
+    // A status the shell sent before its answer, arriving after it: the choice does not flip back to Off.
+    await act(async () => bridge.emit('status', before))
+    expect(routeValue(container)).toBe(MOCK_OFFICE)
+    expect(routeLine(container).textContent).toBe('Connecting to Office…')
+    await act(async () => bridge.land())
+    expect(bridge.status.protect?.pending).toBeUndefined()
+    expect(routeValue(container)).toBe(MOCK_OFFICE)
+    expect(routeLine(container).getAttribute('data-route')).toBe('up')
+    // Landed, the status is the state again: a change made elsewhere since is shown.
+    await act(async () => bridge.emit('status', before))
+    expect(routeValue(container)).toBe('')
+  })
+
+  it('1.18.0: while Remote.It answers, the control waits, shows the exit connecting and asks nothing more', async () => {
+    let answer: () => void = () => {}
+    const answerAfter = new Promise<void>(resolve => (answer = resolve))
+    const { container, bridge } = await render({ answerAfter })
+    await choose(container, MOCK_US_WEST)
+    expect(routeInput(container).disabled).toBe(true)
+    expect(routeValue(container)).toBe(MOCK_US_WEST)
+    expect(routeLine(container).textContent).toBe('Connecting to US West…')
+    await choose(container, MOCK_OFFICE)
+    expect(bridge.calls.filter(c => c.method === 'exit.set').map(c => c.args)).toEqual([{ id: MOCK_US_WEST }])
+    await act(async () => answer())
+    expect(routeInput(container).disabled).toBe(false)
+    expect(routeLine(container).getAttribute('data-route')).toBe('up')
+    expect(routeValue(container)).toBe(MOCK_US_WEST)
+  })
+
+  it('1.18.0: a refusal said in the page’s words by its reason; an unknown one in the shell’s words', async () => {
+    const said = async (refusalReason: string | undefined) => {
+      const { container } = await render({ routeRefusal: 'graphql’s words', refusalReason })
+      await choose(container, MOCK_OFFICE)
+      expect(routeValue(container)).toBe('')
+      return container.querySelector('[data-note="route.refused"]')!.textContent
+    }
+    expect(await said('dormant')).toBe(
+      'Couldn’t change Route through. No device of that location is available. Choose another, or try later.'
+    )
+    expect(await said('offline')).toBe('Couldn’t change Route through. This Mac is offline. Try again once it’s online.')
+    expect(await said('cloud-control')).toBe(
+      'Couldn’t change Route through. This Mac’s administrator lets only Remote.It change Route through. Change it on this Mac’s page there.'
+    )
+    expect(await said('a-word-added-later')).toBe('Couldn’t change Route through. graphql’s words')
+    expect(await said(undefined)).toBe('Couldn’t change Route through. graphql’s words')
   })
 
   it('no exits yet: Off, said so, nothing to choose', async () => {

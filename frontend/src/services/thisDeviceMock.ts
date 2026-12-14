@@ -17,6 +17,7 @@ import {
   ExitNodeJoined,
   ExitNodeRuns,
   ExitNodeStatus,
+  ExitPending,
   ExitRef,
   LoggingState,
   PermissionState,
@@ -49,8 +50,14 @@ export type MockBridgeOptions = {
   // refused with it, as the shell refuses; Protect off still taken. None unless said.
   chooseRefusal?: string
   // The engine refusing a route (exit.set, protect.route, Protect on) with this reason, the state left as it was, as a
-  // policy or a stage holding the exit would. Not said in the status.
+  // policy or a stage holding the exit would. Not said in the status. refusalReason: its stable word (1.18.0's reason).
   routeRefusal?: string
+  refusalReason?: string
+  // 1.18.0: an exit chosen with exit.set is taken and lands later, as the engine's does: answered with it pending
+  // (protect.pending, the route the one before it) until land() applies it. Unless said, it lands at once.
+  landLater?: boolean
+  // exit.set answers only once this settles (Remote.It's answer, which can take up to 25 s).
+  answerAfter?: Promise<unknown>
   // With 'services' or 'lanServices': whether it is on a local network (true unless said), and — a phone's, with
   // 'permissions' — its Local Network permission ('notAsked' unless said; services.set on asks, and a person not
   // refusing grants it).
@@ -101,6 +108,8 @@ export type MockBridge = {
   // 1.7.0: what the shell offers changes (its engine came, went or changed): info's answer, the status said from it,
   // and the info event, as a shell sends it.
   offer(capabilities: Capability[]): void
+  // 1.18.0, with landLater: the exit chosen and pending applied, and the status event for it.
+  land(): void
 }
 
 const CAPABILITY_OF: { [method: string]: Capability | undefined } = {
@@ -166,6 +175,10 @@ export function createMockBridge(options: MockBridgeOptions = {}): MockBridge {
   let notifications: PermissionState = 'notAsked'
   // How many times the sign-in's grant was replaced (auth.renew): a token says which grant it is of.
   let grants = 0
+  // 1.18.0: the exit chosen with exit.set, taken and not applied yet (landLater).
+  let pending: ExitPending | undefined
+  // A refusal as the engine says it: its words, and its stable word where it has one.
+  const refused = (words: string) => new BridgeError('refused', words, options.refusalReason)
   // A phone's shell: the one with a Local Network permission to ask (lanServices was a phone's alone).
   const phone = capabilities.includes('permissions') || capabilities.includes('lanServices')
 
@@ -204,6 +217,12 @@ export function createMockBridge(options: MockBridgeOptions = {}): MockBridge {
       bridge.emit('info', info)
       bridge.emit('status', bridge.status)
     },
+    land() {
+      const exit = exits.find(e => e.id === pending?.id)
+      pending = undefined
+      use(exit)
+      bridge.emit('status', bridge.status)
+    },
     transport: {
       async call<M extends BridgeMethod>(method: M, args: BridgeMethods[M]['args']): Promise<any> {
         calls.push({ method, args })
@@ -226,7 +245,7 @@ export function createMockBridge(options: MockBridgeOptions = {}): MockBridge {
           case 'vpn.set':
           case 'protect.set':
             if (a.on && options.chooseRefusal) throw new BridgeError('refused', options.chooseRefusal)
-            if (a.on && options.routeRefusal) throw new BridgeError('refused', options.routeRefusal)
+            if (a.on && options.routeRefusal) throw refused(options.routeRefusal)
             if (a.on) {
               const exit = exits.find(e => e.id === route) ?? (exits.length === 1 ? exits[0] : undefined)
               if (!exit) throw new BridgeError('refused', 'choose an exit to route through first')
@@ -236,7 +255,7 @@ export function createMockBridge(options: MockBridgeOptions = {}): MockBridge {
             return bridge.status
           case 'protect.route': {
             if (options.chooseRefusal) throw new BridgeError('refused', options.chooseRefusal)
-            if (options.routeRefusal) throw new BridgeError('refused', options.routeRefusal)
+            if (options.routeRefusal) throw refused(options.routeRefusal)
             const exit = exits.find(e => e.id === a.id)
             if (!exit) throw new BridgeError('refused', `${a.id} is not among this device's exits`)
             if (bridge.status.vpn.on) use(exit)
@@ -271,13 +290,20 @@ export function createMockBridge(options: MockBridgeOptions = {}): MockBridge {
           case 'exit.list':
             return exits
           case 'exit.set': {
+            if (a.id !== null && options.answerAfter) await options.answerAfter
             if (a.id !== null && options.chooseRefusal) throw new BridgeError('refused', options.chooseRefusal)
-            if (a.id !== null && options.routeRefusal) throw new BridgeError('refused', options.routeRefusal)
-            if (a.id === null) use(undefined)
-            else {
+            if (a.id !== null && options.routeRefusal) throw refused(options.routeRefusal)
+            if (a.id === null) {
+              // Off is the machine's own, at once: no choice of the exit stays on its way.
+              pending = undefined
+              use(undefined)
+            } else {
               const exit = exits.find(e => e.id === a.id)
-              if (!exit) throw new BridgeError('refused', 'no such exit')
-              use(exit)
+              if (!exit) throw new BridgeError('refused', 'no such exit', 'no-such-exit')
+              if (options.landLater) {
+                pending = { ...exit, since: new Date().toISOString() }
+                derive()
+              } else use(exit)
             }
             changed()
             return bridge.status
@@ -474,6 +500,7 @@ export function createMockBridge(options: MockBridgeOptions = {}): MockBridge {
         ? {
             on: s.vpn.on,
             route: exits.find(e => e.id === route),
+            ...(pending ? { pending } : {}),
             killSwitch: options.killSwitch ?? true,
             ...(options.chooseRefusal ? { chooseRefusal: options.chooseRefusal } : {}),
           }

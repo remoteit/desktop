@@ -156,7 +156,6 @@ const none: DeviceRoute = {
   setBy: null,
   policy: 'cloud+local',
   allowed: null,
-  pinned: null,
 }
 const routeOf = (fields: Partial<DeviceRoute> = {}): DeviceRoute => ({ ...none, ...fields })
 
@@ -354,9 +353,9 @@ describe('who set it, and what the administrator holds', () => {
     }
   })
 
-  it('the exit kept local, or one fixed: read-only, the reason said', async () => {
+  it('the exit kept local: read-only, the reason said', async () => {
     deviceRoute.mockResolvedValue(on(office, { setOnDevice: true, setOnDeviceBy: 'bob', policy: 'local' }))
-    let page = await render()
+    const page = await render()
     expect(select(page).dataset.disabled).toBe('true')
     expect(lines(page)).toEqual([
       'Set on the device by bob',
@@ -364,13 +363,6 @@ describe('who set it, and what the administrator holds', () => {
     ])
     expect(page.querySelector('[data-item="lock"]')?.textContent).toContain(
       'The exit is chosen on the device only. Remote.It can’t change it.'
-    )
-    deviceRoute.mockResolvedValue(on(office, { pinned: { id: 'l-office', name: 'Office' } }))
-    page = await render()
-    expect(select(page).dataset.disabled).toBe('true')
-    expect(lines(page)).toContain('Set by this device’s administrator')
-    expect(page.querySelector('[data-item="lock"]')?.textContent).toContain(
-      'Fixed by this device’s administrator to Office'
     )
   })
 
@@ -599,10 +591,6 @@ describe('who chose the exit, and the machine’s policy', () => {
       label: 'This device’s administrator allows no exit',
       hint: 'Set on the device: sudo remoteit-device policy',
     })
-    expect(policyLine(t, { ...none, pinned: { id: 'l-office', name: 'Office' } })).toEqual({
-      label: 'Fixed by this device’s administrator to Office',
-      hint: 'The fixed exit holds over any chosen here.',
-    })
     expect(
       policyLine(t, {
         ...none,
@@ -616,12 +604,11 @@ describe('who chose the exit, and the machine’s policy', () => {
       hint: 'Office, Remote.It Portland',
     })
     expect(policyLine(t, { ...none, allowed: [] })?.hint).toBe('None is allowed')
-    // No exit at all holds over any exit pinned or allowed.
+    // No exit at all holds over any exit allowed.
     expect(
       policyLine(t, {
         ...none,
         policy: 'never',
-        pinned: { id: 'l-office', name: 'Office' },
         allowed: [{ id: 'l-office', name: 'Office' }],
       })?.label
     ).toBe('This device’s administrator allows no exit')

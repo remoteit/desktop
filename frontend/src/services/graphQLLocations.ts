@@ -646,7 +646,7 @@ export const graphQLRemoveLocationOwnName = (location: string) =>
 /* A device's route: the location its traffic goes out through while Protect is on, kept while it is off; the member it
    goes through now; who chose it — on the device (the person signed in there, or its administrator) or in the portal —;
    and what the machine's administrator allows there (policy cloud+local, local or never; the locations allowed, none
-   meaning every one; one pinned). */
+   meaning every one). */
 export type RouteLocation = Pick<Location, 'id' | 'name' | 'label' | 'remoteit' | 'owner'> & {
   settings: Pick<LocationSettings, 'policy'> // STAGE: the device's exit traffic is charged as the stage's
   exit: Pick<LocationExit, 'offered' | 'dormant' | 'serving'> | null
@@ -667,13 +667,12 @@ export type DeviceRoute = {
   setBy: UserRef | null
   policy: 'cloud+local' | 'local' | 'never' | null
   allowed: { id: string; name: string }[] | null
-  pinned: { id: string; name: string } | null
 }
 
 const ROUTE_FIELDS = `location { id name label remoteit owner { id email } settings { policy }
     exit { offered dormant ${SERVING_FIELDS} } }
   through { id name } dormant error { code message at } setOnDevice setOnDeviceBy setOnDeviceSignedIn { id email }
-  setOnDeviceAdmin throughPerson { id email } setBy { id email } policy allowed { id name } pinned { id name }`
+  setOnDeviceAdmin throughPerson { id email } setBy { id email } policy allowed { id name }`
 
 export const graphQLDeviceRoute = (deviceId: string) =>
   read<DeviceRoute | null>(

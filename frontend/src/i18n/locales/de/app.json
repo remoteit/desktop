@@ -1434,8 +1434,6 @@
     "policyLocal": "",
     "policyLocalHint": "",
     "policyNever": "",
-    "policyPinnedHint": "",
-    "protectPinned": "",
     "protectPolicyLocal": "",
     "readOnly": "",
     "route": "",
@@ -1858,8 +1856,7 @@
     "vpn": ""
   },
   "deviceRoute": {
-    "noLocations": "",
-    "policyPinned": ""
+    "noLocations": ""
   },
   "devicesActionMenu": {
     "confirmTitle": "Gerätelöschung bestätigen",
@@ -5367,6 +5364,21 @@
     "rangeMoved": "",
     "rangeShared": "",
     "reachedAs": "",
+    "refusedBusy": "",
+    "refusedCloudControl": "",
+    "refusedDormant": "",
+    "refusedExitOff": "",
+    "refusedNoOneBehind": "",
+    "refusedNoSuchExit": "",
+    "refusedNotAllowed": "",
+    "refusedNotAnExit": "",
+    "refusedNotTaken": "",
+    "refusedOffline": "",
+    "refusedOutOfOrder": "",
+    "refusedOwnLocation": "",
+    "refusedPolicy": "",
+    "refusedProductLock": "",
+    "refusedUnsigned": "",
     "relay": "",
     "relayAuto": "",
     "relayAutoLine": "",

@@ -7,10 +7,10 @@
    and every change arrives as an event.
 
    - Desktop: POST `bridge/<method>` (relative to the page, which the menu serves under its token path), body the args
-     as JSON; 200 with the result as JSON, or 4xx/5xx with `{ "error": { "code", "message" } }`. Events: GET
+     as JSON; 200 with the result as JSON, or 4xx/5xx with `{ "error": { "code", "message", "reason"? } }`. Events: GET
      `bridge/events`, server-sent events, `event: <name>` with the payload as JSON data.
    - Phone: the Capacitor plugin `ThisDevice`, `call({ method, args })` resolving to `{ result }` or rejecting with
-     the error's code; events through `addListener('event', { name, payload })`.
+     the error's code (and a refusal's reason as its data, `{ reason }`); events through `addListener('event', { name, payload })`.
 
    The page decides what to show from `info().capabilities` only, never from the platform. Versioning is semver on
    BRIDGE_VERSION: a new method or capability is a minor version; a different major is "update the app".
@@ -119,9 +119,17 @@
    lowercase uuid: still opaque here, compared and passed back as it is (exit.set, protect.route, exitNode.join).
    ExitRef gains `label`, the location's label (never changes, unique within its owner: what the device's command line
    takes), shown beside its name only from a shell at 1.17.0 or later. exitNode.create makes a location owned by the
-   device's owner with its exit on and this machine its member; the cloud picks its label. */
+   device's owner with its exit on and this machine its member; the cloud picks its label.
 
-export const BRIDGE_VERSION = '1.17.0'
+   1.18.0 (additive; graphql-api docs/EXIT-REFS.md §3.4): an exit chosen here is one request the engine makes to
+   Remote.It, taken or refused at once; the exit itself arrives with the device's settings a few hundred ms after it is
+   taken. ProtectStatus.pending is such a choice, taken and not applied yet — its exit and since (when it was made on the
+   machine) —, absent otherwise; route stays the one before it until it lands, so the page shows the pending exit, never
+   the one it replaces. A refusal (BridgeError 'refused') carries reason, its stable word ('policy', 'dormant', …), for
+   the page to say in its own words; a word the page does not know is said in the shell's words. Such a request can take
+   up to 25 s. A shell before 1.18.0 says neither: the route is the exit, and a refusal is its words alone. */
+
+export const BRIDGE_VERSION = '1.18.0'
 
 export type Capability =
   | 'status' // status() and the 'status' event
@@ -168,6 +176,10 @@ export type NetworkKind = 'wifi' | 'wired' | 'cellular' | 'none' | 'unknown'
 // 1.17.0: label, the location's label.
 export type ExitRef = { id: string; name: string; kind: 'device' | 'remoteit'; label?: string }
 
+// 1.18.0: the exit of a choice Remote.It took and the engine has not applied yet, and since — when it was made on the
+// machine (RFC 3339, to the ms).
+export type ExitPending = ExitRef & { since: string }
+
 // 1.2.0: Access remote devices — this machine reaching its devices by name (connectd's subnet setting). locked: the
 // machine's administrator holds it.
 // 1.5.0 lockedWhy: the administrator's reason, in the shell's words.
@@ -176,11 +188,14 @@ export type AccessStatus = { on: boolean; changing?: boolean; error?: string; lo
 // 1.2.0: remote.it Protect — all of this machine's traffic through an exit. route is the exit it routes through, said
 // while Protect is off too (the engine keeps it): Protect on goes through it. killSwitch: traffic stops while the exit
 // cannot be reached, rather than going out the usual way (always on a desktop; a phone's setting). error: why the
-// exit chosen is not used (refused, or another stage's Protect on), or that it cannot be reached. locked: pinned by
-// the machine's administrator.
+// exit chosen is not used (refused, or another stage's Protect on), or that it cannot be reached. locked: held by the
+// machine's administrator (Protect's own control) or its product.
+// 1.18.0 pending: an exit chosen here that Remote.It took and the engine has not applied yet; route is still the one
+// before it. changing: Protect on and its exit still connecting.
 export type ProtectStatus = {
   on: boolean
   route?: ExitRef
+  pending?: ExitPending
   changing?: boolean
   error?: string
   killSwitch?: boolean
@@ -386,8 +401,12 @@ export type BridgeErrorCode =
   | 'cancelled' // the person cancelled (a sign-in, a permission prompt)
   | 'failed'
 
+/* reason (1.18.0): a refusal's stable word, where it has one — Remote.It's for an exit chosen here ('policy',
+   'own-location', 'not-allowed', 'no-such-exit', 'exit-off', 'dormant', 'not-an-exit', 'no-one-behind',
+   'cloud-control', 'product-lock', 'out-of-order', 'unsigned', and words added later), or the engine's own ('offline',
+   'not-taken', 'busy'). The message is the shell's words for it, said where the page does not know the word. */
 export class BridgeError extends Error {
-  constructor(public code: BridgeErrorCode, message?: string) {
+  constructor(public code: BridgeErrorCode, message?: string, public reason?: string) {
     super(message || code)
     this.name = 'BridgeError'
   }
