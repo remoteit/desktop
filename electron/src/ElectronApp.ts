@@ -296,7 +296,7 @@ export default class ElectronApp {
       // not configuration: the packaged main process has no .env, so an issuer-based
       // match fails CLOSED into this window; an origin rule fails open to the browser.
       if (!this.isAppOrigin(url)) {
-        Logger.info('EXTERNAL NAVIGATION -> SYSTEM BROWSER', { url })
+        Logger.info('EXTERNAL NAVIGATION -> SYSTEM BROWSER', { url: withoutQuery(url) })
         event.preventDefault()
         this.openExternal(url)
       }
@@ -320,9 +320,10 @@ export default class ElectronApp {
   }
 
   /* The external-URL discipline: everything leaving the renderer opens in
-     the system browser, logged */
+     the system browser, logged without its query — an authorize URL names the
+     user (login_hint) and carries the flow's state */
   private openExternal(url: string) {
-    Logger.info('OPEN EXTERNAL URL', { url })
+    Logger.info('OPEN EXTERNAL URL', { url: withoutQuery(url) })
     electron.shell.openExternal(url)
   }
 

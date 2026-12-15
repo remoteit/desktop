@@ -54,26 +54,35 @@ describe('windowOpen logging', () => {
     expect(log).toHaveBeenCalledWith('WINDOW OPEN', { url: 'ssh:', windowName: '_blank', external: true })
   })
 
-  it('names only the host when the browser refuses to open it', async () => {
+  it('names only the host, never the exception, when the browser refuses to open it', async () => {
     vi.spyOn(window, 'open').mockImplementation(() => {
-      throw new Error('blocked')
+      // A browser's error for a bad URL can quote the URL whole.
+      throw new Error(`Failed to execute 'open' on 'Window': ${AUTHORIZE}`)
     })
     await windowOpen(AUTHORIZE, '_blank')
-    expect(set).toHaveBeenCalledWith({ errorMessage: 'blocked: login.remote.it, _blank' })
+    expect(set).toHaveBeenCalledWith({ errorMessage: "Couldn't open login.remote.it. Try again." })
+    expect(error).toHaveBeenCalledWith('window.open error:', {
+      error: 'Error',
+      url: 'https://login.remote.it/authorize',
+      windowName: '_blank',
+    })
     expect(leaks(logged() + JSON.stringify(set.mock.calls))).toEqual([])
   })
 
   it('on a phone, logs and reports a link nothing opens without what it carries', async () => {
     browser.isMobile = true
-    openUrl.mockRejectedValue(new Error('no handler'))
+    openUrl.mockRejectedValue(new Error(`no handler for ${LAUNCH}`))
     await windowOpen(LAUNCH, '_blank', true)
     expect(openUrl).toHaveBeenCalledWith({ url: LAUNCH })
-    expect(error).toHaveBeenCalledWith('URL error:', expect.any(Error), {
+    expect(error).toHaveBeenCalledWith('URL error:', {
+      error: 'Error',
       url: 'ssh:',
       windowName: '_blank',
       external: true,
     })
-    expect(set).toHaveBeenCalledOnce()
+    expect(set).toHaveBeenCalledWith({
+      errorMessage: 'No app on your device opens ssh links. Install one, then try again.',
+    })
     expect(leaks(logged() + JSON.stringify(set.mock.calls))).toEqual([])
   })
 

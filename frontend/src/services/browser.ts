@@ -1,6 +1,7 @@
 import { IP_PRIVATE } from '@common/constants'
-import { logSafeUrl, urlDestination } from '@common/logSafeUrl'
-import { PORTAL, MODE, REGEX_SCHEME } from '../constants'
+import { logSafeUrl } from '@common/logSafeUrl'
+import { errorName, openFailureMessage } from '../helpers/openFailure'
+import { PORTAL, MODE } from '../constants'
 import { State, store } from '../store'
 import { fullVersion } from '../helpers/versionHelper'
 import { AppLauncher } from '@capacitor/app-launcher'
@@ -167,9 +168,8 @@ export async function windowOpen(url?: string, windowName?: string, external?: b
     try {
       external ? await AppLauncher.openUrl({ url }) : await Browser.open({ url, windowName })
     } catch (error) {
-      console.error('URL error:', error, { url: logSafeUrl(url), windowName, external })
-      const scheme = url.match(REGEX_SCHEME)?.[0]
-      store.dispatch.ui.set({ errorMessage: `We couldn't find an application to handle ${scheme}` })
+      console.error('URL error:', { error: errorName(error), url: logSafeUrl(url), windowName, external })
+      store.dispatch.ui.set({ errorMessage: openFailureMessage(url) })
     }
     return
   }
@@ -177,8 +177,8 @@ export async function windowOpen(url?: string, windowName?: string, external?: b
   try {
     window.open(url, windowName)
   } catch (error) {
-    console.error('window.open error:', error)
-    store.dispatch.ui.set({ errorMessage: `${error.message}: ${urlDestination(url)}, ${windowName}` })
+    console.error('window.open error:', { error: errorName(error), url: logSafeUrl(url), windowName })
+    store.dispatch.ui.set({ errorMessage: openFailureMessage(url) })
   }
 }
 
