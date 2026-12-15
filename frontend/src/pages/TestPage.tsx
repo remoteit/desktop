@@ -23,15 +23,8 @@ import { Typography, List, ListItem, Divider } from '@mui/material'
 import { getApiURL, getWebSocketURL } from '../helpers/apiHelper'
 import { bindableResources } from '../services/permitteerAccount'
 import { oidcAccessToken } from '../services/oidc'
-import {
-  isSecureAgentURL,
-  startBackgroundEnrollment,
-  backgroundStatus,
-  backgroundDisable,
-  AgentAuthError,
-  BackgroundEnrollmentError,
-} from '../services/agent'
-import browser, { pendingWindow } from '../services/browser'
+import { isSecureAgentURL } from '../services/agent'
+import browser from '../services/browser'
 import pushNotifications from '../services/pushNotifications'
 import { selectUserLimitsLookup, selectFeatures } from '../selectors/organizations'
 import { getUserId } from '../selectors/state'
@@ -39,6 +32,7 @@ import { useSelector, useDispatch } from 'react-redux'
 import { selectChatLicensed } from '../hooks/useChatEnabled'
 import { InlineTextFieldSetting } from '../components/InlineTextFieldSetting'
 import { ListItemSetting } from '../components/ListItemSetting'
+import { BackgroundWorkSetting } from '../components/BackgroundWorkSetting'
 import { SelectSetting } from '../components/SelectSetting'
 import { ListItemRadio } from '../components/ListItemRadio'
 import { Container } from '../components/Container'
@@ -47,7 +41,6 @@ import { PortalUI } from '../components/PortalUI'
 import { Title } from '../components/Title'
 import { Quote } from '../components/Quote'
 import { emit } from '../services/Controller'
-import sleep from '../helpers/sleep'
 import { selectVirtualDevicesSetting } from '../hooks/useVirtualDevices'
 import { resetVirtualDevicesMode } from '../services/graphQLVirtualDevices'
 import { selectDeviceSessionsSetting } from '../hooks/useDeviceSessions'
@@ -93,15 +86,7 @@ export const TestPage: React.FC = () => {
   const [mintError, setMintError] = useState<string>('')
   const [agentError, setAgentError] = useState<string>('')
 
-  // Background work (permitteer docs/remoteit-ai-agent.md D6): the agent's own, narrower
-  // grant — enrollment is a browser ceremony at the AS; this page only reads/ends it. (The
-  // one UI entry point for it: without this control startBackgroundEnrollment/backgroundStatus
-  // have no caller and the workflow cannot be enabled.)
-  // Behind the chat's licence gate: without it the section is not shown and the agent service is
-  // not asked anything. This toggle is a convenience, not the grant's only door: the background
-  // grant is an OAuth grant held at the AS for the agent's own client, and Account → Connected Apps
-  // (not gated on the licence) lists and revokes it — killing every token minted from it — whether
-  // or not the user still has Remote.It AI, and whether or not the agent service answers.
+  // The background-work control (components/BackgroundWorkSetting) sits behind the chat's licence gate.
   const chatEnabled = useSelector(selectChatLicensed)
   const chatPreview = useSelector((state: State) => !!state.ui.chatPreview)
   const chatSample = useSelector((state: State) => !!state.ui.chatSample)
@@ -109,52 +94,6 @@ export const TestPage: React.FC = () => {
   const virtualDevices = useSelector(selectVirtualDevicesSetting)
   const localPortsOnPhone = useSelector((state: State) => !!state.ui.localPortsOnPhone)
   const proxyFleet = useSelector((state: State) => state.ui.proxyFleet)
-  const [backgroundEnrolled, setBackgroundEnrolled] = useState<boolean | undefined>(undefined)
-  useEffect(() => {
-    if (chatEnabled) backgroundStatus().then(setBackgroundEnrolled)
-  }, [chatEnabled])
-  const [backgroundError, setBackgroundError] = useState<string>('')
-  const backgroundErrorMessage = (error: unknown) => {
-    if (error instanceof AgentAuthError)
-      return t('testPage.backgroundWorkSignIn', 'The agent refused your sign-in. Sign in again, then turn this on.')
-    if (error instanceof BackgroundEnrollmentError && error.reason === 'unsupported')
-      return t('testPage.backgroundWorkUnsupported', 'The agent service cannot turn this on yet. Try again later.')
-    if (error instanceof BackgroundEnrollmentError && error.reason === 'forbidden')
-      return t('testPage.backgroundWorkForbidden', 'The agent service does not allow background work for you.')
-    return t('testPage.backgroundWorkFailed', 'Could not reach the agent service. Try again.')
-  }
-  // Called straight from the click: the tab must open before the first await (pendingWindow).
-  async function connectBackground() {
-    setBackgroundError('')
-    const tab = pendingWindow()
-    try {
-      const url = await startBackgroundEnrollment()
-      if (!(await tab.open(url))) {
-        setBackgroundError(
-          t(
-            'testPage.backgroundWorkBlocked',
-            'Could not open the consent page in your browser. If pop-ups are blocked, allow them and try again.'
-          )
-        )
-        return
-      }
-    } catch (error) {
-      tab.close()
-      setBackgroundError(backgroundErrorMessage(error))
-      return
-    }
-    // The ceremony finishes in the browser — poll briefly for the verdict.
-    for (let i = 0; i < 30; i++) {
-      await sleep(2000)
-      if (await backgroundStatus()) break
-    }
-    setBackgroundEnrolled(await backgroundStatus())
-  }
-  async function disableBackground() {
-    setBackgroundError('')
-    await backgroundDisable()
-    setBackgroundEnrolled(await backgroundStatus())
-  }
   useEffect(() => {
     bindableResources().then(setTargets)
   }, [])
@@ -478,28 +417,7 @@ export const TestPage: React.FC = () => {
             onClick={() => dispatch.ui.setPersistent({ chatSample: !chatSample })}
           />
         )}
-        {chatEnabled && (
-          <ListItemSetting
-            hideIcon
-            label={t('testPage.backgroundWork', 'AI background work')}
-            subLabel={
-              backgroundEnrolled === undefined
-                ? t('testPage.backgroundWorkUnknown', 'Checking…')
-                : backgroundEnrolled
-                ? t('testPage.backgroundWorkOn', 'The agent can read and watch while you are away.')
-                : t('testPage.backgroundWorkOff', 'The agent only works while you are here.')
-            }
-            toggle={!!backgroundEnrolled}
-            onClick={() => (backgroundEnrolled ? disableBackground() : connectBackground())}
-          />
-        )}
-        {chatEnabled && !!backgroundError && (
-          <ListItem>
-            <Typography variant="caption" color="error">
-              {backgroundError}
-            </Typography>
-          </ListItem>
-        )}
+        {chatEnabled && <BackgroundWorkSetting />}
       </List>
       <Typography variant="subtitle1">{t('testPage.experimental', 'Experimental')}</Typography>
       <List>
