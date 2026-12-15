@@ -1,11 +1,7 @@
 import { describe, it, expect, vi, afterAll } from 'vitest'
 import { INotice, Notifier } from '@airbrake/browser'
 
-vi.mock('../constants', () => ({ AIRBRAKE_ID: 1, AIRBRAKE_KEY: 'key' }))
-vi.mock('../helpers/versionHelper', () => ({ version: 'test' }))
-vi.mock('../services/browser', () => ({ default: { environment: () => 'test' } }))
-
-import { redactNotice } from './ErrorBoundary'
+import { redactNotice } from './redactNotice'
 
 const EMAIL = 'person@example.com'
 const ID_TOKEN = 'eyJhbGciOiJFUzI1NiJ9.eyJzdWIiOiJzdWJfMSJ9.c2lnbmF0dXJl'
@@ -126,6 +122,75 @@ describe('redactNotice', () => {
     expect(JSON.stringify(notice)).toContain('[truncated]')
   })
 
+  it('redacts a whole parameter value, as URLSearchParams reads it', () => {
+    const text = [
+      'https://app.remote.it/?code=c0de;st4te?x&state=st4te;c0de&keep=1',
+      'https://app.remote.it/#/devices?code=c0de;x&next=2',
+      'https://app.remote.it/cb?login%5Fhint=person%40example.com&id+token=1',
+      'see #access_token=at0ken&refresh_token=rt0ken done',
+    ].join(' ')
+    const notice = redactNotice({ errors: [], context: { url: text } })!
+    expect(notice.context.url).toBe(
+      [
+        'https://app.remote.it/?code=[redacted]&state=[redacted]&keep=1',
+        'https://app.remote.it/#/devices?code=[redacted]&next=2',
+        'https://app.remote.it/cb?login%5Fhint=[redacted]&id+token=1',
+        'see #access_token=[redacted]&refresh_token=[redacted] done',
+      ].join(' ')
+    )
+    expect(leaks(notice)).toEqual([])
+  })
+
+  it('removes userinfo however a browser would read it', () => {
+    const urls = [
+      'ssh://admin:hunter2@10.0.0.5',
+      'https:\\\\admin:hunter2@host/x',
+      ' //admin:hunter2@host/x',
+      '\\\\admin:hunter2@host',
+      'HtTpS://admin:hunter2@host',
+    ]
+    const notice = redactNotice({ errors: [], context: { history: [{ type: 'log', arguments: urls }] } })!
+    expect(leaks(notice)).toEqual([])
+    expect(notice.context.history[0].arguments[0]).toBe('ssh://[redacted]@10.0.0.5')
+  })
+
+  // The notifier throws, sending nothing, past 64,000 characters, and never trims history itself.
+  it.each([
+    ['3,500 objects with an empty token', () => Array.from({ length: 3500 }, () => ({ token: '' }))],
+    ['10,000 empty objects', () => Array.from({ length: 10_000 }, () => ({}))],
+    ['10,000 long strings', () => Array(10_000).fill(VIEW_AS)],
+  ])('never makes a report longer: %s', (_, make) => {
+    const original: INotice = {
+      errors: [{ type: 'Error', message: 'boom', backtrace: [] }],
+      context: { severity: 'error', history: [{ type: 'log', severity: 'log', arguments: ['BIG', make()] }] },
+      params: {},
+      environment: {},
+      session: {},
+    }
+    const before = JSON.stringify(original.context.history).length
+    const notice = redactNotice(original)!
+    const after = JSON.stringify(notice.context.history).length
+    expect(after).toBeLessThanOrEqual(before)
+    expect(JSON.stringify(notice).length).toBeLessThan(64_000)
+    // One marker for everything left out, not one per element.
+    expect(JSON.stringify(notice).match(/\[truncated\]/g)?.length ?? 0).toBeLessThanOrEqual(1)
+    expect(leaks(notice)).toEqual([])
+  })
+
+  it('keeps the newest entries when the history would not fit', () => {
+    const entry = (n: number) => ({
+      type: 'log',
+      severity: 'log',
+      arguments: Array(7).fill(`${n}`.padStart(1000, 'x')),
+    })
+    const history = Array.from({ length: 20 }, (_, n) => entry(n))
+    const notice = redactNotice({ errors: [], context: { history } })!
+    const kept = notice.context.history
+    expect(kept.at(-1)).toEqual(history[19])
+    expect(kept.length).toBeLessThan(20)
+    expect(JSON.stringify(kept).length).toBeLessThanOrEqual(48_000)
+  })
+
   it('works on a notice with no context', () => {
     expect(redactNotice({ errors: [] })).toMatchObject({ errors: [], context: {} })
   })
@@ -170,5 +235,28 @@ describe('the notifier with redactNotice', () => {
     expect(history.map((entry: { type: string }) => entry.type)).toEqual(['log', 'log', 'log'])
     expect(history[0].arguments[1].url).toContain('login_hint=[redacted]')
     expect(leaks(sent[0])).toEqual([])
+  })
+
+  it('still sends a report whose history held 10,000 empty objects', async () => {
+    vi.spyOn(console, 'log').mockImplementation(() => {})
+    const sent: INotice[] = []
+    const airbrake = new Notifier({
+      projectId: 1,
+      projectKey: 'key',
+      environment: 'production',
+      remoteConfig: false,
+      reporter: notice => {
+        sent.push(notice)
+        return Promise.resolve(notice)
+      },
+    })
+    airbrake.addFilter(redactNotice)
+    console.log(
+      'BIG',
+      Array.from({ length: 10_000 }, () => ({}))
+    )
+    await airbrake.notify(new Error('boom with a big history'))
+    airbrake.close()
+    expect(sent).toHaveLength(1)
   })
 })

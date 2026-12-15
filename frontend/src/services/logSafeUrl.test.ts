@@ -15,9 +15,22 @@ describe('logSafeUrl', () => {
     ['mailto:person@example.com', 'mailto:'],
     ['https://exa mple.com/?login_hint=person%40example.com', 'https:'],
     ['http://[::1', 'http:'],
-    ['signoutCallback?state=s', 'signoutCallback'],
+    ['signoutCallback?state=s', '/signoutCallback'],
     ['/graphql/v1?token=t#x', '/graphql/v1'],
+    ['account/security#x', '/account/security'],
+    // A browser reads each of these as a URL with userinfo, never as a path of this app.
     ['//user:pass@host/path?x', '[unparsed URL]'],
+    [' //user:pass@host/path', '[unparsed URL]'],
+    ['\\\\user:pass@host/path', '[unparsed URL]'],
+    ['/\\user:pass@host/path', '[unparsed URL]'],
+    ['\u0000//user:pass@host', '[unparsed URL]'],
+    ['//user@app-route.invalid/x', '[unparsed URL]'],
+    ['ht\u0001tp://user:pass@host', '[unparsed URL]'],
+    ['ht\ttp://user:pass@host/x?y', 'http://host/x'],
+    [' \n HtTpS://user:pass@Host/x?y', 'https://host/x'],
+    ['https:\\\\user:pass@host\\x?y', 'https://host/x'],
+    ['JavaScript:alert(1)', 'javascript:'],
+    ['user:pass@host', 'user:'],
     ['', ''],
     [undefined, ''],
     [null, ''],
@@ -30,7 +43,8 @@ describe('urlDestination', () => {
   it.each([
     ['https://user:pass@homeassistant.on.remote.it:8443/x?token=t', 'homeassistant.on.remote.it:8443'],
     ['ssh://admin:hunter2@10.0.0.5:22', 'ssh:'],
-    ['not a url?token=t', 'not a url'],
+    ['not a url?token=t', '/not%20a%20url'],
+    [' //user:pass@host/x', '[unparsed URL]'],
     [undefined, ''],
   ])('%s → %s', (url, expected) => {
     expect(urlDestination(url)).toBe(expected)

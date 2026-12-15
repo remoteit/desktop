@@ -1,5 +1,6 @@
 import { IP_PRIVATE } from '@common/constants'
-import { logSafeUrl, urlDestination } from '@common/logSafeUrl'
+import { logSafeUrl } from '@common/logSafeUrl'
+import { errorName, openFailureMessage } from '../helpers/openFailure'
 import { PORTAL, MODE } from '../constants'
 import { State, store } from '../store'
 import { fullVersion } from '../helpers/versionHelper'
@@ -173,7 +174,7 @@ export function removeLocalStorage(state: State | null, key: string) {
 export async function openServiceURL(url: string) {
   const web = REGEX_WEB_URL.test(url)
   if (!browser.isIOSDeviceApp || !web) return windowOpen(url, '_blank', !web)
-  if (!(await openInSystem(url))) store.dispatch.ui.set({ errorMessage: `We couldn't open ${urlDestination(url)}` })
+  if (!(await openInSystem(url))) store.dispatch.ui.set({ errorMessage: openFailureMessage(url) })
 }
 
 export async function windowOpen(url?: string, windowName?: string, external?: boolean) {
@@ -191,12 +192,11 @@ export async function windowOpen(url?: string, windowName?: string, external?: b
         await Browser.open({ url, windowName })
       }
     } catch (error) {
-      console.error('URL error:', error, { url: logSafeUrl(url), windowName, external })
+      console.error('URL error:', { error: errorName(error), url: logSafeUrl(url), windowName, external })
       // The in-app browser refuses a well-formed web link too — "Unable to display URL" while it still holds a page
       // it was not told was closed — and the system browser opens any http(s) link.
       if (!external && REGEX_WEB_URL.test(url) && (await openInSystem(url))) return
-      const reason = error instanceof Error && error.message ? ` (${error.message})` : ''
-      store.dispatch.ui.set({ errorMessage: `We couldn't open ${urlDestination(url)}${reason}` })
+      store.dispatch.ui.set({ errorMessage: openFailureMessage(url) })
     }
     return
   }
@@ -204,8 +204,8 @@ export async function windowOpen(url?: string, windowName?: string, external?: b
   try {
     window.open(url, windowName)
   } catch (error) {
-    console.error('window.open error:', error)
-    store.dispatch.ui.set({ errorMessage: `${error.message}: ${urlDestination(url)}, ${windowName}` })
+    console.error('window.open error:', { error: errorName(error), url: logSafeUrl(url), windowName })
+    store.dispatch.ui.set({ errorMessage: openFailureMessage(url) })
   }
 }
 

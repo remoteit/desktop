@@ -177,7 +177,12 @@ export default class TrayMenu {
 
   private launch(connection: IConnection) {
     const app = getApplication(undefined, connection)
-    Logger.info('LAUNCH', { url: withoutQuery(app.string), connection: connection.id })
+    // A URL launch is logged by where it goes; any other launch type is a command line (user, host, a password).
+    Logger.info('LAUNCH', {
+      connection: connection.id,
+      launchType: app.launchType,
+      ...(app.launchType === 'URL' ? { url: withoutQuery(app.string) } : {}),
+    })
     if (app.prompt) {
       this.handleOpen(`launch/${connection.id}`)
     } else {

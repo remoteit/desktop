@@ -328,12 +328,10 @@ export default createModel<RootModel>()({
             connection = { ...newConnection(service), ...picked }
             setConnection(connection)
           } else if (!connection.port) {
-            console.error(
-              `No service or connection port found in connection. Connection cleared. ${JSON.stringify(connection)}`
-            )
+            console.error(`No service or connection port found in connection ${connection.id}. Connection cleared.`)
             dispatch.connections.forget(connection.id)
           } else {
-            console.warn(`No service found for connection ${connection.id}. ${JSON.stringify(connection)}`)
+            console.warn(`No service found for connection ${connection.id}`)
             // @TODO fetch device if trying to restore a non-loaded connection
             // const device = await dispatch.devices.fetchSingle({ id: connection.id, hidden: true })
             // console.log('FETCHED DEVICE RETURNED:', device)
@@ -713,7 +711,7 @@ export default createModel<RootModel>()({
     async onClose(connection: IConnection, state) {
       const app = selectApplication(state, undefined, connection)
       if (connection.launched && connection.autoClose && app.disconnectString) {
-        console.log('ON CONNECTION CLOSE', app.disconnectString)
+        console.log('ON CONNECTION CLOSE', { connection: connection.id, launchType: app.launchType })
         emit('launch/app', app.disconnectString, app.launchType)
         await sleep(2000)
       }
