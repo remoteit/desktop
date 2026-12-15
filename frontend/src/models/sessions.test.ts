@@ -36,4 +36,12 @@ describe('sessions — parseSessions', () => {
     expect(parsed.map(s => s.id)).toEqual(['live'])
     expect(parsed[0].target).toMatchObject({ id: 'service-1', accountId: 'account-1', deviceId: 'device-1' })
   })
+
+  it('ignores the end of a session it does not hold', () => {
+    const reducers = (sessionsModel as any).reducers
+    const live = { id: 'live', target: {} }
+    const state = reducers.removeSession({ all: [live] }, 'deleted')
+    expect(state.all).toEqual([live])
+    expect(reducers.removeSession(state, 'live').all).toEqual([])
+  })
 })

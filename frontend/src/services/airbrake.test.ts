@@ -2,9 +2,9 @@ import { describe, it, expect, vi } from 'vitest'
 
 vi.mock('../constants', () => ({ AIRBRAKE_ID: 1, AIRBRAKE_KEY: 'key' }))
 vi.mock('../helpers/versionHelper', () => ({ version: 'test' }))
-vi.mock('../services/browser', () => ({ default: { environment: () => 'test' } }))
+vi.mock('./browser', () => ({ default: { environment: () => 'test' } }))
 
-import { redactOAuthParams } from './ErrorBoundary'
+import { redactOAuthParams } from './airbrake'
 
 describe('redactOAuthParams', () => {
   it("strips a sign-in callback's code and state from the reported URL and navigation history", () => {

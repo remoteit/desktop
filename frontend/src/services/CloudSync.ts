@@ -1,6 +1,7 @@
 import network from './Network'
 import { store, dispatch } from '../store'
 import { selectDeviceModelAttributes } from '../selectors/devices'
+import { airbrake } from './airbrake'
 
 class CloudSync {
   initialized = false
@@ -38,7 +39,9 @@ class CloudSync {
       try {
         await method()
       } catch (error) {
+        // Reported as the rejection it would have been had it not been caught here.
         console.error('CLOUD SYNC FAILED', method.name, error)
+        airbrake().notify({ error, context: { component: 'CloudSync', action: method.name } })
       }
     }
     if (parallel) await Promise.all(methods.map(run))
