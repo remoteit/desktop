@@ -1,4 +1,5 @@
 import { IP_PRIVATE } from '@common/constants'
+import { logSafeUrl, urlDestination } from '@common/logSafeUrl'
 import { PORTAL, MODE, REGEX_SCHEME } from '../constants'
 import { State, store } from '../store'
 import { fullVersion } from '../helpers/versionHelper'
@@ -159,14 +160,14 @@ export function removeLocalStorage(state: State | null, key: string) {
 }
 
 export async function windowOpen(url?: string, windowName?: string, external?: boolean) {
-  console.log('WINDOW OPEN', { url, windowName, external })
+  console.log('WINDOW OPEN', { url: logSafeUrl(url), windowName, external })
   if (!url) return
 
   if (browser.isMobile) {
     try {
       external ? await AppLauncher.openUrl({ url }) : await Browser.open({ url, windowName })
     } catch (error) {
-      console.error('URL error:', error, { url, windowName, external })
+      console.error('URL error:', error, { url: logSafeUrl(url), windowName, external })
       const scheme = url.match(REGEX_SCHEME)?.[0]
       store.dispatch.ui.set({ errorMessage: `We couldn't find an application to handle ${scheme}` })
     }
@@ -177,7 +178,7 @@ export async function windowOpen(url?: string, windowName?: string, external?: b
     window.open(url, windowName)
   } catch (error) {
     console.error('window.open error:', error)
-    store.dispatch.ui.set({ errorMessage: `${error.message}: ${url}, ${windowName}` })
+    store.dispatch.ui.set({ errorMessage: `${error.message}: ${urlDestination(url)}, ${windowName}` })
   }
 }
 
