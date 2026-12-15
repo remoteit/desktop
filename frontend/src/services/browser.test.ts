@@ -49,7 +49,7 @@ describe('windowOpen on a phone', () => {
     isPluginAvailable.mockImplementation(name => name === 'ThisDevice')
     openUrl.mockResolvedValue({ completed: false })
     await openServiceURL(URL)
-    expect(set).toHaveBeenCalledWith({ errorMessage: `We couldn't open ${URL}` })
+    expect(set).toHaveBeenCalledWith({ errorMessage: "We couldn't open homeassistant-evan.on.solo.remote.it" })
   })
 
   it('presents the in-app browser from the active scene on the first launch in the iOS shell', async () => {
@@ -68,18 +68,20 @@ describe('windowOpen on a phone', () => {
     expect(set).not.toHaveBeenCalled()
   })
 
-  it('names the whole URL and the reason when nothing opens it', async () => {
+  it('names the host, not the whole URL, and the reason when nothing opens it', async () => {
     open.mockRejectedValue(new Error('Unable to display URL'))
     openUrl.mockResolvedValue({ completed: false })
     await windowOpen(URL, '_blank')
-    expect(set).toHaveBeenCalledWith({ errorMessage: `We couldn't open ${URL} (Unable to display URL)` })
+    expect(set).toHaveBeenCalledWith({
+      errorMessage: "We couldn't open homeassistant-evan.on.solo.remote.it (Unable to display URL)",
+    })
   })
 
   it('does not retry an app link the system could not open', async () => {
     openUrl.mockRejectedValue(new Error('Invalid URL'))
     await windowOpen('vnc://user@host:5900', '_blank', true)
     expect(openUrl).toHaveBeenCalledOnce()
-    expect(set).toHaveBeenCalledWith({ errorMessage: "We couldn't open vnc://user@host:5900 (Invalid URL)" })
+    expect(set).toHaveBeenCalledWith({ errorMessage: "We couldn't open vnc: (Invalid URL)" })
   })
 })
 

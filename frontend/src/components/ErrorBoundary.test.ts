@@ -1,21 +1,32 @@
-import { describe, it, expect, vi } from 'vitest'
+import { describe, it, expect, vi, afterAll } from 'vitest'
+import { INotice, Notifier } from '@airbrake/browser'
 
 vi.mock('../constants', () => ({ AIRBRAKE_ID: 1, AIRBRAKE_KEY: 'key' }))
 vi.mock('../helpers/versionHelper', () => ({ version: 'test' }))
 vi.mock('../services/browser', () => ({ default: { environment: () => 'test' } }))
 
-import { redactOAuthParams } from './ErrorBoundary'
+import { redactNotice } from './ErrorBoundary'
 
-describe('redactOAuthParams', () => {
+const EMAIL = 'person@example.com'
+const ID_TOKEN = 'eyJhbGciOiJFUzI1NiJ9.eyJzdWIiOiJzdWJfMSJ9.c2lnbmF0dXJl'
+const AUTHORIZE = `https://login.remote.it/authorize?client_id=remoteit_desktop&login_hint=${encodeURIComponent(
+  EMAIL
+)}&state=st4te&code_challenge=ch4llenge`
+const VIEW_AS = `https://login.remote.it/elevate/launch?user=u&id_token_hint=${ID_TOKEN}`
+const SECRETS = [EMAIL, encodeURIComponent(EMAIL), ID_TOKEN, 'st4te', 'c0de', 'hunter2', 'at0ken', 'rt0ken']
+
+const leaks = (value: unknown) => SECRETS.filter(secret => JSON.stringify(value).includes(secret))
+
+describe('redactNotice', () => {
   it("strips a sign-in callback's code and state from the reported URL and navigation history", () => {
     const shared = { type: 'location', from: '/?code=abc123&state=xyz&next=1', to: '/' }
-    const notice = redactOAuthParams({
+    const notice = redactNotice({
       errors: [],
       context: {
         url: 'http://127.0.0.1:29999/?state=xyz&code=abc123#/devices',
         history: [shared, { type: 'xhr', method: 'POST', url: 'https://login.remote.it/token', statusCode: 200 }],
       },
-    })
+    })!
 
     expect(notice.context.url).toBe('http://127.0.0.1:29999/?state=[redacted]&code=[redacted]#/devices')
     expect(notice.context.history[0]).toEqual({
@@ -25,5 +36,139 @@ describe('redactOAuthParams', () => {
     })
     expect(notice.context.history[1].statusCode).toBe(200)
     expect(shared.from).toBe('/?code=abc123&state=xyz&next=1')
+  })
+
+  // The shapes the notifier's instrumentation records (scope.pushHistory): a console call keeps its arguments array.
+  it('reaches into console arguments, nested objects and arrays, without touching the logged objects', () => {
+    const date = new Date(0)
+    const logged = { url: AUTHORIZE, nested: { list: [VIEW_AS, { idTokenHint: ID_TOKEN, keep: 'k' }] } }
+    const notice: INotice = {
+      errors: [{ type: 'Error', message: `failed at ${AUTHORIZE}`, backtrace: [] }],
+      context: {
+        severity: 'error',
+        history: [
+          { type: 'log', severity: 'log', arguments: ['WINDOW OPEN', logged], date },
+          {
+            type: 'log',
+            severity: 'error',
+            arguments: ['URL error:', {}, { url: 'ssh://admin:hunter2@10.0.0.5:22' }],
+            date,
+          },
+          { type: 'xhr', method: 'GET', url: 'https://api.example/x#access_token=at0ken&refresh_token=rt0ken', date },
+        ],
+        url: 'https://app.remote.it/?code=c0de',
+      },
+      params: { info: { componentStack: 'at Thing' } },
+      environment: {},
+      session: { access_token: 'at0ken' },
+    }
+
+    const redacted = redactNotice(notice)!
+
+    expect(leaks(redacted)).toEqual([])
+    expect(redacted.context.history[0]).toEqual({
+      type: 'log',
+      severity: 'log',
+      date,
+      arguments: [
+        'WINDOW OPEN',
+        {
+          url: 'https://login.remote.it/authorize?client_id=remoteit_desktop&login_hint=[redacted]&state=[redacted]&code_challenge=ch4llenge',
+          nested: {
+            list: [
+              'https://login.remote.it/elevate/launch?user=u&id_token_hint=[redacted]',
+              { idTokenHint: '[redacted]', keep: 'k' },
+            ],
+          },
+        },
+      ],
+    })
+    expect(redacted.context.history[1].arguments[2]).toEqual({ url: 'ssh://[redacted]@10.0.0.5:22' })
+    expect(redacted.params).toEqual({ info: { componentStack: 'at Thing' } })
+    expect(redacted.context.severity).toBe('error')
+    // The app's own objects and the notifier's records are left as they were.
+    expect(logged.url).toBe(AUTHORIZE)
+    expect(notice.context.history[0].arguments[1]).toBe(logged)
+  })
+
+  it('serializes what JSON would (toJSON), and stops at cycles, depth and size instead of throwing', () => {
+    const cyclic: Record<string, unknown> = { url: VIEW_AS }
+    cyclic.self = cyclic
+    let deep: Record<string, unknown> = { token: 'at0ken' }
+    for (let i = 0; i < 20; i++) deep = { deep }
+    const hostile = {
+      get boom() {
+        throw new Error('getter')
+      },
+    }
+    const axiosLike = {
+      toJSON: () => ({ config: { url: AUTHORIZE, headers: { Authorization: `Bearer ${ID_TOKEN}` } } }),
+    }
+    const notice = redactNotice({
+      errors: [],
+      context: {
+        history: [
+          {
+            type: 'log',
+            severity: 'error',
+            arguments: [cyclic, deep, hostile, axiosLike, new URL(VIEW_AS), Array(10_000).fill(VIEW_AS)],
+          },
+        ],
+      },
+    })!
+
+    expect(leaks(notice)).toEqual([])
+    const [c, , h, a, u] = notice.context.history[0].arguments
+    expect(c.self).toBe('[circular]')
+    expect(h).toEqual({})
+    expect(a.config.headers.Authorization).toBe('[redacted]')
+    expect(u).toBe('https://login.remote.it/elevate/launch?user=u&id_token_hint=[redacted]')
+    expect(JSON.stringify(notice)).toContain('[truncated]')
+  })
+
+  it('works on a notice with no context', () => {
+    expect(redactNotice({ errors: [] })).toMatchObject({ errors: [], context: {} })
+  })
+})
+
+// The installed notifier end to end: its console instrumentation records the call, its filters build the notice, ours
+// runs last, as ErrorBoundary adds it, and the reporter gets what would be sent.
+describe('the notifier with redactNotice', () => {
+  const methods = {
+    log: console.log,
+    error: console.error,
+    warn: console.warn,
+    info: console.info,
+    debug: console.debug,
+  }
+  afterAll(() => Object.assign(console, methods))
+
+  it('sends no console argument with a login_hint, an ID token or userinfo', async () => {
+    vi.spyOn(console, 'log').mockImplementation(() => {})
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    const sent: INotice[] = []
+    const airbrake = new Notifier({
+      projectId: 1,
+      projectKey: 'key',
+      environment: 'production',
+      remoteConfig: false,
+      reporter: notice => {
+        sent.push(notice)
+        return Promise.resolve(notice)
+      },
+    })
+    airbrake.addFilter(redactNotice)
+
+    console.log('WINDOW OPEN', { url: AUTHORIZE, windowName: undefined, external: undefined })
+    console.error('URL error:', new Error('no handler'), { url: VIEW_AS })
+    console.log('LAUNCH', ['ssh://admin:hunter2@10.0.0.5:22'])
+    await airbrake.notify(new Error('boom in a test'))
+    airbrake.close()
+
+    expect(sent).toHaveLength(1)
+    const history = sent[0].context.history
+    expect(history.map((entry: { type: string }) => entry.type)).toEqual(['log', 'log', 'log'])
+    expect(history[0].arguments[1].url).toContain('login_hint=[redacted]')
+    expect(leaks(sent[0])).toEqual([])
   })
 })
