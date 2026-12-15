@@ -257,11 +257,12 @@ export async function fetchUsage(): Promise<Usage | null> {
 /* Why background work could not be enabled. `unsupported`: the agent has no app-started
    enrollment yet (no POST route, so 404/405) — there is deliberately no fallback to its old
    browser-only start, which carried no identity and enrolled whichever account the browser held
-   at the AS. `forbidden`: the agent refused this user (403). `failed`: anything else — 5xx, an
-   unreachable agent, an answer without a web URL. A refused token is AgentAuthError, as for every
+   at the AS. `forbidden`: the agent refused this user (403). `unreachable`: no answer, or the
+   agent failed (5xx). `failed`: the agent answered, but with nothing the app can use — another
+   4xx, or no consent URL on this stage's AS. A refused token is AgentAuthError, as for every
    call. */
 export class BackgroundEnrollmentError extends Error {
-  constructor(readonly reason: 'unsupported' | 'forbidden' | 'failed') {
+  constructor(readonly reason: 'unsupported' | 'forbidden' | 'unreachable' | 'failed') {
     super(`Background work could not be enabled (${reason})`)
     this.name = 'BackgroundEnrollmentError'
   }
@@ -270,18 +271,18 @@ export class BackgroundEnrollmentError extends Error {
 /* Starts enrollment as the signed-in user: the agent verifies who is asking (the same
    agent-audience token as every call), pins the flow to them, and answers the AS authorize URL
    the browser must visit to consent. That URL names the user (login_hint), so it is never
-   logged. `signal` ends the request (a timeout, the page going away); an aborted request is
-   `failed`. */
+   logged. `signal` ends the request (the caller gave up); an aborted request is `unreachable`. */
 export async function startBackgroundEnrollment(signal?: AbortSignal): Promise<string> {
   let response: Response
   try {
     response = await agentRequest('POST', '/api/enrollment', { signal })
   } catch (error) {
     if (error instanceof AgentAuthError) throw error
-    throw new BackgroundEnrollmentError('failed')
+    throw new BackgroundEnrollmentError('unreachable')
   }
   if (response.status === 404 || response.status === 405) throw new BackgroundEnrollmentError('unsupported')
   if (response.status === 403) throw new BackgroundEnrollmentError('forbidden')
+  if (response.status >= 500) throw new BackgroundEnrollmentError('unreachable')
   if (!response.ok) throw new BackgroundEnrollmentError('failed')
   const { url } = (await response.json().catch(() => ({}))) as { url?: unknown }
   if (typeof url !== 'string' || !(await isAuthorizationURL(url))) throw new BackgroundEnrollmentError('failed')

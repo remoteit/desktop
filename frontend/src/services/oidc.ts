@@ -663,6 +663,17 @@ export const oidcClaims = (): OidcClaims | undefined => {
   }
   return decodeJwt(stored()?.id_token)
 }
+/** Which sign-in is active, as one value: its subject and AS session (`sid`), read from the token store this
+ *  browser's tabs share, so another tab's sign-out or account switch changes it — or, under the shell, its active
+ *  account and the shell's epoch, which moves on any change of person or grant. Undefined when signed out. */
+export const oidcSessionKey = (): string | undefined => {
+  if (shell) {
+    const a = shellActive()
+    return a ? `shell ${a.sub} ${shellEpoch}` : undefined
+  }
+  const claims = decodeJwt(stored()?.id_token)
+  return oidcSignedIn() && claims?.sub ? `${claims.sub} ${claims.sid ?? ''}` : undefined
+}
 /** The signed-in account's id_token, as the AS's own pages take it for `id_token_hint`: it tells a
  *  page opened in the browser WHICH of that browser's accounts is asking, when several are
  *  signed in and another one is active there. None under the shell, which keeps its tokens. */

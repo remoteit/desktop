@@ -11,6 +11,7 @@ vi.stubGlobal(
 import {
   oidcReconcileIssuer,
   oidcSignedIn,
+  oidcSessionKey,
   oidcAccounts,
   oidcPicture,
   oidcSetPicture,
@@ -668,5 +669,31 @@ describe('back from the issuer’s own pages', () => {
     const opened = new URL(vi.mocked(windowOpen).mock.calls.at(-1)![0] as string)
     expect(opened.searchParams.get('return')).toBe(window.location.href)
     expect(opened.searchParams.get('sid')).toBe('s1')
+  })
+})
+
+/* The consent link is only offered, and opened, for the sign-in that asked for it: the key is that sign-in's
+   subject and AS session, read from the store every tab of this browser shares. */
+describe('oidcSessionKey', () => {
+  const token = (claims: object) => ['e30', btoa(JSON.stringify(claims)).replace(/=+$/, ''), 'sig'].join('.')
+  const signIn = (claims: object) =>
+    window.localStorage.setItem('oidc.tokens', JSON.stringify({ refresh_token: 'r', id_token: token(claims) }))
+  afterEach(() => window.localStorage.removeItem('oidc.tokens'))
+
+  it('names the subject and the AS session, and changes when either does', () => {
+    signIn({ sub: 'a', sid: 's1' })
+    const first = oidcSessionKey()
+    expect(first).toBeTruthy()
+    signIn({ sub: 'a', sid: 's1', email: 'a@x.test' })
+    expect(oidcSessionKey()).toBe(first)
+    signIn({ sub: 'a', sid: 's2' })
+    expect(oidcSessionKey()).not.toBe(first)
+    signIn({ sub: 'b', sid: 's1' })
+    expect(oidcSessionKey()).not.toBe(first)
+  })
+
+  it('is undefined when signed out', () => {
+    window.localStorage.removeItem('oidc.tokens')
+    expect(oidcSessionKey()).toBeUndefined()
   })
 })

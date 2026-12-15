@@ -15,7 +15,9 @@ const mocks = vi.hoisted(() => {
     startBackgroundEnrollment: vi.fn(),
     backgroundStatus: vi.fn(),
     backgroundDisable: vi.fn(),
-    tab: { open: vi.fn(), close: vi.fn() },
+    openExternalLink: vi.fn(),
+    sleep: vi.fn(),
+    session: { key: 'alice s1' as string | undefined },
     state: { auth: { user: { id: 'alice' } as { id: string } | undefined } },
   }
 })
@@ -26,54 +28,59 @@ vi.mock('../services/agent', () => ({
   backgroundStatus: mocks.backgroundStatus,
   backgroundDisable: mocks.backgroundDisable,
 }))
-vi.mock('../services/browser', () => ({ pendingWindow: () => mocks.tab }))
+vi.mock('../services/browser', () => ({ openExternalLink: mocks.openExternalLink }))
+vi.mock('../services/oidc', () => ({ oidcSessionKey: () => mocks.session.key }))
 vi.mock('../selectors/state', () => ({ getUserId: (state: typeof mocks.state) => state.auth.user?.id || '' }))
 vi.mock('react-redux', () => ({ useSelector: (select: (state: unknown) => unknown) => select(mocks.state) }))
 vi.mock('react-i18next', () => ({ useTranslation: () => ({ t: (_: string, fallback: string) => fallback }) }))
-vi.mock('../helpers/sleep', () => ({ default: () => Promise.resolve() }))
+vi.mock('../helpers/sleep', () => ({ default: mocks.sleep }))
 vi.mock('./ListItemSetting', () => ({
-  ListItemSetting: (props: { label: string; toggle: boolean; disabled?: boolean; onClick: () => void }) => (
-    <button disabled={props.disabled} aria-pressed={props.toggle} onClick={props.onClick}>
-      {props.label}
-    </button>
-  ),
+  ListItemSetting: (props: {
+    label?: string
+    toggle?: boolean
+    disabled?: boolean
+    button?: string
+    onClick?: () => void
+    onButtonClick?: () => void
+  }) =>
+    props.button ? (
+      <button data-role="continue" onClick={props.onButtonClick}>
+        {props.button}
+      </button>
+    ) : (
+      <button data-role="toggle" disabled={props.disabled} aria-pressed={props.toggle} onClick={props.onClick}>
+        {props.label}
+      </button>
+    ),
 }))
 
-import { BackgroundWorkSetting, ENROLLMENT_START_TIMEOUT_MS } from './BackgroundWorkSetting'
+import { BackgroundWorkSetting, ENROLLMENT_START_TIMEOUT_MS, CONSENT_LINK_TTL_MS } from './BackgroundWorkSetting'
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true })
 
 const URL = 'https://login.remote.it/authorize?state=s'
-
-/* A start the test answers by hand. It rejects on abort, as fetch does. */
-function deferredStart() {
-  const calls: Array<{ resolve: (url: string) => void; reject: (error: unknown) => void; signal: AbortSignal }> = []
-  mocks.startBackgroundEnrollment.mockImplementation(
-    (signal: AbortSignal) =>
-      new Promise((resolve, reject) => {
-        calls.push({ resolve, reject, signal })
-        signal.addEventListener('abort', () => reject(new mocks.BackgroundEnrollmentError('failed')))
-      })
-  )
-  return calls
-}
 
 describe('BackgroundWorkSetting', () => {
   let root: Root
   let container: HTMLDivElement
   const flush = () => act(async () => {})
   const render = () => act(() => root.render(<BackgroundWorkSetting />))
-  const toggle = () => container.querySelector('button')!
-  const click = () => act(() => toggle().click())
+  const toggle = () => container.querySelector<HTMLButtonElement>('[data-role="toggle"]')!
+  const continueAction = () => container.querySelector<HTMLButtonElement>('[data-role="continue"]')
   const alert = () => container.querySelector('[role="alert"]')?.textContent
+  const turnOn = async () => {
+    await act(() => toggle().click())
+    await flush()
+  }
 
   beforeEach(async () => {
     mocks.state.auth.user = { id: 'alice' }
-    mocks.startBackgroundEnrollment.mockReset()
+    mocks.session.key = 'alice s1'
+    mocks.startBackgroundEnrollment.mockReset().mockResolvedValue(URL)
     mocks.backgroundStatus.mockReset().mockResolvedValue(false)
     mocks.backgroundDisable.mockReset().mockResolvedValue(undefined)
-    mocks.tab.open.mockReset().mockResolvedValue(true)
-    mocks.tab.close.mockReset()
+    mocks.openExternalLink.mockReset().mockResolvedValue(true)
+    mocks.sleep.mockReset().mockResolvedValue(undefined)
     container = document.createElement('div')
     root = createRoot(container)
     await render()
@@ -84,79 +91,127 @@ describe('BackgroundWorkSetting', () => {
     vi.useRealTimers()
   })
 
-  it('sends the reserved tab to the consent page, and is disabled until it is ready', async () => {
-    const calls = deferredStart()
-    await click()
+  it('turning it on offers Continue, opens nothing yet, and the click opens the consent page', async () => {
+    let answer: (url: string) => void = () => {}
+    mocks.startBackgroundEnrollment.mockReturnValue(new Promise(resolve => (answer = resolve)))
+    await act(() => toggle().click())
     expect(toggle().disabled).toBe(true)
-    mocks.backgroundStatus.mockResolvedValue(true)
-    await act(async () => calls[0].resolve(URL))
-    await flush()
-    expect(mocks.tab.open).toHaveBeenCalledWith(URL)
-    expect(mocks.tab.close).not.toHaveBeenCalled()
+    await act(async () => answer(URL))
     expect(toggle().disabled).toBe(false)
+    expect(continueAction()?.textContent).toBe('Continue to sign in')
+    expect(mocks.openExternalLink).not.toHaveBeenCalled()
+
+    mocks.backgroundStatus.mockResolvedValue(true)
+    await act(() => continueAction()!.click())
+    await flush()
+    expect(mocks.openExternalLink).toHaveBeenCalledExactlyOnceWith(URL)
+    expect(continueAction()).toBeNull()
     expect(toggle().getAttribute('aria-pressed')).toBe('true')
     expect(alert()).toBeUndefined()
   })
 
-  it('announces a failure, and closes the reserved tab', async () => {
-    mocks.startBackgroundEnrollment.mockRejectedValue(new mocks.BackgroundEnrollmentError('unsupported'))
-    await click()
-    await flush()
-    expect(mocks.tab.close).toHaveBeenCalled()
-    expect(alert()).toBe('The agent service cannot turn this on yet. Try again later.')
-    expect(toggle().disabled).toBe(false)
-  })
-
-  it('says so when the consent page could not be opened', async () => {
-    mocks.startBackgroundEnrollment.mockResolvedValue(URL)
-    mocks.tab.open.mockResolvedValue(false)
-    await click()
-    await flush()
-    expect(alert()).toMatch(/Could not open the consent page/)
-  })
-
-  it('gives up on an agent that does not answer, closing the tab', async () => {
-    vi.useFakeTimers()
-    const calls = deferredStart()
-    await click()
-    await act(async () => vi.advanceTimersByTime(ENROLLMENT_START_TIMEOUT_MS - 1))
-    expect(calls[0].signal.aborted).toBe(false)
-    await act(async () => vi.advanceTimersByTime(1))
-    expect(calls[0].signal.aborted).toBe(true)
-    expect(mocks.tab.close).toHaveBeenCalled()
-    expect(alert()).toBe('Could not reach the agent service. Try again.')
-    expect(toggle().disabled).toBe(false)
-  })
-
-  it('leaving the page ends the start: nothing opens, the reserved tab closes', async () => {
-    mocks.startBackgroundEnrollment.mockImplementation((signal: AbortSignal) => {
-      // An answer that arrives after the abort must still be dropped
-      return new Promise(resolve => signal.addEventListener('abort', () => resolve(URL)))
+  it('opens the link inside the click, before anything is awaited', async () => {
+    await turnOn()
+    let openedDuringClick = false
+    mocks.openExternalLink.mockImplementation(() => {
+      openedDuringClick = true
+      return Promise.resolve(true)
     })
-    await click()
-    act(() => root.unmount())
+    act(() => {
+      continueAction()!.click()
+      expect(openedDuringClick).toBe(true)
+    })
     await flush()
-    expect(mocks.tab.open).not.toHaveBeenCalled()
-    expect(mocks.tab.close).toHaveBeenCalled()
-    root = createRoot(container) // for afterEach
   })
 
-  it('signing out or switching account ends the start, and a late failure from it shows nothing', async () => {
-    mocks.startBackgroundEnrollment.mockImplementation(
-      () => new Promise((_, reject) => setTimeout(() => reject(new mocks.BackgroundEnrollmentError('failed')), 50))
-    )
-    await click()
-    mocks.state.auth.user = { id: 'bob' }
-    await render()
+  it('the deadline covers the whole start, a stalled token or issuer check included, and a late answer is dropped', async () => {
+    vi.useFakeTimers()
+    let answer: (url: string) => void = () => {}
+    // Stands in for a start stalled before its fetch: it never looks at the signal
+    mocks.startBackgroundEnrollment.mockReturnValue(new Promise(resolve => (answer = resolve)))
+    await act(() => toggle().click())
+    await act(async () => vi.advanceTimersByTime(ENROLLMENT_START_TIMEOUT_MS - 1))
+    expect(toggle().disabled).toBe(true)
+    await act(async () => vi.advanceTimersByTime(1))
     expect(mocks.startBackgroundEnrollment.mock.calls[0][0].aborted).toBe(true)
     expect(toggle().disabled).toBe(false)
-    // bob starts his own, which succeeds before alice's stale start fails
-    mocks.startBackgroundEnrollment.mockResolvedValueOnce(URL)
-    mocks.backgroundStatus.mockResolvedValue(true)
-    await click()
+    expect(alert()).toBe("Couldn't reach the agent service. Try again.")
+    await act(async () => answer(URL))
+    expect(continueAction()).toBeNull()
+  })
+
+  it.each([
+    [new mocks.BackgroundEnrollmentError('unreachable'), "Couldn't reach the agent service. Try again."],
+    [new mocks.BackgroundEnrollmentError('failed'), "Couldn't start background work. Try again."],
+    [new mocks.BackgroundEnrollmentError('unsupported'), 'The agent service cannot turn this on yet. Try again later.'],
+    [new mocks.BackgroundEnrollmentError('forbidden'), 'The agent service does not allow background work for you.'],
+    [new mocks.AgentAuthError(), 'The agent refused your sign-in. Sign in again, then turn this on.'],
+  ])('announces a failed start: %s', async (reason, text) => {
+    mocks.startBackgroundEnrollment.mockRejectedValue(reason)
+    await turnOn()
+    expect(alert()).toBe(text)
+    expect(continueAction()).toBeNull()
+    expect(toggle().disabled).toBe(false)
+  })
+
+  it('says so when a phone could not open the browser', async () => {
+    mocks.openExternalLink.mockResolvedValue(false)
+    await turnOn()
+    await act(() => continueAction()!.click())
     await flush()
-    await act(() => new Promise(resolve => setTimeout(resolve, 80)))
-    expect(mocks.tab.open).toHaveBeenCalledTimes(1)
-    expect(alert()).toBeUndefined()
+    expect(alert()).toBe("Couldn't open your browser. Try again.")
+  })
+
+  it('shows no Continue when the session changed while the start ran (another tab signed out or switched)', async () => {
+    let answer: (url: string) => void = () => {}
+    mocks.startBackgroundEnrollment.mockReturnValue(new Promise(resolve => (answer = resolve)))
+    await act(() => toggle().click())
+    mocks.session.key = 'bob s2'
+    await act(async () => answer(URL))
+    expect(continueAction()).toBeNull()
+    expect(toggle().disabled).toBe(false)
+  })
+
+  it('opens nothing when the session changed between Continue appearing and the click', async () => {
+    await turnOn()
+    mocks.session.key = undefined
+    await act(() => continueAction()!.click())
+    await flush()
+    expect(mocks.openExternalLink).not.toHaveBeenCalled()
+    expect(continueAction()).toBeNull()
+  })
+
+  it('a sign-out or account switch here takes the Continue away', async () => {
+    await turnOn()
+    mocks.state.auth.user = { id: 'bob' }
+    await render()
+    expect(continueAction()).toBeNull()
+  })
+
+  it('Continue expires well before the agent forgets the flow', async () => {
+    vi.useFakeTimers()
+    await turnOn()
+    expect(continueAction()).not.toBeNull()
+    expect(CONSENT_LINK_TTL_MS).toBeLessThan(10 * 60_000)
+    await act(async () => vi.advanceTimersByTime(CONSENT_LINK_TTL_MS))
+    expect(continueAction()).toBeNull()
+  })
+
+  it('a retry keeps watching for the consent the first click opened, even when the retry fails', async () => {
+    let approve = false
+    mocks.backgroundStatus.mockImplementation(async () => approve)
+    let polled = 0
+    mocks.sleep.mockImplementation(async () => {
+      polled++
+      // The person approves the FIRST consent page while the second start is failing
+      if (polled === 3) approve = true
+      await new Promise(resolve => setTimeout(resolve, 0))
+    })
+    await turnOn()
+    await act(() => continueAction()!.click())
+    mocks.startBackgroundEnrollment.mockRejectedValue(new mocks.BackgroundEnrollmentError('unreachable'))
+    await act(() => toggle().click())
+    await act(() => new Promise(resolve => setTimeout(resolve, 20)))
+    expect(toggle().getAttribute('aria-pressed')).toBe('true')
   })
 })
