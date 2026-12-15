@@ -181,38 +181,21 @@ export async function windowOpen(url?: string, windowName?: string, external?: b
   }
 }
 
-/** A tab for a URL that only arrives after an await. A browser lets a page open a window only
- *  inside the user's click (Safari refuses one opened after an await, others sometimes do), so on
- *  the web the tab opens blank NOW and is pointed at the URL when it comes. Electron sends every
- *  window.open to the system browser and blocks no popups, and a phone app hands the URL to the
- *  system browser itself: a blank window there would be a stray tab, so those open only once the
- *  URL is known. The URL is never logged — it may name the user (a login_hint). */
-export function pendingWindow() {
-  const tab = browser.isNative ? null : window.open('', '_blank')
-  // The page it goes to must not reach back into this one
-  if (tab) tab.opener = null
-  return {
-    /** Sends the tab to `url`; false when nothing could be opened (a blocked popup, no handler). */
-    async open(url: string): Promise<boolean> {
-      if (browser.isMobile) {
-        try {
-          return (await AppLauncher.openUrl({ url })).completed
-        } catch {
-          return false
-        }
-      }
-      if (browser.isElectron) {
-        window.open(url, '_blank')
-        return true
-      }
-      if (!tab || tab.closed) return false
-      tab.location.href = url
-      return true
-    },
-    close() {
-      tab?.close()
-    },
+/** Opens an https link the person just clicked, in their browser, without logging it — an authorize URL names the
+ *  user (login_hint). Call it from the click: a browser opens a new window only there. On the web it is a new tab;
+ *  Electron's main process and the desktop menu app's window send any http(s) window.open to the system browser; a
+ *  phone app hands the link to the system browser itself. `noopener`: the page opened cannot reach back into this
+ *  one. False when a phone could not open it; the other hosts cannot tell, and say true. */
+export async function openExternalLink(url: string): Promise<boolean> {
+  if (browser.isMobile) {
+    try {
+      return (await AppLauncher.openUrl({ url })).completed
+    } catch {
+      return false
+    }
   }
+  window.open(url, '_blank', 'noopener')
+  return true
 }
 
 /** A top-level departure to another origin — the sign-in journey. On web the page goes; on

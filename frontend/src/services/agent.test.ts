@@ -257,12 +257,16 @@ describe('startBackgroundEnrollment', () => {
     }
   })
 
-  it('reads 403 as forbidden, and a 5xx or a network failure as failed', async () => {
+  it('reads 403 as forbidden; a 5xx or no answer as unreachable; another 4xx as failed', async () => {
     answer(403, { error: 'no' })
     expect(await reason(startBackgroundEnrollment())).toBe('forbidden')
-    answer(500, { error: 'Could not start enabling background work' })
-    expect(await reason(startBackgroundEnrollment())).toBe('failed')
+    for (const status of [500, 502, 503]) {
+      answer(status, { error: 'Could not start enabling background work' })
+      expect(await reason(startBackgroundEnrollment())).toBe('unreachable')
+    }
     vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new TypeError('Failed to fetch')))
+    expect(await reason(startBackgroundEnrollment())).toBe('unreachable')
+    answer(400, { error: 'bad request' })
     expect(await reason(startBackgroundEnrollment())).toBe('failed')
   })
 
@@ -291,7 +295,7 @@ describe('startBackgroundEnrollment', () => {
     expect(await reason(startBackgroundEnrollment())).toBe('failed')
   })
 
-  it('hands its signal to the request, and an aborted request is failed', async () => {
+  it('hands its signal to the request, and an aborted request is unreachable', async () => {
     const controller = new AbortController()
     vi.stubGlobal(
       'fetch',
@@ -304,7 +308,7 @@ describe('startBackgroundEnrollment', () => {
     )
     const pending = reason(startBackgroundEnrollment(controller.signal))
     controller.abort()
-    expect(await pending).toBe('failed')
+    expect(await pending).toBe('unreachable')
   })
 
   it('keeps a 401 the agent refusal every call reports', async () => {

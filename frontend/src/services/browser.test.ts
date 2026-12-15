@@ -5,7 +5,7 @@ vi.mock('../store', () => ({ store: { getState: () => ({}) } }))
 const { openUrl } = vi.hoisted(() => ({ openUrl: vi.fn() }))
 vi.mock('@capacitor/app-launcher', () => ({ AppLauncher: { openUrl } }))
 
-import browser, { getLocalStorage, setLocalStorage, pendingWindow } from './browser'
+import browser, { getLocalStorage, setLocalStorage, openExternalLink } from './browser'
 
 describe('browser — local storage per signed-in user', () => {
   const alice = { auth: { user: { id: 'alice' } } } as any
@@ -35,11 +35,10 @@ describe('browser — local storage per signed-in user', () => {
   })
 })
 
-/* A URL that arrives after an await: the web tab must open inside the click (blank), then be
-   pointed at the URL; native shells open only once the URL is known. */
-describe('pendingWindow', () => {
+/* The consent link opens from the person's click: a new tab, cut off from this page, on the web and the desktop
+   shells (whose window.open goes to the system browser); the system browser on a phone. Never logged. */
+describe('openExternalLink', () => {
   const url = 'https://login.remote.it/authorize?login_hint=x'
-  const fakeTab = () => ({ opener: window as unknown, closed: false, close: vi.fn(), location: { href: '' } })
 
   afterEach(() => {
     browser.isNative = browser.isMobile = browser.isElectron = false
@@ -47,44 +46,28 @@ describe('pendingWindow', () => {
     openUrl.mockReset()
   })
 
-  it('on the web opens a blank tab at once, cut off from this page, and sends it to the URL later', async () => {
-    const tab = fakeTab()
-    const open = vi.spyOn(window, 'open').mockReturnValue(tab as unknown as Window)
-    const pending = pendingWindow()
-    expect(open).toHaveBeenCalledWith('', '_blank')
-    expect(tab.opener).toBeNull()
-    await expect(pending.open(url)).resolves.toBe(true)
-    expect(tab.location.href).toBe(url)
-    expect(open).toHaveBeenCalledTimes(1)
+  it('opens a new tab without an opener, at once, and logs nothing', async () => {
+    const open = vi.spyOn(window, 'open').mockReturnValue(null)
+    const log = vi.spyOn(console, 'log')
+    const opened = openExternalLink(url)
+    expect(open).toHaveBeenCalledExactlyOnceWith(url, '_blank', 'noopener')
+    await expect(opened).resolves.toBe(true)
+    expect(log).not.toHaveBeenCalled()
   })
 
-  it('on the web reports a blocked or closed tab, and close() closes it', async () => {
-    vi.spyOn(window, 'open').mockReturnValue(null)
-    await expect(pendingWindow().open(url)).resolves.toBe(false)
-    const tab = fakeTab()
-    vi.spyOn(window, 'open').mockReturnValue(tab as unknown as Window)
-    const pending = pendingWindow()
-    pending.close()
-    expect(tab.close).toHaveBeenCalled()
-    tab.closed = true
-    await expect(pending.open(url)).resolves.toBe(false)
-  })
-
-  it('in Electron opens nothing until the URL is known (the main process takes it to the system browser)', async () => {
+  it('in Electron leaves it to window.open, which the main process sends to the system browser', async () => {
     browser.isNative = browser.isElectron = true
     const open = vi.spyOn(window, 'open').mockReturnValue(null)
-    const pending = pendingWindow()
-    expect(open).not.toHaveBeenCalled()
-    await expect(pending.open(url)).resolves.toBe(true)
-    expect(open).toHaveBeenCalledWith(url, '_blank')
+    await expect(openExternalLink(url)).resolves.toBe(true)
+    expect(open).toHaveBeenCalledExactlyOnceWith(url, '_blank', 'noopener')
   })
 
-  it('in a phone app hands the URL to the system browser, and reports a failure', async () => {
+  it('in a phone app hands it to the system browser, and reports a failure', async () => {
     browser.isNative = browser.isMobile = true
     const open = vi.spyOn(window, 'open')
     openUrl.mockResolvedValueOnce({ completed: true }).mockRejectedValueOnce(new Error('no handler'))
-    await expect(pendingWindow().open(url)).resolves.toBe(true)
-    await expect(pendingWindow().open(url)).resolves.toBe(false)
+    await expect(openExternalLink(url)).resolves.toBe(true)
+    await expect(openExternalLink(url)).resolves.toBe(false)
     expect(openUrl).toHaveBeenCalledWith({ url })
     expect(open).not.toHaveBeenCalled()
   })

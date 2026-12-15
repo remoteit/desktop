@@ -359,6 +359,12 @@ export const oidcSupportEndsAt = (): number | undefined => {
   return s ? s.exp * 1000 : undefined
 }
 export const oidcClaims = (): OidcClaims | undefined => decodeJwt(stored()?.id_token)
+/** Which sign-in is active, as one value: its subject and AS session (`sid`), read from the token store this
+ *  browser's tabs share, so another tab's sign-out or account switch changes it. Undefined when signed out. */
+export const oidcSessionKey = (): string | undefined => {
+  const claims = decodeJwt(stored()?.id_token)
+  return oidcSignedIn() && claims?.sub ? `${claims.sub} ${claims.sid ?? ''}` : undefined
+}
 /** The signed-in account's id_token, as the AS's own pages take it for `id_token_hint`: it tells a
  *  page opened in the browser WHICH of that browser's accounts is asking, when several are
  *  signed in and another one is active there. */
