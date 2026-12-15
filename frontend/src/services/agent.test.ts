@@ -21,6 +21,9 @@ import {
   AgentStreamEndedError,
   AgentNotLicensedError,
   UsageLimitError,
+  AgentAuthError,
+  BackgroundEnrollmentError,
+  startBackgroundEnrollment,
 } from './agent'
 
 beforeEach(() => {
@@ -210,6 +213,62 @@ describe('agentRequest — a DPoP nonce refusal', () => {
     await expect(streamChat({ conversationId: 'c', text: 'hi', onEvent: () => {} })).rejects.toThrow(
       'Agent authentication required'
     )
+    expect(unauthorized).toHaveBeenCalledTimes(1)
+  })
+})
+
+/* Enrollment starts from the app, as the signed-in user: an authenticated POST whose answer is
+   the AS authorize URL. An agent without that route must fail visibly — never fall back to the
+   old browser-only start, which enrolled whichever account the browser held at the AS. */
+describe('startBackgroundEnrollment', () => {
+  const answer = (status: number, body?: unknown) =>
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValue(new Response(body === undefined ? '' : JSON.stringify(body), { status }))
+    )
+  const reason = (promise: Promise<unknown>) =>
+    promise.then(
+      () => 'resolved',
+      (error: unknown) => (error instanceof BackgroundEnrollmentError ? error.reason : error)
+    )
+
+  beforeEach(() => unauthorized.mockReset())
+
+  it('POSTs /api/enrollment with the agent-audience token and returns the URL to open', async () => {
+    const url = 'https://login.remote.it/authorize?client_id=svc_ai_agent&state=s'
+    answer(200, { url })
+    await expect(startBackgroundEnrollment()).resolves.toBe(url)
+    expect(oidcAuthorized.mock.lastCall?.slice(0, 3)).toEqual([
+      'POST',
+      'https://agent.remote.it/api/enrollment',
+      'https://agent.remote.it',
+    ])
+    expect(fetch).toHaveBeenCalledWith('/agent/api/enrollment', expect.objectContaining({ method: 'POST' }))
+  })
+
+  it('reads an agent without the route (404, 405) as unsupported, and opens nothing of its own', async () => {
+    for (const status of [404, 405]) {
+      answer(status)
+      expect(await reason(startBackgroundEnrollment())).toBe('unsupported')
+    }
+  })
+
+  it('reads 403 as forbidden, and a 5xx, a network failure or a non-web URL as failed', async () => {
+    answer(403, { error: 'no' })
+    expect(await reason(startBackgroundEnrollment())).toBe('forbidden')
+    answer(500, { error: 'Could not start enabling background work' })
+    expect(await reason(startBackgroundEnrollment())).toBe('failed')
+    vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new TypeError('Failed to fetch')))
+    expect(await reason(startBackgroundEnrollment())).toBe('failed')
+    for (const body of [{}, { url: 42 }, { url: 'javascript:alert(1)' }, { url: '/relative' }]) {
+      answer(200, body)
+      expect(await reason(startBackgroundEnrollment())).toBe('failed')
+    }
+  })
+
+  it('keeps a 401 the agent refusal every call reports', async () => {
+    answer(401, { code: 'reauth_required' })
+    await expect(startBackgroundEnrollment()).rejects.toBeInstanceOf(AgentAuthError)
     expect(unauthorized).toHaveBeenCalledTimes(1)
   })
 })

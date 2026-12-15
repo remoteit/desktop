@@ -254,10 +254,39 @@ export async function fetchUsage(): Promise<Usage | null> {
 
 // Background work (permitteer docs/remoteit-ai-agent.md D6/Phase 6).
 
-/* Where the enrollment ceremony starts — a top-level navigation to the agent, which
-   redirects into the AS consent screen. Who enrolled is the AS's answer at the
-   callback, so this URL needs no token. */
-export const backgroundConnectUrl = (): string => `${agentURL()}/oauth/connect`
+/* Why background work could not be enabled. `unsupported`: the agent has no app-started
+   enrollment yet (no POST route, so 404/405) — there is deliberately no fallback to its old
+   browser-only start, which carried no identity and enrolled whichever account the browser held
+   at the AS. `forbidden`: the agent refused this user (403). `failed`: anything else — 5xx, an
+   unreachable agent, an answer without a web URL. A refused token is AgentAuthError, as for every
+   call. */
+export class BackgroundEnrollmentError extends Error {
+  constructor(readonly reason: 'unsupported' | 'forbidden' | 'failed') {
+    super(`Background work could not be enabled (${reason})`)
+    this.name = 'BackgroundEnrollmentError'
+  }
+}
+
+/* Starts enrollment as the signed-in user: the agent verifies who is asking (the same
+   agent-audience token as every call), pins the flow to them, and answers the AS authorize URL
+   the browser must visit to consent. That URL names the user (login_hint), so it is never
+   logged. */
+export async function startBackgroundEnrollment(): Promise<string> {
+  let response: Response
+  try {
+    response = await agentRequest('POST', '/api/enrollment')
+  } catch (error) {
+    if (error instanceof AgentAuthError) throw error
+    throw new BackgroundEnrollmentError('failed')
+  }
+  if (response.status === 404 || response.status === 405) throw new BackgroundEnrollmentError('unsupported')
+  if (response.status === 403) throw new BackgroundEnrollmentError('forbidden')
+  if (!response.ok) throw new BackgroundEnrollmentError('failed')
+  const { url } = (await response.json().catch(() => ({}))) as { url?: unknown }
+  // The tab is navigated to it: a web URL only, never a javascript: or data: one.
+  if (typeof url !== 'string' || !/^https?:\/\//i.test(url)) throw new BackgroundEnrollmentError('failed')
+  return url
+}
 
 export async function backgroundStatus(): Promise<boolean> {
   try {

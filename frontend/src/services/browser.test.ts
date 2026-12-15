@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 
 const { open, openUrl, set, isPluginAvailable } = vi.hoisted(() => ({
   open: vi.fn(),
@@ -15,7 +15,7 @@ vi.mock('@capacitor/app-launcher', () => ({ AppLauncher: { openUrl } }))
 vi.mock('../store', () => ({ store: { getState: () => ({}), dispatch: { ui: { set } } } }))
 vi.mock('../helpers/versionHelper', () => ({ fullVersion: () => 'test' }))
 
-import { getLocalStorage, openServiceURL, setLocalStorage, windowOpen } from './browser'
+import browser, { getLocalStorage, openServiceURL, pendingWindow, setLocalStorage, windowOpen } from './browser'
 
 const URL = 'https://homeassistant-evan.on.solo.remote.it'
 
@@ -36,14 +36,17 @@ describe('windowOpen on a phone', () => {
     expect(set).not.toHaveBeenCalled()
   })
 
-  it.each([URL, 'http://127.0.0.1:33000'])('opens the service %s directly in the system browser on Solo iOS', async url => {
-    isPluginAvailable.mockImplementation(name => name === 'ThisDevice')
-    openUrl.mockResolvedValue({ completed: true })
-    await openServiceURL(url)
-    expect(openUrl).toHaveBeenCalledExactlyOnceWith({ url })
-    expect(open).not.toHaveBeenCalled()
-    expect(set).not.toHaveBeenCalled()
-  })
+  it.each([URL, 'http://127.0.0.1:33000'])(
+    'opens the service %s directly in the system browser on Solo iOS',
+    async url => {
+      isPluginAvailable.mockImplementation(name => name === 'ThisDevice')
+      openUrl.mockResolvedValue({ completed: true })
+      await openServiceURL(url)
+      expect(openUrl).toHaveBeenCalledExactlyOnceWith({ url })
+      expect(open).not.toHaveBeenCalled()
+      expect(set).not.toHaveBeenCalled()
+    }
+  )
 
   it('reports a refused external service launch', async () => {
     isPluginAvailable.mockImplementation(name => name === 'ThisDevice')
@@ -108,5 +111,65 @@ describe('browser — local storage per signed-in user', () => {
   it('keeps each user’s values apart', () => {
     setLocalStorage(alice, 'flag', false)
     expect(getLocalStorage(bob, 'flag')).toBeNull()
+  })
+})
+
+/* A URL that arrives after an await: the web tab must open inside the click (blank), then be
+   pointed at the URL; native shells open only once the URL is known. */
+describe('pendingWindow', () => {
+  const url = 'https://login.remote.it/authorize?login_hint=x'
+  const fakeTab = () => ({ opener: window as unknown, closed: false, close: vi.fn(), location: { href: '' } })
+  const shell = { isNative: browser.isNative, isMobile: browser.isMobile, isElectron: browser.isElectron }
+  const as = (kind: 'web' | 'electron' | 'phone') =>
+    Object.assign(browser, { isNative: kind !== 'web', isMobile: kind === 'phone', isElectron: kind === 'electron' })
+
+  afterEach(() => {
+    Object.assign(browser, shell)
+    vi.restoreAllMocks()
+    openUrl.mockReset()
+  })
+
+  it('on the web opens a blank tab at once, cut off from this page, and sends it to the URL later', async () => {
+    as('web')
+    const tab = fakeTab()
+    const open = vi.spyOn(window, 'open').mockReturnValue(tab as unknown as Window)
+    const pending = pendingWindow()
+    expect(open).toHaveBeenCalledWith('', '_blank')
+    expect(tab.opener).toBeNull()
+    await expect(pending.open(url)).resolves.toBe(true)
+    expect(tab.location.href).toBe(url)
+    expect(open).toHaveBeenCalledTimes(1)
+  })
+
+  it('on the web reports a blocked or closed tab, and close() closes it', async () => {
+    as('web')
+    vi.spyOn(window, 'open').mockReturnValue(null)
+    await expect(pendingWindow().open(url)).resolves.toBe(false)
+    const tab = fakeTab()
+    vi.spyOn(window, 'open').mockReturnValue(tab as unknown as Window)
+    const pending = pendingWindow()
+    pending.close()
+    expect(tab.close).toHaveBeenCalled()
+    tab.closed = true
+    await expect(pending.open(url)).resolves.toBe(false)
+  })
+
+  it('in Electron opens nothing until the URL is known (the main process takes it to the system browser)', async () => {
+    as('electron')
+    const open = vi.spyOn(window, 'open').mockReturnValue(null)
+    const pending = pendingWindow()
+    expect(open).not.toHaveBeenCalled()
+    await expect(pending.open(url)).resolves.toBe(true)
+    expect(open).toHaveBeenCalledWith(url, '_blank')
+  })
+
+  it('in a phone app hands the URL to the system browser, and reports a failure', async () => {
+    as('phone')
+    const open = vi.spyOn(window, 'open')
+    openUrl.mockResolvedValueOnce({ completed: true }).mockRejectedValueOnce(new Error('no handler'))
+    await expect(pendingWindow().open(url)).resolves.toBe(true)
+    await expect(pendingWindow().open(url)).resolves.toBe(false)
+    expect(openUrl).toHaveBeenCalledWith({ url })
+    expect(open).not.toHaveBeenCalled()
   })
 })

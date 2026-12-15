@@ -23,8 +23,15 @@ import { Typography, List, ListItem, Divider } from '@mui/material'
 import { getApiURL, getWebSocketURL } from '../helpers/apiHelper'
 import { bindableResources } from '../services/permitteerAccount'
 import { oidcAccessToken } from '../services/oidc'
-import { isSecureAgentURL, backgroundConnectUrl, backgroundStatus, backgroundDisable } from '../services/agent'
-import browser, { windowOpen } from '../services/browser'
+import {
+  isSecureAgentURL,
+  startBackgroundEnrollment,
+  backgroundStatus,
+  backgroundDisable,
+  AgentAuthError,
+  BackgroundEnrollmentError,
+} from '../services/agent'
+import browser, { pendingWindow } from '../services/browser'
 import pushNotifications from '../services/pushNotifications'
 import { selectUserLimitsLookup, selectFeatures } from '../selectors/organizations'
 import { getUserId } from '../selectors/state'
@@ -88,7 +95,7 @@ export const TestPage: React.FC = () => {
 
   // Background work (permitteer docs/remoteit-ai-agent.md D6): the agent's own, narrower
   // grant — enrollment is a browser ceremony at the AS; this page only reads/ends it. (The
-  // one UI entry point for it: without this control backgroundConnectUrl/backgroundStatus
+  // one UI entry point for it: without this control startBackgroundEnrollment/backgroundStatus
   // have no caller and the workflow cannot be enabled.)
   // Behind the chat's licence gate: without it the section is not shown and the agent service is
   // not asked anything. This toggle is a convenience, not the grant's only door: the background
@@ -106,8 +113,36 @@ export const TestPage: React.FC = () => {
   useEffect(() => {
     if (chatEnabled) backgroundStatus().then(setBackgroundEnrolled)
   }, [chatEnabled])
+  const [backgroundError, setBackgroundError] = useState<string>('')
+  const backgroundErrorMessage = (error: unknown) => {
+    if (error instanceof AgentAuthError)
+      return t('testPage.backgroundWorkSignIn', 'The agent refused your sign-in. Sign in again, then turn this on.')
+    if (error instanceof BackgroundEnrollmentError && error.reason === 'unsupported')
+      return t('testPage.backgroundWorkUnsupported', 'The agent service cannot turn this on yet. Try again later.')
+    if (error instanceof BackgroundEnrollmentError && error.reason === 'forbidden')
+      return t('testPage.backgroundWorkForbidden', 'The agent service does not allow background work for you.')
+    return t('testPage.backgroundWorkFailed', 'Could not reach the agent service. Try again.')
+  }
+  // Called straight from the click: the tab must open before the first await (pendingWindow).
   async function connectBackground() {
-    await windowOpen(backgroundConnectUrl(), '_blank', true)
+    setBackgroundError('')
+    const tab = pendingWindow()
+    try {
+      const url = await startBackgroundEnrollment()
+      if (!(await tab.open(url))) {
+        setBackgroundError(
+          t(
+            'testPage.backgroundWorkBlocked',
+            'Could not open the consent page in your browser. If pop-ups are blocked, allow them and try again.'
+          )
+        )
+        return
+      }
+    } catch (error) {
+      tab.close()
+      setBackgroundError(backgroundErrorMessage(error))
+      return
+    }
     // The ceremony finishes in the browser — poll briefly for the verdict.
     for (let i = 0; i < 30; i++) {
       await sleep(2000)
@@ -116,6 +151,7 @@ export const TestPage: React.FC = () => {
     setBackgroundEnrolled(await backgroundStatus())
   }
   async function disableBackground() {
+    setBackgroundError('')
     await backgroundDisable()
     setBackgroundEnrolled(await backgroundStatus())
   }
@@ -456,6 +492,13 @@ export const TestPage: React.FC = () => {
             toggle={!!backgroundEnrolled}
             onClick={() => (backgroundEnrolled ? disableBackground() : connectBackground())}
           />
+        )}
+        {chatEnabled && !!backgroundError && (
+          <ListItem>
+            <Typography variant="caption" color="error">
+              {backgroundError}
+            </Typography>
+          </ListItem>
         )}
       </List>
       <Typography variant="subtitle1">{t('testPage.experimental', 'Experimental')}</Typography>
