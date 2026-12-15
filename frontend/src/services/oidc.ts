@@ -368,6 +368,11 @@ export const oidcIdToken = (): string | undefined => stored()?.id_token
  *  app-readable artifact. Null on an ordinary session. */
 export const oidcActor = (): { sub: string } | null => decodeJwt(stored()?.id_token)?.act ?? null
 
+/** The origin of the AS's authorization endpoint, from the configured issuer's discovery (fetched
+ *  once, then cached). Rejects when discovery cannot be had. */
+export const oidcAuthorizationOrigin = async (): Promise<string> =>
+  new URL((await discover()).authorization_endpoint).origin
+
 async function discover() {
   if (discovery) return discovery
   let response: Response

@@ -5,13 +5,14 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 const state: { ui: { apis: { agentURL?: string; switchApi?: boolean; customTarget?: boolean } } } = {
   ui: { apis: {} },
 }
-const { unauthorized, oidcAuthorized } = vi.hoisted(() => ({
+const { unauthorized, oidcAuthorized, oidcAuthorizationOrigin } = vi.hoisted(() => ({
   unauthorized: vi.fn(),
+  oidcAuthorizationOrigin: vi.fn(),
   // Stands in for the oidc request wrapper: hands the sender no auth and returns its outcome.
   oidcAuthorized: vi.fn((_m: string, _u: string, _r: string, send: (auth: object) => Promise<unknown>) => send({})),
 }))
 vi.mock('../store', () => ({ store: { getState: () => state, dispatch: { chat: { unauthorized } } } }))
-vi.mock('./oidc', () => ({ oidcAuthorized, fetchAnswer: vi.fn() }))
+vi.mock('./oidc', () => ({ oidcAuthorized, oidcAuthorizationOrigin, fetchAnswer: vi.fn() }))
 vi.mock('../constants', () => ({ OAUTH_AGENT_RESOURCE: 'https://agent.remote.it', AGENT_URL: '/agent' }))
 
 import {
@@ -232,7 +233,10 @@ describe('startBackgroundEnrollment', () => {
       (error: unknown) => (error instanceof BackgroundEnrollmentError ? error.reason : error)
     )
 
-  beforeEach(() => unauthorized.mockReset())
+  beforeEach(() => {
+    unauthorized.mockReset()
+    oidcAuthorizationOrigin.mockReset().mockResolvedValue('https://login.remote.it')
+  })
 
   it('POSTs /api/enrollment with the agent-audience token and returns the URL to open', async () => {
     const url = 'https://login.remote.it/authorize?client_id=svc_ai_agent&state=s'
@@ -253,17 +257,54 @@ describe('startBackgroundEnrollment', () => {
     }
   })
 
-  it('reads 403 as forbidden, and a 5xx, a network failure or a non-web URL as failed', async () => {
+  it('reads 403 as forbidden, and a 5xx or a network failure as failed', async () => {
     answer(403, { error: 'no' })
     expect(await reason(startBackgroundEnrollment())).toBe('forbidden')
     answer(500, { error: 'Could not start enabling background work' })
     expect(await reason(startBackgroundEnrollment())).toBe('failed')
     vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new TypeError('Failed to fetch')))
     expect(await reason(startBackgroundEnrollment())).toBe('failed')
-    for (const body of [{}, { url: 42 }, { url: 'javascript:alert(1)' }, { url: '/relative' }]) {
-      answer(200, body)
+  })
+
+  it("opens only an https page on the configured issuer's authorization origin", async () => {
+    for (const url of [
+      42,
+      'https://',
+      'not a url',
+      '/relative',
+      'javascript:alert(1)',
+      'http://login.remote.it/authorize',
+      'https://login.remote.it.evil.example/authorize',
+      'https://evil.example/authorize',
+      'https://login.dev.remote.it/authorize',
+    ]) {
+      answer(200, { url })
       expect(await reason(startBackgroundEnrollment())).toBe('failed')
     }
+    answer(200, {})
+    expect(await reason(startBackgroundEnrollment())).toBe('failed')
+  })
+
+  it('opens nothing when the issuer cannot be discovered', async () => {
+    oidcAuthorizationOrigin.mockRejectedValue(new Error('discovery unreachable'))
+    answer(200, { url: 'https://login.remote.it/authorize' })
+    expect(await reason(startBackgroundEnrollment())).toBe('failed')
+  })
+
+  it('hands its signal to the request, and an aborted request is failed', async () => {
+    const controller = new AbortController()
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(
+        (_url: string, init: RequestInit) =>
+          new Promise((_, reject) =>
+            init.signal?.addEventListener('abort', () => reject(new DOMException('aborted', 'AbortError')))
+          )
+      )
+    )
+    const pending = reason(startBackgroundEnrollment(controller.signal))
+    controller.abort()
+    expect(await pending).toBe('failed')
   })
 
   it('keeps a 401 the agent refusal every call reports', async () => {
