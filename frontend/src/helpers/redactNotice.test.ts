@@ -154,6 +154,24 @@ describe('redactNotice', () => {
     expect(notice.context.history[0].arguments[0]).toBe('ssh://[redacted]@10.0.0.5')
   })
 
+  // The URL parser ends userinfo at the LAST `@` of the authority; a launch template fills a user or password in unencoded.
+  it.each([
+    ['ssh://person@example.com:hunter2@host', 'ssh://[redacted]@host'],
+    ['ssh://admin:p@ss:w0rd!$%&*@10.0.0.5:22/x', 'ssh://[redacted]@10.0.0.5:22/x'],
+    ['vnc://a:b@c@host:5900?x=y#z', 'vnc://[redacted]@host:5900?x=y#z'],
+    [
+      'two: ssh://person@example.com:hunter2@h1, then https://u:hunter2@h2/p?mail=a@b.com done',
+      'two: ssh://[redacted]@h1, then https://[redacted]@h2/p?mail=a@b.com done',
+    ],
+    ['https:\\\\u@x:hunter2@host\\path', 'https:\\\\[redacted]@host\\path'],
+    ['write to a@b.com or person@example.com:hunter2', 'write to a@b.com or person@example.com:hunter2'],
+    ['mailto:a@b.com', 'mailto:a@b.com'],
+    ['https://host/p/a@b.com', 'https://host/p/a@b.com'],
+  ])('redacts userinfo through the last @: %s', (text, expected) => {
+    const notice = redactNotice({ errors: [], context: { history: [{ type: 'log', arguments: [text] }] } })!
+    expect(notice.context.history[0].arguments[0]).toBe(expected)
+  })
+
   // The notifier throws, sending nothing, past 64,000 characters, and never trims history itself.
   it.each([
     ['3,500 objects with an empty token', () => Array.from({ length: 3500 }, () => ({ token: '' }))],

@@ -27,8 +27,11 @@ const SECRET_PARAMS = new Set([
 // From a `?` or `#` to where a URL in text ends. Inside, pairs end only at `&` (and the query at `#`), as
 // URLSearchParams reads them: a `;` or `?` belongs to the value.
 const QUERY = /[?#][^\s"'<>]*/g
-// Userinfo after `//` — or `\\`, which a browser reads as `//` — with or without a scheme in front.
-const USERINFO = /((?:\b[a-z][a-z0-9+.-]*:)?[/\\]{2})[^\s/\\?#@"'<>]*@/gi
+// Userinfo after `//` (or `\\`, which a browser reads as `//`), with or without a scheme in front: everything up to the
+// LAST `@` before the authority ends (`/`, `\`, `?`, `#`, a space), as the URL parser reads it, so a user or password
+// holding an unescaped `@` or `:` (a launch template fills them in unencoded) goes whole. No `//`, no userinfo: an
+// email address in prose is left alone.
+const USERINFO = /((?:\b[a-z][a-z0-9+.-]*:)?[/\\]{2})[^\s/\\?#"'<>]*@/gi
 const JWT = /\beyJ[\w-]+\.[\w-]+\.[\w-]*/g
 // Keys compared lower-cased without `_` or `-`; `code` and `state` are too common as keys and are only URL parameters.
 const SECRET_KEYS = new Set([
