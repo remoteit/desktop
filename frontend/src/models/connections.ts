@@ -245,7 +245,7 @@ export default createModel<RootModel>()({
           const [service] = selectById(state, undefined, connection.id)
           if (!connection.id) {
             delete connections[index]
-            console.warn('No id found in connection', { connection })
+            console.warn('No id found in connection')
           } else if (service) {
             let keep: string[] = [
               'host',
@@ -309,7 +309,7 @@ export default createModel<RootModel>()({
         }
       })
 
-      console.log('QUEUE', { trigger, connection })
+      console.log('QUEUE', { id: trigger.id, changing: Object.keys(trigger), connection: connection.id })
       console.log('NEXT', { different })
 
       if (different) {
@@ -339,7 +339,7 @@ export default createModel<RootModel>()({
         if (connection.deviceID) dispatch.devices.fetchSingleFull({ id: connection.deviceID })
       } else {
         const data = result?.data?.data?.connect
-        console.log('PROXY CONNECTED', data)
+        console.log('PROXY CONNECTED', { id: connection.id, sessionId: data?.id })
         setConnection({
           ...proxyConnection,
           ready: true,
@@ -368,7 +368,7 @@ export default createModel<RootModel>()({
       setConnection(disconnecting)
 
       if (!connection.sessionId) {
-        console.warn('No sessionId for connection to proxy disconnect', connection)
+        console.warn('No sessionId for connection to proxy disconnect', connection.id)
         setConnection(disconnected)
         return
       }
@@ -379,14 +379,14 @@ export default createModel<RootModel>()({
         setConnection(connection)
       } else {
         setConnection(disconnected)
-        console.log('PROXY DISCONNECTED', result)
+        console.log('PROXY DISCONNECTED', connection.id)
       }
     },
 
     async setConnectLink(connection: IConnection) {
       const creating: IConnection = { ...connection, connectLink: connection.enabled, updating: true }
 
-      console.log('SET CONNECT LINK', connection)
+      console.log('SET CONNECT LINK', { id: connection.id, enabled: connection.enabled })
 
       dispatch.connections.updateConnection(creating)
       const result = await graphQLSetLink({
