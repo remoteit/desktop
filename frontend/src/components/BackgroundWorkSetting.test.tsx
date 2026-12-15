@@ -19,6 +19,7 @@ const mocks = vi.hoisted(() => {
     sleep: vi.fn(),
     session: { key: 'alice s1' as string | undefined },
     claims: { value: { sub: 'sub-a', email: 'alice@x.test' } as { sub: string; email?: string } | undefined },
+    tab: { sub: 'sub-a' as string | undefined },
     state: { auth: { user: { id: 'alice', email: 'Alice@x.test' } as { id: string; email: string } | undefined } },
   }
 })
@@ -30,7 +31,11 @@ vi.mock('../services/agent', () => ({
   backgroundDisable: mocks.backgroundDisable,
 }))
 vi.mock('../services/browser', () => ({ openExternalLink: mocks.openExternalLink }))
-vi.mock('../services/oidc', () => ({ oidcSessionKey: () => mocks.session.key, oidcClaims: () => mocks.claims.value }))
+vi.mock('../services/oidc', () => ({
+  oidcSessionKey: () => mocks.session.key,
+  oidcClaims: () => mocks.claims.value,
+  oidcTabSubject: () => mocks.tab.sub,
+}))
 vi.mock('../selectors/state', () => ({ getUserId: (state: typeof mocks.state) => state.auth.user?.id || '' }))
 vi.mock('react-redux', () => ({ useSelector: (select: (state: unknown) => unknown) => select(mocks.state) }))
 vi.mock('react-i18next', () => ({ useTranslation: () => ({ t: (_: string, fallback: string) => fallback }) }))
@@ -73,6 +78,7 @@ describe('BackgroundWorkSetting', () => {
     mocks.state.auth.user = { id: 'alice', email: 'Alice@x.test' }
     mocks.session.key = 'alice s1'
     mocks.claims.value = { sub: 'sub-a', email: 'alice@x.test' }
+    mocks.tab.sub = 'sub-a'
     mocks.startBackgroundEnrollment.mockReset().mockResolvedValue(STARTED)
     mocks.backgroundStatus.mockReset().mockResolvedValue(false)
     mocks.backgroundDisable.mockReset().mockResolvedValue(undefined)
@@ -220,6 +226,38 @@ describe('BackgroundWorkSetting', () => {
       expect(mocks.startBackgroundEnrollment).not.toHaveBeenCalled()
       expect(continueAction()).toBeNull()
       expect(alert()).toBeUndefined()
+    })
+
+    it('starts nothing when the session is another subject with the same email', async () => {
+      mocks.claims.value = { sub: 'sub-b', email: 'alice@x.test' }
+      await act(() => toggle().click())
+      await flush()
+      expect(mocks.startBackgroundEnrollment).not.toHaveBeenCalled()
+      expect(continueAction()).toBeNull()
+    })
+
+    it('starts for the tab’s subject even when the API’s email for it differs from the provider’s', async () => {
+      mocks.state.auth.user = { id: 'alice', email: 'alice.new@x.test' }
+      await render()
+      await turnOn()
+      expect(mocks.startBackgroundEnrollment).toHaveBeenCalledTimes(1)
+      expect(continueAction()).not.toBeNull()
+    })
+
+    it('starts nothing in a tab that has not recorded whose token loaded it', async () => {
+      mocks.tab.sub = undefined
+      await act(() => toggle().click())
+      await flush()
+      expect(mocks.startBackgroundEnrollment).not.toHaveBeenCalled()
+    })
+
+    it('opens nothing when the tab’s recorded subject changed between Continue and the click', async () => {
+      await turnOn()
+      mocks.tab.sub = 'sub-b'
+      mocks.claims.value = { sub: 'sub-b', email: 'bob@x.test' }
+      await act(() => continueAction()!.click())
+      await flush()
+      expect(mocks.openExternalLink).not.toHaveBeenCalled()
     })
 
     it('offers no Continue when the request carried another subject’s token', async () => {

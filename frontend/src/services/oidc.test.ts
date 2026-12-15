@@ -13,6 +13,8 @@ import {
   oidcSignedIn,
   oidcSessionKey,
   oidcTokenSubject,
+  oidcTabSubject,
+  oidcSetTabSubject,
   oidcAccounts,
   oidcPicture,
   oidcSetPicture,
@@ -658,7 +660,9 @@ describe('back from the issuer’s own pages', () => {
 
   it('names this page, or a route of it, on the web — and nothing from the desktop app, which looks again itself', () => {
     expect(oidcReturnHere()).toBe(window.location.href)
-    expect(oidcReturnHere('/account/joined')).toBe(`${window.location.origin}${window.location.pathname}#/account/joined`)
+    expect(oidcReturnHere('/account/joined')).toBe(
+      `${window.location.origin}${window.location.pathname}#/account/joined`
+    )
     Object.assign(browser, { isNative: true, isElectron: true })
     expect(oidcReturnHere('/account/joined')).toBeUndefined()
   })
@@ -712,5 +716,26 @@ describe('oidcTokenSubject', () => {
     expect(oidcTokenSubject(undefined)).toBeUndefined()
     expect(oidcTokenSubject('DPoP opaque')).toBeUndefined()
     expect(oidcTokenSubject(`DPoP ${token({ sub: 7 })}`)).toBeUndefined()
+  })
+})
+
+describe('oidcTabSubject', () => {
+  beforeEach(() => window.sessionStorage.clear())
+
+  it("is this tab's, in sessionStorage, and a shared token store moving does not change it", () => {
+    oidcSetTabSubject('sub-a')
+    expect(oidcTabSubject()).toBe('sub-a')
+    window.localStorage.setItem(
+      'oidc.tokens',
+      JSON.stringify({ refresh_token: 'r', id_token: idToken('b', OAUTH_ISSUER) })
+    )
+    expect(oidcTabSubject()).toBe('sub-a')
+    expect(window.sessionStorage.getItem('oidc.tabSubject')).toBe('sub-a')
+  })
+
+  it('forgets it when told nobody', () => {
+    oidcSetTabSubject('sub-a')
+    oidcSetTabSubject(undefined)
+    expect(oidcTabSubject()).toBeUndefined()
   })
 })

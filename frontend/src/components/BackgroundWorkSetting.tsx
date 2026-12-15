@@ -2,7 +2,6 @@ import React, { useState, useEffect, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useSelector } from 'react-redux'
 import { Button, ListItem, Typography } from '@mui/material'
-import type { State } from '../store'
 import {
   startBackgroundEnrollment,
   backgroundStatus,
@@ -11,7 +10,7 @@ import {
   BackgroundEnrollmentError,
 } from '../services/agent'
 import { openExternalLink } from '../services/browser'
-import { oidcClaims, oidcSessionKey } from '../services/oidc'
+import { oidcClaims, oidcSessionKey, oidcTabSubject } from '../services/oidc'
 import { getUserId } from '../selectors/state'
 import { ListItemSetting } from './ListItemSetting'
 import sleep from '../helpers/sleep'
@@ -27,8 +26,6 @@ const POLLS = 30
 export const STATUS_TIMEOUT_MS = 10_000
 
 type Ready = { url: string; session: string; subject: string }
-
-const sameEmail = (a?: string, b?: string) => !!a && !!b && a.trim().toLowerCase() === b.trim().toLowerCase()
 
 /* Background work (permitteer docs/remoteit-ai-agent.md D6): the agent's own, narrower grant. Two steps. Turning it
    on asks the agent to start enrollment for the signed-in user; it answers the consent URL, and the control offers
@@ -51,16 +48,13 @@ export const BackgroundWorkSetting: React.FC = () => {
   const polls = useRef(0)
   const pollingFor = useRef(-1)
 
-  // The account this tab shows. Another tab can switch the account in the token store every tab shares while this
-  // one still shows the last, so the store's session and the token the agent was asked with must be this person too:
-  // the session's email is the shown account's (the AS and the API know the person by it), and the token's subject
-  // is the session's.
-  const shownEmail = useRef<string | undefined>()
-  shownEmail.current = useSelector((state: State) => state.auth.user?.email)
+  // The account this tab shows is the subject its user was loaded as (oidcTabSubject). Another tab can switch the token
+  // store every tab shares to someone else while this one still shows the last, so the store's session and the token
+  // the agent was asked with must both be that subject.
   const sameAccount = (tokenSubject?: string | null) => {
-    const claims = oidcClaims()
-    if (!claims?.sub || !sameEmail(claims.email, shownEmail.current)) return false
-    return tokenSubject === null || tokenSubject === claims.sub
+    const tab = oidcTabSubject()
+    if (!tab || oidcClaims()?.sub !== tab) return false
+    return tokenSubject === null || tokenSubject === tab
   }
 
   const forget = () => {

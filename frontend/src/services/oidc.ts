@@ -687,6 +687,28 @@ export const oidcActor = (): { sub: string } | null => (shell ? null : decodeJwt
  *  discovery cannot be had. */
 export const oidcAuthorizationEndpoint = async (): Promise<string> => (await discover()).authorization_endpoint
 
+/* THE ACCOUNT THIS TAB IS: the subject of the token its user was loaded with (models/auth fetchUser), read off the
+   request that loaded it rather than off the token store, which every tab of this browser shares and any of them can
+   move to another account. Kept in sessionStorage, so it is this tab's alone and a reload keeps it. */
+const TAB_SUBJECT_KEY = 'oidc.tabSubject'
+/** The subject this tab's user was loaded as; undefined before that, after a sign-out, or with storage blocked. */
+export const oidcTabSubject = (): string | undefined => {
+  try {
+    return sessionStorage.getItem(TAB_SUBJECT_KEY) || undefined
+  } catch {
+    return undefined
+  }
+}
+/** Records whose token loaded this tab's user; undefined forgets it. */
+export function oidcSetTabSubject(sub: string | undefined): void {
+  try {
+    if (sub) sessionStorage.setItem(TAB_SUBJECT_KEY, sub)
+    else sessionStorage.removeItem(TAB_SUBJECT_KEY)
+  } catch {
+    /* blocked storage: no subject recorded, and what checks it refuses */
+  }
+}
+
 /** The subject of the access token in an Authorization header (`DPoP …` or `Bearer …`): whose credential a request
  *  actually carried. */
 export const oidcTokenSubject = (authorization?: string): string | undefined => {

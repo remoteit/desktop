@@ -15,7 +15,7 @@ import {
 import { chooseStage, reloadIfStageChanged } from '../helpers/stageHelper'
 import { persistor, persistsState, store } from '../store'
 import { graphQLLogin } from '../services/graphQLRequest'
-import { getToken } from '../services/remoteit'
+import { getToken, sentAuthorization } from '../services/remoteit'
 import { changePassword as changeAccountPassword } from '../services/accountSecurity'
 import { signOutEverywhere } from '../services/permitteerAccount'
 import { broadcastChatSignout } from '../services/chatPopout'
@@ -42,6 +42,8 @@ import {
   oidcShell,
   oidcCallbackReason,
   oidcTakeSwitched,
+  oidcSetTabSubject,
+  oidcTokenSubject,
   OidcError,
   OidcErrorCode,
 } from '../services/oidc'
@@ -55,7 +57,11 @@ import { browserClientUsed, resetBrowserClient } from '../services/browserClient
 // Bounded: a client that does not answer never holds the sign-out. Only in a browser that ran one; once done, the mark is
 // gone, so the second call of a sign-out does nothing.
 const forgetBrowserClientAtSignOut = async () => {
-  if (browserClientUsed()) await withTimeout(resetBrowserClient({ signingOut: true }).catch(() => {}), 15_000)
+  if (browserClientUsed())
+    await withTimeout(
+      resetBrowserClient({ signingOut: true }).catch(() => {}),
+      15_000
+    )
 }
 import { parseAgentOwned } from '@common/agentOwner'
 import { EVERY_ACCOUNT, forgetAccounts } from './accountScope'
@@ -362,6 +368,9 @@ export default createModel<RootModel>()({
       }
       // Stamped here rather than when user.fetch lands, so a second switch before then still sees an owner.
       if (user?.id) dispatch.user.set({ id: user.id })
+      // Whose token the API answered with this user: the account this tab is, whatever another tab does to the shared
+      // token store from here (services/oidc oidcTabSubject).
+      if (user?.id) oidcSetTabSubject(oidcTokenSubject(sentAuthorization(response)))
 
       auth.set({ user, ...signInCleared })
       if (user.authhash && user.yoicsId) {
@@ -559,6 +568,7 @@ export default createModel<RootModel>()({
       // Drop this app's tokens. The AS is never called from here — the failure paths land here
       // too; the person's own sign-out ended the AS session in signOut before this.
       oidcClearLocal()
+      oidcSetTabSubject(undefined)
       /* signInCleared as well as the user: a failure recorded while SIGNED IN — a refused
          account switch, say — would otherwise survive into the signed-out screen, where
          signInFailed is the brake on auto sign-in. The next person to land here would get

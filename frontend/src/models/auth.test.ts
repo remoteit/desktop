@@ -15,6 +15,7 @@ const {
   oidcMcpDetailReady,
   oidcActor,
   oidcShell,
+  oidcSetTabSubject,
   pushUnregister,
   browser,
   storeState,
@@ -59,6 +60,7 @@ const {
   oidcActor: vi.fn(),
   oidcMcpDetailReady: vi.fn(),
   oidcShell: vi.fn(),
+  oidcSetTabSubject: vi.fn(),
   pushUnregister: vi.fn(),
   browser: { isElectron: false, isNative: false, hasBackend: false },
   storeState: { auth: {} as Record<string, unknown>, user: { id: '' } },
@@ -87,6 +89,8 @@ vi.mock('../services/oidc', () => ({
   oidcTakeSwitched,
   invalidateOidcToken: vi.fn(),
   oidcTakeSupportTicket: vi.fn(),
+  oidcSetTabSubject,
+  oidcTokenSubject: (authorization?: string) => authorization?.split(' ')[1],
   OidcError: class OidcError extends Error {},
 }))
 vi.mock('../helpers/stageHelper', () => ({ chooseStage, reloadIfStageChanged }))
@@ -108,7 +112,11 @@ vi.mock('../services/analytics', () => ({ default: {} }))
 vi.mock('../services/zendesk', () => ({ default: { endChat: vi.fn() } }))
 vi.mock('../services/pushNotifications', () => ({ default: { register: vi.fn(), unregister: pushUnregister } }))
 vi.mock('../services/graphQLRequest', () => ({ graphQLLogin: vi.fn() }))
-vi.mock('../services/remoteit', () => ({ getToken: vi.fn(), apiAuthorized: vi.fn() }))
+vi.mock('../services/remoteit', () => ({
+  getToken: vi.fn(),
+  apiAuthorized: vi.fn(),
+  sentAuthorization: (response: any) => response?.config?.headers?.authorization,
+}))
 vi.mock('../selectors/devices', () => ({ selectDeviceModelAttributes: vi.fn() }))
 const persist = vi.hoisted(() => ({
   bootstrapped: true,
@@ -894,6 +902,47 @@ describe('auth model — signing in as another account clears the last account�
   })
 })
 
+describe('auth model — the tab records whose token loaded its user', () => {
+  beforeEach(() => oidcSetTabSubject.mockReset())
+  afterEach(() => (storeState.user = { id: '' }))
+  const login = (authorization?: string) =>
+    vi.mocked(graphQLLogin).mockResolvedValue({
+      data: { data: { login: { id: 'USER-A', authhash: 'h', yoicsId: 'y' } } },
+      config: { headers: authorization ? { authorization } : {} },
+    } as any)
+
+  it('records the subject of the token the login was sent with, before the user is shown', async () => {
+    login('DPoP sub-a')
+    const { dispatch } = spyDispatch()
+    await effectsFor(dispatch).fetchUser()
+    expect(oidcSetTabSubject).toHaveBeenCalledExactlyOnceWith('sub-a')
+    const shown = dispatch.auth.set.mock.calls.findIndex(([value]: any) => value?.user)
+    expect(oidcSetTabSubject.mock.invocationCallOrder[0]).toBeLessThan(
+      dispatch.auth.set.mock.invocationCallOrder[shown]
+    )
+  })
+
+  it('records no subject when the token sent does not say whose it is', async () => {
+    login(undefined)
+    const { dispatch } = spyDispatch()
+    await effectsFor(dispatch).fetchUser()
+    expect(oidcSetTabSubject).toHaveBeenCalledExactlyOnceWith(undefined)
+  })
+
+  it('records nothing when the user was not loaded', async () => {
+    vi.mocked(graphQLLogin).mockResolvedValue('ERROR')
+    const { dispatch } = spyDispatch()
+    await effectsFor(dispatch).fetchUser()
+    expect(oidcSetTabSubject).not.toHaveBeenCalled()
+  })
+
+  it('forgets the subject when the tab signs out', async () => {
+    const { dispatch } = spyDispatch()
+    await effectsFor(dispatch).signedOut()
+    expect(oidcSetTabSubject).toHaveBeenCalledWith(undefined)
+  })
+})
+
 describe("auth model — a different account arriving drops this phone's push token", () => {
   beforeEach(() => {
     oidcClaims.mockReset().mockReturnValue({ sub: 'sub-a' })
@@ -1018,7 +1067,9 @@ describe('auth model — sign-out forgets this browser’s remote.it client', ()
     const dispatch = makeDispatch()
     await effectsFor(dispatch).signOut(undefined, { auth: { backendAuthenticated: false } })
     expect(browserClient.resetBrowserClient).toHaveBeenCalledWith({ signingOut: true })
-    expect(browserClient.resetBrowserClient.mock.invocationCallOrder[0]).toBeLessThan(oidcEndSession.mock.invocationCallOrder[0])
+    expect(browserClient.resetBrowserClient.mock.invocationCallOrder[0]).toBeLessThan(
+      oidcEndSession.mock.invocationCallOrder[0]
+    )
   })
 
   it('sign out everywhere forgets it before every session ends', async () => {
@@ -1026,6 +1077,8 @@ describe('auth model — sign-out forgets this browser’s remote.it client', ()
     browserClient.resetBrowserClient.mockReset().mockResolvedValue(undefined)
     const dispatch = makeDispatch()
     await effectsFor(dispatch).globalSignOut()
-    expect(browserClient.resetBrowserClient.mock.invocationCallOrder[0]).toBeLessThan(signOutEverywhere.mock.invocationCallOrder[0])
+    expect(browserClient.resetBrowserClient.mock.invocationCallOrder[0]).toBeLessThan(
+      signOutEverywhere.mock.invocationCallOrder[0]
+    )
   })
 })
