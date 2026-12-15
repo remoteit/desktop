@@ -1,6 +1,7 @@
 import network from './Network'
 import { store, dispatch } from '../store'
 import { selectDeviceModelAttributes } from '../selectors/devices'
+import { airbrake } from './airbrake'
 
 class CloudSync {
   initialized = false
@@ -32,8 +33,24 @@ class CloudSync {
   async call(methods: Methods, parallel?: boolean, spinner: boolean = true) {
     if (spinner) await dispatch.ui.set({ fetching: true })
 
-    if (parallel) await Promise.all(methods.map(method => method()))
-    else for (const method of methods) await method()
+    // One failed fetch must not stop the rest (or leave the spinner on): a throw in sessions
+    // would otherwise abort the sync before the device list is ever fetched.
+    const run = async (method: Methods[number]) => {
+      try {
+        await method()
+      } catch (error) {
+        // Reported as the rejection it would have been had it not been caught here — best effort: a
+        // report that fails (even synchronously) must not stop the sync either.
+        console.error('CLOUD SYNC FAILED', method.name, error)
+        try {
+          airbrake()
+            .notify({ error, context: { component: 'CloudSync', action: method.name } })
+            .catch(() => {})
+        } catch {}
+      }
+    }
+    if (parallel) await Promise.all(methods.map(run))
+    else for (const method of methods) await run(method)
 
     if (spinner) await dispatch.ui.set({ fetching: false })
   }

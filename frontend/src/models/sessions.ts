@@ -57,6 +57,9 @@ export default createModel<RootModel>()({
       return sorted.reduce((sessions: ISession[], s: any) => {
         // if (!sessions.some(s => s.id === e.user?.id && s.platform === e.endpoint?.platform))
         if (!s.endpoint) return sessions
+        // A session outlives its target: presence keeps a connected session until an end goes
+        // inactive, so one to a service deleted meanwhile comes back with no device to show.
+        if (!s.target?.device) return sessions
         const reverseProxy = isReverseProxy(state, s.target.application)
         // const accountIdFromDevice = accountFromDevice(
         //   state,
@@ -121,9 +124,9 @@ export default createModel<RootModel>()({
       else state.all.push(session)
       return state
     },
+    // Ended: out of the list. One not held (skipped by parseSessions, or already gone) changes nothing.
     removeSession(state, sessionId: string) {
-      const index = state.all.findIndex(s => s.id === sessionId)
-      state.all.splice(index, 1)
+      state.all = state.all.filter(s => s.id !== sessionId)
       return state
     },
     reset(state: ISessionsState) {
