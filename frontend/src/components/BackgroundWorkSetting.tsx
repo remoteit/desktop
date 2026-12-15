@@ -1,7 +1,8 @@
 import React, { useState, useEffect, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useSelector } from 'react-redux'
-import { ListItem, Typography } from '@mui/material'
+import { Button, ListItem, Typography } from '@mui/material'
+import type { State } from '../store'
 import {
   startBackgroundEnrollment,
   backgroundStatus,
@@ -10,7 +11,7 @@ import {
   BackgroundEnrollmentError,
 } from '../services/agent'
 import { openExternalLink } from '../services/browser'
-import { oidcSessionKey } from '../services/oidc'
+import { oidcClaims, oidcSessionKey } from '../services/oidc'
 import { getUserId } from '../selectors/state'
 import { ListItemSetting } from './ListItemSetting'
 import sleep from '../helpers/sleep'
@@ -22,8 +23,12 @@ export const CONSENT_LINK_TTL_MS = 5 * 60_000
 // After a consent page opens, the status is read this often, this many times: about a minute.
 const POLL_INTERVAL_MS = 2000
 const POLLS = 30
+// A status read that has not answered by then reads as "not yet", so a hung request cannot hold the watcher.
+export const STATUS_TIMEOUT_MS = 10_000
 
-type Ready = { url: string; session: string }
+type Ready = { url: string; session: string; subject: string }
+
+const sameEmail = (a?: string, b?: string) => !!a && !!b && a.trim().toLowerCase() === b.trim().toLowerCase()
 
 /* Background work (permitteer docs/remoteit-ai-agent.md D6): the agent's own, narrower grant. Two steps. Turning it
    on asks the agent to start enrollment for the signed-in user; it answers the consent URL, and the control offers
@@ -45,6 +50,18 @@ export const BackgroundWorkSetting: React.FC = () => {
   // The status poll belongs to the session, not to an attempt: a retry extends it, and never stops it.
   const polls = useRef(0)
   const pollingFor = useRef(-1)
+
+  // The account this tab shows. Another tab can switch the account in the token store every tab shares while this
+  // one still shows the last, so the store's session and the token the agent was asked with must be this person too:
+  // the session's email is the shown account's (the AS and the API know the person by it), and the token's subject
+  // is the session's.
+  const shownEmail = useRef<string | undefined>()
+  shownEmail.current = useSelector((state: State) => state.auth.user?.email)
+  const sameAccount = (tokenSubject?: string | null) => {
+    const claims = oidcClaims()
+    if (!claims?.sub || !sameEmail(claims.email, shownEmail.current)) return false
+    return tokenSubject === null || tokenSubject === claims.sub
+  }
 
   const forget = () => {
     attempt.current++
@@ -78,17 +95,19 @@ export const BackgroundWorkSetting: React.FC = () => {
   }
 
   async function start() {
+    setError('')
+    // A tab showing an account the store no longer holds starts nothing: the flow would be another person's
+    if (!sameAccount(null)) return forget()
     const mine = ++attempt.current
     const session = oidcSessionKey()
     clearTimeout(expiry.current)
     setReady(undefined)
-    setError('')
     setPreparing(true)
     const controller = new AbortController()
     let deadline: ReturnType<typeof setTimeout> | undefined
     const outcome = await Promise.race([
       startBackgroundEnrollment(controller.signal).then(
-        url => ({ url }),
+        started => ({ started }),
         reason => ({ reason })
       ),
       new Promise<{ reason: unknown }>(resolve => {
@@ -105,9 +124,10 @@ export const BackgroundWorkSetting: React.FC = () => {
       setError(message(outcome.reason))
       return
     }
-    // The URL is the session's that asked: shown only while that session is still the one signed in
-    if (!session || oidcSessionKey() !== session) return
-    setReady({ url: outcome.url, session })
+    // The URL names the person whose token asked: offered only while that is still the session and the account shown
+    const { url, subject } = outcome.started
+    if (!session || !subject || oidcSessionKey() !== session || !sameAccount(subject)) return
+    setReady({ url, session, subject })
     expiry.current = setTimeout(() => attempt.current === mine && forget(), CONSENT_LINK_TTL_MS)
   }
 
@@ -115,16 +135,42 @@ export const BackgroundWorkSetting: React.FC = () => {
   async function continueToSignIn() {
     const link = ready
     forget()
-    if (!link || oidcSessionKey() !== link.session) return
-    if (!(await openExternalLink(link.url))) {
+    if (!link || oidcSessionKey() !== link.session || !sameAccount(link.subject)) return
+    const mine = session.current
+    const opened = await openExternalLink(link.url)
+    // A phone's browser can take a moment to open: what follows is this session's only if it still is
+    if (session.current !== mine) return
+    if (!opened) {
       setError(t('testPage.backgroundWorkNotOpened', "Couldn't open your browser. Try again."))
       return
     }
-    watch()
+    watch(mine)
   }
 
-  async function watch() {
-    const mine = session.current
+  async function statusWithin(): Promise<boolean> {
+    const controller = new AbortController()
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const status = await Promise.race([
+      backgroundStatus(controller.signal),
+      new Promise<boolean>(resolve => {
+        timer = setTimeout(() => {
+          controller.abort()
+          resolve(false)
+        }, STATUS_TIMEOUT_MS)
+      }),
+    ])
+    clearTimeout(timer)
+    return status
+  }
+
+  // On, at last: whatever a retry since holds (its Continue, its error, the start still running) is moot.
+  function confirmed() {
+    forget()
+    setError('')
+    setEnrolled(true)
+  }
+
+  async function watch(mine: number) {
     const here = () => session.current === mine
     polls.current = POLLS
     if (pollingFor.current === mine) return
@@ -134,14 +180,14 @@ export const BackgroundWorkSetting: React.FC = () => {
         polls.current--
         await sleep(POLL_INTERVAL_MS)
         if (!here()) return
-        if (await backgroundStatus()) {
-          if (here()) setEnrolled(true)
+        if (await statusWithin()) {
+          if (here()) confirmed()
           return
         }
       }
       if (!here()) return
-      const verdict = await backgroundStatus()
-      if (here()) setEnrolled(verdict)
+      const verdict = await statusWithin()
+      if (here()) verdict ? confirmed() : setEnrolled(false)
     } finally {
       if (pollingFor.current === mine) pollingFor.current = -1
     }
@@ -174,12 +220,15 @@ export const BackgroundWorkSetting: React.FC = () => {
         onClick={() => (enrolled ? disable() : start())}
       />
       {ready && (
-        <ListItemSetting
-          hideIcon
-          subLabel={t('testPage.backgroundWorkContinueHint', 'Sign in with this account to turn on background work.')}
-          button={t('testPage.backgroundWorkContinue', 'Continue to sign in')}
-          onButtonClick={continueToSignIn}
-        />
+        // In the flow, under its hint: a secondary action is placed over the row and would cover the hint on a phone
+        <ListItem sx={{ flexDirection: 'column', alignItems: 'flex-start', gap: 1 }}>
+          <Typography variant="caption">
+            {t('testPage.backgroundWorkContinueHint', 'Sign in with this account to turn on background work.')}
+          </Typography>
+          <Button variant="contained" size="small" onClick={continueToSignIn}>
+            {t('testPage.backgroundWorkContinue', 'Continue to sign in')}
+          </Button>
+        </ListItem>
       )}
       {!!error && (
         <ListItem>

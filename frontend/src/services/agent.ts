@@ -12,7 +12,7 @@
  */
 import { store } from '../store'
 import { httpsOnly } from '../helpers/utilHelper'
-import { oidcAuthorized, fetchAnswer, oidcAuthorizationOrigin } from './oidc'
+import { oidcAuthorized, fetchAnswer, oidcAuthorizationEndpoint, oidcTokenSubject } from './oidc'
 import { OAUTH_AGENT_RESOURCE, AGENT_URL } from '../constants'
 
 /* The override must be https — the app's CSP blocks plain http. Shared with
@@ -72,19 +72,22 @@ export class AgentNotLicensedError extends Error {
 async function agentRequest(
   method: string,
   path: string,
-  init: { body?: unknown; signal?: AbortSignal } = {}
+  init: { body?: unknown; signal?: AbortSignal; sentAs?: (subject: string | undefined) => void } = {}
 ): Promise<Response> {
   const response = await oidcAuthorized(
     method,
     `${OAUTH_AGENT_RESOURCE}${path}`,
     OAUTH_AGENT_RESOURCE,
-    auth =>
-      fetch(`${agentURL()}${path}`, {
+    auth => {
+      // Whose token this send carries (a nonce retry resends; the last send is the answer's)
+      init.sentAs?.(oidcTokenSubject(auth.authorization))
+      return fetch(`${agentURL()}${path}`, {
         method,
         headers: { ...(init.body !== undefined ? { 'Content-Type': 'application/json' } : {}), ...auth },
         ...(init.body !== undefined ? { body: JSON.stringify(init.body) } : {}),
         signal: init.signal,
-      }),
+      })
+    },
     fetchAnswer
   )
   if (response.status === 401) {
@@ -271,11 +274,16 @@ export class BackgroundEnrollmentError extends Error {
 /* Starts enrollment as the signed-in user: the agent verifies who is asking (the same
    agent-audience token as every call), pins the flow to them, and answers the AS authorize URL
    the browser must visit to consent. That URL names the user (login_hint), so it is never
-   logged. `signal` ends the request (the caller gave up); an aborted request is `unreachable`. */
-export async function startBackgroundEnrollment(signal?: AbortSignal): Promise<string> {
+   logged. `subject` is whose token the request carried — the account the flow is pinned to,
+   which the caller must check is the one it shows. `signal` ends the request (the caller gave
+   up); an aborted request is `unreachable`. */
+export async function startBackgroundEnrollment(
+  signal?: AbortSignal
+): Promise<{ url: string; subject: string | undefined }> {
   let response: Response
+  let subject: string | undefined
   try {
-    response = await agentRequest('POST', '/api/enrollment', { signal })
+    response = await agentRequest('POST', '/api/enrollment', { signal, sentAs: sent => (subject = sent) })
   } catch (error) {
     if (error instanceof AgentAuthError) throw error
     throw new BackgroundEnrollmentError('unreachable')
@@ -284,27 +292,30 @@ export async function startBackgroundEnrollment(signal?: AbortSignal): Promise<s
   if (response.status === 403) throw new BackgroundEnrollmentError('forbidden')
   if (response.status >= 500) throw new BackgroundEnrollmentError('unreachable')
   if (!response.ok) throw new BackgroundEnrollmentError('failed')
-  const { url } = (await response.json().catch(() => ({}))) as { url?: unknown }
+  const body: unknown = await response.json().catch(() => undefined)
+  const url = body && typeof body === 'object' ? (body as { url?: unknown }).url : undefined
   if (typeof url !== 'string' || !(await isAuthorizationURL(url))) throw new BackgroundEnrollmentError('failed')
-  return url
+  return { url, subject }
 }
 
-/* The consent page must be THIS stage's AS. The agent is reached through a configurable URL, and
-   what it answers opens as the Remote.It sign-in carrying the user's email and the flow's state:
-   so https, on the origin of the authorization endpoint discovered from the app's own issuer (the
-   stage that issues every token the app holds). No discovery means no check, so no page. */
+/* The consent page must be THIS stage's authorize page. The agent is reached through a configurable
+   URL, and what it answers opens as the Remote.It sign-in carrying the user's email and the flow's
+   state: so https, and the authorization endpoint discovered from the app's own issuer (the stage
+   that issues every token the app holds) — its origin and path; only the query is the agent's. No
+   discovery means no check, so no page. */
 async function isAuthorizationURL(url: string): Promise<boolean> {
   try {
     const target = new URL(url)
-    return target.protocol === 'https:' && target.origin === (await oidcAuthorizationOrigin())
+    const endpoint = new URL(await oidcAuthorizationEndpoint())
+    return target.protocol === 'https:' && target.origin === endpoint.origin && target.pathname === endpoint.pathname
   } catch {
     return false
   }
 }
 
-export async function backgroundStatus(): Promise<boolean> {
+export async function backgroundStatus(signal?: AbortSignal): Promise<boolean> {
   try {
-    const response = await agentRequest('GET', '/api/enrollment')
+    const response = await agentRequest('GET', '/api/enrollment', { signal })
     if (!response.ok) return false
     return ((await response.json()) as { enrolled?: boolean }).enrolled === true
   } catch {

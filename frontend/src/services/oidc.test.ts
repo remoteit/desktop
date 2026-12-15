@@ -12,6 +12,7 @@ import {
   oidcReconcileIssuer,
   oidcSignedIn,
   oidcSessionKey,
+  oidcTokenSubject,
   oidcAccounts,
   oidcPicture,
   oidcSetPicture,
@@ -695,5 +696,21 @@ describe('oidcSessionKey', () => {
   it('is undefined when signed out', () => {
     window.localStorage.removeItem('oidc.tokens')
     expect(oidcSessionKey()).toBeUndefined()
+  })
+})
+
+/* Whose credential a request carried: the subject of the token in its Authorization header. */
+describe('oidcTokenSubject', () => {
+  const token = (claims: object) => ['e30', btoa(JSON.stringify(claims)).replace(/=+$/, ''), 'sig'].join('.')
+
+  it('reads the subject from a DPoP or Bearer header', () => {
+    expect(oidcTokenSubject(`DPoP ${token({ sub: 'sub-a' })}`)).toBe('sub-a')
+    expect(oidcTokenSubject(`Bearer ${token({ sub: 'sub-b' })}`)).toBe('sub-b')
+  })
+
+  it('is undefined for no header, an opaque token or a subject that is not a string', () => {
+    expect(oidcTokenSubject(undefined)).toBeUndefined()
+    expect(oidcTokenSubject('DPoP opaque')).toBeUndefined()
+    expect(oidcTokenSubject(`DPoP ${token({ sub: 7 })}`)).toBeUndefined()
   })
 })
