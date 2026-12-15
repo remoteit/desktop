@@ -39,9 +39,14 @@ class CloudSync {
       try {
         await method()
       } catch (error) {
-        // Reported as the rejection it would have been had it not been caught here.
+        // Reported as the rejection it would have been had it not been caught here — best effort: a
+        // report that fails (even synchronously) must not stop the sync either.
         console.error('CLOUD SYNC FAILED', method.name, error)
-        airbrake().notify({ error, context: { component: 'CloudSync', action: method.name } })
+        try {
+          airbrake()
+            .notify({ error, context: { component: 'CloudSync', action: method.name } })
+            .catch(() => {})
+        } catch {}
       }
     }
     if (parallel) await Promise.all(methods.map(run))
