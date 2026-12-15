@@ -374,10 +374,16 @@ export const oidcIdToken = (): string | undefined => stored()?.id_token
  *  app-readable artifact. Null on an ordinary session. */
 export const oidcActor = (): { sub: string } | null => decodeJwt(stored()?.id_token)?.act ?? null
 
-/** The origin of the AS's authorization endpoint, from the configured issuer's discovery (fetched
- *  once, then cached). Rejects when discovery cannot be had. */
-export const oidcAuthorizationOrigin = async (): Promise<string> =>
-  new URL((await discover()).authorization_endpoint).origin
+/** The AS's authorization endpoint, from the configured issuer's discovery (fetched once, then cached). Rejects when
+ *  discovery cannot be had. */
+export const oidcAuthorizationEndpoint = async (): Promise<string> => (await discover()).authorization_endpoint
+
+/** The subject of the access token in an Authorization header (`DPoP …` or `Bearer …`): whose credential a request
+ *  actually carried. */
+export const oidcTokenSubject = (authorization?: string): string | undefined => {
+  const sub = decodeJwt(authorization?.replace(/^(DPoP|Bearer)\s+/i, ''))?.sub
+  return typeof sub === 'string' ? sub : undefined
+}
 
 async function discover() {
   if (discovery) return discovery

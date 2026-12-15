@@ -5,14 +5,20 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 const state: { ui: { apis: { agentURL?: string; switchApi?: boolean; customTarget?: boolean } } } = {
   ui: { apis: {} },
 }
-const { unauthorized, oidcAuthorized, oidcAuthorizationOrigin } = vi.hoisted(() => ({
+const { unauthorized, oidcAuthorized, oidcAuthorizationEndpoint } = vi.hoisted(() => ({
   unauthorized: vi.fn(),
-  oidcAuthorizationOrigin: vi.fn(),
+  oidcAuthorizationEndpoint: vi.fn(),
   // Stands in for the oidc request wrapper: hands the sender no auth and returns its outcome.
   oidcAuthorized: vi.fn((_m: string, _u: string, _r: string, send: (auth: object) => Promise<unknown>) => send({})),
 }))
 vi.mock('../store', () => ({ store: { getState: () => state, dispatch: { chat: { unauthorized } } } }))
-vi.mock('./oidc', () => ({ oidcAuthorized, oidcAuthorizationOrigin, fetchAnswer: vi.fn() }))
+vi.mock('./oidc', () => ({
+  oidcAuthorized,
+  oidcAuthorizationEndpoint,
+  // Stands in for decoding the token: the subject is whatever follows the scheme
+  oidcTokenSubject: (authorization?: string) => authorization?.split(' ')[1],
+  fetchAnswer: vi.fn(),
+}))
 vi.mock('../constants', () => ({ OAUTH_AGENT_RESOURCE: 'https://agent.remote.it', AGENT_URL: '/agent' }))
 
 import {
@@ -222,6 +228,7 @@ describe('agentRequest — a DPoP nonce refusal', () => {
    the AS authorize URL. An agent without that route must fail visibly — never fall back to the
    old browser-only start, which enrolled whichever account the browser held at the AS. */
 describe('startBackgroundEnrollment', () => {
+  const URL_OK = 'https://login.remote.it/authorize?client_id=svc_ai_agent&state=s'
   const answer = (status: number, body?: unknown) =>
     vi.stubGlobal(
       'fetch',
@@ -235,13 +242,13 @@ describe('startBackgroundEnrollment', () => {
 
   beforeEach(() => {
     unauthorized.mockReset()
-    oidcAuthorizationOrigin.mockReset().mockResolvedValue('https://login.remote.it')
+    oidcAuthorizationEndpoint.mockReset().mockResolvedValue('https://login.remote.it/authorize')
   })
 
   it('POSTs /api/enrollment with the agent-audience token and returns the URL to open', async () => {
     const url = 'https://login.remote.it/authorize?client_id=svc_ai_agent&state=s'
     answer(200, { url })
-    await expect(startBackgroundEnrollment()).resolves.toBe(url)
+    await expect(startBackgroundEnrollment()).resolves.toEqual({ url, subject: undefined })
     expect(oidcAuthorized.mock.lastCall?.slice(0, 3)).toEqual([
       'POST',
       'https://agent.remote.it/api/enrollment',
@@ -281,16 +288,31 @@ describe('startBackgroundEnrollment', () => {
       'https://login.remote.it.evil.example/authorize',
       'https://evil.example/authorize',
       'https://login.dev.remote.it/authorize',
+      // the issuer's own origin, but not its authorize page
+      'https://login.remote.it/logout?id_token_hint=x',
+      'https://login.remote.it/authorize/extra',
+      'https://login.remote.it/',
     ]) {
       answer(200, { url })
       expect(await reason(startBackgroundEnrollment())).toBe('failed')
     }
-    answer(200, {})
-    expect(await reason(startBackgroundEnrollment())).toBe('failed')
+    for (const body of [{}, null, 42, 'https://login.remote.it/authorize', [URL_OK]]) {
+      answer(200, body)
+      expect(await reason(startBackgroundEnrollment())).toBe('failed')
+    }
+  })
+
+  it('says whose token the request carried: the last send, after a nonce retry', async () => {
+    answer(200, { url: URL_OK })
+    oidcAuthorized.mockImplementationOnce(async (_m, _u, _r, send) => {
+      await send({ authorization: 'DPoP sub-a' })
+      return send({ authorization: 'DPoP sub-b' })
+    })
+    await expect(startBackgroundEnrollment()).resolves.toEqual({ url: URL_OK, subject: 'sub-b' })
   })
 
   it('opens nothing when the issuer cannot be discovered', async () => {
-    oidcAuthorizationOrigin.mockRejectedValue(new Error('discovery unreachable'))
+    oidcAuthorizationEndpoint.mockRejectedValue(new Error('discovery unreachable'))
     answer(200, { url: 'https://login.remote.it/authorize' })
     expect(await reason(startBackgroundEnrollment())).toBe('failed')
   })
