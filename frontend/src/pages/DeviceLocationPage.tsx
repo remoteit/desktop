@@ -198,10 +198,12 @@ export function proxyListeningLine(t: TFunction, proxy: boolean, listening?: Dev
     if (listening.control === 'local')
       return t('deviceProxy.notListeningLocal', 'Not listening: set only on the device, which keeps it off')
     if (!listening.onDevice) return t('deviceProxy.notListening', 'Not listening: its proxy setting is off')
-    if (listening.by === CONFIGURATION)
+    if (listening.onDeviceBy === CONFIGURATION)
       return t('deviceProxy.notListeningConfiguration', "Not listening: turned off in the device's configuration")
-    return listening.by
-      ? t('deviceProxy.notListeningBy', 'Not listening: turned off on the device by {{by}}', { by: listening.by })
+    return listening.onDeviceBy
+      ? t('deviceProxy.notListeningBy', 'Not listening: turned off on the device by {{by}}', {
+          by: listening.onDeviceBy,
+        })
       : t('deviceProxy.notListeningOnDevice', 'Not listening: turned off on the device')
   }
   if (listening.control === 'on')
@@ -212,14 +214,14 @@ export function proxyListeningLine(t: TFunction, proxy: boolean, listening?: Dev
   if (listening.control === 'local')
     return t('deviceProxy.listeningLocal', 'Listening, though not a proxy: set only on the device, which keeps it on')
   if (!listening.onDevice) return t('deviceProxy.listening', 'Listening, though not a proxy: its proxy setting is on')
-  if (listening.by === CONFIGURATION)
+  if (listening.onDeviceBy === CONFIGURATION)
     return t(
       'deviceProxy.listeningConfiguration',
       "Listening, though not a proxy: turned on in the device's configuration"
     )
-  return listening.by
+  return listening.onDeviceBy
     ? t('deviceProxy.listeningBy', 'Listening, though not a proxy: turned on on the device by {{by}}', {
-        by: listening.by,
+        by: listening.onDeviceBy,
       })
     : t('deviceProxy.listeningOnDevice', 'Listening, though not a proxy: turned on on the device')
 }

@@ -33,7 +33,8 @@ const subnet = {
   name: 'subnet',
   value: true,
   at: '2026-10-05T17:04:05.123Z',
-  by: 'bob',
+  by: null,
+  onDeviceBy: 'bob',
   onDevice: true,
   control: 'cloud+local',
 }
@@ -59,7 +60,7 @@ describe('a device’s settings', () => {
     })
     expect(await graphQLDeviceSettings('D')).toEqual([protect])
     expect(request.mock.calls[0][0].data.query).toContain(
-      'settings { name value at by onDevice control signedIn { id email } admin }'
+      'settings { name value at by { id email } onDeviceBy onDevice control signedIn { id email } admin }'
     )
   })
 
@@ -100,7 +101,7 @@ describe('a device’s settings', () => {
     })
     const read = await graphQLDeviceSettings('D')
     expect(request.mock.calls[0][0].data.query).toContain(
-      'settings { name value at by onDevice control signedIn { id email } admin fromProduct }'
+      'settings { name value at by { id email } onDeviceBy onDevice control signedIn { id email } admin fromProduct }'
     )
     // Its product's name and level are the device's (Device.product), not the setting's.
     expect(read).toEqual([{ ...subnet, fromProduct: true, locked: { product: null, level: null } }, subnet])
@@ -121,7 +122,7 @@ describe('a device’s settings', () => {
     })
     expect(await graphQLSetDeviceSetting('D', 'subnet', true)).toEqual({ ...subnet, fromProduct: false, locked: null })
     expect(request.mock.calls[0][0].data.query).toContain(
-      '{ name value at by onDevice control signedIn { id email } admin fromProduct }'
+      '{ name value at by { id email } onDeviceBy onDevice control signedIn { id email } admin fromProduct }'
     )
   })
 
@@ -131,7 +132,7 @@ describe('a device’s settings', () => {
     request.mockResolvedValue({ data: { data: { login: { device: [{ id: 'D', settings: [named] }] } } }, headers: {} })
     const read = await graphQLDeviceSettings('D')
     expect(request.mock.calls[0][0].data.query).toContain(
-      'settings { name value at by onDevice control signedIn { id email } admin fromProduct locked { product level } }'
+      'settings { name value at by { id email } onDeviceBy onDevice control signedIn { id email } admin fromProduct locked { product level } }'
     )
     expect(read).toEqual([{ ...named, locked: { product: 'Pumps', level: 'enforced' } }])
     expect(settingLocked((read as any)[0])).toBe(true)

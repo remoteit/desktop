@@ -22,6 +22,7 @@ import { Gutters } from './Gutters'
 import { asksConsent, capabilitiesLine, consentCovers, productRelease } from '../helpers/appsHelper'
 import { graphQLCatalogApp } from '../services/graphQLAppCatalog'
 import { LIST_ITEM_ICON_WIDTH, spacing } from '../styling'
+import { personName } from '../helpers/personHelper'
 
 type Props = {
   productId: string
@@ -437,7 +438,7 @@ function about(t: TFunction, app: ProductApp) {
 
 // Who consented for the product, and when: to its running as root where it does, else to what it asks.
 function consentedLine(t: TFunction, root: boolean, consent: ProductRootConsent): string {
-  const words = { by: consent.email || consent.by, when: when(consent.at) }
+  const words = { by: personName(consent.by), when: when(consent.at) }
   return root
     ? t(
         'productApps.consentedAll',

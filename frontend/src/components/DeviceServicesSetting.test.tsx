@@ -29,6 +29,7 @@ const services = (more: Partial<DeviceSetting> = {}): DeviceSetting => ({
   value: true,
   at: null,
   by: null,
+  onDeviceBy: null,
   onDevice: false,
   control: 'cloud+local',
   ...more,
@@ -78,7 +79,10 @@ describe('Allow remote access to services, the cloud’s side', () => {
 
   it('turned on on the device: says so', async () => {
     const page = await render(
-      <DeviceServicesSetting settings={settingsOf([services({ value: true, onDevice: true, by: 'the app' })])} canManage />
+      <DeviceServicesSetting
+        settings={settingsOf([services({ value: true, onDevice: true, onDeviceBy: 'the app' })])}
+        canManage
+      />
     )
     expect(row(page)!.dataset.on).toBe('true')
     expect(page.textContent).toBe('Share this device — Set on the device by the app')

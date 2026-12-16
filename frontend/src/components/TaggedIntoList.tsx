@@ -6,6 +6,7 @@ import { TaggedInto, graphQLRemoveNetworkDeviceRule, graphQLTaggedInto } from '.
 import { useDeviceSessions } from '../hooks/useDeviceSessions'
 import { IconButton } from '../buttons/IconButton'
 import { useAccountLocked } from '../hooks/useAccountLocked'
+import { personName } from '../helpers/personHelper'
 
 /* Where this account's tags reach: other accounts' networks taking its devices by its tags, each set by someone who
    administers both (presence-server docs/device-principals.md §2). Tagging a device here can put it on those networks,
@@ -49,7 +50,7 @@ export const TaggedIntoList: React.FC<{ accountId?: string }> = ({ accountId }) 
       rule.devices.length === 1
         ? t('deviceNetwork.groupDevice', '1 device')
         : t('deviceNetwork.groupDevices', '{{count}} devices', { count: rule.devices.length }),
-      rule.addedByEmail && t('taggedInto.addedBy', 'added by {{email}}', { email: rule.addedByEmail }),
+      rule.addedBy && t('taggedInto.addedBy', 'added by {{email}}', { email: personName(rule.addedBy) }),
     ]
       .filter(Boolean)
       .join(' · ')

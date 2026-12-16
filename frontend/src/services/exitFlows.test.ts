@@ -19,8 +19,7 @@ const FLOW: UserExitFlow = {
   start: '2026-11-10T18:00:00.000Z',
   end: '2026-11-10T18:02:00.000Z',
   received: '2026-11-10T18:02:01.000Z',
-  accountId: null,
-  accountEmail: null,
+  account: null,
   sessionId: null,
   proto: 'tcp',
   address: '203.0.113.5',
@@ -31,8 +30,7 @@ const FLOW: UserExitFlow = {
   up: 1200,
   down: 34000,
   localAccount: '501',
-  personId: 'P1',
-  personEmail: 'pat@example.com',
+  person: { id: 'P1', email: 'pat@example.com' },
 }
 
 const answer = (page: any) => ({ data: { data: { exitFlows: page } } })

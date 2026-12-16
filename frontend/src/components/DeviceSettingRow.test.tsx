@@ -39,6 +39,7 @@ const subnet = (control: DeviceSettingControl, more: Partial<DeviceSetting> = {}
   value: true,
   at: '2026-10-05T17:04:05.123Z',
   by: null,
+  onDeviceBy: null,
   onDevice: false,
   control,
   ...more,
@@ -70,7 +71,7 @@ describe('a device setting’s row', () => {
   it('set on the device: says by whom, in place of the hint', async () => {
     let page = await render(
       <DeviceSettingRow
-        setting={subnet('cloud+local', { onDevice: true, by: 'bob' })}
+        setting={subnet('cloud+local', { onDevice: true, onDeviceBy: 'bob' })}
         label="Subnet"
         subLabel="x"
         onChange={vi.fn()}
@@ -96,7 +97,7 @@ describe('a device setting’s row', () => {
     expect(page.textContent).toBe('Subnet — Deprecated: use access · x')
     page = await render(
       <DeviceSettingRow
-        setting={subnet('cloud+local', { onDevice: true, by: 'bob' })}
+        setting={subnet('cloud+local', { onDevice: true, onDeviceBy: 'bob' })}
         label="Subnet"
         deprecated=""
         onChange={vi.fn()}
@@ -108,7 +109,7 @@ describe('a device setting’s row', () => {
   it('set from the device’s configuration file: said as its configuration, not as a person', async () => {
     const page = await render(
       <DeviceSettingRow
-        setting={subnet('cloud+local', { onDevice: true, by: 'configuration' })}
+        setting={subnet('cloud+local', { onDevice: true, onDeviceBy: 'configuration' })}
         label="Subnet"
         onChange={vi.fn()}
       />
@@ -131,7 +132,7 @@ describe('a device setting’s row', () => {
   it('local: set only on the device, greyed at its value', async () => {
     const page = await render(
       <DeviceSettingRow
-        setting={subnet('local', { value: false, onDevice: true, by: 'bob' })}
+        setting={subnet('local', { value: false, onDevice: true, onDeviceBy: 'bob' })}
         label="Subnet"
         onChange={vi.fn()}
       />
@@ -185,7 +186,7 @@ describe('a device setting’s row', () => {
 
   it('a part of the value: exit_node’s on, and its lan by `on`, quiet beneath', async () => {
     const exitNode: DeviceSetting = {
-      ...subnet('cloud+local', { onDevice: true, by: 'bob' }),
+      ...subnet('cloud+local', { onDevice: true, onDeviceBy: 'bob' }),
       name: 'exit_node',
       value: { on: true, lan: false },
     }
@@ -254,7 +255,7 @@ describe('a device setting whose value is a choice', () => {
   it('who set it, then the note; a control that fixes one of its values: greyed, naming the value', async () => {
     let page = await render(
       <DeviceSettingChoice
-        setting={websocket('cloud+local', { onDevice: true, by: 'bob' })}
+        setting={websocket('cloud+local', { onDevice: true, onDeviceBy: 'bob' })}
         label="Reflector"
         value="on"
         choices={choices}
@@ -300,26 +301,30 @@ describe('the machine’s exit and Protect: who set them', () => {
   const protect = (more: Partial<DeviceSetting>): DeviceSetting => ({ ...subnet('cloud+local', more), name: 'protect' })
 
   it('on the device under a sign-in: ends at its person’s sign-out', () => {
-    expect(settingNote(t, protect({ onDevice: true, by: 'pat', signedIn: PAT }))).toBe(
+    expect(settingNote(t, protect({ onDevice: true, onDeviceBy: 'pat', signedIn: PAT }))).toBe(
       'Set on this computer by pat@example.com — ends when pat@example.com signs out'
     )
     expect(settingNote(t, { ...protect({ onDevice: true, signedIn: PAT }), name: 'exit' })).toContain('ends when')
   })
 
   it('on the device by its administrator, or by a daemon from before: as before', () => {
-    expect(settingNote(t, protect({ onDevice: true, by: 'root', admin: true }))).toBe('Set on the device by root')
-    expect(settingNote(t, protect({ onDevice: true, by: 'pat' }))).toBe('Set on the device by pat')
+    expect(settingNote(t, protect({ onDevice: true, onDeviceBy: 'root', admin: true }))).toBe(
+      'Set on the device by root'
+    )
+    expect(settingNote(t, protect({ onDevice: true, onDeviceBy: 'pat' }))).toBe('Set on the device by pat')
   })
 
   it('in the portal: by whom', () => {
-    expect(settingNote(t, protect({ by: 'ann@example.com' }))).toBe('Set in the portal by ann@example.com')
+    expect(
+      settingNote(t, protect({ by: { id: '8F913303-0000-4000-8000-000000000001', email: 'ann@example.com' } }))
+    ).toBe('Set in the portal by ann@example.com')
     expect(settingNote(t, protect({}))).toBeUndefined()
   })
 
   it('any other setting is as before', () => {
-    expect(settingNote(t, subnet('cloud+local', { onDevice: true, by: 'pat', signedIn: PAT }))).toBe(
+    expect(settingNote(t, subnet('cloud+local', { onDevice: true, onDeviceBy: 'pat', signedIn: PAT }))).toBe(
       'Set on the device by pat'
     )
-    expect(settingNote(t, subnet('cloud+local', { by: 'ann@example.com' }))).toBeUndefined()
+    expect(settingNote(t, subnet('cloud+local', { by: { id: 'A1', email: 'ann@example.com' } }))).toBeUndefined()
   })
 })

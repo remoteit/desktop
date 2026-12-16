@@ -221,7 +221,10 @@ describe('a product’s Apps block', () => {
 
   it('enabled, disabled, removed or unset (each device’s own); under enforced, unset reads Removed (not listed)', async () => {
     let page = await render([
-      consoleApp({ state: 'enabled', rootConsent: { by: 'evan', at: '2026-11-12T18:00:00Z', version: '1.4.0' } }),
+      consoleApp({
+        state: 'enabled',
+        rootConsent: { by: { id: 'U1', email: 'evan' }, at: '2026-11-12T18:00:00Z', version: '1.4.0' },
+      }),
       logs({ state: 'disabled' }),
     ])
     expect(onOf(page, 'remoteit.console').getAttribute('data-value')).toBe('enabled')
@@ -304,7 +307,7 @@ describe('a product’s Apps block', () => {
     const page = await render([
       consoleApp({
         state: 'disabled',
-        rootConsent: { by: 'evan@example.com', at: '2026-11-12T18:00:00Z', version: '1.4.0' },
+        rootConsent: { by: { id: 'U1', email: 'evan@example.com' }, at: '2026-11-12T18:00:00Z', version: '1.4.0' },
       }),
     ])
     expect(line(page, 'remoteit.console', 'consent')).toMatch(/^Given full control by evan@example.com, .*2026/)
@@ -325,7 +328,7 @@ describe('a product’s Apps block', () => {
     const page = await render([
       consoleApp({
         state: 'disabled',
-        rootConsent: { by: 'evan@example.com', at: '2026-11-12T18:00:00Z', version: '1.4.0' },
+        rootConsent: { by: { id: 'U1', email: 'evan@example.com' }, at: '2026-11-12T18:00:00Z', version: '1.4.0' },
       }),
     ])
     await pick(onOf(page, 'remoteit.console'), 'enabled')
@@ -371,7 +374,7 @@ describe('a product’s Apps block', () => {
       consoleApp({
         state: 'enabled',
         needsConsent: true,
-        rootConsent: { by: 'evan@example.com', at: '2026-11-01T18:00:00Z', version: '1.3.0' },
+        rootConsent: { by: { id: 'U1', email: 'evan@example.com' }, at: '2026-11-01T18:00:00Z', version: '1.3.0' },
       }),
     ])
     expect(line(page, 'remoteit.console', 'needs-consent')).toBe(
@@ -519,7 +522,7 @@ describe('root, and a release that newly asks for it', () => {
     const page = await render([
       consoleApp({
         state: 'enabled',
-        rootConsent: { by: 'AAAA', email: 'pat@example.com', at: '2026-11-12T18:00:00Z', version: '1.4.0' },
+        rootConsent: { by: { id: 'AAAA', email: 'pat@example.com' }, at: '2026-11-12T18:00:00Z', version: '1.4.0' },
       }),
     ])
     expect(line(page, 'remoteit.console', 'consent')).toMatch(
@@ -568,7 +571,13 @@ describe('root, and a release that newly asks for it', () => {
 })
 
 describe('a removed setting the product still sets', () => {
-  const removed = { name: 'colour', value: true, at: '2026-11-12T18:00:00Z', by: 'AAAA', removedIn: '1.5.0' }
+  const removed = {
+    name: 'colour',
+    value: true,
+    at: '2026-11-12T18:00:00Z',
+    by: { id: 'AAAA', email: null },
+    removedIn: '1.5.0',
+  }
 
   it('listed as Removed in <version>, with no effect, and cleared with null', async () => {
     const page = await render([

@@ -10,6 +10,7 @@ import {
   settingOn,
 } from '../services/graphQLDeviceSettings'
 import { productLockNote } from '../helpers/productPolicyHelper'
+import { personName } from '../helpers/personHelper'
 import { useDeviceSettings } from '../hooks/useDeviceSettings'
 import { ListItemSetting } from './ListItemSetting'
 import { SelectSetting } from './SelectSetting'
@@ -164,18 +165,18 @@ export function settingNote(t: TFunction, setting?: SettingState): string | unde
   }
   if (setting.locked) return productLockNote(t, setting.locked)
   const machineWide = MACHINE_WIDE.includes(setting.name)
-  const person = machineWide && setting.onDevice ? setting.signedIn?.email || setting.signedIn?.id : undefined
+  const person = machineWide && setting.onDevice ? personName(setting.signedIn) : undefined
   if (person)
     return t('deviceSetting.onComputerBy', 'Set on this computer by {{name}} — ends when {{name}} signs out', {
       name: person,
     })
   if (machineWide && !setting.onDevice && setting.by)
-    return t('deviceSetting.inPortalBy', 'Set in the portal by {{name}}', { name: setting.by })
+    return t('deviceSetting.inPortalBy', 'Set in the portal by {{name}}', { name: personName(setting.by) })
   if (setting.onDevice)
-    return setting.by === CONFIGURATION
+    return setting.onDeviceBy === CONFIGURATION
       ? t('deviceSetting.onDeviceConfiguration', 'Set on the device, in its configuration')
-      : setting.by
-      ? t('deviceSetting.onDeviceBy', 'Set on the device by {{by}}', { by: setting.by })
+      : setting.onDeviceBy
+      ? t('deviceSetting.onDeviceBy', 'Set on the device by {{by}}', { by: setting.onDeviceBy })
       : t('deviceSetting.onDevice', 'Set on the device')
   return undefined
 }

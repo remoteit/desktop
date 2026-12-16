@@ -1,6 +1,7 @@
 import { post } from './post'
 import { graphQLGetErrors } from './graphQL'
 import { UNSUPPORTED, withoutDeviceSessions } from './graphQLDaemon'
+import type { PersonRef } from '../helpers/personHelper'
 
 /* A location's proxy access log (graphql resolvers/proxy-access-resolver.ts, presence-server docs/proxy-plan.md "Access
    log"): each visitor connection through a public address — when, from where, how it ended. A service's managers read
@@ -45,7 +46,7 @@ export type ProxyAccess = {
   outcome: AccessOutcome
   code: number | null
   reason: string | null
-  userEmail: string | null
+  user: PersonRef | null // the visitor, where they were signed in
   passwordFailures: number
 }
 
@@ -60,7 +61,7 @@ export type AccessScope =
   | { admin: true; location?: string; deviceId?: string }
 
 const FIELDS = `items { id proxyId deviceId endpointId serviceId kind name port visitor visitorPort masked started ended durationMs
-  bytesIn bytesOut outcome code reason userEmail passwordFailures } hasMore last`
+  bytesIn bytesOut outcome code reason user { id email } passwordFailures } hasMore last`
 
 // Every outcome but served: the filter "not served".
 export const FAILURES = ACCESS_OUTCOMES.filter(o => o !== 'served')

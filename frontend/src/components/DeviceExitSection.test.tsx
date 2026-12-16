@@ -550,7 +550,8 @@ describe('who chose the exit, and the machine’s policy', () => {
     expect(chosenLine(t, { ...none, setOnDevice: false, setBy: { id: 'ANN', email: 'ann@example.com' } })).toBe(
       'Set in Remote.It by ann@example.com'
     )
-    expect(chosenLine(t, { ...none, setBy: { id: 'ANN', email: null } })).toBeNull()
+    // An account graphql has no email for (since deleted): by its id.
+    expect(chosenLine(t, { ...none, setBy: { id: 'ANN', email: null } })).toBe('Set in Remote.It by ANN')
     expect(chosenLine(t, none)).toBeNull()
     expect(chosenLine(t, null)).toBeNull()
   })

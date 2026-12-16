@@ -40,8 +40,7 @@ const flow = (id: string, fields = {}) => ({
   up: 1200,
   down: 34000,
   localAccount: '501',
-  personId: 'P1',
-  personEmail: 'pat@example.com',
+  person: { id: 'P1', email: 'pat@example.com' },
   ...fields,
 })
 
@@ -69,7 +68,7 @@ describe('ExitFlowList', () => {
     flows.mockResolvedValueOnce({
       flows: [
         flow('a'),
-        flow('b', { exitId: DEVICE, clientId: 'C9', personId: null, personEmail: null, localAccount: null }),
+        flow('b', { exitId: DEVICE, clientId: 'C9', person: null, localAccount: null }),
         flow('c', { location: null }),
       ],
       next: null,

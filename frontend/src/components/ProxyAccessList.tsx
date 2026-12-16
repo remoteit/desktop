@@ -15,6 +15,7 @@ import { humanizeDuration } from '../helpers/dateHelper'
 import { SelectSetting } from './SelectSetting'
 import { Timestamp } from './Timestamp'
 import { Icon } from './Icon'
+import { personName } from '../helpers/personHelper'
 
 // devices: each visit says the device that served it, by these names (its id where none).
 type Props = { scope: AccessScope; showEndpoint?: boolean; devices?: ILookup<string> }
@@ -136,7 +137,7 @@ export const ProxyAccessList: React.FC<Props> = ({ scope, showEndpoint, devices 
                   <>
                     {access.visitor || t('proxyAccess.noAddress', 'unknown address')}
                     {access.visitorPort ? `:${access.visitorPort}` : ''}
-                    {access.userEmail && ` · ${access.userEmail}`}
+                    {access.user && ` · ${personName(access.user)}`}
                     {' · '}
                     {outcomeLabel(t, access.outcome)}
                     {access.code ? ` (${t('proxyAccess.code', 'error {{code}}', { code: access.code })})` : ''}

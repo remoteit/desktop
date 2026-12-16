@@ -29,6 +29,7 @@ const scripts = (more: Partial<DeviceSetting> = {}): DeviceSetting => ({
   value: true,
   at: null,
   by: null,
+  onDeviceBy: null,
   onDevice: false,
   control: 'cloud+local',
   ...more,
@@ -68,7 +69,10 @@ describe('Allow scripts', () => {
 
   it('set on the device: says so, and by whom', async () => {
     const page = await render(
-      <DeviceScriptsSetting settings={settingsOf([scripts({ value: false, onDevice: true, by: 'root' })])} canManage />
+      <DeviceScriptsSetting
+        settings={settingsOf([scripts({ value: false, onDevice: true, onDeviceBy: 'root' })])}
+        canManage
+      />
     )
     expect(row(page)!.dataset.on).toBe('false')
     expect(page.textContent).toBe('Scripts — Set on the device by root')

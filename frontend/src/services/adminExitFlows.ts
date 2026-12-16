@@ -1,4 +1,5 @@
 import { graphQLRequestWithReason } from './graphQL'
+import { personName, type PersonRef } from '../helpers/personHelper'
 
 /* The flows through Remote.It's public exits (graphql adminExitFlows, resolvers/exit-flows-resolver.ts): each exit logs
    one record per flow it carried when the flow ends — its start and end, the account charged, the client device, the
@@ -16,8 +17,7 @@ export type ExitFlow = {
   location: { id: string; name: string } | null
   start: string
   end: string
-  accountId: string | null // charged for the exit's session
-  accountEmail: string | null
+  account: PersonRef | null // charged for the exit's session
   clientId: string | null // the device that used the exit
   sessionId: string | null
   proto: string
@@ -29,8 +29,7 @@ export type ExitFlow = {
   down: number // and from it
   received: string
   localAccount: string | null // a UID, or a SID on Windows
-  personId: string | null
-  personEmail: string | null
+  person: PersonRef | null // signed in on that OS account
 }
 
 export type ExitFlowsFound = { flows: ExitFlow[]; truncated: boolean; from: string | null; to: string | null }
@@ -54,8 +53,8 @@ const QUERY = `query AdminExitFlows($at: DateTime!, $address: String, $port: Int
   $limit: Int) {
   adminExitFlows(at: $at, address: $address, port: $port, withinMinutes: $withinMinutes, laterHours: $laterHours,
     limit: $limit) {
-    flows { exitId location { id name } start end accountId accountEmail clientId sessionId proto address port source
-      destination up down received localAccount personId personEmail }
+    flows { exitId location { id name } start end account { id email } clientId sessionId proto address port source
+      destination up down received localAccount person { id email } }
     truncated from to
   }
 }`
@@ -80,10 +79,10 @@ export async function fetchAdminExitFlows(
   return { flows: found.flows, truncated: !!found.truncated, from: found.from ?? null, to: found.to ?? null }
 }
 
-// Who on the client opened a flow: "pat@example.com on account 501", the person by ID where graphql has no email for
-// them, the OS account alone where no one was signed in on it; null where the client said neither.
-export function flowOpener(flow: Partial<Pick<ExitFlow, 'localAccount' | 'personId' | 'personEmail'>>): string | null {
-  const person = flow.personEmail || flow.personId
+// Who on the client opened a flow: "pat@example.com on account 501", the OS account alone where no one was signed in
+// on it; null where the client said neither.
+export function flowOpener(flow: Partial<Pick<ExitFlow, 'localAccount' | 'person'>>): string | null {
+  const person = personName(flow.person)
   if (person && flow.localAccount) return `${person} on account ${flow.localAccount}`
   if (person) return person
   if (flow.localAccount) return `OS account ${flow.localAccount}`

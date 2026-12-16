@@ -33,6 +33,7 @@ import { LoadingMessage } from '../components/LoadingMessage'
 import { Timestamp } from '../components/Timestamp'
 import { Gutters } from '../components/Gutters'
 import { Notice } from '../components/Notice'
+import { personName } from '../helpers/personHelper'
 
 export const PAGE_SIZE = 50
 
@@ -63,9 +64,9 @@ export const lookupReady = (form: Form) => {
 const narrows = (flow: ExitFlow, narrow: Narrow) =>
   (!narrow.location || flow.location?.id === narrow.location) &&
   (!narrow.exit || flow.exitId === narrow.exit) &&
-  (!narrow.account || flow.accountId === narrow.account) &&
+  (!narrow.account || flow.account?.id === narrow.account) &&
   (!narrow.client || flow.clientId === narrow.client) &&
-  (!narrow.person || flow.personId === narrow.person)
+  (!narrow.person || flow.person?.id === narrow.person)
 
 // The values of one of a flow's IDs among those found, each once, by its label.
 function choices(
@@ -262,8 +263,8 @@ const Found: React.FC<FoundProps> = ({ result, narrow, page, exits, onNarrow, on
       label: 'Account',
       values: choices(
         result.flows,
-        f => f.accountId,
-        f => f.accountEmail || (f.accountId as string)
+        f => f.account?.id,
+        f => personName(f.account) as string
       ),
     },
     {
@@ -280,8 +281,8 @@ const Found: React.FC<FoundProps> = ({ result, narrow, page, exits, onNarrow, on
       label: 'Person',
       values: choices(
         result.flows,
-        f => f.personId,
-        f => f.personEmail || (f.personId as string)
+        f => f.person?.id,
+        f => personName(f.person) as string
       ),
     },
   ].filter(each => each.values.length > 1 || narrow[each.key])
@@ -421,9 +422,9 @@ const FlowRow: React.FC<{ flow: ExitFlow; exitName: string }> = ({ flow, exitNam
         )}
       </TableCell>
       <TableCell data-cell="account">
-        {flow.accountId ? (
-          <Link component={RouterLink} to={`/admin/users/${flow.accountId}`}>
-            {flow.accountEmail || flow.accountId}
+        {flow.account ? (
+          <Link component={RouterLink} to={`/admin/users/${flow.account.id}`}>
+            {personName(flow.account)}
           </Link>
         ) : (
           '—'

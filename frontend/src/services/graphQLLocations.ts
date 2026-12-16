@@ -5,6 +5,7 @@ import { endpointsChanged } from './endpointChanges'
 import { locationsChanged } from './locationChanges'
 import { setDeviceCarries, deviceCarriesSince } from './deviceCarries'
 import { ENDPOINT_FIELDS, Endpoint, ProxyCertificate, ProxyOwnName, ProxyOwnNameBrief } from './graphQLProxy'
+import type { PersonRef as UserRef } from '../helpers/personHelper'
 
 /* Locations (graphql-api docs/LOCATIONS.md): one record, owned by an account, that does up to two things — a proxy
    server (public addresses are made on it) and an exit (devices send their traffic out through it). A location is made,
@@ -26,7 +27,7 @@ export type LocationRole = 'PROXY' | 'EXIT'
 export type LocationReason = 'OWN' | 'SHARED' | 'ROLE' | 'NETWORK' | 'PLAN'
 export type RunState = 'ACTIVE' | 'DRAINING' | 'RETIRED'
 
-export type UserRef = { id: string; email: string | null }
+export type { PersonRef as UserRef } from '../helpers/personHelper'
 
 export type LocationPlace = { latitude: number | null; longitude: number | null; provider: string }
 
