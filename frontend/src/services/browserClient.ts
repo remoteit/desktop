@@ -20,10 +20,8 @@ export function clientOrigin(): string {
 /* ONE CLIENT PER ACCOUNT. A tab acts as one account (services/oidc, "the account this tab is"), and another tab of
    this browser may be another account; a client signs in one person. So each account has a client of its own: the frame
    names it (?account=<the account's key>, connectd web/client.html), and it is a worker of its own there, with its own
-   key, UID and device, signed in as that person only. The shared client every page used before accounts were named
-   ('' here) stays with the person already signed in on it: their account goes on using it (SHARED), nothing of it is
-   forgotten, and it stays the client of a page with no account. Every other account's is its own (OWN). Which one an
-   account uses is kept on the portal's origin, by the account's key. */
+   key, UID and device, signed in as that person only. The one client every page shared before ('' here, no account
+   named) is used by no account: left as it is, to its own expiry. */
 type Client = { channel?: Promise<MessagePort>; frame?: HTMLIFrameElement; handoffsStopped: boolean }
 const clients = new Map<string, Client>()
 const client = (name: string): Client => {
@@ -31,12 +29,10 @@ const client = (name: string): Client => {
   if (!c) clients.set(name, (c = { handoffsStopped: false }))
   return c
 }
-// That this browser has run the shared client for the portal, kept on the portal's own origin: sign-out forgets one only
-// where one may be (the client's storage is client.on's, which the portal cannot read).
+// That this browser has run an account's client for the portal, kept on the portal's own origin by the account's key:
+// sign-out forgets one only where one may be (the client's storage is client.on's, which the portal cannot read).
 const USED_KEY = 'remoteit-browser-client'
-const SHARED = 'shared'
-const OWN = 'own'
-const whoseKey = (key: string) => `${USED_KEY}@${key}`
+const usedKey = (name: string) => (name ? `${USED_KEY}@${name}` : USED_KEY)
 const read = (key: string): string | null => {
   try {
     return localStorage.getItem(key)
@@ -50,26 +46,10 @@ const write = (key: string, value: string | null) => {
     else localStorage.setItem(key, value)
   } catch {}
 }
-/** This tab's account's key; '' with no account. */
-const tabKey = (): string => {
+/** This tab's account's client: named by its key; '' with no account. */
+const tabClient = (): string => {
   const sub = oidcTabSubject()
   return sub ? oidcAccountKey(sub) : ''
-}
-/** The client this tab's account uses: its own, named by its key, or the shared one ('') it was signed in on. */
-const tabClient = (): string => {
-  const key = tabKey()
-  return key && read(whoseKey(key)) !== SHARED ? key : ''
-}
-/** Whether this tab's account has yet to be told which client is its: the shared one was run here before, and may be
- *  this person's (services/browserSignIns settles it, by who is signed in on it). */
-export const tabClientUnsettled = (): boolean => {
-  const key = tabKey()
-  return !!key && !read(whoseKey(key)) && read(USED_KEY) === '1'
-}
-/** Settles which client this tab's account uses: the shared one, which its person is signed in on, or its own. */
-export function settleTabClient(shared: boolean): void {
-  const key = tabKey()
-  if (key) write(whoseKey(key), shared ? SHARED : OWN)
 }
 
 // The frame lives as long as the page. It loads again by itself when a newer client is published (connectd
@@ -80,7 +60,7 @@ export function settleTabClient(shared: boolean): void {
 export function clientChannel(name: string = tabClient()): Promise<MessagePort> {
   const c = client(name)
   c.channel ??= new Promise<MessagePort>((resolve, reject) => {
-    write(name ? whoseKey(name) : USED_KEY, name ? OWN : '1')
+    write(usedKey(name), '1')
     const origin = clientOrigin()
     const frame = (c.frame = document.createElement('iframe'))
     frame.src = name ? `${origin}/client.html?account=${encodeURIComponent(name)}` : `${origin}/client.html`
@@ -110,8 +90,7 @@ export function clientChannel(name: string = tabClient()): Promise<MessagePort> 
         // An account's client only once its frame said it is that account's (the port, above): an older client would
         // register the shared one with this account's code.
         (resolved || !name) &&
-        // A code is this tab's account's: given only to the client that is its account's now — never to the shared one
-        // while it is only being asked who is signed in on it (services/browserSignIns settle).
+        // A code is this tab's account's: given only to the client that is its account's now.
         name === tabClient()
       ) {
         handingOff = true
@@ -152,11 +131,9 @@ export async function forgetBrowserClient(waitMs = 10_000, name: string = tabCli
   })
 }
 
-// Whether this browser has run a client for this tab's account: its own, or the shared one it may be signed in on.
+// Whether this browser has run a client for this tab's account.
 export function browserClientUsed(): boolean {
-  if (tabClientUnsettled()) return true
-  const name = tabClient()
-  return name ? read(whoseKey(name)) === OWN : read(USED_KEY) === '1'
+  return read(usedKey(tabClient())) === '1'
 }
 
 // The person's reset of this tab's account's client — one that does not work — or their sign-out: the client forgets
@@ -165,18 +142,13 @@ export function browserClientUsed(): boolean {
 // it is not handed a code, and the frame goes: nothing of the client stays in the browser for whoever signs in next.
 // Every other account's client is left as it is.
 export async function resetBrowserClient(options: { signingOut?: boolean } = {}): Promise<void> {
-  // Not known yet whether the shared client is this person's (settled at every sign-in, services/browserSignIns):
-  // another's is not this one's to forget.
-  if (tabClientUnsettled()) return
   const name = tabClient()
   const c = client(name)
   if (options.signingOut) c.handoffsStopped = true
   const uid = await forgetBrowserClient(undefined, name)
   if (uid && (await graphQLDisableDevices([uid])) !== 'ERROR') await graphQLDecommissionDevices([uid])
   if (!options.signingOut) return
-  write(name ? whoseKey(name) : USED_KEY, null)
-  const key = tabKey()
-  if (key) write(whoseKey(key), null)
+  write(usedKey(name), null)
   // The frame gone, nothing of it can ask for a code: the next person to sign in here starts a client of their own.
   c.frame?.remove()
   clients.delete(name)

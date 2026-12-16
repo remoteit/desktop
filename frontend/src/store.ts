@@ -15,7 +15,7 @@ import { PER_RUN_MODELS, requestsAfter, withoutPerRun } from './models/accountSc
 import { newestStamp } from './models/itemCache'
 import { listsReadFrom } from './models/lists'
 import localForage from 'localforage'
-import { accountCacheStorage, SHARED_CACHE, sharedCacheOwner, TAB_READY_MS } from './helpers/accountCache'
+import { accountCacheStorage, TAB_READY_MS } from './helpers/accountCache'
 
 const loggerConfig: ReduxLoggerOptions = {
   predicate: () => !!(window as any).stateLogging,
@@ -103,15 +103,8 @@ export const { dispatch } = store
 listsReadFrom(() => store.getState())
 
 export const persistor = getPersistor()
-/** Sign-out of `owner` (their user id): this account's cache, and the one cache kept before caches were per account when
- *  it is theirs — another account's is left for it to read. */
-export async function purgePersisted(owner: string | undefined): Promise<void> {
-  await persistor.purge()
-  if (!persistsState) return
-  const shared = await localForage.getItem(SHARED_CACHE).catch(() => null)
-  if (shared && sharedCacheOwner(shared) !== owner) return
-  await localForage.removeItem(SHARED_CACHE).catch(() => {})
-}
+/** Sign-out: this account's cache. */
+export const purgePersisted = (): Promise<void> => persistor.purge()
 
 // A device list an older build stored kept its own state: taken into the lists' state as the store is restored, before
 // any page can read it as never read (models/lists migrate).

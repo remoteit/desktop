@@ -703,7 +703,9 @@ describe('oidcSessionKey', () => {
   })
 
   it('is undefined when signed out', () => {
-    window.localStorage.removeItem('oidc.tokens')
+    signIn({ sub: 'a', sid: 's1' })
+    expect(oidcSessionKey()).toBeTruthy()
+    oidcClearLocal('a')
     expect(oidcSessionKey()).toBeUndefined()
   })
 })

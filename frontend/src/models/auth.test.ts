@@ -80,6 +80,7 @@ vi.mock('../services/oidc', () => ({
   oidcShell,
   oidcClearLocal: vi.fn(),
   oidcReconcileIssuer,
+  oidcTakeLegacy: vi.fn(async () => {}),
   oidcClaims,
   oidcActivateAccount,
   oidcIsSavedAccount,

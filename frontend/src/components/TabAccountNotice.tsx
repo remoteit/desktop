@@ -1,8 +1,8 @@
 import React, { useSyncExternalStore } from 'react'
 import { useTranslation } from 'react-i18next'
-import { useDispatch } from 'react-redux'
+import { useDispatch, useSelector } from 'react-redux'
 import { Box, Button } from '@mui/material'
-import { Dispatch } from '../store'
+import { Dispatch, State } from '../store'
 import { oidcSubscribe, oidcTabAccountGone } from '../services/oidc'
 import { Notice } from './Notice'
 
@@ -16,6 +16,9 @@ export const TabAccountNotice: React.FC<{ bar?: boolean }> = ({ bar }) => {
   const { t } = useTranslation()
   const { auth } = useDispatch<Dispatch>()
   const email = useTabAccountGone()
+  // A "Sign in again" from the bar that failed before leaving: said here, where it was asked (the sign-in screen says it
+  // in its own words).
+  const { signInFailed, signInErrorCode } = useSelector((state: State) => state.auth)
   if (!email) return null
 
   const notice = (
@@ -36,6 +39,13 @@ export const TabAccountNotice: React.FC<{ bar?: boolean }> = ({ bar }) => {
     >
       <strong>{t('tabAccount.signedOut', '{{email}} is signed out in this browser', { email })}</strong>
       <em>{t('tabAccount.staysHere', 'This tab only works as this account. Sign in again to keep working here.')}</em>
+      {bar && signInFailed && (
+        <em role="alert" data-sign-in-failed>
+          {signInErrorCode === 'otherAccount'
+            ? t('signIn.errorOtherAccount', 'That was a different account. Sign in again with this one.')
+            : t('tabAccount.failed', 'Couldn’t start the sign-in. Try again.')}
+        </em>
+      )}
     </Notice>
   )
   return bar ? <Box sx={{ width: '100%' }}>{notice}</Box> : notice

@@ -25,6 +25,7 @@ import {
   oidcStart,
   oidcClearLocal,
   oidcReconcileIssuer,
+  oidcTakeLegacy,
   oidcEndSession,
   oidcCompleteFromUrl,
   oidcActivateAccount,
@@ -180,6 +181,9 @@ export default createModel<RootModel>()({
        failure is always recorded now; being unattended is not a reason to forget it. */
     async init(_: void, state) {
       oidcReconcileIssuer()
+      // What a tab of the bundle before this one left is taken in now, so such a tab stops rather than going on beside
+      // this one (services/oidc takeInbox).
+      void oidcTakeLegacy()
       const { user } = state.auth
       console.log('AUTH INIT START', { user })
       if (!user) {
@@ -588,7 +592,7 @@ export default createModel<RootModel>()({
       // through it with no session — so it forgets itself: in signOut while the session lives, else here, its device
       // then left to its expiry if no token can remove it.
       await forgetBrowserClientAtSignOut()
-      await purgePersisted(store.getState().auth.user?.id)
+      await purgePersisted()
       // Drop this app's tokens. The AS is never called from here — the failure paths land here
       // too; the person's own sign-out ended the AS session in signOut before this.
       oidcClearLocal(oidcTabSubject())

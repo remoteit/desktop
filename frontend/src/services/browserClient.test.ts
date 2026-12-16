@@ -204,18 +204,6 @@ describe('a client per account', () => {
     expect(m.browserClientUsed()).toBe(true)
   })
 
-  it('the shared client run before is settled as its person’s, and is then that account’s client', async () => {
-    localStorage.setItem('remoteit-browser-client', '1')
-    tab.sub = 'x'
-    expect(m.tabClientUnsettled()).toBe(true)
-    expect(m.browserClientUsed()).toBe(true)
-    m.settleTabClient(true)
-    expect(m.tabClientUnsettled()).toBe(false)
-    void m.clientChannel()
-    expect(frameFor('key-x')).toBeUndefined()
-    expect([...document.querySelectorAll('iframe')].some(f => f.src.endsWith('/client.html'))).toBe(true)
-  })
-
   it('an account’s channel is not taken from a frame that does not say it is that account’s client', async () => {
     tab.sub = 'x'
     let got: MessagePort | undefined
@@ -237,32 +225,6 @@ describe('a client per account', () => {
     frameOf('key-x', { type: 'state', state: 'needs-handoff' })
     await new Promise(r => setTimeout(r, 0))
     expect(handoff).toHaveBeenCalledTimes(1)
-  })
-
-  it('asking the shared client who is signed in on it hands it no code for this account', async () => {
-    localStorage.setItem('remoteit-browser-client', '1')
-    tab.sub = 'x'
-    handoff.mockReset().mockResolvedValue({ code: 'CODE', presence: [], reflector: 'wss://r' })
-    void m.clientChannel('')
-    const shared = [...document.querySelectorAll('iframe')].find(f => f.src.endsWith('/client.html'))!
-    window.dispatchEvent(
-      new MessageEvent('message', {
-        origin: clientOrigin(),
-        source: shared.contentWindow,
-        data: { type: 'state', state: 'needs-handoff' },
-      })
-    )
-    await new Promise(r => setTimeout(r, 0))
-    expect(handoff).not.toHaveBeenCalled()
-  })
-
-  it('an account not yet settled forgets nothing at sign-out: the shared client may be another person’s', async () => {
-    localStorage.setItem('remoteit-browser-client', '1')
-    tab.sub = 'x'
-    disable.mockReset()
-    await m.resetBrowserClient({ signingOut: true })
-    expect(document.querySelectorAll('iframe')).toHaveLength(0)
-    expect(disable).not.toHaveBeenCalled()
   })
 })
 

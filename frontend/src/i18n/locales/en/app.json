@@ -5157,6 +5157,7 @@
     "userMode": "User mode: reaches what {{email}} can"
   },
   "tabAccount": {
+    "failed": "Couldn’t start the sign-in. Try again.",
     "signedOut": "{{email}} is signed out in this browser",
     "signInAgain": "Sign in again",
     "staysHere": "This tab only works as this account. Sign in again to keep working here.",

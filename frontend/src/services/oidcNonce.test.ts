@@ -161,7 +161,7 @@ describe('DPoP server nonces', () => {
     expect(proofOf(first).nonce).toBeUndefined()
     expect(proofOf(retry).nonce).toBe('n-2')
     for (const s of sent) expect(String(s.init?.body)).toContain('refresh_token=r1')
-    expect(JSON.parse(window.localStorage.getItem('oidc.tokens') || '{}').refresh_token).toBe('r2')
+    expect(JSON.parse(window.localStorage.getItem('oidc.account:a') || '{}').refresh_token).toBe('r2')
 
     // Fresh by the server's clock, so the next call spends no refresh token…
     expect(await oidc.oidcAccessToken()).toBe(token)

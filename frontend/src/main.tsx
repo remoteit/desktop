@@ -12,7 +12,7 @@ import { Provider } from 'react-redux'
 import { Layout } from './components/Layout'
 import heartbeat from './services/Heartbeat'
 import { liveAuthCallback } from './models/auth'
-import { oidcBootTab, oidcFlowPending } from './services/oidc'
+import { oidcBootTab, oidcFlowPending, oidcFollowAddress } from './services/oidc'
 import { TabRouter } from './components/TabRouter'
 import { isChatPopout } from './services/chatPopout'
 import analytics from './services/analytics'
@@ -42,6 +42,7 @@ document.title = `${brand.appName} Application`
 
 // Which account this tab is, from its address or its own record, before the router reads the address (services/oidc).
 oidcBootTab()
+oidcFollowAddress()
 
 const root = createRoot(document.getElementById('root')!)
 root.render(

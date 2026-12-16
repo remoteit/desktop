@@ -1,7 +1,7 @@
 // @ts-nocheck
 /* TEST FIXTURE: services/oidc.ts as solo shipped it before the per-account registry (origin/solo 57f3ba6ec). The
    rotation tests run it as a tab still open on that bundle, beside the current one, on the same storage. Deleted
-   with the legacy keys (oidc.tokens, oidc.accounts) once no tab of that bundle can be open. Not imported by the app. */
+   with takeInbox and the MOVED marker once no tab of that bundle can be open. Not imported by the app. */
 import browser, { leaveTo, windowOpen } from './browser'
 import { isChatPopout } from './chatPopout'
 import i18n from '../i18n'

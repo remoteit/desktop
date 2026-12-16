@@ -1,4 +1,4 @@
-import { browserClientUsed, clientChannel, settleTabClient, tabClientUnsettled } from './browserClient'
+import { browserClientUsed, clientChannel } from './browserClient'
 import { graphQLBasicRequest } from './graphQL'
 
 /* The portal's sign-in on this browser's client (multi-account design, "Phones and the browser client"). Each account
@@ -14,9 +14,8 @@ type Begun = { key: string; uid: string }
 const ANSWER_MS = 20_000
 let asked = 0
 
-/** `client`: whose client is asked — this tab's account's by default; '' is the shared one (services/browserClient). */
-async function ask<T>(op: 'begin' | 'end' | 'list', key?: string, client?: string): Promise<T> {
-  const port = await clientChannel(client)
+async function ask<T>(op: 'begin' | 'end' | 'list', key?: string): Promise<T> {
+  const port = await clientChannel()
   const id = ++asked
   return new Promise<T>((resolve, reject) => {
     const timer = setTimeout(() => done(() => reject(new Error('the remote.it client did not answer'))), ANSWER_MS)
@@ -83,19 +82,9 @@ const inTurn = <T>(f: () => Promise<T>): Promise<T> => {
   return run
 }
 
-/* Which client this account uses, the first time it is asked after clients became per account (services/browserClient):
-   the shared one when the page's own person is signed in on it — theirs, kept as it is — else one of its own. A shared
-   client that does not answer is not theirs to wait on: the account starts its own. */
-async function settle(person: string): Promise<void> {
-  if (!tabClientUnsettled()) return
-  const on = await ask<ClientSignIn[] | null>('list', undefined, '').catch(() => null)
-  settleTabClient(!!on?.some(signIn => signIn.state === 'active' && same(signIn.person, person)))
-}
-
 // The page's own person signed in, and everyone else's sign-in ended — pending too: graphql has its key, and would
 // confirm it. Whose a sign-in is: the person the client says, or — still pending — the one this page made it for.
 async function bringInLine(person: string): Promise<boolean> {
-  await settle(person)
   const on = (await ask<ClientSignIn[] | null>('list')) || []
   for (const signIn of on) {
     const whose = signIn.state === 'active' ? signIn.person : made?.hash === signIn.key ? made.person : undefined

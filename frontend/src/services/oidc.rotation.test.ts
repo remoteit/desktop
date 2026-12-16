@@ -133,23 +133,19 @@ function signedInBefore(subs: string[], active: string) {
   localStorage.setItem('oidc.issuer', OAUTH_ISSUER)
 }
 
-/** Every refresh token stored where a tab of either bundle would redeem it, by subject. An account's own key whose
- *  mirror no longer matches the blob is superseded — an older tab rotated or ended it since — and is never read for a
- *  token (readAccount), so it is not counted. */
+/** Every refresh token stored where a tab of either bundle would redeem it, by subject. */
 function storedTokens(): { where: string; sub: string; token: string }[] {
   const found: { where: string; sub: string; token: string }[] = []
   const add = (where: string, sub: string | undefined, token: unknown) =>
     sub && typeof token === 'string' && found.push({ where, sub, token })
   const active = JSON.parse(localStorage.getItem('oidc.tokens') || 'null')
-  if (active) add('oidc.tokens', JSON.parse(atob(active.id_token.split('.')[1])).sub, active.refresh_token)
-  const blob = JSON.parse(localStorage.getItem('oidc.accounts') || '{}')
-  for (const [sub, entry] of Object.entries<any>(blob)) add('oidc.accounts', sub, entry.refresh_token)
+  if (active?.id_token) add('oidc.tokens', JSON.parse(atob(active.id_token.split('.')[1])).sub, active.refresh_token)
+  for (const [sub, entry] of Object.entries<any>(JSON.parse(localStorage.getItem('oidc.accounts') || '{}')))
+    add('oidc.accounts', sub, entry.refresh_token)
   for (let i = 0; i < localStorage.length; i++) {
     const key = localStorage.key(i)!
-    if (!key.startsWith('oidc.account:')) continue
-    const sub = key.slice('oidc.account:'.length)
-    const own = JSON.parse(localStorage.getItem(key)!)
-    if (blob[sub] && blob[sub].refresh_token === own.legacy) add(key, sub, own.refresh_token)
+    if (key.startsWith('oidc.account:'))
+      add(key, key.slice('oidc.account:'.length), JSON.parse(localStorage.getItem(key)!).refresh_token)
   }
   return found
 }
@@ -193,21 +189,26 @@ afterEach(() => {
 })
 
 describe('the registry moves to one key per account', () => {
-  it('reads the accounts the bundle before left, and a refresh files the successor under the account’s own key', async () => {
+  it('reads the accounts the bundle before left, and a refresh files every account under its own key', async () => {
     signedInBefore(['x', 'y'], 'x')
     const a = await tab()
     expect(a.oidcAccounts().map(account => account.sub)).toEqual(['x', 'y'])
     expect(subOf(await a.oidcAccessToken())).toBe('x')
     expect(JSON.parse(localStorage.getItem('oidc.account:x')!).refresh_token).toBe(service.current('x'))
+    expect(JSON.parse(localStorage.getItem('oidc.account:y')!).refresh_token).toBe(service.current('y'))
+    expect(a.oidcIsSavedAccount('y')).toBe(true)
     noSpentToken()
   })
 
-  it('a write for one account carries no other account’s token', async () => {
+  it('leaves no token in the keys the bundle before used: each is in one place only', async () => {
     signedInBefore(['x', 'y'], 'x')
     const a = await tab()
-    await a.oidcAccessToken()
-    expect(localStorage.getItem('oidc.account:y')).toBeNull()
-    expect(a.oidcIsSavedAccount('y')).toBe(true)
+    await a.oidcTakeLegacy()
+    expect(localStorage.getItem('oidc.tokens')).toBeNull()
+    expect(Object.values(JSON.parse(localStorage.getItem('oidc.accounts')!)).some((e: any) => e.refresh_token)).toBe(
+      false
+    )
+    expect(localStorage.getItem('oidc.default')).toBe('x')
     noSpentToken()
   })
 })
@@ -279,29 +280,27 @@ describe('tabs refreshing at once', () => {
 })
 
 describe('beside a tab still on the bundle before this one', () => {
-  it('this tab redeems the successor the older tab saved', async () => {
+  it('this tab redeems the successor the older tab saved before it was taken in', async () => {
     signedInBefore(['x'], 'x')
     const [now, before] = [await tab(), await tabBefore()]
-    await now.oidcAccessToken()
-    now.invalidateOidcToken()
-    await before.oidcAccessToken()
+    expect(subOf(await before.oidcAccessToken())).toBe('x')
     expect(subOf(await now.oidcAccessToken())).toBe('x')
     noSpentToken()
   })
 
-  it('the older tab redeems the successor this tab saved', async () => {
+  it('once this one has taken its tokens in, the older tab stops, signed out: it never redeems one', async () => {
     signedInBefore(['x'], 'x')
     const [now, before] = [await tab(), await tabBefore()]
-    await now.oidcAccessToken()
-    expect(subOf(await before.oidcAccessToken())).toBe('x')
+    await now.oidcTakeLegacy()
+    expect(await before.oidcAccessToken()).toBe('')
+    expect(before.oidcSignedIn()).toBe(false)
+    expect(subOf(await now.oidcAccessToken())).toBe('x')
     noSpentToken()
   })
 
   it('both at once, ordered by the one lock name they share', async () => {
     signedInBefore(['x'], 'x')
     const [now, before] = [await tab(), await tabBefore()]
-    await now.oidcAccessToken()
-    now.invalidateOidcToken()
     const release = service.hold()
     const fromBefore = before.oidcAccessToken()
     await vi.waitFor(() => expect(service.pending).toBe(1))
@@ -311,31 +310,40 @@ describe('beside a tab still on the bundle before this one', () => {
     noSpentToken()
   })
 
-  it('an account the older tab rotated while it was not active keeps that successor here', async () => {
+  it('the older tab signing out after that leaves the blob not empty, so it keeps the browser’s DPoP key', async () => {
     signedInBefore(['x', 'y'], 'x')
     const [now, before] = [await tab(), await tabBefore()]
-    await now.oidcAccessToken()
-    const release = service.hold()
-    const forX = before.oidcAccessToken()
-    await vi.waitFor(() => expect(service.pending).toBe(1))
-    expect(now.oidcActivateAccount('y')).toBe(true)
-    release()
-    await forX
-    const c = await tab()
-    expect(c.oidcActivateAccount('x')).toBe(true)
-    expect(subOf(await c.oidcAccessToken())).toBe('x')
+    await now.oidcTakeLegacy()
+    before.oidcClearLocal()
+    // The bundle before deletes the DPoP key — every account's sign-in with it — only when its blob is empty.
+    expect(Object.keys(JSON.parse(localStorage.getItem('oidc.accounts')!)).length).toBeGreaterThan(0)
+    expect((await tab()).oidcAccounts().map(account => account.sub)).toEqual(['x', 'y'])
+  })
+
+  it('an account the older tab signs in afresh is taken in, and becomes the default', async () => {
+    signedInBefore(['x'], 'x')
+    const now = await tab()
+    await now.oidcTakeLegacy()
+    // As the bundle before files a sign-in: the active set, and the blob beside the marker.
+    const z = service.signIn('z')
+    localStorage.setItem('oidc.tokens', JSON.stringify(z))
+    const blob = JSON.parse(localStorage.getItem('oidc.accounts')!)
+    localStorage.setItem('oidc.accounts', JSON.stringify({ ...blob, z: { ...z, email: 'z@x.test' } }))
+    const later = await tab()
+    await later.oidcTakeLegacy()
+    expect(later.oidcAccounts().map(account => account.sub)).toEqual(['z', 'x']) // this tab's — a new tab takes the default — first
+    expect(localStorage.getItem('oidc.default')).toBe('z')
+    expect(subOf(await later.oidcAccessToken())).toBe('z')
     noSpentToken()
   })
 
-  it('an account the older tab signed out stays signed out here', async () => {
+  it('an account the older tab signed out before this one took it in stays signed out here', async () => {
     signedInBefore(['x', 'y'], 'x')
-    const [now, before] = [await tab(), await tabBefore()]
-    await now.oidcAccessToken()
+    const before = await tabBefore()
     before.oidcClearLocal()
     const later = await tab()
     expect(later.oidcAccounts().map(account => account.sub)).toEqual(['y'])
     expect(later.oidcIsSavedAccount('x')).toBe(false)
-    expect(later.oidcActivateAccount('x')).toBe(false)
     noSpentToken()
   })
 })
@@ -444,19 +452,5 @@ describe('what an account is called and looks like', () => {
     a.oidcSubscribe(() => heard.push(a.oidcTabAccountGone()))
     a.oidcClearLocal('x')
     expect(heard.at(-1)).toBe('x@x.test')
-  })
-})
-
-describe('a stale copy of the blob written back', () => {
-  it('is never taken for an older tab’s rotation: the account’s own successor stands', async () => {
-    signedInBefore(['x', 'y'], 'x')
-    const a = await tab()
-    const stale = localStorage.getItem('oidc.accounts')!
-    await a.oidcAccessToken()
-    // Another tab of this bundle, with no lock to order it, rewrites the blob from the read it made before the rotation.
-    localStorage.setItem('oidc.accounts', stale)
-    a.invalidateOidcToken()
-    expect(subOf(await a.oidcAccessToken())).toBe('x')
-    expect(service.reused).toEqual([])
   })
 })

@@ -2,19 +2,14 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 /* The portal's sign-in on this browser's client (services/browserSignIns), with the client's channel played here as
    connectd web/client-worker.js answers it, and graphql's signInOnDevice as the request it is. */
-const { client, used, graphql, tabClient } = vi.hoisted(() => {
+const { client, used, graphql } = vi.hoisted(() => {
   const client = {
     uid: '90:00:00:00:00:02:EC:52',
     signIns: [] as { key: string; email: string; person: string; state: string }[],
     begun: 0,
     ended: [] as string[],
   }
-  return {
-    client,
-    used: { value: true },
-    graphql: vi.fn(),
-    tabClient: { unsettled: false, settled: vi.fn(), asked: [] as (string | undefined)[] },
-  }
+  return { client, used: { value: true }, graphql: vi.fn() }
 })
 
 const hex = async (key: string) =>
@@ -45,18 +40,7 @@ vi.mock('./browserClient', () => {
       listeners.forEach(f => f({ data } as MessageEvent))
     },
   }
-  return {
-    clientChannel: async (name?: string) => {
-      tabClient.asked.push(name)
-      return port
-    },
-    browserClientUsed: () => used.value,
-    tabClientUnsettled: () => tabClient.unsettled,
-    settleTabClient: (shared: boolean) => {
-      tabClient.unsettled = false
-      tabClient.settled(shared)
-    },
-  }
+  return { clientChannel: async () => port, browserClientUsed: () => used.value }
 })
 vi.mock('./graphQL', () => ({ graphQLBasicRequest: graphql }))
 
@@ -74,9 +58,6 @@ beforeEach(() => {
   client.begun = 0
   client.ended = []
   used.value = true
-  tabClient.unsettled = false
-  tabClient.settled.mockReset()
-  tabClient.asked = []
   // graphql's answer to a key the client has not said in a report yet: taken, and not active until it does.
   graphql.mockReset().mockResolvedValue({ data: { data: { signInOnDevice: false } } })
 })
@@ -151,23 +132,5 @@ describe('browserSignIn', () => {
     expect(client.begun).toBe(1)
     graphql.mockResolvedValue('ERROR')
     expect(await browserSignIn(WORK)).toBe(false)
-  })
-})
-
-// Clients became one per account (services/browserClient): the shared client run before stays with its person.
-describe('which client an account uses, the first time', () => {
-  it('the shared client its person is signed in on stays theirs', async () => {
-    client.signIns = [{ key: 'k', email: 'me@x.test', person: ME.toUpperCase(), state: 'active' }]
-    tabClient.unsettled = true
-    await syncBrowserSignIn(ME)
-    expect(tabClient.asked[0]).toBe('')
-    expect(tabClient.settled).toHaveBeenCalledExactlyOnceWith(true)
-  })
-
-  it('a shared client someone else is signed in on: the account starts one of its own', async () => {
-    client.signIns = [{ key: 'k', email: 'work@x.test', person: WORK.toUpperCase(), state: 'active' }]
-    tabClient.unsettled = true
-    await syncBrowserSignIn(ME)
-    expect(tabClient.settled).toHaveBeenCalledExactlyOnceWith(false)
   })
 })

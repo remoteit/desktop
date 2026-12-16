@@ -57,7 +57,10 @@ const load = async () => {
   vi.resetModules()
   return import('./oidc')
 }
-const defaultSub = () => JSON.parse(atob(JSON.parse(localStorage.getItem('oidc.tokens')!).id_token.split('.')[1])).sub
+/** The browser's default account: its key, or — not taken in yet — the active set a bundle before this one left. */
+const defaultSub = () =>
+  localStorage.getItem('oidc.default') ??
+  JSON.parse(atob(JSON.parse(localStorage.getItem('oidc.tokens')!).id_token.split('.')[1])).sub
 
 /** This tab, bound to `sub`, leaves for the AS; then the AS comes back as `as`, in this tab or a new one. */
 async function signInFrom(
@@ -158,5 +161,21 @@ describe('the chat popout', () => {
     oidc.oidcSetTabSubject('y')
     expect(oidc.oidcTabAccountKey()).toBe(oidc.oidcAccountKey('y'))
     expect(oidc.oidcCacheKey()).toBe(`app:${oidc.oidcAccountKey('y')}`)
+  })
+})
+
+describe('the address', () => {
+  it('a key for another account put on it in this tab reloads the page onto that account; this tab’s own does not', async () => {
+    savedXY()
+    const oidc = await load()
+    oidc.oidcSetTabSubject('x')
+    const reload = vi.spyOn(oidc.oidcShellHooks, 'reload').mockImplementation(() => {})
+    oidc.oidcFollowAddress()
+    window.location.hash = `#/u/${oidc.oidcAccountKey('x')}/devices`
+    window.dispatchEvent(new HashChangeEvent('hashchange'))
+    expect(reload).not.toHaveBeenCalled()
+    window.location.hash = `#/u/${oidc.oidcAccountKey('y')}/devices/123`
+    window.dispatchEvent(new HashChangeEvent('hashchange'))
+    expect(reload).toHaveBeenCalledTimes(1)
   })
 })

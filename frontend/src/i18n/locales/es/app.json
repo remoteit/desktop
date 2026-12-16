@@ -5266,6 +5266,7 @@
     "userMode": ""
   },
   "tabAccount": {
+    "failed": "",
     "signedOut": "",
     "signInAgain": "",
     "staysHere": "",
