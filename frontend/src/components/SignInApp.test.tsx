@@ -3,19 +3,20 @@ import { createRoot, Root } from 'react-dom/client'
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { agentOwnedMessage } from '@common/agentOwner'
 
-const auth = { signIn: vi.fn(), set: vi.fn(), switchStage: vi.fn() }
+const auth = { signIn: vi.fn(), set: vi.fn(), switchStage: vi.fn(), signInAgain: vi.fn(), switchAccount: vi.fn() }
 let authState: any
-const { browser, oidcReopen, autoStart } = vi.hoisted(() => ({
+const { browser, oidcReopen, autoStart, tab } = vi.hoisted(() => ({
   browser: { isElectron: true, isNative: true },
   oidcReopen: vi.fn(),
   autoStart: { spent: false },
+  tab: { gone: undefined as string | undefined },
 }))
 
 vi.mock('react-i18next', () => ({
   useTranslation: () => ({
-    t: (_: string, fallback: any) =>
+    t: (_: string, fallback: any, values?: Record<string, string>) =>
       typeof fallback === 'string'
-        ? fallback
+        ? fallback.replace(/{{(\w+)}}/g, (__, name) => values?.[name] ?? '')
         : String(fallback.count === 1 ? fallback.defaultValue_one : fallback.defaultValue_other).replace(
             '{{count}}',
             fallback.count
@@ -36,6 +37,8 @@ vi.mock('../services/oidc', () => ({
   oidcLeaveRefused: () => false,
   oidcReopen,
   oidcShell: () => false,
+  oidcSubscribe: () => () => {},
+  oidcTabAccountGone: () => tab.gone,
 }))
 
 import { SignInApp } from './SignInApp'
@@ -72,6 +75,7 @@ describe('SignInApp', () => {
     vi.clearAllMocks()
     Object.assign(browser, { isElectron: true, isNative: true })
     autoStart.spent = false
+    tab.gone = undefined
   })
 
   afterEach(() => {
@@ -150,6 +154,19 @@ describe('SignInApp', () => {
     render(screens.ready)
     expect(auth.signIn).toHaveBeenCalledWith({ auto: 'boot' })
     expect(container.textContent).toBe('Taking you to sign in…')
+  })
+
+  it('on the web, a tab whose account was signed out elsewhere stays and asks which account to go on with', () => {
+    Object.assign(browser, { isElectron: false, isNative: false })
+    tab.gone = 'x@x.test'
+    render(screens.ready)
+    expect(auth.signIn).not.toHaveBeenCalled()
+    expect(container.textContent).toContain('x@x.test is signed out in this browser')
+    expect(container.querySelectorAll('.MuiButton-contained')).toHaveLength(1)
+    act(() => button('Sign in again')!.click())
+    expect(auth.signInAgain).toHaveBeenCalledWith('x@x.test')
+    act(() => button('Use another account')!.click())
+    expect(auth.switchAccount).toHaveBeenCalledTimes(1)
   })
 
   it('starts each sign-in path from its own button', () => {

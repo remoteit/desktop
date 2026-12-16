@@ -4,6 +4,7 @@ import { useTranslation } from 'react-i18next'
 import { useDispatch, useSelector } from 'react-redux'
 import { Dispatch, State } from '../store'
 import { oidcAutoStartExhausted, oidcIsSupportTab, oidcLeaveRefused, oidcReopen, oidcShell } from '../services/oidc'
+import { TabAccountNotice, useTabAccountGone } from './TabAccountNotice'
 import { SignInErrorCode } from '../models/auth'
 import { AgentOwner, parseAgentOwned } from '@common/agentOwner'
 import { DESKTOP_HELP_LINK, MODE, OAUTH_ISSUER, STAGE, STAGE_PINNED, STAGES } from '../constants'
@@ -166,7 +167,11 @@ export function SignInApp() {
   const launcher = browser.isNative || oidcShell()
   const budgetSpent = oidcAutoStartExhausted('boot')
   const otherStage = !STAGE_PINNED && STAGE !== 'prod' ? STAGE : undefined
-  const autoStart = !launcher && !otherStage && !signingIn && !signInFailed && !budgetSpent && !oidcLeaveRefused()
+  // A tab whose account was signed out elsewhere asks which account to go on with (TabAccountNotice) rather than
+  // leaving for a sign-in that could come back as anyone.
+  const tabAccountGone = !!useTabAccountGone()
+  const autoStart =
+    !launcher && !otherStage && !signingIn && !signInFailed && !budgetSpent && !tabAccountGone && !oidcLeaveRefused()
   useEffect(() => {
     if (!autoStart) return
     auth.signIn({ auto: 'boot' })
@@ -233,7 +238,10 @@ export function SignInApp() {
         />
       )}
       <Logo width={140} marginBottom={1} />
-      {signingIn ? (
+      {tabAccountGone && !signingIn && !signInFailed ? (
+        // The notice is this screen's one choice: this account again, or another.
+        <TabAccountNotice />
+      ) : signingIn ? (
         <>
           <Typography variant="body2" color="textSecondary">
             {t('signIn.continueInBrowser', 'Continue in your browser')}

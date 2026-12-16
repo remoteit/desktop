@@ -1,5 +1,6 @@
 import browser, { windowOpen } from '../services/browser'
 import { EMBEDDED, PORTAL_URL, TERMINAL_PATH } from '../constants'
+import { oidcAppHref } from '../services/oidc'
 
 /* Our web SSH (pages/TerminalPage): a terminal on a device's SSH service, its session through the browser's remote.it
    client (services/browserClient), in its own tab — #/terminal?name=<subnet name>&port=…&title=…&service=<id>.
@@ -30,7 +31,8 @@ export function terminalURL({ name, port, title, service }: TerminalTarget): str
   const query = new URLSearchParams({ name, port: String(port), title: title || name })
   if (service) query.set('service', service)
   const base = inApp() ? `${portalOrigin(name)}/` : `${location.origin}${location.pathname}`
-  return `${base}#${TERMINAL_PATH}?${query}`
+  // From the web portal, the terminal's tab carries this tab's account (#/u/<key>/); an app's opens the browser's.
+  return inApp() ? `${base}#${TERMINAL_PATH}?${query}` : `${base}${oidcAppHref(`${TERMINAL_PATH}?${query}`)}`
 }
 
 /** Opens the terminal in its own tab — from an app, in the system browser. */

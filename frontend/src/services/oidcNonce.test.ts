@@ -322,14 +322,20 @@ describe('a stale session', () => {
     expect(calls(graph)).toHaveLength(3)
   })
 
-  it('makes neither retry once another account is the one signed in', async () => {
+  // This tab moved to another account (its own switch) while the request was out.
+  const tabSwitches = () => {
+    const tokens = { refresh_token: 'rb', id_token: idToken('b', ISSUER) }
+    window.localStorage.setItem('oidc.tokens', JSON.stringify(tokens))
+    window.localStorage.setItem('oidc.accounts', JSON.stringify({ a: { refresh_token: 'r1' }, b: tokens }))
+    oidc.oidcSetTabSubject('b')
+  }
+
+  it('makes neither retry once this tab is another account', async () => {
     signedIn()
     const graph = 'https://graph.test'
     answer = (url, __, n) => {
       if (url === TOKEN) return Promise.resolve(bound())
-      // Another tab switches account while the request is out.
-      const tokens = { refresh_token: 'rb', id_token: idToken('b', ISSUER) }
-      window.localStorage.setItem('oidc.tokens', JSON.stringify(tokens))
+      tabSwitches()
       return Promise.resolve(n === 1 ? staleWithNonce('sn-1') : json({ ok: true }))
     }
 
@@ -337,21 +343,32 @@ describe('a stale session', () => {
     expect(urls()).toEqual([TOKEN, `${graph}/graphql`])
   })
 
-  it('sends no retry once another account is signed in while its new token is got', async () => {
+  it('sends no retry once this tab is another account while its new token is got', async () => {
     signedIn()
     const graph = 'https://graph.test'
     answer = (url, __, n) => {
       if (url !== TOKEN) return Promise.resolve(n === 1 ? stale() : json({ ok: true }))
-      // The second token is got as another tab switches account.
-      if (n === 2) {
-        const tokens = { refresh_token: 'rb', id_token: idToken('b', ISSUER) }
-        window.localStorage.setItem('oidc.tokens', JSON.stringify(tokens))
-      }
+      if (n === 2) tabSwitches()
       return Promise.resolve(bound())
     }
 
     expect(await oidc.oidcResourceRequest(graph, '/graphql')).toMatchObject({ status: 401 })
     expect(urls()).toEqual([TOKEN, `${graph}/graphql`, TOKEN])
+  })
+
+  it('retries as its own account when another tab switches the browser to someone else meanwhile', async () => {
+    signedIn()
+    const graph = 'https://graph.test'
+    answer = (url, __, n) => {
+      if (url === TOKEN) return Promise.resolve(bound())
+      // Another tab moves the browser's default to b; this tab is still a.
+      const tokens = { refresh_token: 'rb', id_token: idToken('b', ISSUER) }
+      window.localStorage.setItem('oidc.tokens', JSON.stringify(tokens))
+      return Promise.resolve(n === 1 ? staleWithNonce('sn-1') : json({ ok: true }))
+    }
+
+    expect(await oidc.oidcResourceRequest(graph, '/graphql')).toMatchObject({ status: 200 })
+    expect(oidc.oidcClaims()?.sub).toBe('a')
   })
 
   it('leaves any other 401 to the caller, with no new token', async () => {

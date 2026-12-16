@@ -8,6 +8,7 @@
     "callbackFailed": "サインインが完了しなかったため、何も変更されていません。",
     "emailModified": "メールアドレスを変更しました。",
     "invalidFormat": "形式が正しくありません。",
+    "linkOtherAccount": "",
     "loginFailed": "ログインに失敗しました。",
     "passwordChanged": "パスワードを変更しました。",
     "passwordFailed": "問題が発生しました。もう一度お試しください。",

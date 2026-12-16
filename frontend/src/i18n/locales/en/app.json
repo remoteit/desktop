@@ -5155,6 +5155,12 @@
   "subnetName": {
     "userMode": "User mode: reaches what {{email}} can"
   },
+  "tabAccount": {
+    "signedOut": "{{email}} is signed out in this browser",
+    "signInAgain": "Sign in again",
+    "staysHere": "This tab only works as this account. Sign in again to keep working here.",
+    "useAnother": "Use another account"
+  },
   "tagEditor": {
     "keyboardShortcut": "Keyboard shortcut '#'",
     "label": "TAG",

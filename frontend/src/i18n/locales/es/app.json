@@ -5264,6 +5264,12 @@
   "subnetName": {
     "userMode": ""
   },
+  "tabAccount": {
+    "signedOut": "",
+    "signInAgain": "",
+    "staysHere": "",
+    "useAnother": ""
+  },
   "tagEditor": {
     "keyboardShortcut": "Atajo de teclado \"#\"",
     "label": "ETIQUETA",

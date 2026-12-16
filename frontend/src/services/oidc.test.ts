@@ -47,6 +47,9 @@ const stubDiscovery = (
         : otherwise(url, init)
     )
 
+// Every test is a tab of its own: the account a tab is bound to lives in its sessionStorage.
+beforeEach(() => window.sessionStorage.clear())
+
 const OTHER = 'https://login.other.test'
 const idToken = (sub: string, iss: string | null, nonce?: string) =>
   [

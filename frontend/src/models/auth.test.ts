@@ -16,6 +16,7 @@ const {
   oidcActor,
   oidcShell,
   oidcSetTabSubject,
+  oidcTabAccountGone,
   pushUnregister,
   browser,
   storeState,
@@ -61,6 +62,7 @@ const {
   oidcMcpDetailReady: vi.fn(),
   oidcShell: vi.fn(),
   oidcSetTabSubject: vi.fn(),
+  oidcTabAccountGone: vi.fn(),
   pushUnregister: vi.fn(),
   browser: { isElectron: false, isNative: false, hasBackend: false },
   storeState: { auth: {} as Record<string, unknown>, user: { id: '' } },
@@ -90,6 +92,8 @@ vi.mock('../services/oidc', () => ({
   invalidateOidcToken: vi.fn(),
   oidcTakeSupportTicket: vi.fn(),
   oidcSetTabSubject,
+  oidcTabAccountGone,
+  oidcTakeUnknownLink: vi.fn(() => false),
   oidcTokenSubject: (authorization?: string) => authorization?.split(' ')[1],
   OidcError: class OidcError extends Error {},
 }))
@@ -1080,5 +1084,32 @@ describe('auth model — sign-out forgets this browser’s remote.it client', ()
     expect(browserClient.resetBrowserClient.mock.invocationCallOrder[0]).toBeLessThan(
       signOutEverywhere.mock.invocationCallOrder[0]
     )
+  })
+})
+
+describe('auth model — a tab whose account was signed out elsewhere', () => {
+  beforeEach(() => oidcTabAccountGone.mockReset())
+
+  it('neither signs itself out nor goes on as anyone: it waits for the person', async () => {
+    oidcSignedIn.mockReturnValue(false)
+    oidcTabAccountGone.mockReturnValue('x@x.test')
+    const dispatch = makeDispatch()
+    await effectsFor(dispatch).checkSession({ status: 401 }, { auth: { authenticated: true } })
+    expect(dispatch.auth.signedOut).not.toHaveBeenCalled()
+  })
+
+  it('signs out as before when nothing is left of the tab’s session for another reason', async () => {
+    oidcSignedIn.mockReturnValue(false)
+    oidcTabAccountGone.mockReturnValue(undefined)
+    const dispatch = makeDispatch()
+    await effectsFor(dispatch).checkSession({ status: 401 }, { auth: { authenticated: true } })
+    expect(dispatch.auth.signedOut).toHaveBeenCalledTimes(1)
+  })
+
+  it('"Sign in again" names the account in the authorize, with no chooser', async () => {
+    oidcStart.mockResolvedValue(true)
+    const dispatch = makeDispatch()
+    await effectsFor(dispatch).signInAgain('x@x.test')
+    expect(oidcStart).toHaveBeenCalledExactlyOnceWith({ loginHint: 'x@x.test' })
   })
 })

@@ -6,6 +6,8 @@ const { env, build, windowOpen } = vi.hoisted(() => ({
   windowOpen: vi.fn(),
 }))
 vi.mock('../services/browser', () => ({ default: env, windowOpen }))
+// This tab's account on the address (services/oidc oidcAppHref): the terminal's tab opens as it.
+vi.mock('../services/oidc', () => ({ oidcAppHref: (path: string) => `#/u/k1${path}` }))
 vi.mock('../constants', () => ({
   PORTAL_URL: 'https://app.remote.it',
   TERMINAL_PATH: '/terminal',
@@ -36,15 +38,15 @@ describe('portalOrigin', () => {
 })
 
 describe('terminalURL', () => {
-  it('on the web, this page’s own app — the name, port, title and service in the hash route', () => {
+  it('on the web, this page’s own app, as this tab’s account — the name, port, title and service in the hash route', () => {
     const url = new URL(terminalURL(target))
     expect(`${url.origin}${url.pathname}`).toBe(`${location.origin}${location.pathname}`)
-    expect(url.hash.startsWith('#/terminal?')).toBe(true)
-    const query = new URLSearchParams(url.hash.slice('#/terminal?'.length))
+    expect(url.hash.startsWith('#/u/k1/terminal?')).toBe(true)
+    const query = new URLSearchParams(url.hash.slice('#/u/k1/terminal?'.length))
     expect(Object.fromEntries(query)).toEqual({ name: target.name, port: '2222', title: 'Console', service: 'S1' })
   })
   it('the title is the name when there is none, and no service is named without one', () => {
-    const query = new URLSearchParams(terminalURL({ name: 'pi-evan.on.remote.it', port: 22 }).split('#/terminal?')[1])
+    const query = new URLSearchParams(terminalURL({ name: 'pi-evan.on.remote.it', port: 22 }).split('/terminal?')[1])
     expect(Object.fromEntries(query)).toEqual({
       name: 'pi-evan.on.remote.it',
       port: '22',

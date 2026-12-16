@@ -339,3 +339,80 @@ describe('beside a tab still on the bundle before this one', () => {
     noSpentToken()
   })
 })
+
+/* Each tab is bound to one account (services/oidc, "the account this tab is"): what another tab does to the browser's
+   default never changes who this tab acts as. Each tab here has a sessionStorage of its own, as browser tabs do. */
+describe('a tab keeps its own account', () => {
+  const sessions = new Map<object, Record<string, string>>()
+  /** Runs `act` as the tab whose sessionStorage is `session`. */
+  const as = async <T>(session: Record<string, string>, act: () => T | Promise<T>): Promise<T> => {
+    sessionStorage.clear()
+    for (const [k, v] of Object.entries(session)) sessionStorage.setItem(k, v)
+    try {
+      return await act()
+    } finally {
+      for (const k of Object.keys(session)) delete session[k]
+      for (let i = 0; i < sessionStorage.length; i++) {
+        const k = sessionStorage.key(i)!
+        session[k] = sessionStorage.getItem(k)!
+      }
+    }
+  }
+  afterEach(() => sessions.clear())
+
+  it('acts as its account after another tab switches the browser to someone else', async () => {
+    signedInBefore(['x', 'y'], 'x')
+    const [a, b] = [await tab(), await tab()]
+    const [sa, sb] = [{}, {}]
+    expect(subOf(await as(sa, () => a.oidcAccessToken()))).toBe('x')
+    await as(sb, () => b.oidcActivateAccount('y'))
+    a.invalidateOidcToken()
+    expect(subOf(await as(sa, () => a.oidcAccessToken()))).toBe('x')
+    expect(await as(sa, () => a.oidcClaims()?.sub)).toBe('x')
+    expect(await as(sa, () => a.oidcAccounts().find(account => account.active)?.sub)).toBe('x')
+    noSpentToken()
+  })
+
+  it('signs out its own account, not the one another tab switched to', async () => {
+    signedInBefore(['x', 'y'], 'x')
+    const [a, b] = [await tab(), await tab()]
+    const [sa, sb] = [{}, {}]
+    await as(sa, () => a.oidcAccessToken())
+    await as(sb, () => b.oidcActivateAccount('y'))
+    const ended: string[] = []
+    vi.mocked(fetch).mockImplementation(async (url: unknown, init?: RequestInit) => {
+      if (String(url) === `${OAUTH_ISSUER}/session/end`) ended.push(JSON.parse(String(init?.body)).id_token_hint)
+      return new Response(null, { status: 204 })
+    })
+    await as(sa, async () => {
+      const mine = a.oidcClaims()?.sub
+      await a.oidcEndSession(mine)
+      a.oidcClearLocal(mine)
+    })
+    expect(ended.map(subOf)).toEqual(['x'])
+    expect(await as(sb, () => b.oidcClaims()?.sub)).toBe('y')
+    expect((await tab()).oidcAccounts().map(account => account.sub)).toEqual(['y'])
+  })
+
+  it('says its account is gone when another tab signs it out, and sends nothing as anyone', async () => {
+    signedInBefore(['x', 'y'], 'x')
+    const [a, b] = [await tab(), await tab()]
+    const [sa, sb] = [{}, {}]
+    await as(sa, () => a.oidcAccessToken())
+    await as(sb, () => b.oidcClearLocal('x'))
+    await as(sa, () => window.dispatchEvent(new StorageEvent('storage', { key: 'oidc.account:x' })))
+    expect(await as(sa, () => a.oidcTabAccountGone())).toBe('x@x.test')
+    expect(await as(sa, () => a.oidcSignedIn())).toBe(false)
+    expect(await as(sa, () => a.oidcAccessToken())).toBe('')
+  })
+
+  it('a new tab takes the browser’s default, and keeps it when the default moves', async () => {
+    signedInBefore(['x', 'y'], 'y')
+    const [a, b] = [await tab(), await tab()]
+    const [sa, sb] = [{}, {}]
+    expect(await as(sa, () => a.oidcClaims()?.sub)).toBe('y')
+    await as(sb, () => b.oidcActivateAccount('x'))
+    expect(await as(sa, () => a.oidcClaims()?.sub)).toBe('y')
+    expect(await as({}, async () => (await tab()).oidcClaims()?.sub)).toBe('x')
+  })
+})

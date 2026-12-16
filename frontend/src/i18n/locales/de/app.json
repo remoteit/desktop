@@ -5155,6 +5155,12 @@
   "subnetName": {
     "userMode": ""
   },
+  "tabAccount": {
+    "signedOut": "",
+    "signInAgain": "",
+    "staysHere": "",
+    "useAnother": ""
+  },
   "tagEditor": {
     "keyboardShortcut": "Tastenkombination „#“",
     "label": "TAG",

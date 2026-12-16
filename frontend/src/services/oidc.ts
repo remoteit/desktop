@@ -193,7 +193,8 @@ function appRoute(route: unknown): string | undefined {
  *  made before this or is made after; replace() keeps the callback's own history entry from becoming a second one. */
 function returnToRoute(route: string | undefined): void {
   const back = appRoute(route)
-  if (back && window.location.hash !== `#${back}`) window.location.replace(`#${back}`)
+  const to = back && `#${oidcTabBasename()}${back}`
+  if (to && window.location.hash !== to) window.location.replace(to)
 }
 
 function rememberFlow(flow: Flow, authorizeUrl: string): void {
@@ -581,7 +582,9 @@ function tokensFor(sub: string | undefined): Stored | undefined {
   if (!sub) return undefined
   if (oidcIsSupportTab()) return activeSub() === sub ? stored() : undefined
   const entry = readAccount(sub)
-  return entry && { refresh_token: entry.refresh_token, id_token: entry.id_token, support: entry.support }
+  if (entry) return { refresh_token: entry.refresh_token, id_token: entry.id_token, support: entry.support }
+  // The active set is a copy of its entry; with the registry unwritable it is the only one.
+  return activeSub() === sub ? stored() : undefined
 }
 
 export const oidcConfigured = () => !!OAUTH_ISSUER || !!shell
@@ -636,7 +639,7 @@ export async function oidcOpenUpgrade(url: string): Promise<'returned' | 'opened
 const supportLive = (s: Stored | undefined) => !!s?.support && s.support.exp - serverSeconds() > 0
 export const oidcSignedIn = () => {
   if (shell) return !!shellActive()
-  const s = stored()
+  const s = tabStored()
   return !!s?.refresh_token || supportLive(s)
 }
 /** This tab was opened by a support launch (its token store is tab-scoped). */
@@ -679,53 +682,152 @@ export const oidcClaims = (): OidcClaims | undefined => {
     const a = shellActive()
     return a ? { sub: a.sub, email: a.email, name: a.name } : undefined
   }
-  return decodeJwt(stored()?.id_token)
+  return decodeJwt(tabStored()?.id_token)
 }
-/** Which sign-in is active, as one value: its subject and AS session (`sid`), read from the token store this
- *  browser's tabs share, so another tab's sign-out or account switch changes it — or, under the shell, its active
+/** Which sign-in this tab acts on, as one value: its subject and AS session (`sid`), read from its account's entry in
+ *  the store this browser's tabs share, so a sign-out of that account anywhere, or a new sign-in of it, changes it — or, under the shell, its active
  *  account and the shell's epoch, which moves on any change of person or grant. Undefined when signed out. */
 export const oidcSessionKey = (): string | undefined => {
   if (shell) {
     const a = shellActive()
     return a ? `shell ${a.sub} ${shellEpoch}` : undefined
   }
-  const claims = decodeJwt(stored()?.id_token)
+  const claims = decodeJwt(tabStored()?.id_token)
   return oidcSignedIn() && claims?.sub ? `${claims.sub} ${claims.sid ?? ''}` : undefined
 }
 /** The signed-in account's id_token, as the AS's own pages take it for `id_token_hint`: it tells a
  *  page opened in the browser WHICH of that browser's accounts is asking, when several are
  *  signed in and another one is active there. None under the shell, which keeps its tokens. */
-export const oidcIdToken = (): string | undefined => (shell ? undefined : stored()?.id_token)
+export const oidcIdToken = (): string | undefined => (shell ? undefined : tabStored()?.id_token)
 /** The support-session marker: permitteer stamps `act` (the OPERATOR acting as this
  *  subject) into every token of an impersonated session, the id_token included — the
  *  app-readable artifact. Null on an ordinary session. */
-export const oidcActor = (): { sub: string } | null => (shell ? null : decodeJwt(stored()?.id_token)?.act ?? null)
+export const oidcActor = (): { sub: string } | null => (shell ? null : decodeJwt(tabStored()?.id_token)?.act ?? null)
 
 /** The AS's authorization endpoint, from the configured issuer's discovery (fetched once, then cached). Rejects when
  *  discovery cannot be had. */
 export const oidcAuthorizationEndpoint = async (): Promise<string> => (await discover()).authorization_endpoint
 
-/* THE ACCOUNT THIS TAB IS: the subject of the token its user was loaded with (models/auth fetchUser), read off the
-   request that loaded it rather than off the token store, which every tab of this browser shares and any of them can
-   move to another account. Kept in sessionStorage, so it is this tab's alone and a reload keeps it. */
+/* THE ACCOUNT THIS TAB IS. Every tab of a browser shares one token store and any of them can switch its default to
+   another account, so a tab does not act as "whoever is active": it is bound to ONE account for as long as it lives, and
+   every token, claim and sign-out here is that account's (tabStored). The binding is kept in the tab's sessionStorage,
+   so a reload keeps it, and in a plain browser on the address too (#/u/<key>/, oidcTabBasename), so a link opened in a
+   new tab or kept as a bookmark comes back as the same account.
+
+   A tab with no binding takes the browser's default — the account used last — the first time it is asked. One that
+   signed itself out is bound to nobody (TAB_NONE) until a sign-in in it completes, so a reload never brings in another
+   account by itself. One whose account was signed out elsewhere stays bound to it, signed out (oidcTabAccountGone):
+   it says so and never quietly becomes someone else. Under the shell the shell's account is the page's; a support tab is
+   its own tab-scoped session. */
 const TAB_SUBJECT_KEY = 'oidc.tabSubject'
-/** The subject this tab's user was loaded as; undefined before that, after a sign-out, or with storage blocked. */
-export const oidcTabSubject = (): string | undefined => {
+const TAB_EMAIL_KEY = 'oidc.tabEmail'
+const TAB_NONE = '-'
+const readTab = (): string | undefined => {
   try {
     return sessionStorage.getItem(TAB_SUBJECT_KEY) || undefined
   } catch {
     return undefined
   }
 }
-/** Records whose token loaded this tab's user; undefined forgets it. */
-export function oidcSetTabSubject(sub: string | undefined): void {
+/** `quiet`: the binding a tab takes by itself (tabSub) — it acted as that account already, so nothing changes to say. */
+function bindTab(sub: string | undefined, quiet = false): void {
   try {
-    if (sub) sessionStorage.setItem(TAB_SUBJECT_KEY, sub)
-    else sessionStorage.removeItem(TAB_SUBJECT_KEY)
+    if (sub) {
+      sessionStorage.setItem(TAB_SUBJECT_KEY, sub)
+      const email = decodeJwt(tokensFor(sub)?.id_token)?.email ?? readAccount(sub)?.email
+      if (email) sessionStorage.setItem(TAB_EMAIL_KEY, email)
+      else sessionStorage.removeItem(TAB_EMAIL_KEY)
+    } else {
+      sessionStorage.setItem(TAB_SUBJECT_KEY, TAB_NONE)
+      sessionStorage.removeItem(TAB_EMAIL_KEY)
+    }
   } catch {
-    /* blocked storage: no subject recorded, and what checks it refuses */
+    /* blocked storage: the tab follows the default, as every tab did before */
+  }
+  syncTabHash()
+  if (!quiet) registryChanged()
+}
+/** The account this tab acts as; undefined when it is bound to nobody or nobody is signed in. */
+function tabSub(): string | undefined {
+  if (shell) return shellActive()?.sub
+  if (oidcIsSupportTab()) return activeSub()
+  const bound = readTab()
+  if (bound) return bound === TAB_NONE ? undefined : bound
+  const fallback = activeSub()
+  if (fallback) bindTab(fallback, true)
+  return fallback
+}
+/** This tab's token set: its account's, or the support tab's own. */
+const tabStored = (): Stored | undefined => (oidcIsSupportTab() ? stored() : tokensFor(tabSub()))
+
+/** The subject this tab acts as (see above). */
+export const oidcTabSubject = (): string | undefined => tabSub()
+/** Binds this tab to `sub`, the account whose token loaded its user; undefined: to nobody, as after its own sign-out. */
+export function oidcSetTabSubject(sub: string | undefined): void {
+  if (shell || oidcIsSupportTab() || (sub ?? TAB_NONE) === readTab()) return
+  bindTab(sub)
+}
+/** The account this tab is bound to, when it is no longer signed in on this browser — signed out in another tab, or its
+ *  sign-in ended: its address, for saying so. Undefined while it is signed in, and for a tab bound to nobody. */
+export function oidcTabAccountGone(): string | undefined {
+  if (shell || oidcIsSupportTab()) return undefined
+  const bound = readTab()
+  if (!bound || bound === TAB_NONE || tokensFor(bound)?.refresh_token) return undefined
+  try {
+    return sessionStorage.getItem(TAB_EMAIL_KEY) || bound
+  } catch {
+    return bound
   }
 }
+
+/* THE ACCOUNT ON THE ADDRESS (#/u/<key>/…): the hash router's basename (main.tsx), in a plain browser only — the
+   desktop app and a phone have one window, and under a shell the page is single-account. The key is the account's,
+   derived from its subject: opaque, short, and the same in every tab and on every visit. */
+const urlKeys = (): boolean => !EMBEDDED && !browser.isNative && !shell
+/** A short, stable key for `sub`: two FNV-1a hashes, in base 36. */
+export function oidcAccountKey(sub: string): string {
+  const fnv = (seed: number) => {
+    let h = seed
+    for (let i = 0; i < sub.length; i++) h = Math.imul(h ^ sub.charCodeAt(i), 0x01000193)
+    return (h >>> 0).toString(36)
+  }
+  return fnv(0x811c9dc5) + fnv(0x2f9be6a1)
+}
+const KEYED = /^#\/u\/([0-9a-z]{1,16})(?=\/|$)/
+/** The basename of this tab's routes: /u/<its account's key>, or '' with none (or no address keys here). */
+export function oidcTabBasename(): string {
+  const sub = urlKeys() ? tabSub() : undefined
+  return sub ? `/u/${oidcAccountKey(sub)}` : ''
+}
+/** The address made to carry this tab's account: its key put on, or a stale one taken off. */
+function syncTabHash(): void {
+  if (!urlKeys()) return
+  const hash = window.location.hash || '#/'
+  const rest = hash.replace(KEYED, '').replace(/^#/, '') || '/'
+  const want = `#${oidcTabBasename()}${rest.startsWith('/') ? rest : `/${rest}`}`
+  if (want !== hash) window.history.replaceState(window.history.state, '', want)
+}
+/** An address with a key no account here has: opened as this tab's account instead, once said (oidcTakeUnknownLink). */
+let unknownLink = false
+export const oidcTakeUnknownLink = (): boolean => {
+  const was = unknownLink
+  unknownLink = false
+  return was
+}
+/** At boot, before the router reads the address: a key on it binds this tab to that account; then the address is made
+ *  to carry the tab's account. */
+export function oidcBootTab(): void {
+  if (!urlKeys()) return
+  const key = KEYED.exec(window.location.hash)?.[1]
+  if (key) {
+    const sub = listAccounts().find(([s, e]) => e.refresh_token && oidcAccountKey(s) === key)?.[0]
+    if (sub) bindTab(sub)
+    else unknownLink = true
+  }
+  syncTabHash()
+}
+/** A path of the app as a link from this tab (a raw href, a new window): with its account on it. */
+export const oidcAppHref = (path: string): string => `#${oidcTabBasename()}${path.startsWith('/') ? path : `/${path}`}`
 
 /** The subject of the access token in an Authorization header (`DPoP …` or `Bearer …`): whose credential a request
  *  actually carried. */
@@ -978,7 +1080,7 @@ export async function oidcStart(
     redirectUri: redirect,
     issuer: OAUTH_ISSUER,
     auto: opts.auto,
-    route: appRoute(window.location.hash.slice(1)),
+    route: appRoute(window.location.hash.replace(KEYED, '').slice(1)),
   }
   const url = new URL(d.authorization_endpoint)
   const params: { [key: string]: string } = {
@@ -1141,6 +1243,7 @@ async function exchangeCallback(
     // that, so the grant now covers this build.
     tokenStore().setItem(TOKENS_KEY, JSON.stringify({ refresh_token: body.refresh_token, id_token: body.id_token }))
     saveTokens(claims.sub, { refresh_token: body.refresh_token, id_token: body.id_token }, declarationFingerprint())
+    bindTab(claims.sub)
   } else {
     tokenStore().setItem(TOKENS_KEY, JSON.stringify({ refresh_token: body.refresh_token, id_token: body.id_token }))
   }
@@ -1187,7 +1290,7 @@ export async function oidcAccessToken(resource: string = OAUTH_GRAPHQL_RESOURCE)
   }
   const hit = fresh()
   if (hit) return hit
-  const sub = activeSub()
+  const sub = tabSub()
   const next = minting.then(() => fresh() ?? refresh(sub, resource))
   minting = next.catch(() => {})
   return next
@@ -1232,7 +1335,7 @@ async function refresh(sub: string | undefined, resource: string): Promise<strin
 /** One rotation of `sub`'s refresh token, read from the registry INSIDE the lock (see above). The successor is saved
  *  onto `sub`'s own entry whoever is active by the time it lands, and only while that entry still holds the token it
  *  replaces: a sign-out that landed mid-flight left nothing to save onto, and an entry already moved on was rotated by
- *  someone else. The access token is handed out only while `sub` is still the account the caller asked for. */
+ *  someone else. The access token is handed out only while `sub` is still this tab's account. */
 async function refreshOnce(sub: string | undefined, resource: string): Promise<string> {
   const current = tokensFor(sub)
   if (!sub || !current?.refresh_token) return ''
@@ -1248,7 +1351,7 @@ async function refreshOnce(sub: string | undefined, resource: string): Promise<s
       refresh_token: body.refresh_token || current.refresh_token,
       id_token: body.id_token || current.id_token,
     })
-    if (activeSub() !== sub) return ''
+    if (tabSub() !== sub) return ''
     access[resource] = { token: body.access_token, exp: tokenExpiry(body), type: body.token_type }
     return body.access_token
   } catch (error: any) {
@@ -1266,7 +1369,7 @@ async function refreshOnce(sub: string | undefined, resource: string): Promise<s
       // back refused (the AS cookie is gone while the tokens lingered), and that is a sign-out.
       // Only for the active account: the round leaves this page, which is showing that one.
       const email = decodeJwt(current.id_token)?.email
-      if (/session was not ended/.test(String(error?.message)) && email && activeSub() === sub) {
+      if (/session was not ended/.test(String(error?.message)) && email && tabSub() === sub) {
         if (await oidcStart({ prompt: 'none', loginHint: email, auto: `recover:${email}` })) return ''
       }
       // A dead grant (revoked / expired session / family revoked on reuse) ends that account's session here;
@@ -1339,6 +1442,8 @@ export function oidcReconcileIssuer() {
       clearLocal(activeSub())
     }
     for (const sub of foreignSubs) removeAccount(sub)
+    const bound = readTab()
+    if (bound && bound !== TAB_NONE && (switched || foreignSubs.includes(bound))) bindTab(undefined)
     tokenStore().setItem(ISSUER_KEY, OAUTH_ISSUER)
   } catch {
     /* storage blocked — nothing stored to reconcile */
@@ -1355,10 +1460,10 @@ function clearLocal(sub: string | undefined) {
     return
   }
   const active = !sub || sub === activeSub()
+  if (!sub || sub === tabSub()) access = {}
   if (sub && !oidcIsSupportTab()) removeAccount(sub)
   if (active) {
     clearActivationHint()
-    access = {}
     tokenStore().removeItem(TOKENS_KEY)
     tokenStore().removeItem(DECLARATION_KEY)
   }
@@ -1490,6 +1595,8 @@ let registryVersion = 0
 const registryListeners = new Set<() => void>()
 function registryChanged() {
   registryVersion++
+  // Signed out elsewhere: no token minted for this tab's account goes out after that, cached or not.
+  if (oidcTabAccountGone()) access = {}
   registryListeners.forEach(listener => listener())
 }
 window.addEventListener('storage', event => {
@@ -1514,13 +1621,13 @@ export type OidcAccount = {
   known: boolean
 }
 
-/** The accounts this app has signed into, for the avatar menu. Active first. */
+/** The accounts this app has signed into, for the avatar menu. `active`: THIS TAB's account, listed first. */
 export function oidcAccounts(): OidcAccount[] {
   if (shell)
     return shell.accounts
       .map(a => ({ sub: a.sub, email: a.email, name: a.name, active: a.active, known: false }))
       .sort((a, b) => Number(b.active) - Number(a.active) || (a.email ?? a.sub).localeCompare(b.email ?? b.sub))
-  const active = activeSub()
+  const active = tabSub()
   return listAccounts()
     .map(([sub, e]) => ({
       sub,
@@ -1556,7 +1663,7 @@ export function oidcPicture(email?: string): string | null | undefined {
  *  show it now rather than at the next token refresh. */
 export function oidcSetPicture(picture: string | null) {
   if (shell) return // nothing stored here to update
-  const sub = activeSub()
+  const sub = tabSub()
   const entry = sub && readAccount(sub)
   if (!sub || !entry) return
   writeAccount(sub, { ...entry, picture: httpsOnly(picture) })
@@ -1587,7 +1694,7 @@ const clearActivationHint = () => {
  *  accounts switch through it (oidcSelectKnownAccount). */
 export const oidcIsSavedAccount = (sub: string): boolean => !shell && !!readAccount(sub)?.refresh_token
 
-/** Make a saved account the ACTIVE one. Storage-only — the caller reloads the app so
+/** Make a saved account this tab's, and the browser's default for new tabs. Storage-only — the caller reloads the app so
  *  every model boots as the new identity (a soft swap would bleed one account's data
  *  into the other's view). Returns false when the account is unknown. */
 export function oidcActivateAccount(sub: string): boolean {
@@ -1602,6 +1709,7 @@ export function oidcActivateAccount(sub: string): boolean {
   }
   access = {}
   tokenStore().setItem(TOKENS_KEY, JSON.stringify({ refresh_token: entry.refresh_token, id_token: entry.id_token }))
+  bindTab(sub)
   // The declaration stamp is per-GRANT, and the grant is per-account: swap it with the
   // tokens or the boot check would measure account B against account A's grant.
   try {
@@ -2055,9 +2163,9 @@ export async function oidcRefreshBrowserAccounts(): Promise<void> {
   const multi = body.multi === true
   const authoritative = body.authoritative === true
   const mayPruneSaved = multi && authoritative
-  const active = activeSub()
+  const held = [tabSub(), activeSub()]
   for (const [sub, e] of listAccounts()) {
-    if (e.support || listed.has(sub) || sub === active) continue
+    if (e.support || listed.has(sub) || held.includes(sub)) continue
     if (e.refresh_token && !mayPruneSaved) continue
     removeAccount(sub)
   }

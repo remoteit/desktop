@@ -33,6 +33,7 @@ import { AnnouncementDialog } from './AnnouncementDialog'
 import { AccessUpgradeDialog } from './AccessUpgradeDialog'
 import { AnnouncementBanner } from './AnnouncementBanner'
 import { ShellGrantNotice } from './ShellGrantNotice'
+import { TabAccountNotice } from './TabAccountNotice'
 import { TopBars } from './TopBars'
 import { isChatPopout } from '../services/chatPopout'
 
@@ -165,6 +166,7 @@ export const App: React.FC = () => {
         <ViewAsBanner />
         <AnnouncementBanner />
         <ShellGrantNotice bar />
+        <TabAccountNotice bar />
       </TopBars>
       <PersistGate persistor={persistor} loading={<LoadingMessage message="Restoring state..." />}>
         {/* isChatPopout is a boot constant, but ?chatPopout is USER-CONTROLLED: an authenticated

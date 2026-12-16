@@ -44,6 +44,8 @@ import {
   oidcTakeSwitched,
   oidcSetTabSubject,
   oidcTokenSubject,
+  oidcTabAccountGone,
+  oidcTakeUnknownLink,
   OidcError,
   OidcErrorCode,
 } from '../services/oidc'
@@ -327,6 +329,16 @@ export default createModel<RootModel>()({
         })
       }
     },
+    /** This tab's account again, after it was signed out elsewhere (components/TabAccountNotice): an authorize naming
+     *  it, which the sign-in service continues as that account when it still holds it, or asks it to sign in. */
+    async signInAgain(email: string) {
+      dispatch.auth.set({ signingIn: true, ...signInCleared })
+      try {
+        if (!(await oidcStart({ loginHint: email }))) dispatch.auth.set({ signingIn: false })
+      } catch (error: any) {
+        dispatch.auth.set(signInFailure(error))
+      }
+    },
     /** `auto` names a sign-in nobody clicked for (the web sign-in screen's own start) so the
      *  ledger in oidcStart can bound it; a refused one leaves the screen as it was. */
     async signIn(options?: { auto?: string; idpHint?: string; signUp?: boolean }) {
@@ -410,6 +422,9 @@ export default createModel<RootModel>()({
         return
       }
       if (!oidcSignedIn() && state.auth.authenticated) {
+        // This tab's account signed out elsewhere: the tab says so and waits for the person (TabAccountNotice); it
+        // neither signs itself out nor goes on as anyone else.
+        if (oidcTabAccountGone()) return
         console.error('SESSION ERROR: session gone (refresh family dead or signed out)')
         await dispatch.auth.signedOut()
       }
@@ -423,6 +438,13 @@ export default createModel<RootModel>()({
       if (!options?.keepAutoStarts) oidcClearAutoStarts()
       await dispatch.auth.set({ authenticated: true })
       await dispatch.auth.fetchUser()
+      if (oidcTakeUnknownLink())
+        dispatch.ui.set({
+          noticeMessage: i18n.t(
+            'notices:auth.linkOtherAccount',
+            'That link is for an account that isn’t signed in here, so it opened in this account.'
+          ),
+        })
       console.log('AUTHENTICATED SUCCESS')
     },
     async backendAuthenticated(_: void, state) {

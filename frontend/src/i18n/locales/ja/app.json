@@ -5046,6 +5046,12 @@
   "subnetName": {
     "userMode": ""
   },
+  "tabAccount": {
+    "signedOut": "",
+    "signInAgain": "",
+    "staysHere": "",
+    "useAnother": ""
+  },
   "tagEditor": {
     "keyboardShortcut": "キーボードショートカット「#」",
     "label": "タグ",

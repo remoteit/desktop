@@ -8,6 +8,7 @@
     "callbackFailed": "Die Anmeldung wurde nicht abgeschlossen, daher wurde nichts geändert.",
     "emailModified": "E-Mail-Adresse erfolgreich geändert.",
     "invalidFormat": "Ungültiges Format.",
+    "linkOtherAccount": "",
     "loginFailed": "Anmeldung fehlgeschlagen.",
     "passwordChanged": "Passwort erfolgreich geändert.",
     "passwordFailed": "Etwas ist schiefgelaufen – bitte erneut versuchen.",

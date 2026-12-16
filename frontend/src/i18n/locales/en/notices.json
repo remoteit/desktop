@@ -8,6 +8,7 @@
     "callbackFailed": "Sign-in didn't complete, so nothing changed.",
     "emailModified": "Email modified successfully.",
     "invalidFormat": "Invalid format.",
+    "linkOtherAccount": "That link is for an account that isn’t signed in here, so it opened in this account.",
     "loginFailed": "Login failed.",
     "passwordChanged": "Password changed successfully.",
     "passwordFailed": "Something went wrong — try again.",

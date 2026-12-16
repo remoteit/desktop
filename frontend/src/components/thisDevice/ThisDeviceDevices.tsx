@@ -16,6 +16,7 @@ import { subnetAddress, subnetWebURL } from '../../services/localSubnet'
 import { openTerminal } from '../../helpers/terminalHelper'
 import useClipboard from '../../hooks/useClipboard'
 import { useAccountLocked, useLetIn } from '../../hooks/useAccountLocked'
+import { oidcAppHref } from '../../services/oidc'
 
 /* "Your devices" on This device (pages/ThisDevicePage.tsx), signed in: what this machine can reach, most useful first,
    each with one action. First the services marked "Show in Services" (the account's shortcuts, where the API has
@@ -105,7 +106,7 @@ export const ThisDeviceDevices: React.FC<{ uid?: string }> = ({ uid }) => {
         <Typography variant="body2" color="textSecondary" gutterBottom>
           {t('thisDevice.devicesNone', 'Add a device to reach it from here.')}
         </Typography>
-        <Button size="small" variant="contained" href="#/add" data-link="add-device">
+        <Button size="small" variant="contained" href={oidcAppHref('/add')} data-link="add-device">
           {t('thisDevice.addDevice', 'Add device')}
         </Button>
       </Box>
@@ -121,7 +122,7 @@ export const ThisDeviceDevices: React.FC<{ uid?: string }> = ({ uid }) => {
         )
       )}
       <ListItem sx={{ justifyContent: 'flex-end', paddingY: 0.5 }}>
-        <Button size="small" href="#/devices" data-link="devices">
+        <Button size="small" href={oidcAppHref('/devices')} data-link="devices">
           {more > 0
             ? t('thisDevice.allDevicesMore', 'All devices ({{n}} more)', { n: more })
             : t('thisDevice.allDevices', 'All devices')}
@@ -172,7 +173,7 @@ const ServiceRow: React.FC<{ service: ServiceShortcut }> = ({ service }) => {
   const [failed, setFailed] = useState(false)
   const letIn = useLetIn()
   useEffect(() => setFailed(false), [letIn])
-  const to = `#/devices/${service.device.id}/${service.id}/connect`
+  const to = oidcAppHref(`/devices/${service.device.id}/${service.id}/connect`)
   const online = service.enabled && service.state === 'active'
   const type = useSelector((state: State) => state.applicationTypes.all.find(each => each.id === service.application))
   const web = isWebType(getApplicationType(service.application), type)
@@ -250,14 +251,14 @@ const DeviceRow: React.FC<{ device: IDevice }> = ({ device }) => {
   return (
     <Row
       id={device.id}
-      href={`#/devices/${device.id}`}
+      href={oidcAppHref(`/devices/${device.id}`)}
       primary={device.name}
       secondary={secondary}
       action={
         address ? (
           <CopyAddress address={address} />
         ) : (
-          <Button size="small" href={`#/devices/${device.id}`} data-action="device">
+          <Button size="small" href={oidcAppHref(`/devices/${device.id}`)} data-action="device">
             {t('thisDevice.open', 'Open')}
           </Button>
         )
