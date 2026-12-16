@@ -57,6 +57,9 @@ export default createModel<RootModel>()({
       return sorted.reduce((sessions: ISession[], s: any) => {
         // if (!sessions.some(s => s.id === e.user?.id && s.platform === e.endpoint?.platform))
         if (!s.endpoint) return sessions
+        // target and its device are nullable: a session can outlive its device (deleted, or no longer
+        // visible to this viewer), and there is nothing here to show or link to without it.
+        if (!s.target?.device) return sessions
         const reverseProxy = isReverseProxy(state, s.target.application)
         // const accountIdFromDevice = accountFromDevice(
         //   state,

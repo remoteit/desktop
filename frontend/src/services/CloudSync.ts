@@ -32,8 +32,14 @@ class CloudSync {
   async call(methods: Methods, parallel?: boolean, spinner: boolean = true) {
     if (spinner) await dispatch.ui.set({ fetching: true })
 
-    if (parallel) await Promise.all(methods.map(method => method()))
-    else for (const method of methods) await method()
+    // Each list loads on its own: one that fails is logged and the rest still load. Otherwise one bad
+    // row in one list stops the sync, and every list after it stays unloaded with its page spinning.
+    const run = (method: Methods[number]) =>
+      Promise.resolve()
+        .then(method)
+        .catch(error => console.error('CLOUD SYNC failed:', method.name, error))
+    if (parallel) await Promise.all(methods.map(run))
+    else for (const method of methods) await run(method)
 
     if (spinner) await dispatch.ui.set({ fetching: false })
   }
