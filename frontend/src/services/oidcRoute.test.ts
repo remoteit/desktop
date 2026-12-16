@@ -65,6 +65,8 @@ async function callback(query: string, opts: { newTab?: boolean } = {}) {
 
 const signedInAs = (sub: string) =>
   localStorage.setItem('oidc.tokens', JSON.stringify({ refresh_token: `rt-${sub}`, id_token: jwt({ sub }) }))
+/** The route prefix a tab bound to `sub` carries (#/u/<key>). */
+const keyOf = (oidc: { oidcAccountKey: (sub: string) => string }, sub: string) => `/u/${oidc.oidcAccountKey(sub)}`
 const recorded = () => JSON.parse(sessionStorage.getItem('oidc.flow')!).route
 const shared = () =>
   Object.keys(localStorage)
@@ -99,7 +101,7 @@ describe('the route a sign-in leaves from', () => {
     expect(await oidc.oidcCompleteFromUrl()).toMatchObject({ sub: 'sub-a' })
     expect(location.pathname).toBe('/')
     expect(location.search).toBe('')
-    expect(location.hash).toBe(`#${ENDPOINT_ROUTE}`)
+    expect(location.hash).toBe(`#${keyOf(oidc, 'sub-a')}${ENDPOINT_ROUTE}`)
     expect(history.length).toBe(entries) // the callback's entry is replaced, not followed by another
     const params = new URLSearchParams(location.hash.split('?')[1])
     expect(params.get('endpoint')).toBe('EP-1')
@@ -111,7 +113,7 @@ describe('the route a sign-in leaves from', () => {
     tokenReply = issued({ sub: 'sub-a', nonce })
     const oidc = await callback(`code=the-code&state=${state}`, { newTab: true })
     expect(await oidc.oidcCompleteFromUrl()).toMatchObject({ sub: 'sub-a' })
-    expect(location.hash).toBe(`#${ENDPOINT_ROUTE}`)
+    expect(location.hash).toBe(`#${keyOf(oidc, 'sub-a')}${ENDPOINT_ROUTE}`)
   })
 
   it('is put back when the sign-in is refused, so Try again carries it into the next flow', async () => {
@@ -137,7 +139,18 @@ describe('the route a sign-in leaves from', () => {
     tokenReply = issued({ sub: 'sub-a', nonce })
     const oidc = await callback(`code=the-code&state=${state}`)
     expect(await oidc.oidcCompleteFromUrl()).toMatchObject({ sub: 'sub-a' })
-    expect(location.hash).toBe('#/account/connected/some-app')
+    expect(location.hash).toBe(`#${keyOf(oidc, 'sub-a')}/account/connected/some-app`)
+  })
+
+  it('is kept from a route under the account’s key, which the landing puts back', async () => {
+    signedInAs('sub-a')
+    const key = (await import('./oidc')).oidcAccountKey('sub-a')
+    const { state, nonce } = await startFrom(`#/u/${key}/devices/123`)
+    expect(recorded()).toBe('/devices/123')
+    tokenReply = issued({ sub: 'sub-a', nonce })
+    const oidc = await callback(`code=the-code&state=${state}`)
+    expect(await oidc.oidcCompleteFromUrl()).toMatchObject({ sub: 'sub-a' })
+    expect(location.hash).toBe(`#/u/${key}/devices/123`)
   })
 
   it('is not where another account arriving lands: that starts at the app’s start, as activating one does', async () => {
@@ -146,7 +159,7 @@ describe('the route a sign-in leaves from', () => {
     tokenReply = issued({ sub: 'sub-b', nonce })
     const oidc = await callback(`code=the-code&state=${state}`)
     expect(await oidc.oidcCompleteFromUrl()).toMatchObject({ sub: 'sub-b' })
-    expect(location.hash).toBe('')
+    expect(location.hash).toBe(`#${keyOf(oidc, 'sub-b')}/`)
   })
 
   it.each([
@@ -170,7 +183,7 @@ describe('the route a sign-in leaves from', () => {
     tokenReply = issued({ sub: 'sub-a', nonce })
     const oidc = await callback(`code=the-code&state=${state}`, { newTab: true })
     expect(await oidc.oidcCompleteFromUrl()).toMatchObject({ sub: 'sub-a' })
-    expect(location.href).toBe(`${location.origin}/`)
+    expect(location.href).toBe(`${location.origin}/#${keyOf(oidc, 'sub-a')}/`)
   })
 })
 
@@ -181,11 +194,12 @@ describe('after the sign-in', () => {
     const oidc = await callback(`code=the-code&state=${state}`)
     post.mockResolvedValue({ data: { errors: [{ extensions: { code: 'NO_ACCESS' } }] } })
     // One module graph for the router and the page (imported after the reset above).
-    const [React, { createRoot }, { HashRouter, Switch, Route }, { EndpointSignInPage }] = await Promise.all([
+    const [React, { createRoot }, { Switch, Route }, { EndpointSignInPage }, { TabRouter }] = await Promise.all([
       import('react'),
       import('react-dom/client'),
       import('react-router-dom'),
       import('../pages/EndpointSignInPage'),
+      import('../components/TabRouter'),
     ])
     const h = React.createElement
     const container = document.createElement('div')
@@ -193,7 +207,7 @@ describe('after the sign-in', () => {
     await React.act(async () =>
       createRoot(container).render(
         h(
-          HashRouter,
+          TabRouter,
           null,
           h(
             Switch,

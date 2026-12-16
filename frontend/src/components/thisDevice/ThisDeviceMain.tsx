@@ -37,6 +37,7 @@ import {
   servicesProblems,
   when,
 } from './shared'
+import { oidcAppHref } from '../../services/oidc'
 
 /* This device's home (pages/ThisDevicePage.tsx), top to bottom: the device's name and its state in a word or two; "Your
    devices", what this machine can reach (the page's, signed in) or the sign-in (signed out); the three controls, each
@@ -87,7 +88,7 @@ export const ThisDeviceMain: React.FC<{
         <Card section="more">
           <LinkRow
             link="settings"
-            href="#/this-device/settings"
+            href={oidcAppHref('/this-device/settings')}
             icon="sliders-h"
             primary={t('thisDevice.settings', 'Settings')}
             secondary={t('thisDevice.settingsLine', 'Details, relay, permissions and diagnostics')}
@@ -136,7 +137,11 @@ const DeviceHeader: React.FC<{ device: ThisDevice; m: ThisDeviceModel; nameEdito
       : m.off
       ? t('thisDevice.offLine', 'Turn on Reach devices by name, Route through or Share to start Remote.It.')
       : m.stopped
-      ? t('thisDevice.stoppedLine', 'No one can reach this {{kind}}. Reaching devices by name and Route through are off.', { kind })
+      ? t(
+          'thisDevice.stoppedLine',
+          'No one can reach this {{kind}}. Reaching devices by name and Route through are off.',
+          { kind }
+        )
       : undefined
   return (
     <Box component="section" data-section="device" marginBottom={3}>
@@ -159,7 +164,12 @@ const DeviceHeader: React.FC<{ device: ThisDevice; m: ThisDeviceModel; nameEdito
         sx={{ paddingLeft: { xs: `calc(${ICON_COLUMN.xs} - 8px)`, sm: `calc(${ICON_COLUMN.sm} - 12px)` } }}
         data-engine={status.engine}
       >
-        <Icon name="circle" type="solid" size="xxs" color={m.off ? 'grayLight' : ENGINE_COLOR[status.engine] ?? 'grayLight'} />
+        <Icon
+          name="circle"
+          type="solid"
+          size="xxs"
+          color={m.off ? 'grayLight' : ENGINE_COLOR[status.engine] ?? 'grayLight'}
+        />
         <Typography variant="body2" fontWeight={500} data-state>
           {word}
         </Typography>
@@ -266,7 +276,17 @@ const ControlRow: React.FC<{
       </Box>
     </Box>
     {children && (
-      <Box component="ul" sx={{ listStyle: 'none', padding: 0, margin: 0, marginTop: -1, paddingBottom: 1, paddingLeft: { xs: ICON_COLUMN.xs, sm: ICON_COLUMN.sm } }}>
+      <Box
+        component="ul"
+        sx={{
+          listStyle: 'none',
+          padding: 0,
+          margin: 0,
+          marginTop: -1,
+          paddingBottom: 1,
+          paddingLeft: { xs: ICON_COLUMN.xs, sm: ICON_COLUMN.sm },
+        }}
+      >
         {children}
       </Box>
     )}
@@ -471,10 +491,7 @@ const RouteRow: React.FC<{
     >
       {refusal && (
         <ListItem data-note="route.refused">
-          <ListItemText
-            secondary={refusal}
-            secondaryTypographyProps={{ color: 'error' }}
-          />
+          <ListItemText secondary={refusal} secondaryTypographyProps={{ color: 'error' }} />
         </ListItem>
       )}
       {locked && <Note id="route.locked" text={protect?.lockedWhy || lockedLine(t)} />}
@@ -545,11 +562,14 @@ const ShareRow: React.FC<{ device: ThisDevice; m: ThisDeviceModel }> = ({ device
       )}
       {/* What it serves, counted here and listed in Details. */}
       {on && served && served.length > 0 && (
-        <ListItemButton component="a" href="#/this-device/details" data-served-summary>
+        <ListItemButton component="a" href={oidcAppHref('/this-device/details')} data-served-summary>
           <ListItemText
             secondary={t('thisDevice.servedSummary', '{{services}} · {{connections}}. See them in Details.', {
               services: servicesCount(served.length, t),
-              connections: connectionsCount(served.reduce((n, s) => n + (s.sessions || 0), 0), t),
+              connections: connectionsCount(
+                served.reduce((n, s) => n + (s.sessions || 0), 0),
+                t
+              ),
             })}
           />
         </ListItemButton>
@@ -571,7 +591,9 @@ const servicesCount = (n: number, t: T) =>
   n === 1 ? t('thisDevice.servicesOne', '1 service') : t('thisDevice.servicesCount', '{{n}} services', { n })
 
 const connectionsCount = (n: number, t: T) =>
-  n === 1 ? t('thisDevice.connectionsOne', '1 connection') : t('thisDevice.connectionsCount', '{{n}} connections', { n })
+  n === 1
+    ? t('thisDevice.connectionsOne', '1 connection')
+    : t('thisDevice.connectionsCount', '{{n}} connections', { n })
 
 // An exit in the picker: its name, and under it its label (a 1.17.0 shell's) and its devices counted where the account
 // says. Not chosen by one who may not choose the exit here.

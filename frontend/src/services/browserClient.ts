@@ -1,5 +1,6 @@
 import { handoff } from './browserGateway'
 import { graphQLDecommissionDevices, graphQLDisableDevices } from './deviceDisable'
+import { oidcAccountKey, oidcTabSubject } from './oidc'
 
 /* The portal's channel to this browser's one remote.it client (presence-server docs/browser-client-plan.md §5a): the
    shared client at client.on.<stage>.remote.it, reached through a hidden frame of that origin. The portal is the
@@ -16,63 +17,115 @@ export function clientOrigin(): string {
   return `https://client.on${stage ? stage[1] ?? '' : '.local'}.remote.it`
 }
 
-let channel: Promise<MessagePort> | undefined
-let frame: HTMLIFrameElement | undefined
-// Signing out: a client forgotten then is not handed a code — the next person to sign in here registers their own.
-let handoffsStopped = false
-// That this browser has run a client for the portal, kept on the portal's own origin: sign-out forgets one only where one
-// may be (the client's storage is client.on's, which the portal cannot read).
+/* ONE CLIENT PER ACCOUNT. A tab acts as one account (services/oidc, "the account this tab is"), and another tab of
+   this browser may be another account; a client signs in one person. So each account has a client of its own: the frame
+   names it (?account=<the account's key>, connectd web/client.html), and it is a worker of its own there, with its own
+   key, UID and device, signed in as that person only. The one client every page shared before ('' here, no account
+   named) is used by no account: left as it is, to its own expiry. */
+type Client = { channel?: Promise<MessagePort>; frame?: HTMLIFrameElement; handoffsStopped: boolean }
+const clients = new Map<string, Client>()
+const client = (name: string): Client => {
+  let c = clients.get(name)
+  if (!c) clients.set(name, (c = { handoffsStopped: false }))
+  return c
+}
+// That this browser has run an account's client for the portal, kept on the portal's own origin by the account's key:
+// sign-out forgets one only where one may be (the client's storage is client.on's, which the portal cannot read).
 const USED_KEY = 'remoteit-browser-client'
+const usedKey = (name: string) => (name ? `${USED_KEY}@${name}` : USED_KEY)
+const read = (key: string): string | null => {
+  try {
+    return localStorage.getItem(key)
+  } catch {
+    return null
+  }
+}
+const write = (key: string, value: string | null) => {
+  try {
+    if (value === null) localStorage.removeItem(key)
+    else localStorage.setItem(key, value)
+  } catch {}
+}
+/** This tab's account's client: named by its key; '' with no account. */
+const tabClient = (): string => {
+  const sub = oidcTabSubject()
+  return sub ? oidcAccountKey(sub) : ''
+}
 
 // The frame lives as long as the page. It loads again by itself when a newer client is published (connectd
 // web/client-worker.js newerPublished: the old client tells its frames to reload, and ends), and says client-ready
 // again: connected anew, its new port is the channel from then on. A client that asks for a handoff — the first time,
 // or again after its device was deleted — is given a new one-time code each time it asks, one at a time.
-export function clientChannel(): Promise<MessagePort> {
-  channel ??= new Promise<MessagePort>((resolve, reject) => {
-    try {
-      localStorage.setItem(USED_KEY, '1')
-    } catch {}
+/** The channel to `name`'s client: this tab's account's by default; '' is the shared one. */
+export function clientChannel(name: string = tabClient()): Promise<MessagePort> {
+  const c = client(name)
+  c.channel ??= new Promise<MessagePort>((resolve, reject) => {
+    write(usedKey(name), '1')
     const origin = clientOrigin()
-    frame = document.createElement('iframe')
-    const own = frame
-    frame.src = `${origin}/client.html`
+    const frame = (c.frame = document.createElement('iframe'))
+    frame.src = name ? `${origin}/client.html?account=${encodeURIComponent(name)}` : `${origin}/client.html`
     frame.style.display = 'none'
     frame.setAttribute('aria-hidden', 'true')
     let resolved = false
+    // That the frame's current load said it is this account's client (its port, below): what an earlier load said is
+    // not this one's — a frame reloaded onto an older client (a rollback) is that client, which knows no accounts.
+    let ownClient = !name
     let handingOff = false
+    // A code is this tab's account's: given only to the client that is its account's now, and that the frame's current
+    // load said is that account's — an older client would register the shared one with this account's code.
+    const clientIsOurs = () => ownClient && name === tabClient()
     const timer = setTimeout(() => reject(new Error('the remote.it client did not answer')), 20_000)
     window.addEventListener('message', async e => {
-      if (e.origin !== origin || e.source !== own.contentWindow) return
+      if (e.origin !== origin || e.source !== frame.contentWindow) return
       const d = e.data
-      if (d?.type === 'client-ready') own.contentWindow?.postMessage({ type: 'connect' }, origin)
-      else if (d?.type === 'port') {
+      if (d?.type === 'client-ready') {
+        ownClient = !name
+        frame.contentWindow?.postMessage({ type: 'connect' }, origin)
+      } else if (d?.type === 'port') {
+        // An account's channel only from a frame that says it is that account's client (connectd web/client.html): a
+        // client published before clients were per account runs the shared one under any name, and this account's
+        // reset through it would forget the shared client's keys. No channel then — the call fails, and nothing is reset.
+        if ((d.account ?? '') !== name) return
+        ownClient = true
         clearTimeout(timer)
-        if (resolved) channel = Promise.resolve(d.port)
+        if (resolved) c.channel = Promise.resolve(d.port)
         resolved = true
         resolve(d.port)
-      } else if (d?.type === 'state' && d.state === 'needs-handoff' && !handingOff && !handoffsStopped) {
+      } else if (d?.type === 'state' && d.state === 'failed' && !resolved) {
+        // The client's worker did not start (connectd web/client.html): failed now, rather than at the timeout; the
+        // next call makes the frame again.
+        clearTimeout(timer)
+        frame.remove()
+        reject(new Error('the remote.it client did not start'))
+      } else if (
+        d?.type === 'state' &&
+        d.state === 'needs-handoff' &&
+        !handingOff &&
+        !c.handoffsStopped &&
+        clientIsOurs()
+      ) {
         handingOff = true
         try {
           const h = await handoff()
-          if (h) own.contentWindow?.postMessage({ type: 'handoff', handoff: h }, origin)
+          // Asked again once the code is in: the frame may have reloaded onto another client while it was minted.
+          if (h && clientIsOurs()) frame.contentWindow?.postMessage({ type: 'handoff', handoff: h }, origin)
         } finally {
           handingOff = false
         }
       }
     })
-    document.body.appendChild(own)
+    document.body.appendChild(frame)
   }).catch(err => {
-    channel = undefined
+    c.channel = undefined
     throw err
   })
-  return channel
+  return c.channel
 }
 
-// Makes this browser's client forget itself (connectd web/client-worker.js forget): its key, its UID, the host keys it
-// accepted. Resolves to the UID it was — null for none, or no answer in time.
-export async function forgetBrowserClient(waitMs = 10_000): Promise<string | null> {
-  const port = await clientChannel()
+// Makes this tab's account's client forget itself (connectd web/client-worker.js forget): its key, its UID, the host
+// keys it accepted. Resolves to the UID it was — null for none, or no answer in time.
+export async function forgetBrowserClient(waitMs = 10_000, name: string = tabClient()): Promise<string | null> {
+  const port = await clientChannel(name)
   const id = Math.random()
   return new Promise(resolve => {
     const timer = setTimeout(() => done(null), waitMs)
@@ -90,32 +143,27 @@ export async function forgetBrowserClient(waitMs = 10_000): Promise<string | nul
   })
 }
 
-// Whether this browser has run a client for the portal.
+// Whether this browser has run a client for this tab's account.
 export function browserClientUsed(): boolean {
-  try {
-    return localStorage.getItem(USED_KEY) === '1'
-  } catch {
-    return false
-  }
+  return read(usedKey(tabClient())) === '1'
 }
 
-// The person's reset of this browser's client — one that does not work — or their sign-out: the client forgets itself,
-// and its device is removed as the person (disabled, then decommissioned; a device not theirs any more is refused, and
-// left to its own expiry). After a reset the client registers anew the next time it is used. Signing out, it is not
-// handed a code, and the frame goes: nothing of the client stays in the browser for whoever signs in next.
+// The person's reset of this tab's account's client — one that does not work — or their sign-out: the client forgets
+// itself, and its device is removed as the person (disabled, then decommissioned; a device not theirs any more is
+// refused, and left to its own expiry). After a reset the client registers anew the next time it is used. Signing out,
+// it is not handed a code, and the frame goes: nothing of the client stays in the browser for whoever signs in next.
+// Every other account's client is left as it is.
 export async function resetBrowserClient(options: { signingOut?: boolean } = {}): Promise<void> {
-  if (options.signingOut) handoffsStopped = true
-  const uid = await forgetBrowserClient()
+  const name = tabClient()
+  const c = client(name)
+  if (options.signingOut) c.handoffsStopped = true
+  const uid = await forgetBrowserClient(undefined, name)
   if (uid && (await graphQLDisableDevices([uid])) !== 'ERROR') await graphQLDecommissionDevices([uid])
   if (!options.signingOut) return
-  try {
-    localStorage.removeItem(USED_KEY)
-  } catch {}
+  write(usedKey(name), null)
   // The frame gone, nothing of it can ask for a code: the next person to sign in here starts a client of their own.
-  frame?.remove()
-  frame = undefined
-  channel = undefined
-  handoffsStopped = false
+  c.frame?.remove()
+  clients.delete(name)
 }
 
 export type SSHEvents = {

@@ -24,6 +24,7 @@ import {
   openChatPopout,
   popIn as closePopoutWithHandback,
 } from '../services/chatPopout'
+import { oidcTabAccountKey } from '../services/oidc'
 // Value import is deref'd only inside effects, so the store/model cycle is safe
 import { store } from '../store'
 import type { State } from '../store'
@@ -322,7 +323,7 @@ export default createModel<RootModel>()({
       // account its unset activeId would default to (popoutScopeId explains the stakes). The URL
       // is the ONE carrier: the popout resolves its chat org from that scope exactly as this
       // window does from the sidebar, so the two can never name different orgs.
-      if (!openChatPopout(state.accounts.activeId || undefined))
+      if (!openChatPopout(state.accounts.activeId || undefined, oidcTabAccountKey()))
         dispatch.chat.set({
           error: i18n.t('notices:chat.popupBlocked', {
             defaultValue: 'Pop out was blocked — allow popups for this site and try again.',
@@ -340,7 +341,7 @@ export default createModel<RootModel>()({
     async popIn(_: void, state) {
       if (selectTurnActive(state)) return
       await dispatch.chat.stop()
-      closePopoutWithHandback(toChatHandoff(store.getState().chat))
+      closePopoutWithHandback(toChatHandoff(store.getState().chat), oidcTabAccountKey())
     },
     async checkHealth(_: void, state) {
       /* Connectivity is the app's to detect and report — services/Network owns the
@@ -508,7 +509,7 @@ export default createModel<RootModel>()({
        reset is dispatched by auth.signedOut alongside the other model resets — dispatching it
        here would land in the purge-to-reload window and re-persist the pre-signout state. */
     async signOut(_: void, state) {
-      broadcastChatSignout()
+      broadcastChatSignout(oidcTabAccountKey())
       // The saved flag outlives ui.reset; left set, the next sign-in hid the dock until the dead popout's ping timed out
       if (state?.ui?.chatPoppedOut) dispatch.ui.setPersistent({ chatPoppedOut: false })
       // Aborting covers the STREAM; the generation covers every other load in flight. Without it a

@@ -52,3 +52,10 @@ export function apiRequest<T>(
 ): Promise<T> {
   return apiAuthorized(method, url, auth => send(auth.authorization ? { ...auth, ...getTestHeader() } : undefined))
 }
+
+/** The Authorization header a request was actually sent with, read off its answer: after a retry, the last attempt's. */
+export function sentAuthorization(response?: AxiosResponse): string | undefined {
+  const headers = response?.config?.headers as { get?: (name: string) => unknown; authorization?: unknown } | undefined
+  const value = typeof headers?.get === 'function' ? headers.get('authorization') : headers?.authorization
+  return typeof value === 'string' ? value : undefined
+}

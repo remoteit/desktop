@@ -52,6 +52,8 @@ vi.mock('../selectors/accounts', () => ({
   isUserAccount: (s: any) => !s.accounts?.activeId || s.accounts.activeId === s.auth?.user?.id,
 }))
 vi.mock('../store', () => ({ store: { getState: () => storeState } }))
+// The account this tab is (services/oidc): the popout acts as it too.
+vi.mock('../services/oidc', () => ({ oidcTabAccountKey: () => 'key-x' }))
 vi.mock('../i18n', () => ({ default: { t: (k: string) => k } }))
 
 import chatModel from './chat'
@@ -437,11 +439,11 @@ describe('chat model — send() on a refused licence', () => {
 /* The popout persists nothing, so it boots on the PERSONAL account unless told otherwise —
    and its turns would then name a different org than the window that opened it. */
 describe('chat model — popOut hands over the account scope', () => {
-  it('passes the current org to openChatPopout', async () => {
+  it('passes the current org, and this tab’s account, to openChatPopout', async () => {
     openChatPopout.mockReturnValue(true)
     const dispatch = makeDispatch()
     await effectsFor(dispatch).popOut(undefined, { chat: {}, accounts: { activeId: 'org-1' } })
-    expect(openChatPopout).toHaveBeenCalledWith('org-1')
+    expect(openChatPopout).toHaveBeenCalledWith('org-1', 'key-x')
     expect(dispatch.chat.set).not.toHaveBeenCalled() // no popup-blocked error
   })
 })

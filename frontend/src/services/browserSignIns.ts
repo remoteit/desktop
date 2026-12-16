@@ -1,9 +1,9 @@
 import { browserClientUsed, clientChannel } from './browserClient'
 import { graphQLBasicRequest } from './graphQL'
 
-/* The portal's sign-in on this browser's client (multi-account design, "Phones and the browser client"). The client is
-   registered as the page's own person, its maker, and the page's own person — the portal's current account, and only
-   that one — is signed in on it, so its requests carry a sign-in key and get joins, MFA and SSO as a machine's do. A
+/* The portal's sign-in on this browser's client (multi-account design, "Phones and the browser client"). Each account
+   has a client of its own (services/browserClient): registered as that person, its maker, and that person — the account
+   this tab is, and only that one — is signed in on it, so its requests carry a sign-in key and get joins, MFA and SSO as a machine's do. A
    switch of account signs the new one in and ends the old one's: what other accounts reach comes through joining them,
    never through several sign-ins at once. The client lists who is signed in on it (connectd web/client-worker.js
    signIns), and graphql's signInOnDevice takes a sign-in's key with the page's own token. */

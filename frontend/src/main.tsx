@@ -8,12 +8,12 @@ import { dispatch, store } from './store'
 import { ErrorBoundary } from './components/ErrorBoundary'
 import { createRoot } from 'react-dom/client'
 import { CssBaseline } from '@mui/material'
-import { HashRouter } from 'react-router-dom'
 import { Provider } from 'react-redux'
 import { Layout } from './components/Layout'
 import heartbeat from './services/Heartbeat'
 import { liveAuthCallback } from './models/auth'
-import { oidcFlowPending } from './services/oidc'
+import { oidcBootTab, oidcFlowPending, oidcFollowAddress } from './services/oidc'
+import { TabRouter } from './components/TabRouter'
 import { isChatPopout } from './services/chatPopout'
 import analytics from './services/analytics'
 import './i18n'
@@ -40,15 +40,19 @@ declare const window: Window & { authCallback?: typeof liveAuthCallback; authFlo
 if (browser.environment() !== 'development') analytics.initialize()
 document.title = `${brand.appName} Application`
 
+// Which account this tab is, from its address or its own record, before the router reads the address (services/oidc).
+oidcBootTab()
+oidcFollowAddress()
+
 const root = createRoot(document.getElementById('root')!)
 root.render(
   <ErrorBoundary store={store}>
     <Provider store={store}>
       <Layout>
         <CssBaseline />
-        <HashRouter>
+        <TabRouter>
           <App />
-        </HashRouter>
+        </TabRouter>
       </Layout>
     </Provider>
   </ErrorBoundary>

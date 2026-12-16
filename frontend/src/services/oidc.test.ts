@@ -11,6 +11,12 @@ vi.stubGlobal(
 import {
   oidcReconcileIssuer,
   oidcSignedIn,
+  oidcSessionKey,
+  oidcTokenSubject,
+  oidcTabSubject,
+  oidcClearLocal,
+  oidcClaims,
+  oidcSetTabSubject,
   oidcAccounts,
   oidcPicture,
   oidcSetPicture,
@@ -42,6 +48,9 @@ const stubDiscovery = (
         ? Promise.resolve(new Response(JSON.stringify(doc)))
         : otherwise(url, init)
     )
+
+// Every test is a tab of its own: the account a tab is bound to lives in its sessionStorage.
+beforeEach(() => window.sessionStorage.clear())
 
 const OTHER = 'https://login.other.test'
 const idToken = (sub: string, iss: string | null, nonce?: string) =>
@@ -656,7 +665,9 @@ describe('back from the issuer’s own pages', () => {
 
   it('names this page, or a route of it, on the web — and nothing from the desktop app, which looks again itself', () => {
     expect(oidcReturnHere()).toBe(window.location.href)
-    expect(oidcReturnHere('/account/joined')).toBe(`${window.location.origin}${window.location.pathname}#/account/joined`)
+    expect(oidcReturnHere('/account/joined')).toBe(
+      `${window.location.origin}${window.location.pathname}#/account/joined`
+    )
     Object.assign(browser, { isNative: true, isElectron: true })
     expect(oidcReturnHere('/account/joined')).toBeUndefined()
   })
@@ -668,5 +679,118 @@ describe('back from the issuer’s own pages', () => {
     const opened = new URL(vi.mocked(windowOpen).mock.calls.at(-1)![0] as string)
     expect(opened.searchParams.get('return')).toBe(window.location.href)
     expect(opened.searchParams.get('sid')).toBe('s1')
+  })
+})
+
+/* The consent link is only offered, and opened, for the sign-in that asked for it: the key is that sign-in's
+   subject and AS session, read from the store every tab of this browser shares. */
+describe('oidcSessionKey', () => {
+  const token = (claims: object) => ['e30', btoa(JSON.stringify(claims)).replace(/=+$/, ''), 'sig'].join('.')
+  const signIn = (claims: object) =>
+    window.localStorage.setItem('oidc.tokens', JSON.stringify({ refresh_token: 'r', id_token: token(claims) }))
+  afterEach(() => window.localStorage.removeItem('oidc.tokens'))
+
+  it('names the subject and the AS session, and changes when either does', () => {
+    signIn({ sub: 'a', sid: 's1' })
+    const first = oidcSessionKey()
+    expect(first).toBeTruthy()
+    signIn({ sub: 'a', sid: 's1', email: 'a@x.test' })
+    expect(oidcSessionKey()).toBe(first)
+    signIn({ sub: 'a', sid: 's2' })
+    expect(oidcSessionKey()).not.toBe(first)
+    signIn({ sub: 'b', sid: 's1' })
+    expect(oidcSessionKey()).not.toBe(first)
+  })
+
+  it('is undefined when signed out', () => {
+    signIn({ sub: 'a', sid: 's1' })
+    expect(oidcSessionKey()).toBeTruthy()
+    oidcClearLocal('a')
+    expect(oidcSessionKey()).toBeUndefined()
+  })
+})
+
+/* Whose credential a request carried: the subject of the token in its Authorization header. */
+describe('oidcTokenSubject', () => {
+  const token = (claims: object) => ['e30', btoa(JSON.stringify(claims)).replace(/=+$/, ''), 'sig'].join('.')
+
+  it('reads the subject from a DPoP or Bearer header', () => {
+    expect(oidcTokenSubject(`DPoP ${token({ sub: 'sub-a' })}`)).toBe('sub-a')
+    expect(oidcTokenSubject(`Bearer ${token({ sub: 'sub-b' })}`)).toBe('sub-b')
+  })
+
+  it('is undefined for no header, an opaque token or a subject that is not a string', () => {
+    expect(oidcTokenSubject(undefined)).toBeUndefined()
+    expect(oidcTokenSubject('DPoP opaque')).toBeUndefined()
+    expect(oidcTokenSubject(`DPoP ${token({ sub: 7 })}`)).toBeUndefined()
+  })
+})
+
+describe('oidcTabSubject', () => {
+  beforeEach(() => window.sessionStorage.clear())
+
+  it("is this tab's, in sessionStorage, and a shared token store moving does not change it", () => {
+    oidcSetTabSubject('sub-a')
+    expect(oidcTabSubject()).toBe('sub-a')
+    window.localStorage.setItem(
+      'oidc.tokens',
+      JSON.stringify({ refresh_token: 'r', id_token: idToken('b', OAUTH_ISSUER) })
+    )
+    expect(oidcTabSubject()).toBe('sub-a')
+    expect(window.sessionStorage.getItem('oidc.tabSubject')).toBe('sub-a')
+  })
+
+  it('forgets it when told nobody', () => {
+    oidcSetTabSubject('sub-a')
+    oidcSetTabSubject(undefined)
+    expect(oidcTabSubject()).toBeUndefined()
+  })
+})
+
+describe('a tab and the browser’s default', () => {
+  beforeEach(() => window.localStorage.clear())
+
+  it('clearing no account named leaves the browser’s default and its accounts alone', () => {
+    signIn()
+    oidcClearLocal(undefined)
+    expect(oidcSignedIn()).toBe(true)
+    expect(window.localStorage.getItem('oidc.tokens')).not.toBeNull()
+    expect(oidcAccounts()).toHaveLength(2)
+  })
+
+  it('a tab whose sessionStorage refuses writes keeps its account in memory, and does not recurse', () => {
+    signIn()
+    const setItem = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(function (this: Storage) {
+      if (this === window.sessionStorage) throw new Error('blocked')
+      return undefined as any
+    })
+    try {
+      expect(oidcTabSubject()).toBe('a')
+      expect(oidcClaims()?.sub).toBe('a')
+    } finally {
+      setItem.mockRestore()
+    }
+  })
+})
+
+describe('a tab whose sessionStorage refuses a write after it took one', () => {
+  beforeEach(() => window.localStorage.clear())
+
+  it('reads the binding it could not write, not the one still stored from before', () => {
+    signIn()
+    oidcSetTabSubject(undefined) // stored: bound to nobody
+    const setItem = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(function (this: Storage) {
+      if (this === window.sessionStorage) throw new DOMException('full', 'QuotaExceededError')
+      return undefined as any
+    })
+    try {
+      oidcSetTabSubject('b')
+      expect(oidcTabSubject()).toBe('b')
+    } finally {
+      setItem.mockRestore()
+    }
+    oidcSetTabSubject('a') // written again: the stored one is read from here
+    expect(window.sessionStorage.getItem('oidc.tabSubject')).toBe('a')
+    expect(oidcTabSubject()).toBe('a')
   })
 })

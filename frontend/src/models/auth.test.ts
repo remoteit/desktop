@@ -15,6 +15,8 @@ const {
   oidcMcpDetailReady,
   oidcActor,
   oidcShell,
+  oidcSetTabSubject,
+  oidcTabAccountGone,
   pushUnregister,
   browser,
   storeState,
@@ -59,6 +61,8 @@ const {
   oidcActor: vi.fn(),
   oidcMcpDetailReady: vi.fn(),
   oidcShell: vi.fn(),
+  oidcSetTabSubject: vi.fn(),
+  oidcTabAccountGone: vi.fn(),
   pushUnregister: vi.fn(),
   browser: { isElectron: false, isNative: false, hasBackend: false },
   storeState: { auth: {} as Record<string, unknown>, user: { id: '' } },
@@ -76,6 +80,7 @@ vi.mock('../services/oidc', () => ({
   oidcShell,
   oidcClearLocal: vi.fn(),
   oidcReconcileIssuer,
+  oidcTakeLegacy: vi.fn(async () => {}),
   oidcClaims,
   oidcActivateAccount,
   oidcIsSavedAccount,
@@ -87,6 +92,12 @@ vi.mock('../services/oidc', () => ({
   oidcTakeSwitched,
   invalidateOidcToken: vi.fn(),
   oidcTakeSupportTicket: vi.fn(),
+  oidcSetTabSubject,
+  oidcTabAccountGone,
+  oidcTabSubject: () => oidcClaims()?.sub,
+  oidcCacheKey: () => 'app:k',
+  oidcTakeUnknownLink: vi.fn(() => false),
+  oidcTokenSubject: (authorization?: string) => authorization?.split(' ')[1],
   OidcError: class OidcError extends Error {},
 }))
 vi.mock('../helpers/stageHelper', () => ({ chooseStage, reloadIfStageChanged }))
@@ -108,7 +119,11 @@ vi.mock('../services/analytics', () => ({ default: {} }))
 vi.mock('../services/zendesk', () => ({ default: { endChat: vi.fn() } }))
 vi.mock('../services/pushNotifications', () => ({ default: { register: vi.fn(), unregister: pushUnregister } }))
 vi.mock('../services/graphQLRequest', () => ({ graphQLLogin: vi.fn() }))
-vi.mock('../services/remoteit', () => ({ getToken: vi.fn(), apiAuthorized: vi.fn() }))
+vi.mock('../services/remoteit', () => ({
+  getToken: vi.fn(),
+  apiAuthorized: vi.fn(),
+  sentAuthorization: (response: any) => response?.config?.headers?.authorization,
+}))
 vi.mock('../selectors/devices', () => ({ selectDeviceModelAttributes: vi.fn() }))
 const persist = vi.hoisted(() => ({
   bootstrapped: true,
@@ -127,6 +142,8 @@ vi.mock('../store', () => ({
       return () => (persist.listener = undefined)
     },
   },
+  purgePersisted: vi.fn(),
+  closeAccountCache: vi.fn(),
   store: { getState: () => storeState, dispatch: { auth: { completeCallback } } },
 }))
 vi.mock('../i18n', () => ({ default: { t: (k: string) => k } }))
@@ -831,10 +848,11 @@ describe('auth model — signing in as another account clears the last account�
     persist.persistsState = true
   })
 
-  it('resets and closes chat popouts before the new user is set when the persisted state is another account’s', async () => {
+  it('resets before the new user is set when the persisted state is another account’s, and closes no chat popout', async () => {
     const dispatch = await signInAs('USER-B', 'USER-A')
     expect(dispatch.auth.resetAccountData).toHaveBeenCalledTimes(1)
-    expect(broadcastChatSignout).toHaveBeenCalledTimes(1)
+    // A popout pairs only with a window of its own account (services/chatPopout): none is another's to close.
+    expect(broadcastChatSignout).not.toHaveBeenCalled()
     expect(dispatch.auth.resetAccountData.mock.invocationCallOrder[0]).toBeLessThan(
       dispatch.auth.set.mock.invocationCallOrder[0]
     )
@@ -854,10 +872,9 @@ describe('auth model — signing in as another account clears the last account�
     expect(broadcastChatSignout).not.toHaveBeenCalled()
   })
 
-  it('treats state with no recorded owner as another account’s, popouts included', async () => {
+  it('treats state with no recorded owner as another account’s', async () => {
     const dispatch = await signInAs('USER-A', '')
     expect(dispatch.auth.resetAccountData).toHaveBeenCalledTimes(1)
-    expect(broadcastChatSignout).toHaveBeenCalledTimes(1)
     expect(dispatch.user.set).toHaveBeenCalledWith({ id: 'USER-A' })
   })
 
@@ -891,6 +908,47 @@ describe('auth model — signing in as another account clears the last account�
     effectsFor(dispatch).resetAccountData()
     const reset = Object.keys(models).filter(model => models[model].reset?.mock.calls.length)
     expect(reset.sort()).toEqual([...PERSISTED_MODELS].sort())
+  })
+})
+
+describe('auth model — the tab records whose token loaded its user', () => {
+  beforeEach(() => oidcSetTabSubject.mockReset())
+  afterEach(() => (storeState.user = { id: '' }))
+  const login = (authorization?: string) =>
+    vi.mocked(graphQLLogin).mockResolvedValue({
+      data: { data: { login: { id: 'USER-A', authhash: 'h', yoicsId: 'y' } } },
+      config: { headers: authorization ? { authorization } : {} },
+    } as any)
+
+  it('records the subject of the token the login was sent with, before the user is shown', async () => {
+    login('DPoP sub-a')
+    const { dispatch } = spyDispatch()
+    await effectsFor(dispatch).fetchUser()
+    expect(oidcSetTabSubject).toHaveBeenCalledExactlyOnceWith('sub-a')
+    const shown = dispatch.auth.set.mock.calls.findIndex(([value]: any) => value?.user)
+    expect(oidcSetTabSubject.mock.invocationCallOrder[0]).toBeLessThan(
+      dispatch.auth.set.mock.invocationCallOrder[shown]
+    )
+  })
+
+  it('records no subject when the token sent does not say whose it is', async () => {
+    login(undefined)
+    const { dispatch } = spyDispatch()
+    await effectsFor(dispatch).fetchUser()
+    expect(oidcSetTabSubject).toHaveBeenCalledExactlyOnceWith(undefined)
+  })
+
+  it('records nothing when the user was not loaded', async () => {
+    vi.mocked(graphQLLogin).mockResolvedValue('ERROR')
+    const { dispatch } = spyDispatch()
+    await effectsFor(dispatch).fetchUser()
+    expect(oidcSetTabSubject).not.toHaveBeenCalled()
+  })
+
+  it('forgets the subject when the tab signs out', async () => {
+    const { dispatch } = spyDispatch()
+    await effectsFor(dispatch).signedOut()
+    expect(oidcSetTabSubject).toHaveBeenCalledWith(undefined)
   })
 })
 
@@ -1018,7 +1076,9 @@ describe('auth model — sign-out forgets this browser’s remote.it client', ()
     const dispatch = makeDispatch()
     await effectsFor(dispatch).signOut(undefined, { auth: { backendAuthenticated: false } })
     expect(browserClient.resetBrowserClient).toHaveBeenCalledWith({ signingOut: true })
-    expect(browserClient.resetBrowserClient.mock.invocationCallOrder[0]).toBeLessThan(oidcEndSession.mock.invocationCallOrder[0])
+    expect(browserClient.resetBrowserClient.mock.invocationCallOrder[0]).toBeLessThan(
+      oidcEndSession.mock.invocationCallOrder[0]
+    )
   })
 
   it('sign out everywhere forgets it before every session ends', async () => {
@@ -1026,6 +1086,63 @@ describe('auth model — sign-out forgets this browser’s remote.it client', ()
     browserClient.resetBrowserClient.mockReset().mockResolvedValue(undefined)
     const dispatch = makeDispatch()
     await effectsFor(dispatch).globalSignOut()
-    expect(browserClient.resetBrowserClient.mock.invocationCallOrder[0]).toBeLessThan(signOutEverywhere.mock.invocationCallOrder[0])
+    expect(browserClient.resetBrowserClient.mock.invocationCallOrder[0]).toBeLessThan(
+      signOutEverywhere.mock.invocationCallOrder[0]
+    )
+  })
+})
+
+describe('auth model — a tab whose account was signed out elsewhere', () => {
+  beforeEach(() => oidcTabAccountGone.mockReset())
+
+  it('neither signs itself out nor goes on as anyone: it hands over to accountGone', async () => {
+    oidcSignedIn.mockReturnValue(false)
+    oidcTabAccountGone.mockReturnValue('x@x.test')
+    const { dispatch } = spyDispatch()
+    await effectsFor(dispatch).checkSession({ status: 401 }, { auth: { authenticated: true, user: { id: 'u' } } })
+    expect(dispatch.auth.signedOut).not.toHaveBeenCalled()
+    expect(dispatch.auth.accountGone).toHaveBeenCalledTimes(1)
+  })
+
+  it('signed out elsewhere before its login was even sent: accountGone too', async () => {
+    vi.mocked(graphQLLogin).mockResolvedValue('ERROR')
+    oidcShell.mockReturnValue(false)
+    oidcTabAccountGone.mockReturnValue('x@x.test')
+    const { dispatch } = spyDispatch()
+    await effectsFor(dispatch).fetchUser()
+    expect(dispatch.auth.accountGone).toHaveBeenCalledTimes(1)
+  })
+
+  it('accountGone closes what was connected as that account, and keeps the loaded user’s screen', async () => {
+    controllerClose.mockReset()
+    const { dispatch } = spyDispatch()
+    const { closeAccountCache } = (await import('../store')) as any
+    await effectsFor(dispatch).accountGone(undefined, { auth: { authenticated: true, user: { id: 'u' } } })
+    expect(closeAccountCache).toHaveBeenCalledWith('app:k')
+    expect(controllerClose).toHaveBeenCalledTimes(1)
+    expect(dispatch.auth.set).not.toHaveBeenCalled()
+    expect(dispatch.auth.signedOut).not.toHaveBeenCalled()
+  })
+
+  it('accountGone with no user loaded yet: the signed-out screen, which says so', async () => {
+    const { dispatch } = spyDispatch()
+    await effectsFor(dispatch).accountGone(undefined, { auth: { authenticated: true } })
+    expect(dispatch.auth.set).toHaveBeenCalledWith({ authenticated: false })
+  })
+
+  it('signs out as before when nothing is left of the tab’s session for another reason', async () => {
+    oidcSignedIn.mockReturnValue(false)
+    oidcTabAccountGone.mockReturnValue(undefined)
+    const dispatch = makeDispatch()
+    await effectsFor(dispatch).checkSession({ status: 401 }, { auth: { authenticated: true } })
+    expect(dispatch.auth.signedOut).toHaveBeenCalledTimes(1)
+  })
+
+  it('"Sign in again" names the account in the authorize, with no chooser', async () => {
+    oidcStart.mockResolvedValue(true)
+    const dispatch = makeDispatch()
+    oidcClaims.mockReturnValue({ sub: 'x' })
+    await effectsFor(dispatch).signInAgain('x@x.test')
+    expect(oidcStart).toHaveBeenCalledExactlyOnceWith({ prompt: 'login', loginHint: 'x@x.test', expect: 'x' })
   })
 })

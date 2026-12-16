@@ -2,7 +2,15 @@ import { numericVersion } from './helpers/versionHelper'
 import { models, RootModel } from './models'
 import { defaultChatState, IChatState } from './models/chat'
 import { isChatPopout, popoutScopeId } from './services/chatPopout'
-import { oidcIsSupportTab } from './services/oidc'
+import {
+  oidcCacheKey,
+  oidcIsSupportTab,
+  oidcShellHooks,
+  oidcSubscribe,
+  oidcTabAccountGone,
+  oidcTabReady,
+  oidcTabSubject,
+} from './services/oidc'
 import { createLogger, ReduxLoggerOptions } from 'redux-logger'
 import { init, RematchDispatch, RematchRootState } from '@rematch/core'
 import { createTransform, PersistConfig } from 'redux-persist'
@@ -15,6 +23,8 @@ import { PER_RUN_MODELS, requestsAfter, withoutPerRun } from './models/accountSc
 import { newestStamp } from './models/itemCache'
 import { listsReadFrom } from './models/lists'
 import localForage from 'localforage'
+import { accountCacheStorage, TAB_READY_MS } from './helpers/accountCache'
+import { watchTabAccount } from './helpers/tabAccountWatch'
 
 const loggerConfig: ReduxLoggerOptions = {
   predicate: () => !!(window as any).stateLogging,
@@ -64,11 +74,18 @@ export const readsTransform = createTransform(
 
 export const persistsState = !isChatPopout && !oidcIsSupportTab()
 
+// One cache per account (helpers/accountCache): this tab's account's, asked for once the modules have loaded and — on a
+// boot that completes a sign-in — once its account is known (oidcTabReady).
+const accountStorage = accountCacheStorage(localForage, oidcCacheKey, oidcTabReady)
+
 const persistConfig: PersistConfig<RootModel> = {
   key: 'app',
   version: numericVersion(),
-  // The popout and support tabs persist nothing (noopStorage), so neither can clobber the main window's 'app' key.
-  storage: persistsState ? localForage : noopStorage,
+  // The first read waits, on a boot that completes a sign-in, for its account (oidcTabReady, bounded at TAB_READY_MS):
+  // restoring gives up only after that, so a slow exchange still restores the account's cache.
+  timeout: TAB_READY_MS + 5000,
+  // The popout and support tabs persist nothing (noopStorage), so neither can clobber a main window's cache.
+  storage: persistsState ? accountStorage : noopStorage,
   whitelist: [...PERSISTED_MODELS],
   throttle: 1000,
   transforms: [DateTransform, chatTransform, secondaryRowsTransform, readsTransform],
@@ -95,6 +112,26 @@ export const { dispatch } = store
 listsReadFrom(() => store.getState())
 
 export const persistor = getPersistor()
+/* THIS TAB'S ACCOUNT GONE from the browser, or back (helpers/tabAccountWatch): heard once the tab's account is known —
+   after the modules have loaded and, on a boot that completes a sign-in, once its exchange is in. */
+setTimeout(() =>
+  oidcTabReady().then(() =>
+    watchTabAccount({
+      subscribe: oidcSubscribe,
+      gone: oidcTabAccountGone,
+      bound: oidcTabSubject,
+      onGone: () => void dispatch.auth.accountGone(),
+      onBack: () => oidcShellHooks.reload(),
+    })
+  )
+)
+/** That account's cache — `key`, its cache key — written no more, and removed (two tabs of one account: signed out in
+ *  one, the other would write it back). */
+export const closeAccountCache = (key: string | null): Promise<void> =>
+  persistsState ? accountStorage.close(key) : Promise.resolve()
+
+/** Sign-out: this account's cache. */
+export const purgePersisted = (): Promise<void> => persistor.purge()
 
 // A device list an older build stored kept its own state: taken into the lists' state as the store is restored, before
 // any page can read it as never read (models/lists migrate).

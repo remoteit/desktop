@@ -5108,6 +5108,7 @@
     "errorClockOffset_one": "This computer's clock is about a minute off, so sign-in can't accept the request. Set the time to update automatically, then try again.",
     "errorClockOffset_other": "This computer's clock is about {{count}} minutes off, so sign-in can't accept the request. Set the time to update automatically, then try again.",
     "errorExpired": "That sign-in attempt expired before it finished. Please try again.",
+    "errorOtherAccount": "That was a different account. Sign in again with this one.",
     "errorRateLimited": "Too many sign-in attempts from this network. Please wait a few minutes and try again.",
     "errorRateLimitedWait_one": "Too many sign-in attempts from this network. Please try again in about a minute.",
     "errorRateLimitedWait_other": "Too many sign-in attempts from this network. Please try again in about {{count}} minutes.",
@@ -5154,6 +5155,13 @@
   },
   "subnetName": {
     "userMode": "User mode: reaches what {{email}} can"
+  },
+  "tabAccount": {
+    "failed": "Couldn’t start the sign-in. Try again.",
+    "signedOut": "{{email}} is signed out in this browser",
+    "signInAgain": "Sign in again",
+    "staysHere": "This tab only works as this account. Sign in again to keep working here.",
+    "useAnother": "Use another account"
   },
   "tagEditor": {
     "keyboardShortcut": "Keyboard shortcut '#'",
@@ -5213,9 +5221,17 @@
     "apnsSandbox": "APNs sandbox",
     "apnsSandboxHint": "Development-signed builds and the simulator",
     "backgroundWork": "AI background work",
+    "backgroundWorkContinue": "Continue to sign in",
+    "backgroundWorkContinueHint": "Sign in with this account to turn on background work.",
+    "backgroundWorkFailed": "Couldn't start background work. Try again.",
+    "backgroundWorkForbidden": "The agent service does not allow background work for you.",
+    "backgroundWorkNotOpened": "Couldn't open your browser. Try again.",
     "backgroundWorkOff": "The agent only works while you are here.",
     "backgroundWorkOn": "The agent can read and watch while you are away.",
+    "backgroundWorkSignIn": "The agent refused your sign-in. Sign in again, then turn this on.",
     "backgroundWorkUnknown": "Checking…",
+    "backgroundWorkUnreachable": "Couldn't reach the agent service. Try again.",
+    "backgroundWorkUnsupported": "The agent service cannot turn this on yet. Try again later.",
     "chatPreview": "Show the AI agent",
     "chatPreviewHint": "Shows the chat on an account without the licence, for design review. It may not answer.",
     "chatSample": "Fill the AI agent with a sample conversation",

@@ -16,6 +16,7 @@ import { ThisDevicePart, ThisDeviceView } from '../components/thisDevice/ThisDev
 import { TransferUsageHint } from '../components/TransferUsage'
 import { readCloudExits } from '../components/thisDevice/readCloudExits'
 import { ThisDeviceDevices } from '../components/thisDevice/ThisDeviceDevices'
+import { oidcAppHref } from '../services/oidc'
 
 /* "This device" (device-package docs/one-app-plan.md): the machine this page runs on, and the app's home — the same
    page on every platform. What it shows comes from the shell's capabilities only (thisDevice.info().capabilities),
@@ -39,8 +40,7 @@ export const ThisDevicePage: React.FC = () => {
   const deviceSessions = useDeviceSessions()
   const match = useRouteMatch<{ part?: string }>('/this-device/:part')
   const named = match?.params.part
-  const part: ThisDevicePart =
-    named === 'settings' || named === 'details' || named === 'advanced' ? named : 'main'
+  const part: ThisDevicePart = named === 'settings' || named === 'details' || named === 'advanced' ? named : 'main'
   const title =
     part === 'settings'
       ? t('thisDevice.settings', 'Settings')
@@ -62,7 +62,10 @@ export const ThisDevicePage: React.FC = () => {
       ) : device === null ? (
         <Box paddingX={4.5} paddingY={2}>
           <Typography variant="body2" color="textSecondary">
-            {t('thisDevice.absent', 'This page shows the computer or phone running the Remote.It app. Open it in the app.')}
+            {t(
+              'thisDevice.absent',
+              'This page shows the computer or phone running the Remote.It app. Open it in the app.'
+            )}
           </Typography>
         </Box>
       ) : (
@@ -77,7 +80,7 @@ export const ThisDevicePage: React.FC = () => {
               signedIn ? shown => <TransferUsageHint accountId={userId} kind="exit" shown={shown} /> : undefined
             }
             readExits={signedIn ? readCloudExits : undefined}
-            locationHref={signedIn && deviceSessions ? uid => `#/devices/${uid}/location` : undefined}
+            locationHref={signedIn && deviceSessions ? uid => oidcAppHref(`/devices/${uid}/location`) : undefined}
             renderDevices={uid => (signedIn ? <ThisDeviceDevices uid={uid} /> : <ThisDeviceSignIn />)}
             renderRegistration={
               signedIn && device.has('registration')

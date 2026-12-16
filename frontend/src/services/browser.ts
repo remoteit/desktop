@@ -218,6 +218,19 @@ export async function openInSystem(url: string) {
   }
 }
 
+/** Opens an https link the person just clicked, in their browser, without logging it — an authorize URL names the
+ *  user (login_hint). Call it from the click: a browser opens a new window only there. On the web it is a new tab;
+ *  Electron's main process and the desktop menu app's window send any http(s) window.open to the system browser; a
+ *  phone app hands the link to the system browser itself. `noopener`: the page opened cannot reach back into this
+ *  one. False when a phone could not open it; the other hosts cannot tell, and say true. */
+export async function openExternalLink(url: string): Promise<boolean> {
+  if (browser.isMobile) {
+    return openInSystem(url)
+  }
+  window.open(url, '_blank', 'noopener')
+  return true
+}
+
 /** A top-level departure to another origin — the sign-in journey. On web the page goes; on
  *  desktop the page goes and the main process bounces it to the system browser; a native mobile
  *  app opens the system browser itself, since its WebView cannot follow a redirect back to the

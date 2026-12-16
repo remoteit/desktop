@@ -13,12 +13,11 @@ import {
   StageName,
 } from '../constants'
 import { chooseStage, reloadIfStageChanged } from '../helpers/stageHelper'
-import { persistor, persistsState, store } from '../store'
+import { closeAccountCache, persistor, persistsState, purgePersisted, store } from '../store'
 import { graphQLLogin } from '../services/graphQLRequest'
-import { getToken } from '../services/remoteit'
+import { getToken, sentAuthorization } from '../services/remoteit'
 import { changePassword as changeAccountPassword } from '../services/accountSecurity'
 import { signOutEverywhere } from '../services/permitteerAccount'
-import { broadcastChatSignout } from '../services/chatPopout'
 import {
   oidcConfigured,
   oidcSignedIn,
@@ -26,6 +25,7 @@ import {
   oidcStart,
   oidcClearLocal,
   oidcReconcileIssuer,
+  oidcTakeLegacy,
   oidcEndSession,
   oidcCompleteFromUrl,
   oidcActivateAccount,
@@ -42,6 +42,12 @@ import {
   oidcShell,
   oidcCallbackReason,
   oidcTakeSwitched,
+  oidcSetTabSubject,
+  oidcTokenSubject,
+  oidcTabAccountGone,
+  oidcTabSubject,
+  oidcCacheKey,
+  oidcTakeUnknownLink,
   OidcError,
   OidcErrorCode,
 } from '../services/oidc'
@@ -55,12 +61,16 @@ import { browserClientUsed, resetBrowserClient } from '../services/browserClient
 // Bounded: a client that does not answer never holds the sign-out. Only in a browser that ran one; once done, the mark is
 // gone, so the second call of a sign-out does nothing.
 const forgetBrowserClientAtSignOut = async () => {
-  if (browserClientUsed()) await withTimeout(resetBrowserClient({ signingOut: true }).catch(() => {}), 15_000)
+  if (browserClientUsed())
+    await withTimeout(
+      resetBrowserClient({ signingOut: true }).catch(() => {}),
+      15_000
+    )
 }
 import { parseAgentOwned } from '@common/agentOwner'
 import { EVERY_ACCOUNT, forgetAccounts } from './accountScope'
 
-export type SignInErrorCode = OidcErrorCode | 'agentOwned'
+export type SignInErrorCode = OidcErrorCode | 'agentOwned' | 'otherAccount'
 
 export interface AuthState {
   initialized: boolean
@@ -126,7 +136,8 @@ const signInFailure = (error: any): Partial<AuthState> => ({
   signInFailed: true,
   // Never empty: an absent message used to leave the auto-start guard looking like success.
   signInError: error?.message || 'Sign in failed',
-  signInErrorCode: error instanceof OidcError ? error.code : undefined,
+  signInErrorCode:
+    error instanceof OidcError ? (error.oauthError === 'account_mismatch' ? 'otherAccount' : error.code) : undefined,
   signInRetryAfter: error instanceof OidcError ? error.retryAfter : undefined,
   signInClockOffset: error instanceof OidcError ? error.clockOffset : undefined,
 })
@@ -171,6 +182,9 @@ export default createModel<RootModel>()({
        failure is always recorded now; being unattended is not a reason to forget it. */
     async init(_: void, state) {
       oidcReconcileIssuer()
+      // What a tab of the bundle before this one left is taken in now, so such a tab stops rather than going on beside
+      // this one (services/oidc takeInbox).
+      void oidcTakeLegacy()
       const { user } = state.auth
       console.log('AUTH INIT START', { user })
       if (!user) {
@@ -253,7 +267,7 @@ export default createModel<RootModel>()({
         // rename the cached name is the OLD one until the boot metadata refresh lands. Wait for it
         // (bounded, resolved instantly thereafter) so this cannot call a renamed-away grant current.
         await oidcMcpDetailReady()
-        if (!options?.force && !oidcGrantStale()) return
+        if (!options?.force && !oidcGrantStale(oidcTabSubject())) return
         const email = oidcClaims()?.email
         if (!email) return console.warn('AUTH: this session has no email to name, so its grant is not healed')
         console.log('AUTH: re-authorizing for this build’s declaration')
@@ -321,6 +335,19 @@ export default createModel<RootModel>()({
         })
       }
     },
+    /** This tab's account again, after it was signed out elsewhere (components/TabAccountNotice): an authorize naming
+     *  it, which the sign-in service continues as that account when it still holds it, or asks it to sign in. */
+    async signInAgain(email: string) {
+      dispatch.auth.set({ signingIn: true, ...signInCleared })
+      try {
+        // Only this tab's own account may come back (Flow.expect): another one is refused, and the tab stays as it was.
+        // prompt=login: the account named signs in — no other session this browser holds answers for it.
+        if (!(await oidcStart({ prompt: 'login', loginHint: email, expect: oidcTabSubject() })))
+          dispatch.auth.set({ signingIn: false })
+      } catch (error: any) {
+        dispatch.auth.set(signInFailure(error))
+      }
+    },
     /** `auto` names a sign-in nobody clicked for (the web sign-in screen's own start) so the
      *  ledger in oidcStart can bound it; a refused one leaves the screen as it was. */
     async signIn(options?: { auto?: string; idpHint?: string; signUp?: boolean }) {
@@ -347,21 +374,23 @@ export default createModel<RootModel>()({
         // user: it shows This device, whose controls are the machine's own, saying remote.it is not reached
         // (components/ThisDeviceApp). The shell keeps the sign-in; a retry or the network's return boots it again.
         if (oidcShell()) auth.set({ authenticated: false })
+        else if (oidcTabAccountGone()) await auth.accountGone()
         return
       }
 
       const user = response?.data?.data?.login
 
-      // Switching accounts reloads without signing out, so a window's persisted state, and any chat popout still paired
-      // with it, can be the last account's. With no owner recorded neither can be trusted.
+      // A window's persisted state can be another account's (the one cache kept before caches were per account, read by
+      // an account's first boot). With no owner recorded it cannot be trusted. A chat popout pairs only with a window of
+      // its own account (services/chatPopout), so none is closed for it.
       await rehydrated()
       const owner = store.getState().user.id
-      if (persistsState && user?.id && owner !== user.id) {
-        auth.resetAccountData()
-        broadcastChatSignout()
-      }
+      if (persistsState && user?.id && owner !== user.id) auth.resetAccountData()
       // Stamped here rather than when user.fetch lands, so a second switch before then still sees an owner.
       if (user?.id) dispatch.user.set({ id: user.id })
+      // Whose token the API answered with this user: the account this tab is, whatever another tab does to the shared
+      // token store from here (services/oidc oidcTabSubject).
+      if (user?.id) oidcSetTabSubject(oidcTokenSubject(sentAuthorization(response)))
 
       auth.set({ user, ...signInCleared })
       if (user.authhash && user.yoicsId) {
@@ -395,12 +424,15 @@ export default createModel<RootModel>()({
       // ended — by the user, by the operator's relaunch, or by its own expiry. The end is the end
       // (docs/desktop-support.md). A 403 is an ordinary refused write and changes nothing.
       if (oidcActor() && options.status === 401) {
-        oidcClearLocal()
+        oidcClearLocal(oidcTabSubject())
         dispatch.ui.set({ errorMessage: 'Support session ended.' })
         await dispatch.auth.signedOut()
         return
       }
       if (!oidcSignedIn() && state.auth.authenticated) {
+        // This tab's account signed out elsewhere: the tab says so and waits for the person (TabAccountNotice); it
+        // neither signs itself out nor goes on as anyone else.
+        if (oidcTabAccountGone()) return dispatch.auth.accountGone()
         console.error('SESSION ERROR: session gone (refresh family dead or signed out)')
         await dispatch.auth.signedOut()
       }
@@ -414,6 +446,13 @@ export default createModel<RootModel>()({
       if (!options?.keepAutoStarts) oidcClearAutoStarts()
       await dispatch.auth.set({ authenticated: true })
       await dispatch.auth.fetchUser()
+      if (oidcTakeUnknownLink())
+        dispatch.ui.set({
+          noticeMessage: i18n.t(
+            'notices:auth.linkOtherAccount',
+            'That link is for an account that isn’t signed in here, so it opened in this account.'
+          ),
+        })
       console.log('AUTHENTICATED SUCCESS')
     },
     async backendAuthenticated(_: void, state) {
@@ -516,7 +555,7 @@ export default createModel<RootModel>()({
         // stayed). Done here, signedOut finds nothing left to do; its own call stays for the paths that never come here.
         await forgetBrowserClientAtSignOut()
         try {
-          const status = await withTimeout(oidcEndSession(), SIGN_OUT_SESSION_TIMEOUT)
+          const status = await withTimeout(oidcEndSession(oidcTabSubject()), SIGN_OUT_SESSION_TIMEOUT)
           if (status && status !== 204) console.warn('SIGN OUT: AS session end refused', status)
         } catch (error) {
           console.warn('SIGN OUT: AS session end failed — signing out locally', error)
@@ -555,10 +594,11 @@ export default createModel<RootModel>()({
       // through it with no session — so it forgets itself: in signOut while the session lives, else here, its device
       // then left to its expiry if no token can remove it.
       await forgetBrowserClientAtSignOut()
-      await persistor.purge()
+      await purgePersisted()
       // Drop this app's tokens. The AS is never called from here — the failure paths land here
       // too; the person's own sign-out ended the AS session in signOut before this.
-      oidcClearLocal()
+      oidcClearLocal(oidcTabSubject())
+      oidcSetTabSubject(undefined)
       /* signInCleared as well as the user: a failure recorded while SIGNED IN — a refused
          account switch, say — would otherwise survive into the signed-out screen, where
          signInFailed is the brake on auto sign-in. The next person to land here would get
@@ -595,6 +635,16 @@ export default createModel<RootModel>()({
       cloudController.reset()
       Controller.close()
       reloadIfStageChanged()
+    },
+    /** This tab's account signed out elsewhere (services/oidc oidcTabAccountGone): the tab stays bound to it and says so
+     *  (TabAccountNotice) — no sign-out of its own, nothing of another account — and what it had of that account is
+     *  closed: its cache (written no more, and removed: another tab of it would write it back), the events socket and
+     *  the desktop's local backend. With no user loaded yet, the signed-out screen, which says it. */
+    async accountGone(_: void, state) {
+      await closeAccountCache(oidcCacheKey())
+      cloudController.reset()
+      Controller.close()
+      if (!state.auth.user) dispatch.auth.set({ authenticated: false })
     },
     /** Every persisted model: what sign-out clears, and what a sign-in finding another account's state clears — and
      *  every account's data kept beside the store, with each read of it still out (accountScope). */

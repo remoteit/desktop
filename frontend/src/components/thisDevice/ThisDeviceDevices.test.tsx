@@ -11,6 +11,7 @@ const { state, shortcuts, support, terminal, opened, agent, copy } = vi.hoisted(
   agent: { reaches: true },
   copy: vi.fn(),
 }))
+vi.mock('../../services/oidc', () => ({ oidcAppHref: (path: string) => `#${path}` }))
 vi.mock('react-i18next', () => ({
   useTranslation: () => ({
     t: (_key: string, text: string, values?: any) => text.replace(/{{(\w+)}}/g, (_, k) => values?.[k] ?? ''),
@@ -123,7 +124,12 @@ describe('Your devices, signed in', () => {
     await act(async () => (c.querySelector('[data-device-row="Grafana"] [data-action]') as HTMLElement).click())
     expect(opened).toHaveBeenCalledWith('https://grafana.on.solo.remote.it:443')
     await act(async () => (c.querySelector('[data-device-row="Shell"] [data-action]') as HTMLElement).click())
-    expect(terminal).toHaveBeenCalledWith({ name: 'shell.on.solo.remote.it', port: 2222, title: 'Shell', service: 'Shell' })
+    expect(terminal).toHaveBeenCalledWith({
+      name: 'shell.on.solo.remote.it',
+      port: 2222,
+      title: 'Shell',
+      service: 'Shell',
+    })
     await act(async () => (c.querySelector('[data-device-row="NAS"] [data-action]') as HTMLElement).click())
     expect(copy).toHaveBeenCalledWith('nas-owner.on.solo.remote.it')
   })
