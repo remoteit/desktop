@@ -509,7 +509,7 @@ export default createModel<RootModel>()({
        reset is dispatched by auth.signedOut alongside the other model resets — dispatching it
        here would land in the purge-to-reload window and re-persist the pre-signout state. */
     async signOut(_: void, state) {
-      broadcastChatSignout()
+      broadcastChatSignout(oidcTabAccountKey())
       // The saved flag outlives ui.reset; left set, the next sign-in hid the dock until the dead popout's ping timed out
       if (state?.ui?.chatPoppedOut) dispatch.ui.setPersistent({ chatPoppedOut: false })
       // Aborting covers the STREAM; the generation covers every other load in flight. Without it a

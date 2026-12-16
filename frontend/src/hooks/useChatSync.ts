@@ -10,6 +10,7 @@ import {
   PopoutMainHandlers,
 } from '../services/chatPopout'
 import network from '../services/Network'
+import { oidcTabAccountKey } from '../services/oidc'
 import { useChatShown, selectChatProbesHealth } from './useChatEnabled'
 
 /* Re-probe the agent when the app's own detector says connectivity is back — the same
@@ -82,6 +83,7 @@ export const useChatMainSync = (): void => {
       if (poppedOut !== store.getState().ui.chatPoppedOut) dispatch.ui.setPersistent({ chatPoppedOut: poppedOut })
     }
     const handlers: PopoutMainHandlers = {
+      account: oidcTabAccountKey,
       getHandoff: currentHandoff,
       adopt: payload => {
         dispatch.chat.adoptHandoff(payload)

@@ -142,6 +142,17 @@ describe('the route a sign-in leaves from', () => {
     expect(location.hash).toBe(`#${keyOf(oidc, 'sub-a')}/account/connected/some-app`)
   })
 
+  it('is kept from a route under the account’s key, which the landing puts back', async () => {
+    signedInAs('sub-a')
+    const key = (await import('./oidc')).oidcAccountKey('sub-a')
+    const { state, nonce } = await startFrom(`#/u/${key}/devices/123`)
+    expect(recorded()).toBe('/devices/123')
+    tokenReply = issued({ sub: 'sub-a', nonce })
+    const oidc = await callback(`code=the-code&state=${state}`)
+    expect(await oidc.oidcCompleteFromUrl()).toMatchObject({ sub: 'sub-a' })
+    expect(location.hash).toBe(`#/u/${key}/devices/123`)
+  })
+
   it('is not where another account arriving lands: that starts at the app’s start, as activating one does', async () => {
     signedInAs('sub-a')
     const { state, nonce } = await startFrom('#/devices/DEVICE-OF-A')

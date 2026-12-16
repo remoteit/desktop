@@ -1,7 +1,12 @@
 /* ONE CACHE PER ACCOUNT (store.ts): the persisted app state of a tab's account is kept under 'app:<the account's key>',
    so tabs on two accounts each keep their own and a reload starts from its own account's state. The first boot of an
    account reads the one 'app' cache kept before caches were per account (models/auth fetchUser still resets it when it
-   was another account's), and every write goes to the account's own. */
+   was another account's), and every write goes to the account's own.
+
+   The store asks for 'persist:app' as it always did; this storage answers it with the account's cache. Which account
+   is decided at the first read, never while the modules are still loading: the store is made during that, and the
+   account comes from services/oidc, which is not ready to be asked until every module is (main.tsx binds the tab
+   first). An async function's body runs at its call up to its first await, so the read waits a turn before asking. */
 type Storage = {
   getItem: (key: string) => Promise<unknown>
   setItem: (key: string, value: any) => Promise<unknown>
@@ -10,12 +15,35 @@ type Storage = {
 
 export const SHARED_CACHE = 'persist:app'
 
-export function accountCacheStorage(storage: Storage, cacheKey: string): Storage {
-  const own = `persist:${cacheKey}`
+/** Whose state the shared cache holds: its user model's id, as redux-persist stores it (each model a JSON string). */
+export function sharedCacheOwner(stored: unknown): string | undefined {
+  try {
+    const user = JSON.parse(JSON.parse(String(stored)).user)
+    return typeof user?.id === 'string' ? user.id : undefined
+  } catch {
+    return undefined
+  }
+}
+
+/** `ready`: resolves once the tab's account is known — on a boot that completes a sign-in, when the exchange is in. */
+export function accountCacheStorage(
+  storage: Storage,
+  cacheKey: () => string,
+  ready: () => Promise<void> = () => Promise.resolve()
+): Storage {
+  let own: string | undefined
+  const mapped = async (key: string) => {
+    await ready()
+    own ??= `persist:${cacheKey()}`
+    return key === SHARED_CACHE ? own : key
+  }
   return {
-    getItem: async key =>
-      (await storage.getItem(key)) ?? (key === own && own !== SHARED_CACHE ? storage.getItem(SHARED_CACHE) : null),
-    setItem: (key, value) => storage.setItem(key, value),
-    removeItem: key => storage.removeItem(key),
+    getItem: async key => {
+      const target = await mapped(key)
+      const stored = await storage.getItem(target)
+      return stored ?? (target !== key ? storage.getItem(SHARED_CACHE) : null)
+    },
+    setItem: async (key, value) => storage.setItem(await mapped(key), value),
+    removeItem: async key => storage.removeItem(await mapped(key)),
   }
 }

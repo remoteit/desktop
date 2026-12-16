@@ -63,18 +63,19 @@ const defaultSub = () => JSON.parse(atob(JSON.parse(localStorage.getItem('oidc.t
 async function signInFrom(
   sub: string,
   as: string,
-  opts: { prompt?: 'none' | 'select_account'; newTab?: boolean } = {}
+  opts: { prompt?: 'none' | 'select_account'; newTab?: boolean; expect?: string; refused?: boolean } = {}
 ) {
   let oidc = await load()
   oidc.oidcSetTabSubject(sub)
-  await oidc.oidcStart({ prompt: opts.prompt, loginHint: `${sub}@x.test` })
+  await oidc.oidcStart({ prompt: opts.prompt, loginHint: `${sub}@x.test`, expect: opts.expect })
   const authorize = new URL(leaveTo.mock.calls.at(-1)![0])
   nonce = authorize.searchParams.get('nonce')!
   signsInAs = as
   if (opts.newTab) sessionStorage.clear()
   history.replaceState({}, '', `/authCallback?code=c&state=${authorize.searchParams.get('state')}`)
   oidc = await load()
-  expect(await oidc.oidcCompleteFromUrl()).toMatchObject({ sub: as })
+  if (opts.refused) await expect(oidc.oidcCompleteFromUrl()).rejects.toMatchObject({ code: 'refused' })
+  else expect(await oidc.oidcCompleteFromUrl()).toMatchObject({ sub: as })
   return oidc
 }
 
@@ -111,6 +112,14 @@ describe('a sign-in flow and the default for new tabs', () => {
     const oidc = await signInFrom('y', 'y', { newTab: true })
     expect(oidc.oidcTabSubject()).toBe('y')
     expect(defaultSub()).toBe('x')
+  })
+
+  it('"Sign in again" that comes back as another account is refused, and the tab and the default stay as they were', async () => {
+    savedXY()
+    const oidc = await signInFrom('y', 'z', { expect: 'y', refused: true })
+    expect(oidc.oidcTabSubject()).toBe('y')
+    expect(defaultSub()).toBe('x')
+    expect(localStorage.getItem('oidc.account:z')).toBeNull()
   })
 
   it('signing the same account in again with no default here makes it the default', async () => {

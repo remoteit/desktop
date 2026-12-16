@@ -93,6 +93,7 @@ vi.mock('../services/oidc', () => ({
   oidcTakeSupportTicket: vi.fn(),
   oidcSetTabSubject,
   oidcTabAccountGone,
+  oidcTabSubject: () => oidcClaims()?.sub,
   oidcTakeUnknownLink: vi.fn(() => false),
   oidcTokenSubject: (authorization?: string) => authorization?.split(' ')[1],
   OidcError: class OidcError extends Error {},
@@ -844,10 +845,11 @@ describe('auth model — signing in as another account clears the last account�
     persist.persistsState = true
   })
 
-  it('resets and closes chat popouts before the new user is set when the persisted state is another account’s', async () => {
+  it('resets before the new user is set when the persisted state is another account’s, and closes no chat popout', async () => {
     const dispatch = await signInAs('USER-B', 'USER-A')
     expect(dispatch.auth.resetAccountData).toHaveBeenCalledTimes(1)
-    expect(broadcastChatSignout).toHaveBeenCalledTimes(1)
+    // A popout pairs only with a window of its own account (services/chatPopout): none is another's to close.
+    expect(broadcastChatSignout).not.toHaveBeenCalled()
     expect(dispatch.auth.resetAccountData.mock.invocationCallOrder[0]).toBeLessThan(
       dispatch.auth.set.mock.invocationCallOrder[0]
     )
@@ -867,10 +869,9 @@ describe('auth model — signing in as another account clears the last account�
     expect(broadcastChatSignout).not.toHaveBeenCalled()
   })
 
-  it('treats state with no recorded owner as another account’s, popouts included', async () => {
+  it('treats state with no recorded owner as another account’s', async () => {
     const dispatch = await signInAs('USER-A', '')
     expect(dispatch.auth.resetAccountData).toHaveBeenCalledTimes(1)
-    expect(broadcastChatSignout).toHaveBeenCalledTimes(1)
     expect(dispatch.user.set).toHaveBeenCalledWith({ id: 'USER-A' })
   })
 
@@ -1110,7 +1111,8 @@ describe('auth model — a tab whose account was signed out elsewhere', () => {
   it('"Sign in again" names the account in the authorize, with no chooser', async () => {
     oidcStart.mockResolvedValue(true)
     const dispatch = makeDispatch()
+    oidcClaims.mockReturnValue({ sub: 'x' })
     await effectsFor(dispatch).signInAgain('x@x.test')
-    expect(oidcStart).toHaveBeenCalledExactlyOnceWith({ loginHint: 'x@x.test' })
+    expect(oidcStart).toHaveBeenCalledExactlyOnceWith({ loginHint: 'x@x.test', expect: 'x' })
   })
 })

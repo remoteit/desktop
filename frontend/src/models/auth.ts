@@ -18,7 +18,6 @@ import { graphQLLogin } from '../services/graphQLRequest'
 import { getToken, sentAuthorization } from '../services/remoteit'
 import { changePassword as changeAccountPassword } from '../services/accountSecurity'
 import { signOutEverywhere } from '../services/permitteerAccount'
-import { broadcastChatSignout } from '../services/chatPopout'
 import {
   oidcConfigured,
   oidcSignedIn,
@@ -45,6 +44,7 @@ import {
   oidcSetTabSubject,
   oidcTokenSubject,
   oidcTabAccountGone,
+  oidcTabSubject,
   oidcTakeUnknownLink,
   OidcError,
   OidcErrorCode,
@@ -261,7 +261,7 @@ export default createModel<RootModel>()({
         // rename the cached name is the OLD one until the boot metadata refresh lands. Wait for it
         // (bounded, resolved instantly thereafter) so this cannot call a renamed-away grant current.
         await oidcMcpDetailReady()
-        if (!options?.force && !oidcGrantStale(oidcClaims()?.sub)) return
+        if (!options?.force && !oidcGrantStale(oidcTabSubject())) return
         const email = oidcClaims()?.email
         if (!email) return console.warn('AUTH: this session has no email to name, so its grant is not healed')
         console.log('AUTH: re-authorizing for this build’s declaration')
@@ -334,7 +334,8 @@ export default createModel<RootModel>()({
     async signInAgain(email: string) {
       dispatch.auth.set({ signingIn: true, ...signInCleared })
       try {
-        if (!(await oidcStart({ loginHint: email }))) dispatch.auth.set({ signingIn: false })
+        // Only this tab's own account may come back (Flow.expect): another one is refused, and the tab stays as it was.
+        if (!(await oidcStart({ loginHint: email, expect: oidcTabSubject() }))) dispatch.auth.set({ signingIn: false })
       } catch (error: any) {
         dispatch.auth.set(signInFailure(error))
       }
@@ -370,14 +371,12 @@ export default createModel<RootModel>()({
 
       const user = response?.data?.data?.login
 
-      // Switching accounts reloads without signing out, so a window's persisted state, and any chat popout still paired
-      // with it, can be the last account's. With no owner recorded neither can be trusted.
+      // A window's persisted state can be another account's (the one cache kept before caches were per account, read by
+      // an account's first boot). With no owner recorded it cannot be trusted. A chat popout pairs only with a window of
+      // its own account (services/chatPopout), so none is closed for it.
       await rehydrated()
       const owner = store.getState().user.id
-      if (persistsState && user?.id && owner !== user.id) {
-        auth.resetAccountData()
-        broadcastChatSignout()
-      }
+      if (persistsState && user?.id && owner !== user.id) auth.resetAccountData()
       // Stamped here rather than when user.fetch lands, so a second switch before then still sees an owner.
       if (user?.id) dispatch.user.set({ id: user.id })
       // Whose token the API answered with this user: the account this tab is, whatever another tab does to the shared
@@ -416,7 +415,7 @@ export default createModel<RootModel>()({
       // ended — by the user, by the operator's relaunch, or by its own expiry. The end is the end
       // (docs/desktop-support.md). A 403 is an ordinary refused write and changes nothing.
       if (oidcActor() && options.status === 401) {
-        oidcClearLocal(oidcClaims()?.sub)
+        oidcClearLocal(oidcTabSubject())
         dispatch.ui.set({ errorMessage: 'Support session ended.' })
         await dispatch.auth.signedOut()
         return
@@ -547,7 +546,7 @@ export default createModel<RootModel>()({
         // stayed). Done here, signedOut finds nothing left to do; its own call stays for the paths that never come here.
         await forgetBrowserClientAtSignOut()
         try {
-          const status = await withTimeout(oidcEndSession(oidcClaims()?.sub), SIGN_OUT_SESSION_TIMEOUT)
+          const status = await withTimeout(oidcEndSession(oidcTabSubject()), SIGN_OUT_SESSION_TIMEOUT)
           if (status && status !== 204) console.warn('SIGN OUT: AS session end refused', status)
         } catch (error) {
           console.warn('SIGN OUT: AS session end failed — signing out locally', error)
@@ -586,10 +585,10 @@ export default createModel<RootModel>()({
       // through it with no session — so it forgets itself: in signOut while the session lives, else here, its device
       // then left to its expiry if no token can remove it.
       await forgetBrowserClientAtSignOut()
-      await purgePersisted()
+      await purgePersisted(store.getState().auth.user?.id)
       // Drop this app's tokens. The AS is never called from here — the failure paths land here
       // too; the person's own sign-out ended the AS session in signOut before this.
-      oidcClearLocal(oidcClaims()?.sub)
+      oidcClearLocal(oidcTabSubject())
       oidcSetTabSubject(undefined)
       /* signInCleared as well as the user: a failure recorded while SIGNED IN — a refused
          account switch, say — would otherwise survive into the signed-out screen, where

@@ -216,6 +216,23 @@ describe('a client per account', () => {
     expect([...document.querySelectorAll('iframe')].some(f => f.src.endsWith('/client.html'))).toBe(true)
   })
 
+  it('asking the shared client who is signed in on it hands it no code for this account', async () => {
+    localStorage.setItem('remoteit-browser-client', '1')
+    tab.sub = 'x'
+    handoff.mockReset().mockResolvedValue({ code: 'CODE', presence: [], reflector: 'wss://r' })
+    void m.clientChannel('')
+    const shared = [...document.querySelectorAll('iframe')].find(f => f.src.endsWith('/client.html'))!
+    window.dispatchEvent(
+      new MessageEvent('message', {
+        origin: clientOrigin(),
+        source: shared.contentWindow,
+        data: { type: 'state', state: 'needs-handoff' },
+      })
+    )
+    await new Promise(r => setTimeout(r, 0))
+    expect(handoff).not.toHaveBeenCalled()
+  })
+
   it('an account not yet settled forgets nothing at sign-out: the shared client may be another person’s', async () => {
     localStorage.setItem('remoteit-browser-client', '1')
     tab.sub = 'x'

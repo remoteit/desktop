@@ -14,6 +14,8 @@ import {
   oidcSessionKey,
   oidcTokenSubject,
   oidcTabSubject,
+  oidcClearLocal,
+  oidcClaims,
   oidcSetTabSubject,
   oidcAccounts,
   oidcPicture,
@@ -740,5 +742,31 @@ describe('oidcTabSubject', () => {
     oidcSetTabSubject('sub-a')
     oidcSetTabSubject(undefined)
     expect(oidcTabSubject()).toBeUndefined()
+  })
+})
+
+describe('a tab and the browser’s default', () => {
+  beforeEach(() => window.localStorage.clear())
+
+  it('clearing no account named leaves the browser’s default and its accounts alone', () => {
+    signIn()
+    oidcClearLocal(undefined)
+    expect(oidcSignedIn()).toBe(true)
+    expect(window.localStorage.getItem('oidc.tokens')).not.toBeNull()
+    expect(oidcAccounts()).toHaveLength(2)
+  })
+
+  it('a tab whose sessionStorage refuses writes keeps its account in memory, and does not recurse', () => {
+    signIn()
+    const setItem = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(function (this: Storage) {
+      if (this === window.sessionStorage) throw new Error('blocked')
+      return undefined as any
+    })
+    try {
+      expect(oidcTabSubject()).toBe('a')
+      expect(oidcClaims()?.sub).toBe('a')
+    } finally {
+      setItem.mockRestore()
+    }
   })
 })

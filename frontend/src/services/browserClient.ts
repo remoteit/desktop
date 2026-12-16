@@ -98,7 +98,15 @@ export function clientChannel(name: string = tabClient()): Promise<MessagePort> 
         if (resolved) c.channel = Promise.resolve(d.port)
         resolved = true
         resolve(d.port)
-      } else if (d?.type === 'state' && d.state === 'needs-handoff' && !handingOff && !c.handoffsStopped) {
+      } else if (
+        d?.type === 'state' &&
+        d.state === 'needs-handoff' &&
+        !handingOff &&
+        !c.handoffsStopped &&
+        // A code is this tab's account's: given only to the client that is its account's now — never to the shared one
+        // while it is only being asked who is signed in on it (services/browserSignIns settle).
+        name === tabClient()
+      ) {
         handingOff = true
         try {
           const h = await handoff()

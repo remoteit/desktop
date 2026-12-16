@@ -173,6 +173,8 @@ type Flow = {
   /** The account of the tab that started it: a callback naming it again is that account re-authorizing, not another
    *  arriving (exchangeCallback). */
   sub?: string
+  /** The only account this flow may complete as ("Sign in again"): another is refused, its tokens revoked. */
+  expect?: string
 }
 
 /* THE ROUTE AN AUTHORIZE LEAVES FROM rides its flow and is put back when the sign-in completes: the AS returns to
@@ -725,11 +727,13 @@ export const oidcAuthorizationEndpoint = async (): Promise<string> => (await dis
 const TAB_SUBJECT_KEY = 'oidc.tabSubject'
 const TAB_EMAIL_KEY = 'oidc.tabEmail'
 const TAB_NONE = '-'
+// Where sessionStorage refuses a write, the binding lives in memory for this page.
+let memoryTab: string | undefined
 const readTab = (): string | undefined => {
   try {
-    return sessionStorage.getItem(TAB_SUBJECT_KEY) || undefined
+    return sessionStorage.getItem(TAB_SUBJECT_KEY) || memoryTab
   } catch {
-    return undefined
+    return memoryTab
   }
 }
 /** `quiet`: the binding a tab takes by itself (tabSub) — it acted as that account already, so nothing changes to say. */
@@ -745,7 +749,7 @@ function bindTab(sub: string | undefined, quiet = false): void {
       sessionStorage.removeItem(TAB_EMAIL_KEY)
     }
   } catch {
-    /* blocked storage: the tab follows the default, as every tab did before */
+    memoryTab = sub ?? TAB_NONE
   }
   syncTabHash()
   if (!quiet) registryChanged()
@@ -1073,6 +1077,7 @@ export async function oidcStart(
     idpHint?: string
     supportTicket?: string
     auto?: string
+    expect?: string
   } = {}
 ): Promise<boolean> {
   if (oidcLeaveRefused() && !opts.supportTicket) {
@@ -1102,8 +1107,9 @@ export async function oidcStart(
     redirectUri: redirect,
     issuer: OAUTH_ISSUER,
     auto: opts.auto,
-    route: appRoute(window.location.hash.replace(KEYED, '').slice(1)),
+    route: appRoute(window.location.hash.replace(KEYED, '#').slice(1)),
     sub: tabSub(),
+    expect: opts.expect,
   }
   const url = new URL(d.authorization_endpoint)
   const params: { [key: string]: string } = {
@@ -1159,11 +1165,35 @@ export async function oidcReopen(): Promise<boolean> {
   return true
 }
 
+/* A BOOT THAT COMPLETES A SIGN-IN learns its account only once the exchange is in: what waits on the tab's account
+   (the persisted cache, store.ts) waits on this, which the boot's completion settles however it ends. Bounded, so a
+   boot that never gets that far is not held. */
+let tabSettled: () => void = () => {}
+const tabReady: Promise<void> = (() => {
+  const query = new URLSearchParams(window.location.search)
+  if (!query.has('state') || !(query.has('code') || query.has('error'))) return Promise.resolve()
+  return new Promise<void>(resolve => {
+    tabSettled = resolve
+    setTimeout(resolve, 30_000)
+  })
+})()
+export const oidcTabReady = (): Promise<void> => tabReady
+
 /** Callback completion: when `search` (the boot URL's, or a desktop deep link handed to a live
  * window) carries ?code&state, finish the exchange and clean the URL. Returns claims, or
  * undefined when it isn't a callback, is a stale one over a stored session, or `admit` refused
  * the account (its tokens are then revoked, never stored). Throws on a failed/denied flow. */
 export async function oidcCompleteFromUrl(
+  search?: string,
+  admit?: (claims: OidcClaims | undefined) => Promise<boolean>
+): Promise<OidcClaims | undefined> {
+  try {
+    return await completeFromUrl(search, admit)
+  } finally {
+    if (search === undefined) tabSettled()
+  }
+}
+async function completeFromUrl(
   search?: string,
   admit?: (claims: OidcClaims | undefined) => Promise<boolean>
 ): Promise<OidcClaims | undefined> {
@@ -1231,6 +1261,12 @@ async function exchangeCallback(
   })
   const claims = decodeJwt(body.id_token)
   if (claims?.nonce !== flow.nonce) throw new OidcError('expired', 'Sign-in nonce mismatch')
+  if (flow.expect && claims?.sub !== flow.expect) {
+    if (body.refresh_token) revoke(body.refresh_token)
+    const other = new OidcError('refused', 'Signed in as another account')
+    other.oauthError = 'account_mismatch'
+    throw other
+  }
   if (admit) {
     let admitted = false
     try {
@@ -1487,7 +1523,8 @@ function clearLocal(sub: string | undefined) {
     shellSignedOut(shell)
     return
   }
-  const active = !sub || sub === activeSub()
+  // No account named: nothing of the browser's to clear — a support tab's own session excepted.
+  const active = sub ? sub === activeSub() : oidcIsSupportTab()
   if (!sub || sub === tabSub()) access = {}
   if (sub && !oidcIsSupportTab()) removeAccount(sub)
   if (active) {
