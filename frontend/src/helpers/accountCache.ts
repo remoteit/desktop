@@ -28,25 +28,36 @@ export function sharedCacheOwner(stored: unknown): string | undefined {
   }
 }
 
-/** `ready`: resolves once the tab's account is known — on a boot that completes a sign-in, when the exchange is in. */
+/** `ready`: resolves once the tab's account is known — on a boot that completes a sign-in, when the exchange is in —
+ *  true; false when the wait ran out first: that page then keeps no cache at all, rather than one that may be another
+ *  account's. */
 export function accountCacheStorage(
   storage: Storage,
   cacheKey: () => string,
-  ready: () => Promise<void> = () => Promise.resolve()
+  ready: () => Promise<boolean> = () => Promise.resolve(true)
 ): Storage {
-  let own: string | undefined
-  const mapped = async (key: string) => {
-    await ready()
-    own ??= `persist:${cacheKey()}`
-    return key === SHARED_CACHE ? own : key
+  let own: Promise<string | null> | undefined
+  const mapped = (key: string): Promise<string | null> => {
+    own ??= (async () => {
+      await null
+      return (await ready()) ? `persist:${cacheKey()}` : null
+    })()
+    return key === SHARED_CACHE ? own : Promise.resolve(key)
   }
   return {
     getItem: async key => {
       const target = await mapped(key)
+      if (!target) return null
       const stored = await storage.getItem(target)
       return stored ?? (target !== key ? storage.getItem(SHARED_CACHE) : null)
     },
-    setItem: async (key, value) => storage.setItem(await mapped(key), value),
-    removeItem: async key => storage.removeItem(await mapped(key)),
+    setItem: async (key, value) => {
+      const target = await mapped(key)
+      if (target) await storage.setItem(target, value)
+    },
+    removeItem: async key => {
+      const target = await mapped(key)
+      if (target) await storage.removeItem(target)
+    },
   }
 }

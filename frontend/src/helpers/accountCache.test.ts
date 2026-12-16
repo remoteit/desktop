@@ -58,7 +58,7 @@ describe('accountCacheStorage', () => {
 describe('accountCacheStorage on a boot that completes a sign-in', () => {
   it('chooses the account’s cache only once its account is known', async () => {
     let known = () => {}
-    const ready = new Promise<void>(resolve => (known = resolve))
+    const ready = new Promise<boolean>(resolve => (known = () => resolve(true)))
     let account = 'app'
     const store = memory({ 'persist:app:k9': 'mine' })
     const reading = accountCacheStorage(
@@ -77,5 +77,20 @@ describe('sharedCacheOwner', () => {
     expect(sharedCacheOwner(JSON.stringify({ user: JSON.stringify({ id: 'USER-A' }), _persist: '{}' }))).toBe('USER-A')
     expect(sharedCacheOwner(JSON.stringify({ devices: '{}' }))).toBeUndefined()
     expect(sharedCacheOwner('not json')).toBeUndefined()
+  })
+})
+
+describe('accountCacheStorage when the sign-in’s account is not known in time', () => {
+  it('keeps no cache at all: nothing read, nothing written under another account’s key', async () => {
+    const store = memory({ 'persist:app:old': 'old account', [SHARED_CACHE]: 'shared' })
+    const cache = accountCacheStorage(
+      store,
+      () => 'app:old',
+      () => Promise.resolve(false)
+    )
+    expect(await cache.getItem(SHARED_CACHE)).toBeNull()
+    await cache.setItem(SHARED_CACHE, 'new account')
+    expect(store.items.get('persist:app:old')).toBe('old account')
+    expect(store.items.get(SHARED_CACHE)).toBe('shared')
   })
 })

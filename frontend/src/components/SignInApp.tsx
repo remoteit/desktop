@@ -99,6 +99,8 @@ export const SignInError: React.FC<{
           'signIn.errorUnavailable',
           'The sign-in service is temporarily unavailable. Please try again in a few minutes.'
         )
+      case 'otherAccount':
+        return t('signIn.errorOtherAccount', 'That was a different account. Sign in again with this one.')
       case 'refused':
         return t(
           'signIn.errorRefused',
@@ -238,9 +240,19 @@ export function SignInApp() {
         />
       )}
       <Logo width={140} marginBottom={1} />
-      {tabAccountGone && !signingIn && !signInFailed ? (
-        // The notice is this screen's one choice: this account again, or another.
-        <TabAccountNotice />
+      {tabAccountGone && !signingIn ? (
+        // The notice is this screen's one choice: this account again, or another — after a failed try too, said above it.
+        <>
+          {signInFailed && (
+            <SignInError
+              code={signInErrorCode}
+              detail={signInError}
+              retryAfter={signInRetryAfter}
+              clockOffset={signInClockOffset}
+            />
+          )}
+          <TabAccountNotice />
+        </>
       ) : signingIn ? (
         <>
           <Typography variant="body2" color="textSecondary">

@@ -1170,16 +1170,17 @@ export async function oidcReopen(): Promise<boolean> {
 /* A BOOT THAT COMPLETES A SIGN-IN learns its account only once the exchange is in: what waits on the tab's account
    (the persisted cache, store.ts) waits on this, which the boot's completion settles however it ends. Bounded, so a
    boot that never gets that far is not held. */
+/** Resolves true once the tab's account is known; false when the wait ran out first, and the account is not known. */
 let tabSettled: () => void = () => {}
-const tabReady: Promise<void> = (() => {
+const tabReady: Promise<boolean> = (() => {
   const query = new URLSearchParams(window.location.search)
-  if (!query.has('state') || !(query.has('code') || query.has('error'))) return Promise.resolve()
-  return new Promise<void>(resolve => {
-    tabSettled = resolve
-    setTimeout(resolve, TAB_READY_MS)
+  if (!query.has('state') || !(query.has('code') || query.has('error'))) return Promise.resolve(true)
+  return new Promise<boolean>(resolve => {
+    tabSettled = () => resolve(true)
+    setTimeout(() => resolve(false), TAB_READY_MS)
   })
 })()
-export const oidcTabReady = (): Promise<void> => tabReady
+export const oidcTabReady = (): Promise<boolean> => tabReady
 
 /** Callback completion: when `search` (the boot URL's, or a desktop deep link handed to a live
  * window) carries ?code&state, finish the exchange and clean the URL. Returns claims, or
@@ -1545,8 +1546,10 @@ function clearLocal(sub: string | undefined) {
 
 // The account registry (multi-account menu).
 
-/** `legacy`: the refresh token this entry last mirrored into the legacy keys — present once it has been mirrored. */
+/** `legacy`: the refresh token this entry last mirrored into the legacy keys — present once it has been mirrored.
+ *  `spent`: the refresh tokens this bundle's tabs rotated away from, newest last (SPENT_KEPT of them). */
 type RegistryEntry = Stored & {
+  spent?: string[]
   email?: string
   name?: string
   picture?: string | null
@@ -1591,7 +1594,11 @@ function readTokens(sub: string): RegistryEntry | null | undefined {
   if (!old) return null
   const active = parseJson<Stored>(getItem(TOKENS_KEY))
   const activeHere = decodeJwt(active?.id_token)?.sub === sub ? active?.refresh_token : undefined
-  const theirs = [old.refresh_token, activeHere].find(token => token && token !== own.legacy)
+  // A token this bundle has spent is never newer: a legacy key holding one is a stale copy written back (two tabs
+  // rewriting the blob from one read, where no lock orders them), not an older tab's rotation.
+  const theirs = [old.refresh_token, activeHere].find(
+    token => token && token !== own.legacy && !own.spent?.includes(token)
+  )
   if (theirs && theirs !== own.refresh_token) {
     const from = theirs === old.refresh_token ? old : { ...old, ...active }
     return { ...own, ...old, refresh_token: theirs, id_token: from.id_token ?? own.id_token, legacy: own.legacy }
@@ -1599,6 +1606,8 @@ function readTokens(sub: string): RegistryEntry | null | undefined {
   return { ...own, email: old.email ?? own.email, name: old.name ?? own.name, picture: old.picture ?? own.picture }
 }
 type Profile = { email?: string; name?: string; picture?: string | null }
+// Enough to outlast any copy a tab could still write back: each is one rotation, a few minutes apart.
+const SPENT_KEPT = 8
 const definedOf = (profile: Profile | undefined): Profile =>
   Object.fromEntries(Object.entries(profile ?? {}).filter(([, value]) => value !== undefined))
 /** Writes what `sub` is called and looks like, and nothing of its tokens. */
@@ -1634,7 +1643,7 @@ function listAccounts(): [string, RegistryEntry][] {
 /** Writes `sub`'s entry: the legacy keys first, so an interrupted write leaves the newer token where the next read
  *  takes it from (readAccount), then its own key. */
 function writeAccount(sub: string, entry: RegistryEntry) {
-  const { legacy: _, ...shared } = entry
+  const { legacy: _, spent: __, ...shared } = entry
   try {
     const blob = readLegacy()
     blob[sub] = shared
@@ -1642,7 +1651,10 @@ function writeAccount(sub: string, entry: RegistryEntry) {
     const active = parseJson<Stored>(getItem(TOKENS_KEY))
     if (entry.refresh_token && !active?.support && decodeJwt(active?.id_token)?.sub === sub)
       tokenStore().setItem(TOKENS_KEY, JSON.stringify({ refresh_token: entry.refresh_token, id_token: entry.id_token }))
-    tokenStore().setItem(ACCOUNT_PREFIX + sub, JSON.stringify({ ...shared, legacy: entry.refresh_token ?? '' }))
+    tokenStore().setItem(
+      ACCOUNT_PREFIX + sub,
+      JSON.stringify({ ...shared, spent: entry.spent, legacy: entry.refresh_token ?? '' })
+    )
   } catch {
     /* storage blocked — menu degrades to active-only */
   }
@@ -1678,12 +1690,14 @@ function saveTokens(sub: string, tokens: Stored, declaration?: string) {
     picture: tokens.id_token === prev?.id_token ? prev?.picture : httpsOnly(claims?.picture),
   }
   writeProfile(sub, profile)
+  const replaced = prev?.refresh_token && prev.refresh_token !== tokens.refresh_token ? [prev.refresh_token] : []
   writeAccount(sub, {
     ...prev,
     ...profile,
     refresh_token: tokens.refresh_token,
     id_token: tokens.id_token,
     declaration: declaration ?? prev?.declaration,
+    spent: [...(prev?.spent ?? []), ...replaced].slice(-SPENT_KEPT),
   })
 }
 

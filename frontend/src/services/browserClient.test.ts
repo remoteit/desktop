@@ -226,6 +226,19 @@ describe('a client per account', () => {
     expect(got).toBeUndefined()
   })
 
+  it('an account’s client is handed no code before its frame says it is that account’s', async () => {
+    tab.sub = 'x'
+    handoff.mockReset().mockResolvedValue({ code: 'CODE', presence: [], reflector: 'wss://r' })
+    void m.clientChannel()
+    frameOf('key-x', { type: 'state', state: 'needs-handoff' })
+    await new Promise(r => setTimeout(r, 0))
+    expect(handoff).not.toHaveBeenCalled()
+    frameOf('key-x', { type: 'port', port: new MessageChannel().port1, account: 'key-x' })
+    frameOf('key-x', { type: 'state', state: 'needs-handoff' })
+    await new Promise(r => setTimeout(r, 0))
+    expect(handoff).toHaveBeenCalledTimes(1)
+  })
+
   it('asking the shared client who is signed in on it hands it no code for this account', async () => {
     localStorage.setItem('remoteit-browser-client', '1')
     tab.sub = 'x'

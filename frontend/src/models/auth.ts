@@ -68,7 +68,7 @@ const forgetBrowserClientAtSignOut = async () => {
 import { parseAgentOwned } from '@common/agentOwner'
 import { EVERY_ACCOUNT, forgetAccounts } from './accountScope'
 
-export type SignInErrorCode = OidcErrorCode | 'agentOwned'
+export type SignInErrorCode = OidcErrorCode | 'agentOwned' | 'otherAccount'
 
 export interface AuthState {
   initialized: boolean
@@ -134,7 +134,8 @@ const signInFailure = (error: any): Partial<AuthState> => ({
   signInFailed: true,
   // Never empty: an absent message used to leave the auto-start guard looking like success.
   signInError: error?.message || 'Sign in failed',
-  signInErrorCode: error instanceof OidcError ? error.code : undefined,
+  signInErrorCode:
+    error instanceof OidcError ? (error.oauthError === 'account_mismatch' ? 'otherAccount' : error.code) : undefined,
   signInRetryAfter: error instanceof OidcError ? error.retryAfter : undefined,
   signInClockOffset: error instanceof OidcError ? error.clockOffset : undefined,
 })

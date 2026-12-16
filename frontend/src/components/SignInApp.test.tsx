@@ -169,6 +169,15 @@ describe('SignInApp', () => {
     expect(auth.switchAccount).toHaveBeenCalledTimes(1)
   })
 
+  it('a "Sign in again" that came back as another account says so, and still offers this account', () => {
+    Object.assign(browser, { isElectron: false, isNative: false })
+    tab.gone = 'x@x.test'
+    render({ signInFailed: true, signInErrorCode: 'otherAccount', signInError: 'Signed in as another account' })
+    expect(container.textContent).toContain('That was a different account. Sign in again with this one.')
+    expect(button('Sign in again')).toBeTruthy()
+    expect(container.querySelectorAll('.MuiButton-contained')).toHaveLength(1)
+  })
+
   it('starts each sign-in path from its own button', () => {
     render(screens.ready)
     act(() => button('Continue with email')!.click())

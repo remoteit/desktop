@@ -107,6 +107,9 @@ export function clientChannel(name: string = tabClient()): Promise<MessagePort> 
         d.state === 'needs-handoff' &&
         !handingOff &&
         !c.handoffsStopped &&
+        // An account's client only once its frame said it is that account's (the port, above): an older client would
+        // register the shared one with this account's code.
+        (resolved || !name) &&
         // A code is this tab's account's: given only to the client that is its account's now — never to the shared one
         // while it is only being asked who is signed in on it (services/browserSignIns settle).
         name === tabClient()

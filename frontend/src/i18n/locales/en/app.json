@@ -5108,6 +5108,7 @@
     "errorClockOffset_one": "This computer's clock is about a minute off, so sign-in can't accept the request. Set the time to update automatically, then try again.",
     "errorClockOffset_other": "This computer's clock is about {{count}} minutes off, so sign-in can't accept the request. Set the time to update automatically, then try again.",
     "errorExpired": "That sign-in attempt expired before it finished. Please try again.",
+    "errorOtherAccount": "That was a different account. Sign in again with this one.",
     "errorRateLimited": "Too many sign-in attempts from this network. Please wait a few minutes and try again.",
     "errorRateLimitedWait_one": "Too many sign-in attempts from this network. Please try again in about a minute.",
     "errorRateLimitedWait_other": "Too many sign-in attempts from this network. Please try again in about {{count}} minutes.",

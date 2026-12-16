@@ -5108,6 +5108,7 @@
     "errorClockOffset_one": "Die Uhr dieses Computers geht etwa eine Minute falsch, daher kann der Anmeldedienst die Anfrage nicht annehmen. Stellen Sie Datum und Uhrzeit auf automatische Einstellung um und versuchen Sie es dann erneut.",
     "errorClockOffset_other": "Die Uhr dieses Computers geht etwa {{count}} Minuten falsch, daher kann der Anmeldedienst die Anfrage nicht annehmen. Stellen Sie Datum und Uhrzeit auf automatische Einstellung um und versuchen Sie es dann erneut.",
     "errorExpired": "Dieser Anmeldeversuch ist abgelaufen, bevor er abgeschlossen wurde. Bitte versuchen Sie es erneut.",
+    "errorOtherAccount": "",
     "errorRateLimited": "Zu viele Anmeldeversuche aus diesem Netzwerk. Bitte warten Sie einige Minuten und versuchen Sie es dann erneut.",
     "errorRateLimitedWait_one": "Zu viele Anmeldeversuche aus diesem Netzwerk. Bitte versuchen Sie es in etwa einer Minute erneut.",
     "errorRateLimitedWait_other": "Zu viele Anmeldeversuche aus diesem Netzwerk. Bitte versuchen Sie es in etwa {{count}} Minuten erneut.",

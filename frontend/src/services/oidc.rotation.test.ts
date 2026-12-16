@@ -446,3 +446,17 @@ describe('what an account is called and looks like', () => {
     expect(heard.at(-1)).toBe('x@x.test')
   })
 })
+
+describe('a stale copy of the blob written back', () => {
+  it('is never taken for an older tab’s rotation: the account’s own successor stands', async () => {
+    signedInBefore(['x', 'y'], 'x')
+    const a = await tab()
+    const stale = localStorage.getItem('oidc.accounts')!
+    await a.oidcAccessToken()
+    // Another tab of this bundle, with no lock to order it, rewrites the blob from the read it made before the rotation.
+    localStorage.setItem('oidc.accounts', stale)
+    a.invalidateOidcToken()
+    expect(subOf(await a.oidcAccessToken())).toBe('x')
+    expect(service.reused).toEqual([])
+  })
+})
