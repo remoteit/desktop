@@ -667,6 +667,24 @@ export const oidcClaims = (): OidcClaims | undefined => {
  *  page opened in the browser WHICH of that browser's accounts is asking, when several are
  *  signed in and another one is active there. None under the shell, which keeps its tokens. */
 export const oidcIdToken = (): string | undefined => (shell ? undefined : stored()?.id_token)
+/** The signed-in account's Permitteer subject — the `sub` of its tokens — or undefined. The menu app names an account
+ *  it has no tokens for yet `email:<address>` (connectd remoteit-menu SubFor), which is no subject the AS knows.
+ *  Undefined is "not known", never "anyone": a caller that must bind to this account names it some other way. */
+export const oidcSubject = (): string | undefined => {
+  const sub = oidcClaims()?.sub
+  return sub && !sub.startsWith('email:') ? sub : undefined
+}
+/** What tells one of the AS's pages, opened from here, WHICH of the browser's accounts is asking — the one signed in
+ *  here — when the browser holds several (Permitteer has no "active" one since 0.5.0, and asks "which account?"
+ *  instead). The id_token where the page holds one; under a shell, which keeps its tokens, a `login_hint`: the subject,
+ *  which Permitteer ≥ 0.5.1 matches exactly against the accounts the browser holds and which no address change moves,
+ *  else the address. Never both; nothing when nobody is signed in, and the page asks as before. */
+export function oidcAccountHint(): { id_token_hint: string } | { login_hint: string } | Record<string, never> {
+  const idToken = oidcIdToken()
+  if (idToken) return { id_token_hint: idToken }
+  const named = oidcSubject() ?? oidcClaims()?.email
+  return named ? { login_hint: named } : {}
+}
 /** The support-session marker: permitteer stamps `act` (the OPERATOR acting as this
  *  subject) into every token of an impersonated session, the id_token included — the
  *  app-readable artifact. Null on an ordinary session. */
