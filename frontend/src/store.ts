@@ -2,7 +2,15 @@ import { numericVersion } from './helpers/versionHelper'
 import { models, RootModel } from './models'
 import { defaultChatState, IChatState } from './models/chat'
 import { isChatPopout, popoutScopeId } from './services/chatPopout'
-import { oidcCacheKey, oidcIsSupportTab, oidcSubscribe, oidcTabAccountGone, oidcTabReady } from './services/oidc'
+import {
+  oidcCacheKey,
+  oidcIsSupportTab,
+  oidcShellHooks,
+  oidcSubscribe,
+  oidcTabAccountGone,
+  oidcTabReady,
+  oidcTabSubject,
+} from './services/oidc'
 import { createLogger, ReduxLoggerOptions } from 'redux-logger'
 import { init, RematchDispatch, RematchRootState } from '@rematch/core'
 import { createTransform, PersistConfig } from 'redux-persist'
@@ -16,6 +24,7 @@ import { newestStamp } from './models/itemCache'
 import { listsReadFrom } from './models/lists'
 import localForage from 'localforage'
 import { accountCacheStorage, TAB_READY_MS } from './helpers/accountCache'
+import { watchTabAccount } from './helpers/tabAccountWatch'
 
 const loggerConfig: ReduxLoggerOptions = {
   predicate: () => !!(window as any).stateLogging,
@@ -103,16 +112,19 @@ export const { dispatch } = store
 listsReadFrom(() => store.getState())
 
 export const persistor = getPersistor()
-/* THIS TAB'S ACCOUNT GONE from the browser (signed out in another tab, its sign-in ended): one effect does all of it
-   (models/auth accountGone) — the cache, the connections. Heard once per going, after the modules have loaded. */
-setTimeout(() => {
-  let gone: string | undefined
-  oidcSubscribe(() => {
-    const now = oidcTabAccountGone()
-    if (now && now !== gone) void dispatch.auth.accountGone()
-    gone = now
-  })
-})
+/* THIS TAB'S ACCOUNT GONE from the browser, or back (helpers/tabAccountWatch): heard once the tab's account is known —
+   after the modules have loaded and, on a boot that completes a sign-in, once its exchange is in. */
+setTimeout(() =>
+  oidcTabReady().then(() =>
+    watchTabAccount({
+      subscribe: oidcSubscribe,
+      gone: oidcTabAccountGone,
+      bound: oidcTabSubject,
+      onGone: () => void dispatch.auth.accountGone(),
+      onBack: () => oidcShellHooks.reload(),
+    })
+  )
+)
 /** That account's cache — `key`, its cache key — written no more, and removed (two tabs of one account: signed out in
  *  one, the other would write it back). */
 export const closeAccountCache = (key: string | null): Promise<void> =>

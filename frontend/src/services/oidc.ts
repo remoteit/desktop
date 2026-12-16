@@ -751,13 +751,15 @@ export const oidcAuthorizationEndpoint = async (): Promise<string> => (await dis
 const TAB_SUBJECT_KEY = 'oidc.tabSubject'
 const TAB_EMAIL_KEY = 'oidc.tabEmail'
 const TAB_NONE = '-'
-// Where sessionStorage refuses a write, the binding lives in memory for this page.
 let memoryTab: string | undefined
+// Where sessionStorage refuses a write, the binding lives in memory for this page — and is the one read, over whatever
+// the storage still holds from before; a write that goes through again clears it.
 const readTab = (): string | undefined => {
+  if (memoryTab) return memoryTab
   try {
-    return sessionStorage.getItem(TAB_SUBJECT_KEY) || memoryTab
+    return sessionStorage.getItem(TAB_SUBJECT_KEY) || undefined
   } catch {
-    return memoryTab
+    return undefined
   }
 }
 /** `quiet`: the binding a tab takes by itself (tabSub) — it acted as that account already, so nothing changes to say. */
@@ -772,6 +774,7 @@ function bindTab(sub: string | undefined, quiet = false): void {
       sessionStorage.setItem(TAB_SUBJECT_KEY, TAB_NONE)
       sessionStorage.removeItem(TAB_EMAIL_KEY)
     }
+    memoryTab = undefined
   } catch {
     memoryTab = sub ?? TAB_NONE
   }

@@ -772,3 +772,25 @@ describe('a tab and the browser’s default', () => {
     }
   })
 })
+
+describe('a tab whose sessionStorage refuses a write after it took one', () => {
+  beforeEach(() => window.localStorage.clear())
+
+  it('reads the binding it could not write, not the one still stored from before', () => {
+    signIn()
+    oidcSetTabSubject(undefined) // stored: bound to nobody
+    const setItem = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(function (this: Storage) {
+      if (this === window.sessionStorage) throw new DOMException('full', 'QuotaExceededError')
+      return undefined as any
+    })
+    try {
+      oidcSetTabSubject('b')
+      expect(oidcTabSubject()).toBe('b')
+    } finally {
+      setItem.mockRestore()
+    }
+    oidcSetTabSubject('a') // written again: the stored one is read from here
+    expect(window.sessionStorage.getItem('oidc.tabSubject')).toBe('a')
+    expect(oidcTabSubject()).toBe('a')
+  })
+})
