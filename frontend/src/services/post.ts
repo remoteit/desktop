@@ -4,6 +4,7 @@ import { apiRequest } from './remoteit'
 import { store } from '../store'
 import network from './Network'
 import sleep from '../helpers/sleep'
+import { logSafeUrl } from '@common/logSafeUrl'
 import { noteAccessNeeds, restAccessNeed } from './accessNeeds'
 import { readFor, sentInOrder, startOf } from '../models/accountScope'
 
@@ -110,7 +111,7 @@ export async function apiError(error: unknown, silent = false) {
       // the session perfectly alive. NEVER tear down from here — checkSession consults
       // the OIDC truth (a dead refresh family) and only then signs out LOCALLY; nothing
       // on a failure path may end the AS session. Log the URL: it names the offender.
-      console.warn('AUTH-SHAPED API ERROR', { url: error.config?.url, status: error.response?.status })
+      console.warn('AUTH-SHAPED API ERROR', { url: logSafeUrl(error.config?.url), status: error.response?.status })
       await sleep(1000 * errorCount * errorCount)
       // The status rides along: under a SUPPORT session a 401 is terminal (no refresh token, the
       // session is gone) while a 403 is an ordinary refused write — checkSession tells them apart.

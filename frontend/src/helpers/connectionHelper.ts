@@ -179,7 +179,11 @@ export function setConnection(connection: IConnection) {
 
   if (!connection.id || !connection.name || !connection.deviceID) {
     var error = new Error()
-    console.warn('Connection missing data. Set failed', connection, error.stack)
+    console.warn(
+      'Connection missing data. Set failed',
+      { id: connection.id, deviceID: connection.deviceID },
+      error.stack
+    )
     return false
   }
   if (!browser.hasBackend) {
@@ -190,7 +194,7 @@ export function setConnection(connection: IConnection) {
 }
 
 export function clearConnectionError(connection: IConnection) {
-  console.log('CLEAR ERROR', connection)
+  console.log('CLEAR ERROR', connection.id)
   setConnection({ ...connection, error: undefined })
 }
 

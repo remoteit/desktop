@@ -223,7 +223,7 @@ export default class ElectronApp {
 
     const match = URL_REGEX.exec(url)
     if (match) {
-      Logger.info('OPEN EXTERNAL LINK', { url, match })
+      Logger.info('OPEN EXTERNAL LINK', { url: withoutQuery(url) })
       electron.shell.openExternal(url.substring(match.index))
     }
   }
@@ -450,7 +450,7 @@ export default class ElectronApp {
       const index = location.indexOf('?')
       void this.deliverAuthCallback(index != -1 ? location.substring(index) : '')
     } else if (location) {
-      Logger.info('OPENING WINDOW LOCATION', { location })
+      Logger.info('OPENING WINDOW LOCATION', { location: withoutQuery(location) })
       // On a cold start the page isn't loading yet, and executeJavaScript would set the hash on about:blank.
       const { webContents } = this.window
       void this.loader?.loaded.then(() => webContents.executeJavaScript(`window.location.hash="#/${location}"`))

@@ -308,7 +308,7 @@ export default createModel<RootModel>()({
           const [service] = selectById(state, undefined, connection.id)
           if (!connection.id) {
             delete connections[index]
-            console.warn('No id found in connection', { connection })
+            console.warn('No id found in connection')
           } else if (service) {
             let keep: string[] = [
               'host',
@@ -328,12 +328,10 @@ export default createModel<RootModel>()({
             connection = { ...newConnection(service), ...picked }
             setConnection(connection)
           } else if (!connection.port) {
-            console.error(
-              `No service or connection port found in connection. Connection cleared. ${JSON.stringify(connection)}`
-            )
+            console.error(`No service or connection port found in connection ${connection.id}. Connection cleared.`)
             dispatch.connections.forget(connection.id)
           } else {
-            console.warn(`No service found for connection ${connection.id}. ${JSON.stringify(connection)}`)
+            console.warn(`No service found for connection ${connection.id}`)
             // @TODO fetch device if trying to restore a non-loaded connection
             // const device = await dispatch.devices.fetchSingle({ id: connection.id, hidden: true })
             // console.log('FETCHED DEVICE RETURNED:', device)
@@ -374,7 +372,7 @@ export default createModel<RootModel>()({
         }
       })
 
-      console.log('QUEUE', { trigger, connection })
+      console.log('QUEUE', { id: trigger.id, changing: Object.keys(trigger), connection: connection.id })
       console.log('NEXT', { different })
 
       if (different) {
@@ -405,7 +403,7 @@ export default createModel<RootModel>()({
         if (connection.deviceID) dispatch.devices.fetchSingleFull({ id: connection.deviceID, accountId })
       } else {
         const data = result?.data?.data?.connect
-        console.log('PROXY CONNECTED', data)
+        console.log('PROXY CONNECTED', { id: connection.id, sessionId: data?.id })
         setConnection({
           ...proxyConnection,
           ready: true,
@@ -434,7 +432,7 @@ export default createModel<RootModel>()({
       setConnection(disconnecting)
 
       if (!connection.sessionId) {
-        console.warn('No sessionId for connection to proxy disconnect', connection)
+        console.warn('No sessionId for connection to proxy disconnect', connection.id)
         setConnection(disconnected)
         return
       }
@@ -445,7 +443,7 @@ export default createModel<RootModel>()({
         setConnection(connection)
       } else {
         setConnection(disconnected)
-        console.log('PROXY DISCONNECTED', result)
+        console.log('PROXY DISCONNECTED', connection.id)
       }
     },
 
@@ -453,7 +451,7 @@ export default createModel<RootModel>()({
       const accountId = connectionAccount(state, connection)
       const creating: IConnection = { ...connection, connectLink: connection.enabled, updating: true }
 
-      console.log('SET CONNECT LINK', connection)
+      console.log('SET CONNECT LINK', { id: connection.id, enabled: connection.enabled })
 
       dispatch.connections.updateConnection(creating)
       const result = await graphQLSetLink({
@@ -713,7 +711,7 @@ export default createModel<RootModel>()({
     async onClose(connection: IConnection, state) {
       const app = selectApplication(state, undefined, connection)
       if (connection.launched && connection.autoClose && app.disconnectString) {
-        console.log('ON CONNECTION CLOSE', app.disconnectString)
+        console.log('ON CONNECTION CLOSE', { connection: connection.id, launchType: app.launchType })
         emit('launch/app', app.disconnectString, app.launchType)
         await sleep(2000)
       }

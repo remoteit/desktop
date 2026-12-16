@@ -19,6 +19,7 @@ import { RootModel } from '.'
 import { accountReached, forgetsAccounts, newestReads, readFor } from './accountScope'
 import { State } from '../store'
 import i18n from '../i18n'
+import { logSafeUrl } from '@common/logSafeUrl'
 import { selectDeviceSessionsSetting } from '../hooks/useDeviceSessions'
 
 export const PERMISSION: ILookup<{
@@ -410,7 +411,6 @@ export default createModel<RootModel>()({
 
     async resellerReportUrl(accountId: string): Promise<string | undefined> {
       const response = await graphQLGetResellerReportUrl(accountId)
-      console.log('RESPONSE', response)
       if (response === 'ERROR') {
         dispatch.ui.set({
           errorMessage: i18n.t('notices:organization.resellerReportError', {
@@ -420,7 +420,7 @@ export default createModel<RootModel>()({
         return
       }
       const result = response?.data?.data?.login?.account?.organization?.reseller
-      console.log('RESELLER REPORT URL', result.reportUrl)
+      console.log('RESELLER REPORT URL', logSafeUrl(result?.reportUrl))
       return result?.reportUrl
     },
 
