@@ -56,10 +56,17 @@ export const LocalSubnetConnect: React.FC<Props> = ({
   const port = namePort || service?.port
   const ssh = service?.typeID === 28
   const login = useSshAccount(ssh ? service?.id : undefined, byCertificate)
-  // The service's connection with the name in place of the proxy's address.
+  // The service's connection with the name in place of the proxy's address — and, for an app that signs people in by
+  // certificate, the person's own account there as its username: what the terminal it opens logs in as, as the command
+  // copied does. A launch otherwise takes a username answered at an earlier prompt, or asks; the certificate is for the
+  // login ssh uses, so that one, not this account, would be refused. A username set on the connection itself stands.
   const here = useMemo<IConnection | undefined>(
-    () => connection && directConnection(connection, local.name, port),
-    [connection, local.name, port]
+    () =>
+      connection && {
+        ...directConnection(connection, local.name, port),
+        ...(login && !connection.username ? { username: login } : {}),
+      },
+    [connection, local.name, port, login]
   )
   const app = useApplication(service, here)
   const [prompt, setPrompt] = useState(false)
