@@ -1,10 +1,23 @@
-import { afterEach, describe, it, expect, vi } from 'vitest'
+import { afterEach, beforeEach, describe, it, expect, vi } from 'vitest'
 
-const { handoff, disable, decommission } = vi.hoisted(() => ({ handoff: vi.fn(), disable: vi.fn(), decommission: vi.fn() }))
+const { handoff, disable, decommission } = vi.hoisted(() => ({
+  handoff: vi.fn(),
+  disable: vi.fn(),
+  decommission: vi.fn(),
+}))
 vi.mock('./browserGateway', () => ({ handoff }))
 vi.mock('./deviceDisable', () => ({ graphQLDisableDevices: disable, graphQLDecommissionDevices: decommission }))
+// The account this tab is (services/oidc): none for the tests of the shared client, as a page with no account.
+const { tab } = vi.hoisted(() => ({ tab: { sub: undefined as string | undefined } }))
+vi.mock('./oidc', () => ({ oidcTabSubject: () => tab.sub, oidcAccountKey: (sub: string) => `key-${sub}` }))
 
-import { browserClientUsed, clientChannel, clientOrigin, forgetBrowserClient, resetBrowserClient } from './browserClient'
+import {
+  browserClientUsed,
+  clientChannel,
+  clientOrigin,
+  forgetBrowserClient,
+  resetBrowserClient,
+} from './browserClient'
 
 // The portal's frame of the shared client (connectd web/client.html), played here: what it says to the page.
 const frameSays = (data: unknown) => {
@@ -44,8 +57,19 @@ describe('clientChannel', () => {
 
   it('what another origin or another frame says is not the client', async () => {
     const channel = await clientChannel()
-    window.dispatchEvent(new MessageEvent('message', { origin: 'https://evil.example', data: { type: 'port', port: new MessageChannel().port1 } }))
-    window.dispatchEvent(new MessageEvent('message', { origin: clientOrigin(), source: window, data: { type: 'port', port: new MessageChannel().port1 } }))
+    window.dispatchEvent(
+      new MessageEvent('message', {
+        origin: 'https://evil.example',
+        data: { type: 'port', port: new MessageChannel().port1 },
+      })
+    )
+    window.dispatchEvent(
+      new MessageEvent('message', {
+        origin: clientOrigin(),
+        source: window,
+        data: { type: 'port', port: new MessageChannel().port1 },
+      })
+    )
     expect(await clientChannel()).toBe(channel)
   })
 })
@@ -124,6 +148,81 @@ describe('forgetting this browser’s client', () => {
   it('a browser that never ran a client is not touched at sign-out', () => {
     localStorage.removeItem('remoteit-browser-client')
     expect(browserClientUsed()).toBe(false)
+  })
+})
+
+// One client per account (services/browserClient): each a frame naming its account, apart from every other.
+describe('a client per account', () => {
+  const frameFor = (account: string) =>
+    [...document.querySelectorAll('iframe')].find(f => f.src.endsWith(`/client.html?account=${account}`))
+  const frameOf = (account: string, data: unknown) =>
+    window.dispatchEvent(
+      new MessageEvent('message', { origin: clientOrigin(), source: frameFor(account)!.contentWindow, data })
+    )
+  // A page of its own for each test: the module's clients are the page's.
+  let m: typeof import('./browserClient')
+  beforeEach(async () => {
+    document.querySelectorAll('iframe').forEach(f => f.remove())
+    localStorage.clear()
+    vi.resetModules()
+    m = await import('./browserClient')
+  })
+  afterEach(() => (tab.sub = undefined))
+
+  it('a tab’s account has a client of its own, named on its frame, and another account another', async () => {
+    tab.sub = 'x'
+    const forX = m.clientChannel()
+    tab.sub = 'y'
+    const forY = m.clientChannel()
+    expect(frameFor('key-x')).toBeTruthy()
+    expect(frameFor('key-y')).toBeTruthy()
+    const [px, py] = [new MessageChannel().port1, new MessageChannel().port1]
+    frameOf('key-x', { type: 'port', port: px })
+    frameOf('key-y', { type: 'port', port: py })
+    expect(await forX).toBe(px)
+    expect(await forY).toBe(py)
+  })
+
+  it('signing one account out forgets its client only', async () => {
+    disable.mockResolvedValue({ data: { data: { disableDevices: true } } })
+    decommission.mockResolvedValue({ data: { data: { decommissionDevices: true } } })
+    tab.sub = 'y'
+    const forY = m.clientChannel()
+    frameOf('key-y', { type: 'port', port: new MessageChannel().port1 })
+    await forY
+    tab.sub = 'x'
+    const ch = new MessageChannel()
+    ch.port2.onmessage = m =>
+      m.data?.type === 'forget' && ch.port2.postMessage({ type: 'forgotten', id: m.data.id, uid: UID })
+    const forX = m.clientChannel()
+    frameOf('key-x', { type: 'port', port: ch.port1 })
+    await forX
+    await m.resetBrowserClient({ signingOut: true })
+    expect(frameFor('key-x')).toBeUndefined()
+    expect(frameFor('key-y')).toBeTruthy()
+    tab.sub = 'y'
+    expect(m.browserClientUsed()).toBe(true)
+  })
+
+  it('the shared client run before is settled as its person’s, and is then that account’s client', async () => {
+    localStorage.setItem('remoteit-browser-client', '1')
+    tab.sub = 'x'
+    expect(m.tabClientUnsettled()).toBe(true)
+    expect(m.browserClientUsed()).toBe(true)
+    m.settleTabClient(true)
+    expect(m.tabClientUnsettled()).toBe(false)
+    void m.clientChannel()
+    expect(frameFor('key-x')).toBeUndefined()
+    expect([...document.querySelectorAll('iframe')].some(f => f.src.endsWith('/client.html'))).toBe(true)
+  })
+
+  it('an account not yet settled forgets nothing at sign-out: the shared client may be another person’s', async () => {
+    localStorage.setItem('remoteit-browser-client', '1')
+    tab.sub = 'x'
+    disable.mockReset()
+    await m.resetBrowserClient({ signingOut: true })
+    expect(document.querySelectorAll('iframe')).toHaveLength(0)
+    expect(disable).not.toHaveBeenCalled()
   })
 })
 

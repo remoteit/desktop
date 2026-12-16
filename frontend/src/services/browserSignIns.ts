@@ -1,9 +1,9 @@
-import { browserClientUsed, clientChannel } from './browserClient'
+import { browserClientUsed, clientChannel, settleTabClient, tabClientUnsettled } from './browserClient'
 import { graphQLBasicRequest } from './graphQL'
 
-/* The portal's sign-in on this browser's client (multi-account design, "Phones and the browser client"). The client is
-   registered as the page's own person, its maker, and the page's own person — the portal's current account, and only
-   that one — is signed in on it, so its requests carry a sign-in key and get joins, MFA and SSO as a machine's do. A
+/* The portal's sign-in on this browser's client (multi-account design, "Phones and the browser client"). Each account
+   has a client of its own (services/browserClient): registered as that person, its maker, and that person — the account
+   this tab is, and only that one — is signed in on it, so its requests carry a sign-in key and get joins, MFA and SSO as a machine's do. A
    switch of account signs the new one in and ends the old one's: what other accounts reach comes through joining them,
    never through several sign-ins at once. The client lists who is signed in on it (connectd web/client-worker.js
    signIns), and graphql's signInOnDevice takes a sign-in's key with the page's own token. */
@@ -14,8 +14,9 @@ type Begun = { key: string; uid: string }
 const ANSWER_MS = 20_000
 let asked = 0
 
-async function ask<T>(op: 'begin' | 'end' | 'list', key?: string): Promise<T> {
-  const port = await clientChannel()
+/** `client`: whose client is asked — this tab's account's by default; '' is the shared one (services/browserClient). */
+async function ask<T>(op: 'begin' | 'end' | 'list', key?: string, client?: string): Promise<T> {
+  const port = await clientChannel(client)
   const id = ++asked
   return new Promise<T>((resolve, reject) => {
     const timer = setTimeout(() => done(() => reject(new Error('the remote.it client did not answer'))), ANSWER_MS)
@@ -82,9 +83,19 @@ const inTurn = <T>(f: () => Promise<T>): Promise<T> => {
   return run
 }
 
+/* Which client this account uses, the first time it is asked after clients became per account (services/browserClient):
+   the shared one when the page's own person is signed in on it — theirs, kept as it is — else one of its own. A shared
+   client that does not answer is not theirs to wait on: the account starts its own. */
+async function settle(person: string): Promise<void> {
+  if (!tabClientUnsettled()) return
+  const on = await ask<ClientSignIn[] | null>('list', undefined, '').catch(() => null)
+  settleTabClient(!!on?.some(signIn => signIn.state === 'active' && same(signIn.person, person)))
+}
+
 // The page's own person signed in, and everyone else's sign-in ended — pending too: graphql has its key, and would
 // confirm it. Whose a sign-in is: the person the client says, or — still pending — the one this page made it for.
 async function bringInLine(person: string): Promise<boolean> {
+  await settle(person)
   const on = (await ask<ClientSignIn[] | null>('list')) || []
   for (const signIn of on) {
     const whose = signIn.state === 'active' ? signIn.person : made?.hash === signIn.key ? made.person : undefined

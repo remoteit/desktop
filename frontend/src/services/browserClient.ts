@@ -1,5 +1,6 @@
 import { handoff } from './browserGateway'
 import { graphQLDecommissionDevices, graphQLDisableDevices } from './deviceDisable'
+import { oidcAccountKey, oidcTabSubject } from './oidc'
 
 /* The portal's channel to this browser's one remote.it client (presence-server docs/browser-client-plan.md §5a): the
    shared client at client.on.<stage>.remote.it, reached through a hidden frame of that origin. The portal is the
@@ -16,63 +17,109 @@ export function clientOrigin(): string {
   return `https://client.on${stage ? stage[1] ?? '' : '.local'}.remote.it`
 }
 
-let channel: Promise<MessagePort> | undefined
-let frame: HTMLIFrameElement | undefined
-// Signing out: a client forgotten then is not handed a code — the next person to sign in here registers their own.
-let handoffsStopped = false
-// That this browser has run a client for the portal, kept on the portal's own origin: sign-out forgets one only where one
-// may be (the client's storage is client.on's, which the portal cannot read).
+/* ONE CLIENT PER ACCOUNT. A tab acts as one account (services/oidc, "the account this tab is"), and another tab of
+   this browser may be another account; a client signs in one person. So each account has a client of its own: the frame
+   names it (?account=<the account's key>, connectd web/client.html), and it is a worker of its own there, with its own
+   key, UID and device, signed in as that person only. The shared client every page used before accounts were named
+   ('' here) stays with the person already signed in on it: their account goes on using it (SHARED), nothing of it is
+   forgotten, and it stays the client of a page with no account. Every other account's is its own (OWN). Which one an
+   account uses is kept on the portal's origin, by the account's key. */
+type Client = { channel?: Promise<MessagePort>; frame?: HTMLIFrameElement; handoffsStopped: boolean }
+const clients = new Map<string, Client>()
+const client = (name: string): Client => {
+  let c = clients.get(name)
+  if (!c) clients.set(name, (c = { handoffsStopped: false }))
+  return c
+}
+// That this browser has run the shared client for the portal, kept on the portal's own origin: sign-out forgets one only
+// where one may be (the client's storage is client.on's, which the portal cannot read).
 const USED_KEY = 'remoteit-browser-client'
+const SHARED = 'shared'
+const OWN = 'own'
+const whoseKey = (key: string) => `${USED_KEY}@${key}`
+const read = (key: string): string | null => {
+  try {
+    return localStorage.getItem(key)
+  } catch {
+    return null
+  }
+}
+const write = (key: string, value: string | null) => {
+  try {
+    if (value === null) localStorage.removeItem(key)
+    else localStorage.setItem(key, value)
+  } catch {}
+}
+/** This tab's account's key; '' with no account. */
+const tabKey = (): string => {
+  const sub = oidcTabSubject()
+  return sub ? oidcAccountKey(sub) : ''
+}
+/** The client this tab's account uses: its own, named by its key, or the shared one ('') it was signed in on. */
+const tabClient = (): string => {
+  const key = tabKey()
+  return key && read(whoseKey(key)) !== SHARED ? key : ''
+}
+/** Whether this tab's account has yet to be told which client is its: the shared one was run here before, and may be
+ *  this person's (services/browserSignIns settles it, by who is signed in on it). */
+export const tabClientUnsettled = (): boolean => {
+  const key = tabKey()
+  return !!key && !read(whoseKey(key)) && read(USED_KEY) === '1'
+}
+/** Settles which client this tab's account uses: the shared one, which its person is signed in on, or its own. */
+export function settleTabClient(shared: boolean): void {
+  const key = tabKey()
+  if (key) write(whoseKey(key), shared ? SHARED : OWN)
+}
 
 // The frame lives as long as the page. It loads again by itself when a newer client is published (connectd
 // web/client-worker.js newerPublished: the old client tells its frames to reload, and ends), and says client-ready
 // again: connected anew, its new port is the channel from then on. A client that asks for a handoff — the first time,
 // or again after its device was deleted — is given a new one-time code each time it asks, one at a time.
-export function clientChannel(): Promise<MessagePort> {
-  channel ??= new Promise<MessagePort>((resolve, reject) => {
-    try {
-      localStorage.setItem(USED_KEY, '1')
-    } catch {}
+/** The channel to `name`'s client: this tab's account's by default; '' is the shared one. */
+export function clientChannel(name: string = tabClient()): Promise<MessagePort> {
+  const c = client(name)
+  c.channel ??= new Promise<MessagePort>((resolve, reject) => {
+    write(name ? whoseKey(name) : USED_KEY, name ? OWN : '1')
     const origin = clientOrigin()
-    frame = document.createElement('iframe')
-    const own = frame
-    frame.src = `${origin}/client.html`
+    const frame = (c.frame = document.createElement('iframe'))
+    frame.src = name ? `${origin}/client.html?account=${encodeURIComponent(name)}` : `${origin}/client.html`
     frame.style.display = 'none'
     frame.setAttribute('aria-hidden', 'true')
     let resolved = false
     let handingOff = false
     const timer = setTimeout(() => reject(new Error('the remote.it client did not answer')), 20_000)
     window.addEventListener('message', async e => {
-      if (e.origin !== origin || e.source !== own.contentWindow) return
+      if (e.origin !== origin || e.source !== frame.contentWindow) return
       const d = e.data
-      if (d?.type === 'client-ready') own.contentWindow?.postMessage({ type: 'connect' }, origin)
+      if (d?.type === 'client-ready') frame.contentWindow?.postMessage({ type: 'connect' }, origin)
       else if (d?.type === 'port') {
         clearTimeout(timer)
-        if (resolved) channel = Promise.resolve(d.port)
+        if (resolved) c.channel = Promise.resolve(d.port)
         resolved = true
         resolve(d.port)
-      } else if (d?.type === 'state' && d.state === 'needs-handoff' && !handingOff && !handoffsStopped) {
+      } else if (d?.type === 'state' && d.state === 'needs-handoff' && !handingOff && !c.handoffsStopped) {
         handingOff = true
         try {
           const h = await handoff()
-          if (h) own.contentWindow?.postMessage({ type: 'handoff', handoff: h }, origin)
+          if (h) frame.contentWindow?.postMessage({ type: 'handoff', handoff: h }, origin)
         } finally {
           handingOff = false
         }
       }
     })
-    document.body.appendChild(own)
+    document.body.appendChild(frame)
   }).catch(err => {
-    channel = undefined
+    c.channel = undefined
     throw err
   })
-  return channel
+  return c.channel
 }
 
-// Makes this browser's client forget itself (connectd web/client-worker.js forget): its key, its UID, the host keys it
-// accepted. Resolves to the UID it was — null for none, or no answer in time.
-export async function forgetBrowserClient(waitMs = 10_000): Promise<string | null> {
-  const port = await clientChannel()
+// Makes this tab's account's client forget itself (connectd web/client-worker.js forget): its key, its UID, the host
+// keys it accepted. Resolves to the UID it was — null for none, or no answer in time.
+export async function forgetBrowserClient(waitMs = 10_000, name: string = tabClient()): Promise<string | null> {
+  const port = await clientChannel(name)
   const id = Math.random()
   return new Promise(resolve => {
     const timer = setTimeout(() => done(null), waitMs)
@@ -90,32 +137,34 @@ export async function forgetBrowserClient(waitMs = 10_000): Promise<string | nul
   })
 }
 
-// Whether this browser has run a client for the portal.
+// Whether this browser has run a client for this tab's account: its own, or the shared one it may be signed in on.
 export function browserClientUsed(): boolean {
-  try {
-    return localStorage.getItem(USED_KEY) === '1'
-  } catch {
-    return false
-  }
+  if (tabClientUnsettled()) return true
+  const name = tabClient()
+  return name ? read(whoseKey(name)) === OWN : read(USED_KEY) === '1'
 }
 
-// The person's reset of this browser's client — one that does not work — or their sign-out: the client forgets itself,
-// and its device is removed as the person (disabled, then decommissioned; a device not theirs any more is refused, and
-// left to its own expiry). After a reset the client registers anew the next time it is used. Signing out, it is not
-// handed a code, and the frame goes: nothing of the client stays in the browser for whoever signs in next.
+// The person's reset of this tab's account's client — one that does not work — or their sign-out: the client forgets
+// itself, and its device is removed as the person (disabled, then decommissioned; a device not theirs any more is
+// refused, and left to its own expiry). After a reset the client registers anew the next time it is used. Signing out,
+// it is not handed a code, and the frame goes: nothing of the client stays in the browser for whoever signs in next.
+// Every other account's client is left as it is.
 export async function resetBrowserClient(options: { signingOut?: boolean } = {}): Promise<void> {
-  if (options.signingOut) handoffsStopped = true
-  const uid = await forgetBrowserClient()
+  // Not known yet whether the shared client is this person's (settled at every sign-in, services/browserSignIns):
+  // another's is not this one's to forget.
+  if (tabClientUnsettled()) return
+  const name = tabClient()
+  const c = client(name)
+  if (options.signingOut) c.handoffsStopped = true
+  const uid = await forgetBrowserClient(undefined, name)
   if (uid && (await graphQLDisableDevices([uid])) !== 'ERROR') await graphQLDecommissionDevices([uid])
   if (!options.signingOut) return
-  try {
-    localStorage.removeItem(USED_KEY)
-  } catch {}
+  write(name ? whoseKey(name) : USED_KEY, null)
+  const key = tabKey()
+  if (key) write(whoseKey(key), null)
   // The frame gone, nothing of it can ask for a code: the next person to sign in here starts a client of their own.
-  frame?.remove()
-  frame = undefined
-  channel = undefined
-  handoffsStopped = false
+  c.frame?.remove()
+  clients.delete(name)
 }
 
 export type SSHEvents = {
