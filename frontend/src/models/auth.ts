@@ -13,7 +13,7 @@ import {
   StageName,
 } from '../constants'
 import { chooseStage, reloadIfStageChanged } from '../helpers/stageHelper'
-import { persistor, persistsState, store } from '../store'
+import { persistor, persistsState, purgePersisted, store } from '../store'
 import { graphQLLogin } from '../services/graphQLRequest'
 import { getToken, sentAuthorization } from '../services/remoteit'
 import { changePassword as changeAccountPassword } from '../services/accountSecurity'
@@ -586,7 +586,7 @@ export default createModel<RootModel>()({
       // through it with no session — so it forgets itself: in signOut while the session lives, else here, its device
       // then left to its expiry if no token can remove it.
       await forgetBrowserClientAtSignOut()
-      await persistor.purge()
+      await purgePersisted()
       // Drop this app's tokens. The AS is never called from here — the failure paths land here
       // too; the person's own sign-out ended the AS session in signOut before this.
       oidcClearLocal(oidcClaims()?.sub)

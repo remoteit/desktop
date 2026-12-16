@@ -139,6 +139,7 @@ vi.mock('../store', () => ({
       return () => (persist.listener = undefined)
     },
   },
+  purgePersisted: vi.fn(),
   store: { getState: () => storeState, dispatch: { auth: { completeCallback } } },
 }))
 vi.mock('../i18n', () => ({ default: { t: (k: string) => k } }))

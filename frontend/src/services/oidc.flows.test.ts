@@ -1,0 +1,142 @@
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+
+/* Sign-in flows and tabs (services/oidc): a flow carries the account of the tab that started it; the tab it lands in is
+   bound to the account that signed in; only another account arriving moves the browser's default for new tabs. And a
+   chat popout acts as its opener's account. */
+
+const { leaveTo, popout } = vi.hoisted(() => ({ leaveTo: vi.fn(), popout: { is: false, key: '' } }))
+vi.mock('./browser', () => ({ default: { isNative: false, isElectron: false }, leaveTo }))
+vi.mock('./chatPopout', () => ({
+  get isChatPopout() {
+    return popout.is
+  },
+  get popoutAccountKey() {
+    return popout.key
+  },
+}))
+vi.mock('../i18n', () => ({ default: { language: 'en', resolvedLanguage: 'en' } }))
+vi.mock('../constants', () => ({
+  OAUTH_ISSUER: 'https://login.solo.remote.it',
+  OAUTH_CLIENT_ID: 'remoteit_portal',
+  OAUTH_GRAPHQL_RESOURCE: 'https://cloud.solo.remote.it/api',
+  OAUTH_MCP_RESOURCE: 'https://cloud.solo.remote.it/mcp',
+  OAUTH_MCP_DETAIL: 'remoteit_mcp',
+  OAUTH_AGENT_ACTOR: 'svc_ai_agent',
+  OAUTH_ACCOUNT_RESOURCE: 'https://login.solo.remote.it/account/api',
+  PROTOCOL: 'remoteit://',
+  EMBEDDED: false,
+}))
+
+const ISSUER = 'https://login.solo.remote.it'
+const json = (body: unknown, status = 200) =>
+  new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } })
+const b64u = (s: string) => btoa(s).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')
+const jwt = (claims: object) => `${b64u('{"alg":"none"}')}.${b64u(JSON.stringify(claims))}.sig`
+const idToken = (sub: string, nonce?: string) => jwt({ sub, email: `${sub}@x.test`, iss: ISSUER, nonce })
+
+let signsInAs = ''
+let nonce = ''
+const fetchSpy = vi.fn(async (input: RequestInfo | URL) => {
+  const url = String(input)
+  if (url === `${ISSUER}/.well-known/openid-configuration`)
+    return json({ authorization_endpoint: `${ISSUER}/authorize`, token_endpoint: `${ISSUER}/token` })
+  if (url === `${ISSUER}/token`)
+    return json({ access_token: 'at', refresh_token: `rt-${signsInAs}-new`, id_token: idToken(signsInAs, nonce) })
+  if (url === `${ISSUER}/revoke`) return new Response(null, { status: 200 })
+  throw new Error(`no network in this test: ${url}`)
+})
+
+/** x is the browser's default; x and y are saved. */
+function savedXY() {
+  const x = { refresh_token: 'rt-x', id_token: idToken('x') }
+  const y = { refresh_token: 'rt-y', id_token: idToken('y') }
+  localStorage.setItem('oidc.tokens', JSON.stringify(x))
+  localStorage.setItem('oidc.accounts', JSON.stringify({ x, y }))
+}
+const load = async () => {
+  vi.resetModules()
+  return import('./oidc')
+}
+const defaultSub = () => JSON.parse(atob(JSON.parse(localStorage.getItem('oidc.tokens')!).id_token.split('.')[1])).sub
+
+/** This tab, bound to `sub`, leaves for the AS; then the AS comes back as `as`, in this tab or a new one. */
+async function signInFrom(
+  sub: string,
+  as: string,
+  opts: { prompt?: 'none' | 'select_account'; newTab?: boolean } = {}
+) {
+  let oidc = await load()
+  oidc.oidcSetTabSubject(sub)
+  await oidc.oidcStart({ prompt: opts.prompt, loginHint: `${sub}@x.test` })
+  const authorize = new URL(leaveTo.mock.calls.at(-1)![0])
+  nonce = authorize.searchParams.get('nonce')!
+  signsInAs = as
+  if (opts.newTab) sessionStorage.clear()
+  history.replaceState({}, '', `/authCallback?code=c&state=${authorize.searchParams.get('state')}`)
+  oidc = await load()
+  expect(await oidc.oidcCompleteFromUrl()).toMatchObject({ sub: as })
+  return oidc
+}
+
+beforeEach(async () => {
+  localStorage.clear()
+  sessionStorage.clear()
+  history.replaceState({}, '', '/')
+  leaveTo.mockReset()
+  popout.is = false
+  popout.key = ''
+  vi.stubGlobal('fetch', fetchSpy)
+  if (!globalThis.crypto?.subtle) vi.stubGlobal('crypto', (await import('node:crypto')).webcrypto)
+})
+afterEach(() => vi.unstubAllGlobals())
+
+describe('a sign-in flow and the default for new tabs', () => {
+  it('a grant heal or step-up of this tab’s account leaves the browser’s default where it is', async () => {
+    savedXY()
+    const oidc = await signInFrom('y', 'y', { prompt: 'none' })
+    expect(oidc.oidcTabSubject()).toBe('y')
+    expect(defaultSub()).toBe('x')
+    expect(JSON.parse(localStorage.getItem('oidc.account:y')!).refresh_token).toBe('rt-y-new')
+  })
+
+  it('another account arriving in this tab binds the tab to it and becomes the default', async () => {
+    savedXY()
+    const oidc = await signInFrom('y', 'z', { prompt: 'select_account' })
+    expect(oidc.oidcTabSubject()).toBe('z')
+    expect(defaultSub()).toBe('z')
+  })
+
+  it('a sign-in finished in a new tab (an email link) binds that tab to the account that signed in', async () => {
+    savedXY()
+    const oidc = await signInFrom('y', 'y', { newTab: true })
+    expect(oidc.oidcTabSubject()).toBe('y')
+    expect(defaultSub()).toBe('x')
+  })
+
+  it('signing the same account in again with no default here makes it the default', async () => {
+    savedXY()
+    localStorage.removeItem('oidc.tokens')
+    await signInFrom('y', 'y', { prompt: 'none' })
+    expect(defaultSub()).toBe('y')
+  })
+})
+
+describe('the chat popout', () => {
+  it('acts as the account of the tab that opened it, not the browser’s default', async () => {
+    savedXY()
+    const oidc = await load()
+    popout.is = true
+    popout.key = oidc.oidcAccountKey('y')
+    oidc.oidcBootTab()
+    expect(oidc.oidcTabSubject()).toBe('y')
+    expect(oidc.oidcClaims()?.sub).toBe('y')
+  })
+
+  it('names that account in the address it opens with', async () => {
+    savedXY()
+    const oidc = await load()
+    oidc.oidcSetTabSubject('y')
+    expect(oidc.oidcTabAccountKey()).toBe(oidc.oidcAccountKey('y'))
+    expect(oidc.oidcCacheKey()).toBe(`app:${oidc.oidcAccountKey('y')}`)
+  })
+})

@@ -2,7 +2,7 @@ import { numericVersion } from './helpers/versionHelper'
 import { models, RootModel } from './models'
 import { defaultChatState, IChatState } from './models/chat'
 import { isChatPopout, popoutScopeId } from './services/chatPopout'
-import { oidcIsSupportTab } from './services/oidc'
+import { oidcBootTab, oidcCacheKey, oidcIsSupportTab } from './services/oidc'
 import { createLogger, ReduxLoggerOptions } from 'redux-logger'
 import { init, RematchDispatch, RematchRootState } from '@rematch/core'
 import { createTransform, PersistConfig } from 'redux-persist'
@@ -15,6 +15,7 @@ import { PER_RUN_MODELS, requestsAfter, withoutPerRun } from './models/accountSc
 import { newestStamp } from './models/itemCache'
 import { listsReadFrom } from './models/lists'
 import localForage from 'localforage'
+import { accountCacheStorage, SHARED_CACHE } from './helpers/accountCache'
 
 const loggerConfig: ReduxLoggerOptions = {
   predicate: () => !!(window as any).stateLogging,
@@ -62,13 +63,25 @@ export const readsTransform = createTransform(
   { whitelist: PER_RUN_MODELS }
 )
 
-export const persistsState = !isChatPopout && !oidcIsSupportTab()
+// Which account this tab is, before its cache is chosen (services/oidc): the address, the tab's own record, the default.
+oidcBootTab()
+// A boot that completes a sign-in learns its account only once the exchange is in: it keeps nothing, so no account's
+// state is written under another's key, and the reload after it starts from the account's own cache.
+const completingSignIn = (() => {
+  const query = new URLSearchParams(window.location.search)
+  return query.has('state') && (query.has('code') || query.has('error'))
+})()
+export const persistsState = !isChatPopout && !oidcIsSupportTab() && !completingSignIn
+
+// One cache per account (helpers/accountCache): this tab's account's.
+const cacheKey = oidcCacheKey()
+const accountStorage = accountCacheStorage(localForage, cacheKey)
 
 const persistConfig: PersistConfig<RootModel> = {
-  key: 'app',
+  key: cacheKey,
   version: numericVersion(),
-  // The popout and support tabs persist nothing (noopStorage), so neither can clobber the main window's 'app' key.
-  storage: persistsState ? localForage : noopStorage,
+  // The popout and support tabs persist nothing (noopStorage), so neither can clobber a main window's cache.
+  storage: persistsState ? accountStorage : noopStorage,
   whitelist: [...PERSISTED_MODELS],
   throttle: 1000,
   transforms: [DateTransform, chatTransform, secondaryRowsTransform, readsTransform],
@@ -95,6 +108,11 @@ export const { dispatch } = store
 listsReadFrom(() => store.getState())
 
 export const persistor = getPersistor()
+/** Sign-out: this account's cache, and the one cache kept before caches were per account, which may hold its state too. */
+export async function purgePersisted(): Promise<void> {
+  await persistor.purge()
+  if (persistsState) await localForage.removeItem(SHARED_CACHE).catch(() => {})
+}
 
 // A device list an older build stored kept its own state: taken into the lists' state as the store is restored, before
 // any page can read it as never read (models/lists migrate).

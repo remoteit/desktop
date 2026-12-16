@@ -30,6 +30,10 @@ const popoutId = bootQuery.get(CHAT_POPOUT_PARAM) || ''
    different org than the opener's. User-controlled like the rest of the URL, and safe that way:
    a scope the user is no member of is cleared again by accounts.parse. */
 export const popoutScopeId = bootQuery.get(SCOPE_PARAM) || ''
+// Rides beside it too: the ACCOUNT the opening tab is (services/oidc oidcAccountKey), which the popout binds to at boot
+// (oidcBootTab) — a popout acts as its opener's account, whatever the browser's default is.
+const ACCOUNT_PARAM = 'chatPopoutAccount'
+export const popoutAccountKey = bootQuery.get(ACCOUNT_PARAM) || ''
 
 // Per-tab (sessionStorage survives a reload of the owning tab, but no other
 // tab has it): the id of the popout this tab opened, if any
@@ -106,13 +110,15 @@ const pingPopout = (id: string): Promise<boolean> =>
 
 /* `scope` is the opener's account scope (accounts.activeId, or the user for the personal
    account) — see popoutScopeId for why the popout needs it handed over at boot. */
-export function openChatPopout(scope?: string): boolean {
+/* `account`: the opener's account key (services/oidc oidcTabAccountKey). */
+export function openChatPopout(scope?: string, account?: string): boolean {
   if (!chatPopoutSupported) return false // no handoff possible (the button is hidden; this is the backstop)
   // Reuse the stored id so re-clicking Pop out re-targets the same named
   // window instead of orphaning it under a new identity
   const id = ownerId() || crypto.randomUUID().slice(0, 8)
   const query = new URLSearchParams({ [CHAT_POPOUT_PARAM]: id })
   if (scope) query.set(SCOPE_PARAM, scope)
+  if (account) query.set(ACCOUNT_PARAM, account)
   // Name the window PER OWNER so a re-click from THIS tab reuses only its own popup. A single
   // constant name let a second main tab's window.open reuse and navigate the first tab's popup,
   // orphaning the first tab's handle (its dock never restored, its ping never sent).

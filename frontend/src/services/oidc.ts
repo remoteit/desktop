@@ -1,5 +1,5 @@
 import browser, { leaveTo, windowOpen } from './browser'
-import { isChatPopout } from './chatPopout'
+import { isChatPopout, popoutAccountKey } from './chatPopout'
 import i18n from '../i18n'
 import {
   OAUTH_ISSUER,
@@ -170,6 +170,9 @@ type Flow = {
   issuer?: string
   auto?: string
   route?: string
+  /** The account of the tab that started it: a callback naming it again is that account re-authorizing, not another
+   *  arriving (exchangeCallback). */
+  sub?: string
 }
 
 /* THE ROUTE AN AUTHORIZE LEAVES FROM rides its flow and is put back when the sign-in completes: the AS returns to
@@ -783,7 +786,7 @@ export function oidcTabAccountGone(): string | undefined {
 /* THE ACCOUNT ON THE ADDRESS (#/u/<key>/…): the hash router's basename (main.tsx), in a plain browser only — the
    desktop app and a phone have one window, and under a shell the page is single-account. The key is the account's,
    derived from its subject: opaque, short, and the same in every tab and on every visit. */
-const urlKeys = (): boolean => !EMBEDDED && !browser.isNative && !shell
+const urlKeys = (): boolean => !EMBEDDED && !browser?.isNative && !shell
 /** A short, stable key for `sub`: two FNV-1a hashes, in base 36. */
 export function oidcAccountKey(sub: string): string {
   const fnv = (seed: number) => {
@@ -817,14 +820,33 @@ export const oidcTakeUnknownLink = (): boolean => {
 /** At boot, before the router reads the address: a key on it binds this tab to that account; then the address is made
  *  to carry the tab's account. */
 export function oidcBootTab(): void {
+  if (EMBEDDED) return
+  // A chat popout acts as the account of the tab that opened it (services/chatPopout).
+  if (isChatPopout && popoutAccountKey) {
+    const sub = accountByKey(popoutAccountKey)
+    if (sub) bindTab(sub, true)
+  }
   if (!urlKeys()) return
   const key = KEYED.exec(window.location.hash)?.[1]
   if (key) {
-    const sub = listAccounts().find(([s, e]) => e.refresh_token && oidcAccountKey(s) === key)?.[0]
+    const sub = accountByKey(key)
     if (sub) bindTab(sub)
     else unknownLink = true
   }
   syncTabHash()
+}
+/** The saved account whose key is `key`. */
+const accountByKey = (key: string): string | undefined =>
+  listAccounts().find(([s, e]) => e.refresh_token && oidcAccountKey(s) === key)?.[0]
+/** This tab's account's key, for a window it opens (the chat popout); undefined with none. */
+export const oidcTabAccountKey = (): string | undefined => {
+  const sub = tabSub()
+  return sub ? oidcAccountKey(sub) : undefined
+}
+/** The key the persisted app state is kept under for this tab's account (store.ts): one cache per account. */
+export const oidcCacheKey = (): string => {
+  const key = shell ? undefined : oidcTabAccountKey()
+  return key ? `app:${key}` : 'app'
 }
 /** A path of the app as a link from this tab (a raw href, a new window): with its account on it. */
 export const oidcAppHref = (path: string): string => `#${oidcTabBasename()}${path.startsWith('/') ? path : `/${path}`}`
@@ -1081,6 +1103,7 @@ export async function oidcStart(
     issuer: OAUTH_ISSUER,
     auto: opts.auto,
     route: appRoute(window.location.hash.replace(KEYED, '').slice(1)),
+    sub: tabSub(),
   }
   const url = new URL(d.authorization_endpoint)
   const params: { [key: string]: string } = {
@@ -1222,7 +1245,9 @@ async function exchangeCallback(
   // is revoked — dead weight), wherever it sat in the registry, active or not; a DIFFERENT account
   // arriving is the add-account path, and every other account's set is a LIVING saved session that
   // must absolutely not be revoked here.
-  const previousSub = activeSub()
+  // Who the tab that started this was: the flow says (a callback can land in another tab — the email-link case), else
+  // this tab.
+  const previousSub = flow.sub ?? tabSub()
   const replaced = (claims?.sub ? tokensFor(claims.sub) : stored())?.refresh_token
   if (replaced && replaced !== body.refresh_token) revoke(replaced)
 
@@ -1238,10 +1263,13 @@ async function exchangeCallback(
       })
     )
   } else if (claims?.sub) {
-    // The account signing in becomes the active one, and its set is filed — stamped with this build's declaration:
-    // the authorize that just completed asked for DECLARED, and a skipConsent first-party grant is merged from exactly
-    // that, so the grant now covers this build.
-    tokenStore().setItem(TOKENS_KEY, JSON.stringify({ refresh_token: body.refresh_token, id_token: body.id_token }))
+    // Its set is filed — stamped with this build's declaration: the authorize that just completed asked for DECLARED,
+    // and a skipConsent first-party grant is merged from exactly that, so the grant now covers this build. Another
+    // account arriving (a sign-in, a switch) becomes the browser's default for new tabs; the same account signing in
+    // again (a grant heal, a step-up, a recovery) leaves the default where it is, unless there is none.
+    const sameAccount = previousSub === claims.sub
+    if (!sameAccount || !activeSub() || activeSub() === claims.sub)
+      tokenStore().setItem(TOKENS_KEY, JSON.stringify({ refresh_token: body.refresh_token, id_token: body.id_token }))
     saveTokens(claims.sub, { refresh_token: body.refresh_token, id_token: body.id_token }, declarationFingerprint())
     bindTab(claims.sub)
   } else {
@@ -1249,7 +1277,7 @@ async function exchangeCallback(
   }
   clearActivationHint()
   try {
-    tokenStore().setItem(DECLARATION_KEY, declarationFingerprint())
+    if (claims?.act || activeSub() === claims?.sub) tokenStore().setItem(DECLARATION_KEY, declarationFingerprint())
   } catch {
     /* non-fatal */
   }

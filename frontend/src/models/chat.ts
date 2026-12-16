@@ -24,6 +24,7 @@ import {
   openChatPopout,
   popIn as closePopoutWithHandback,
 } from '../services/chatPopout'
+import { oidcTabAccountKey } from '../services/oidc'
 // Value import is deref'd only inside effects, so the store/model cycle is safe
 import { store } from '../store'
 import type { State } from '../store'
@@ -322,7 +323,7 @@ export default createModel<RootModel>()({
       // account its unset activeId would default to (popoutScopeId explains the stakes). The URL
       // is the ONE carrier: the popout resolves its chat org from that scope exactly as this
       // window does from the sidebar, so the two can never name different orgs.
-      if (!openChatPopout(state.accounts.activeId || undefined))
+      if (!openChatPopout(state.accounts.activeId || undefined, oidcTabAccountKey()))
         dispatch.chat.set({
           error: i18n.t('notices:chat.popupBlocked', {
             defaultValue: 'Pop out was blocked — allow popups for this site and try again.',
