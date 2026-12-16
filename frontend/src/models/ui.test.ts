@@ -112,9 +112,9 @@ describe('ui — restoreState and saved API targets', () => {
 
 describe('ui — pop', () => {
   const pop = async (bubble: string, poppedBubbles: string[]) => {
-    const dispatch = { ui: { setPersistent: vi.fn(), saveGuides: vi.fn() } }
+    const dispatch = { ui: { setGuides: vi.fn() } }
     await (uiModel as any).effects(dispatch).pop(bubble, { ui: { poppedBubbles } })
-    return dispatch.ui.setPersistent
+    return dispatch.ui.setGuides
   }
 
   it('records a bubble the first time it is popped', async () => {

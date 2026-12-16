@@ -294,27 +294,27 @@ export default createModel<RootModel>()({
       if (state.ui.poppedBubbles.includes(bubble)) return
       let poppedBubbles = [...state.ui.poppedBubbles]
       poppedBubbles.push(bubble)
-      dispatch.ui.setPersistent({ poppedBubbles })
-      dispatch.ui.saveGuides()
+      dispatch.ui.setGuides({ poppedBubbles })
     },
     async popAll(_: void) {
       // Dated, so this only opts out of the guides that exist TODAY — a single
       // click should not silently cancel every future feature's onboarding.
-      dispatch.ui.setPersistent({ expireBubbles: Date.now() })
-      dispatch.ui.saveGuides()
+      dispatch.ui.setGuides({ expireBubbles: Date.now() })
     },
     async resetHelp(_: void) {
-      dispatch.ui.setPersistent({
+      dispatch.ui.setGuides({
         poppedBubbles: [...defaultState.poppedBubbles],
         expireBubbles: false,
         // An explicit reset treats the account as new from this moment, so even
         // accounts that predate the guides get onboarded again
         guidesResetDate: Date.now(),
       })
+    },
+    async setGuides(params: Partial<Pick<UIState, 'poppedBubbles' | 'expireBubbles' | 'guidesResetDate'>>) {
+      dispatch.ui.setPersistent(params)
       dispatch.ui.saveGuides()
     },
-    // Mirrors the bubble state to the account, so it follows the user across devices.
-    // Signed out, it stays on this device and is uploaded by syncGuides at the next sign-in.
+    // Signed out, the state stays on this device and is uploaded by syncGuides at the next sign-in.
     async saveGuides(_: void, state) {
       if (!state.auth.user?.id) return
       await dispatch.user.setAttribute({ guides: toCloudGuides(state.ui) })
@@ -323,12 +323,12 @@ export default createModel<RootModel>()({
     // an account without one (first sign-in since this shipped) takes this device's history.
     async syncGuides(stored: unknown, state) {
       const cloud = parseCloudGuides(stored)
+      const local = toCloudGuides(state.ui)
       if (!cloud) {
-        if (state.ui.poppedBubbles.length || state.ui.expireBubbles || state.ui.guidesResetDate)
-          await dispatch.ui.saveGuides()
+        if (local.popped.length || local.dismissed || local.reset) await dispatch.ui.saveGuides()
         return
       }
-      if (!sameGuides(cloud, toCloudGuides(state.ui))) dispatch.ui.setPersistent(fromCloudGuides(cloud))
+      if (!sameGuides(cloud, local)) dispatch.ui.setPersistent(fromCloudGuides(cloud))
     },
     async accordion(params: ILookup<boolean>, state) {
       const accordion = { ...state.ui.accordion, ...params }

@@ -57,11 +57,6 @@ const tipSx = (theme: Theme) => ({
   },
 })
 
-/* "Dismiss all" used to be permanent AND retroactive: one boolean hid every bubble ever
-   written, including ones added long afterwards, so a single click quietly opted the user
-   out of all future onboarding. It now records WHEN it happened, and a bubble introduced
-   after that moment still gets its chance. See dismissedAt for how a legacy `true` reads. */
-
 /* Bubbles queue behind one another (queueAfter), so dismissing one is often what
    makes the next appear. Every rendered bubble registers here — open or not — so an
    open bubble can tell whether its successor is on the current screen and label its
