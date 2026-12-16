@@ -91,6 +91,12 @@ export function clientChannel(name: string = tabClient()): Promise<MessagePort> 
         if (resolved) c.channel = Promise.resolve(d.port)
         resolved = true
         resolve(d.port)
+      } else if (d?.type === 'state' && d.state === 'failed' && !resolved) {
+        // The client's worker did not start (connectd web/client.html): failed now, rather than at the timeout; the
+        // next call makes the frame again.
+        clearTimeout(timer)
+        frame.remove()
+        reject(new Error('the remote.it client did not start'))
       } else if (
         d?.type === 'state' &&
         d.state === 'needs-handoff' &&

@@ -240,6 +240,15 @@ describe('a client per account', () => {
     expect(post.mock.calls.some(([msg]) => (msg as any)?.type === 'handoff')).toBe(false)
   })
 
+  it('a client whose worker did not start fails at once, and the next call makes the frame again', async () => {
+    tab.sub = 'x'
+    const first = m.clientChannel()
+    frameOf('key-x', { type: 'state', state: 'failed' })
+    await expect(first).rejects.toThrow('did not start')
+    void m.clientChannel()
+    expect([...document.querySelectorAll('iframe')].filter(f => f.src.endsWith('?account=key-x'))).toHaveLength(1)
+  })
+
   it('an account’s client is handed no code before its frame says it is that account’s', async () => {
     tab.sub = 'x'
     handoff.mockReset().mockResolvedValue({ code: 'CODE', presence: [], reflector: 'wss://r' })
