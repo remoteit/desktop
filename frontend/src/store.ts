@@ -103,15 +103,20 @@ export const { dispatch } = store
 listsReadFrom(() => store.getState())
 
 export const persistor = getPersistor()
-/* TWO TABS OF ONE ACCOUNT: signed out in one, the other still holds its state, and would write it back to the cache the
-   sign-out removed — the person's data on disk again after they signed out. A tab whose account is gone from this
-   browser (services/oidc oidcTabAccountGone: it says so, TabAccountNotice) writes nothing more of it and removes what
-   is kept. Heard after the modules have loaded, not while they load. */
-setTimeout(() =>
+/* THIS TAB'S ACCOUNT GONE from the browser (signed out in another tab, its sign-in ended): one effect does all of it
+   (models/auth accountGone) — the cache, the connections. Heard once per going, after the modules have loaded. */
+setTimeout(() => {
+  let gone: string | undefined
   oidcSubscribe(() => {
-    if (persistsState && oidcTabAccountGone()) void accountStorage.close()
+    const now = oidcTabAccountGone()
+    if (now && now !== gone) void dispatch.auth.accountGone()
+    gone = now
   })
-)
+})
+/** That account's cache — `key`, its cache key — written no more, and removed (two tabs of one account: signed out in
+ *  one, the other would write it back). */
+export const closeAccountCache = (key: string | null): Promise<void> =>
+  persistsState ? accountStorage.close(key) : Promise.resolve()
 
 /** Sign-out: this account's cache. */
 export const purgePersisted = (): Promise<void> => persistor.purge()

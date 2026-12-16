@@ -95,6 +95,7 @@ vi.mock('../services/oidc', () => ({
   oidcSetTabSubject,
   oidcTabAccountGone,
   oidcTabSubject: () => oidcClaims()?.sub,
+  oidcCacheKey: () => 'app:k',
   oidcTakeUnknownLink: vi.fn(() => false),
   oidcTokenSubject: (authorization?: string) => authorization?.split(' ')[1],
   OidcError: class OidcError extends Error {},
@@ -142,6 +143,7 @@ vi.mock('../store', () => ({
     },
   },
   purgePersisted: vi.fn(),
+  closeAccountCache: vi.fn(),
   store: { getState: () => storeState, dispatch: { auth: { completeCallback } } },
 }))
 vi.mock('../i18n', () => ({ default: { t: (k: string) => k } }))
@@ -1114,7 +1116,9 @@ describe('auth model — a tab whose account was signed out elsewhere', () => {
   it('accountGone closes what was connected as that account, and keeps the loaded user’s screen', async () => {
     controllerClose.mockReset()
     const { dispatch } = spyDispatch()
+    const { closeAccountCache } = (await import('../store')) as any
     await effectsFor(dispatch).accountGone(undefined, { auth: { authenticated: true, user: { id: 'u' } } })
+    expect(closeAccountCache).toHaveBeenCalledWith('app:k')
     expect(controllerClose).toHaveBeenCalledTimes(1)
     expect(dispatch.auth.set).not.toHaveBeenCalled()
     expect(dispatch.auth.signedOut).not.toHaveBeenCalled()

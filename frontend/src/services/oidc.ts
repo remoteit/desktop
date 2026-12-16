@@ -814,8 +814,10 @@ export function oidcTabAccountGone(): string | undefined {
 /* THE ACCOUNT ON THE ADDRESS (#/u/<key>/…): the hash router's basename (main.tsx), in a plain browser only — the
    desktop app and a phone have one window, and under a shell the page is single-account. The key is the account's,
    derived from its subject: opaque, short, and the same in every tab and on every visit. */
-// A support tab's session is tab-scoped and no saved account: no key of one goes on its address.
-const urlKeys = (): boolean => !EMBEDDED && !browser?.isNative && !shell && !oidcIsSupportTab()
+// A support tab's session is tab-scoped and no saved account: no key of one goes on its address. Nor on a page the
+// desktop app's local backend serves: its agent is one account's, and a switch must release it first
+// (models/auth activateAccount), which a link followed on the address would not.
+const urlKeys = (): boolean => !EMBEDDED && !browser?.isNative && !browser?.hasBackend && !shell && !oidcIsSupportTab()
 /** A short, stable key for `sub`: two FNV-1a hashes, in base 36. */
 export function oidcAccountKey(sub: string): string {
   const fnv = (seed: number) => {
@@ -870,10 +872,12 @@ export const oidcTabAccountKey = (): string | undefined => {
   const sub = tabSub()
   return sub ? oidcAccountKey(sub) : undefined
 }
-/** The key the persisted app state is kept under for this tab's account (store.ts): one cache per account. */
-export const oidcCacheKey = (): string => {
-  const key = shell ? undefined : oidcTabAccountKey()
-  return key ? `app:${key}` : 'app'
+/** The key the persisted app state is kept under for this tab's account (store.ts): one cache per account; under a
+ *  shell, whose page is single-account, the one 'app'; null in a browser tab bound to no account, which keeps none. */
+export const oidcCacheKey = (): string | null => {
+  if (shell) return 'app'
+  const key = oidcTabAccountKey()
+  return key ? `app:${key}` : null
 }
 /** Follows the address: a key put on it in this tab — a link pasted, or opened here — for an account other than the
  *  tab's reloads the page, which binds the tab to it (oidcBootTab) and starts every model as that account; an address

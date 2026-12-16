@@ -13,7 +13,7 @@ import {
   StageName,
 } from '../constants'
 import { chooseStage, reloadIfStageChanged } from '../helpers/stageHelper'
-import { persistor, persistsState, purgePersisted, store } from '../store'
+import { closeAccountCache, persistor, persistsState, purgePersisted, store } from '../store'
 import { graphQLLogin } from '../services/graphQLRequest'
 import { getToken, sentAuthorization } from '../services/remoteit'
 import { changePassword as changeAccountPassword } from '../services/accountSecurity'
@@ -46,6 +46,7 @@ import {
   oidcTokenSubject,
   oidcTabAccountGone,
   oidcTabSubject,
+  oidcCacheKey,
   oidcTakeUnknownLink,
   OidcError,
   OidcErrorCode,
@@ -636,10 +637,11 @@ export default createModel<RootModel>()({
       reloadIfStageChanged()
     },
     /** This tab's account signed out elsewhere (services/oidc oidcTabAccountGone): the tab stays bound to it and says so
-     *  (TabAccountNotice) — no sign-out of its own, nothing of another account — and what it had connected as that
-     *  account is closed: the events socket and the desktop's local backend. With no user loaded yet, the signed-out
-     *  screen, which says it. */
+     *  (TabAccountNotice) — no sign-out of its own, nothing of another account — and what it had of that account is
+     *  closed: its cache (written no more, and removed: another tab of it would write it back), the events socket and
+     *  the desktop's local backend. With no user loaded yet, the signed-out screen, which says it. */
     async accountGone(_: void, state) {
+      await closeAccountCache(oidcCacheKey())
       cloudController.reset()
       Controller.close()
       if (!state.auth.user) dispatch.auth.set({ authenticated: false })

@@ -290,3 +290,18 @@ describe('the tab’s account is known', () => {
     expect(known).toBe(true)
   })
 })
+
+describe('a page the desktop app’s local backend serves', () => {
+  it('puts no account key on its address: a switch there releases the agent first, which a link would not', async () => {
+    savedXY()
+    const oidc = await load()
+    const browser = (await import('./browser')).default as any
+    browser.hasBackend = true
+    try {
+      oidc.oidcSetTabSubject('y')
+      expect(oidc.oidcTabBasename()).toBe('')
+    } finally {
+      browser.hasBackend = false
+    }
+  })
+})

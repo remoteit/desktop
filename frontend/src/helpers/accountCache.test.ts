@@ -12,13 +12,13 @@ const memory = (initial: Record<string, unknown> = {}) => {
 }
 
 describe('accountCacheStorage', () => {
-  it('an account with no cache yet starts without one — the one a bundle before kept is not read', async () => {
+  it('an account with no cache yet starts without one — the one a bundle before kept is retired, not read', async () => {
     const store = memory({ [SHARED_CACHE]: 'shared' })
     const cache = accountCacheStorage(store, () => 'app:k2')
     expect(await cache.getItem(SHARED_CACHE)).toBeNull()
     await cache.setItem(SHARED_CACHE, 'mine')
     expect(store.items.get('persist:app:k2')).toBe('mine')
-    expect(store.items.get(SHARED_CACHE)).toBe('shared')
+    expect(store.items.has(SHARED_CACHE)).toBe(false) // retired: no account here reads it
   })
 
   it('answers the store’s one key with the account’s own cache, read and write', async () => {
@@ -27,13 +27,13 @@ describe('accountCacheStorage', () => {
     expect(await cache.getItem(SHARED_CACHE)).toBe('mine')
     await cache.setItem(SHARED_CACHE, 'newer')
     expect(store.items.get('persist:app:k1')).toBe('newer')
-    expect(store.items.get(SHARED_CACHE)).toBe('shared')
+    expect(store.items.has(SHARED_CACHE)).toBe(false) // retired: no account here reads it
     await cache.removeItem(SHARED_CACHE)
     expect(store.items.has('persist:app:k1')).toBe(false)
-    expect(store.items.get(SHARED_CACHE)).toBe('shared')
+    expect(store.items.has(SHARED_CACHE)).toBe(false) // retired: no account here reads it
   })
 
-  it('a page with no account reads and writes the shared cache as it always did', async () => {
+  it('a page under a shell reads and writes the one cache as it always did', async () => {
     const store = memory({ [SHARED_CACHE]: 'shared' })
     const cache = accountCacheStorage(store, () => 'app')
     expect(await cache.getItem(SHARED_CACHE)).toBe('shared')
@@ -92,9 +92,42 @@ describe('accountCacheStorage once the tab’s account is gone', () => {
     const store = memory({ 'persist:app:k1': 'before sign-out' })
     const cache = accountCacheStorage(store, () => 'app:k1')
     const queued = cache.setItem(SHARED_CACHE, 'written back') // a write on its way as the account goes
-    await cache.close()
+    await cache.close('app:k1')
     await queued
     await cache.setItem(SHARED_CACHE, 'later')
     expect(store.items.has('persist:app:k1')).toBe(false)
+  })
+
+  it('closes only the account that went, not the one the tab is on by the time its key is chosen', async () => {
+    const store = memory({ 'persist:app:a': 'a', 'persist:app:b': 'b' })
+    let key = 'app:a'
+    let known = () => {}
+    const ready = new Promise<boolean>(resolve => (known = () => resolve(true)))
+    const cache = accountCacheStorage(
+      store,
+      () => key,
+      () => ready
+    )
+    const closing = cache.close('app:a') // a's account went; the tab is signing in as b meanwhile
+    key = 'app:b'
+    known()
+    await closing
+    expect(await cache.getItem(SHARED_CACHE)).toBe('b')
+    await cache.setItem(SHARED_CACHE, 'b, later')
+    expect(store.items.get('persist:app:b')).toBe('b, later')
+    expect(store.items.has('persist:app:a')).toBe(false)
+  })
+})
+
+describe('accountCacheStorage with no account', () => {
+  it('keeps no cache in a browser tab bound to no account, and an account’s retires the one kept before', async () => {
+    const store = memory({ [SHARED_CACHE]: 'an older bundle’s' })
+    const none = accountCacheStorage(store, () => null)
+    expect(await none.getItem(SHARED_CACHE)).toBeNull()
+    await none.setItem(SHARED_CACHE, 'x')
+    expect(store.items.get(SHARED_CACHE)).toBe('an older bundle’s')
+    const account = accountCacheStorage(store, () => 'app:k1')
+    await account.getItem(SHARED_CACHE)
+    expect(store.items.has(SHARED_CACHE)).toBe(false)
   })
 })
