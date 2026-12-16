@@ -359,6 +359,12 @@ export const oidcSupportEndsAt = (): number | undefined => {
   return s ? s.exp * 1000 : undefined
 }
 export const oidcClaims = (): OidcClaims | undefined => decodeJwt(stored()?.id_token)
+/** Which sign-in is active, as one value: its subject and AS session (`sid`), read from the token store this
+ *  browser's tabs share, so another tab's sign-out or account switch changes it. Undefined when signed out. */
+export const oidcSessionKey = (): string | undefined => {
+  const claims = decodeJwt(stored()?.id_token)
+  return oidcSignedIn() && claims?.sub ? `${claims.sub} ${claims.sid ?? ''}` : undefined
+}
 /** The signed-in account's id_token, as the AS's own pages take it for `id_token_hint`: it tells a
  *  page opened in the browser WHICH of that browser's accounts is asking, when several are
  *  signed in and another one is active there. */
@@ -367,6 +373,17 @@ export const oidcIdToken = (): string | undefined => stored()?.id_token
  *  subject) into every token of an impersonated session, the id_token included — the
  *  app-readable artifact. Null on an ordinary session. */
 export const oidcActor = (): { sub: string } | null => decodeJwt(stored()?.id_token)?.act ?? null
+
+/** The AS's authorization endpoint, from the configured issuer's discovery (fetched once, then cached). Rejects when
+ *  discovery cannot be had. */
+export const oidcAuthorizationEndpoint = async (): Promise<string> => (await discover()).authorization_endpoint
+
+/** The subject of the access token in an Authorization header (`DPoP …` or `Bearer …`): whose credential a request
+ *  actually carried. */
+export const oidcTokenSubject = (authorization?: string): string | undefined => {
+  const sub = decodeJwt(authorization?.replace(/^(DPoP|Bearer)\s+/i, ''))?.sub
+  return typeof sub === 'string' ? sub : undefined
+}
 
 async function discover() {
   if (discovery) return discovery
