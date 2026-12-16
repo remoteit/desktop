@@ -13,6 +13,9 @@ export const opensTerminal = (
   service?: Pick<DeviceAppService, 'protocol'> | null
 ) => service?.protocol === 'ssh' && !!app?.capabilities?.includes('person-certificates')
 
-/** The plain ssh command for a name and port: the port named only when it is not 22. */
-export const sshCommand = (name: string, port?: number) =>
-  port && port !== 22 ? `ssh -p ${port} ${name}` : `ssh ${name}`
+/** The ssh command for a name and port: the port named only when it is not 22, and the login when one is given — the
+ *  person's own account there (hooks/useSshAccount), which ssh then logs in as whatever its configuration says. */
+export const sshCommand = (name: string, port?: number, login?: string) => {
+  const host = login ? `${login}@${name}` : name
+  return port && port !== 22 ? `ssh -p ${port} ${host}` : `ssh ${host}`
+}

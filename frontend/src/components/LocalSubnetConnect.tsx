@@ -13,6 +13,7 @@ import { Confirm } from './Confirm'
 import { useDeviceSessions } from '../hooks/useDeviceSessions'
 import { graphQLDetectedSchemes, redirectLoops } from '../services/graphQLDetectedScheme'
 import { sshCommand } from '../helpers/sshHelper'
+import { useSshAccount } from '../hooks/useSshAccount'
 import { formatPorts, isMultiPort } from '../services/multiPortServices'
 import { ConnectRoute, ConnectRouteVariant } from './ConnectRoute'
 import { useLetIn } from '../hooks/useAccountLocked'
@@ -22,9 +23,9 @@ import { useLetIn } from '../hooks/useAccountLocked'
    launch it as its type would a connection — the same templates and launch methods, the name as the host and the
    service's own port. A web service uses HTTPS at the port for its name. The shared name's HTTPS entry can forward
    to HTTP on port 80 when port 443 has no service of its own. An SSH service is shown and copied as
-   the command that reaches it, plain `ssh`: that of an app signing people in by certificate (byCertificate) works as it
-   is from a machine signed in on its remote.it device app, which gets a certificate for its own ssh (connectd
-   remoteit-device ssh-config), and says so. A multi-port
+   the command that reaches it: that of an app signing people in by certificate (byCertificate) logs in as the person's
+   own account there (hooks/useSshAccount), and works as it is from a machine signed in on its remote.it device app,
+   which gets a certificate for its own ssh (connectd remoteit-device ssh-config), and says so. A multi-port
    service is reached here on every port it lists, each by its own number (graphql-api docs/MULTI-PORT-SERVICES.md), so
    they are all shown; what is copied and launched is the first, as for a connection. A web service whose device passed
    its redirect to https:// on the same host back to the browser (services/graphQLDetectedScheme redirectLoops) would
@@ -54,6 +55,7 @@ export const LocalSubnetConnect: React.FC<Props> = ({
   const clipboard = useClipboard()
   const port = namePort || service?.port
   const ssh = service?.typeID === 28
+  const login = useSshAccount(ssh ? service?.id : undefined, byCertificate)
   // The service's connection with the name in place of the proxy's address.
   const here = useMemo<IConnection | undefined>(
     () => connection && directConnection(connection, local.name, port),
@@ -89,7 +91,7 @@ export const LocalSubnetConnect: React.FC<Props> = ({
   const endpoint = web
     ? subnetWebURL(local.name, webPort)
     : ssh
-    ? sshCommand(local.name, port)
+    ? sshCommand(local.name, port, login)
     : subnetAddress(local.name, port)
 
   const launch = (tokens: ILookup<string> = {}) => {

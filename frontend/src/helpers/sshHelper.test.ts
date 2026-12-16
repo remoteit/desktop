@@ -8,6 +8,11 @@ describe('sshHelper', () => {
     expect(sshCommand('pi-evan.on.remote.it')).toBe('ssh pi-evan.on.remote.it')
   })
 
+  it('names the login when one is given: the person’s own account there', () => {
+    expect(sshCommand('pi-evan.on.remote.it', 2222, 'r3-evan')).toBe('ssh -p 2222 r3-evan@pi-evan.on.remote.it')
+    expect(sshCommand('pi-evan.on.remote.it', 22, 'r3s-evan')).toBe('ssh r3s-evan@pi-evan.on.remote.it')
+  })
+
   it('opens a terminal for an app’s service that is ssh, where the app declares person-certificates — none by its id', () => {
     expect(opensTerminal({ capabilities: ['person-certificates'] }, { protocol: 'ssh' })).toBe(true)
     expect(
