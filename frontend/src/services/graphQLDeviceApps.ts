@@ -1,6 +1,7 @@
 import { post } from './post'
 import { graphQLBasicRequest, graphQLGetErrors, graphQLRequestWithReason } from './graphQL'
 import type { SettingState } from './graphQLDeviceSettings'
+import type { PersonRef } from '../helpers/personHelper'
 import { appPolicyFields, settingLockOf, SettingLock } from './productPolicy'
 import { AppChange, AppHeldBack, AppSettingChoice, choiceOf, refused } from './deviceAppsShared'
 
@@ -123,8 +124,8 @@ export type DeviceAppSetting = SettingState & {
 // before consents were (carried).
 export type RootConsentVia = 'person' | 'product' | 'registration' | 'device' | 'carried'
 export type DeviceAppRootConsent = {
-  by: string // a person's id; the OS user for one made on the device
-  email: string | null // the person's, where a person consented
+  by: PersonRef | null // the person, where a person consented
+  onDeviceBy: string | null // the OS user, for one made on the device
   at: string
   version: string | null
   via: RootConsentVia | string
@@ -194,10 +195,10 @@ const conversionOf = (value: unknown): ScreenViewConversion | null =>
   value === 'waiting' || value === 'converting' || value === 'refused' || value === 'switch' ? value : null
 
 export const rootConsentOf = (consent: any): DeviceAppRootConsent | null =>
-  consent?.by
+  consent?.at
     ? {
-        by: consent.by,
-        email: consent.user?.email ?? null,
+        by: consent.by ?? null,
+        onDeviceBy: consent.onDeviceBy ?? null,
         at: consent.at,
         version: consent.version ?? null,
         via: consent.via ?? 'person',
@@ -205,7 +206,7 @@ export const rootConsentOf = (consent: any): DeviceAppRootConsent | null =>
     : null
 
 const SETTING_FIELDS =
-  'name type label help default value at by onDevice control locked { product level } deprecated choices { value label } declaration'
+  'name type label help default value at by { id email } onDeviceBy onDevice control locked { product level } deprecated choices { value label } declaration'
 // The lifecycle's fields (enabled, added, latest, upToDate, heldBack, grantUntil) as the design pins them.
 const SESSION_FIELDS = 'session login via since'
 // An app's services as its release declares them (AppService), and which of the device's services each is

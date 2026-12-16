@@ -50,6 +50,7 @@ import { DeviceNetworkGraph } from '../components/DeviceNetworkGraph'
 import { devicesText, peopleText, ruleSentence, tagsText } from '../components/DeviceNetworkWords'
 import { NetworkLocations } from '../components/NetworkLocations'
 import { spacing } from '../styling'
+import { personName } from '../helpers/personHelper'
 
 /* A network of devices: its map, its devices — for each, whether it can reach the devices that can be reached, and
    how it can be reached — and its people. A device joins only when you manage both it and the network. */
@@ -1021,7 +1022,7 @@ const TagRule: React.FC<{
             'deviceNetwork.ruleStopped',
             '{{account}} devices left this network. {{email}} no longer administers {{account}}.',
             {
-              email: rule.addedByEmail || t('deviceNetwork.someone', 'The person who added them'),
+              email: personName(rule.addedBy) || t('deviceNetwork.someone', 'The person who added them'),
               account: rule.accountName,
             }
           )}{' '}

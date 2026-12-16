@@ -69,6 +69,7 @@ const websocket = (more: Partial<DeviceSetting> = {}): DeviceSetting => ({
   value: 'auto',
   at: null,
   by: null,
+  onDeviceBy: null,
   onDevice: false,
   control: 'cloud+local',
   ...more,
@@ -184,7 +185,7 @@ describe('the reflector (websocket) setting', () => {
   })
 
   it('set on the device: says by whom', async () => {
-    settings.list = [websocket({ value: 'on', onDevice: true, by: 'bob' })]
+    settings.list = [websocket({ value: 'on', onDevice: true, onDeviceBy: 'bob' })]
     const page = await render()
     expect(select(page)!.dataset.value).toBe('on')
     expect(note(page)).toBe('Set on the device by bob')

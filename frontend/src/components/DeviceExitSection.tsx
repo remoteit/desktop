@@ -24,6 +24,7 @@ import { SelectSetting } from './SelectSetting'
 import { TransferUsageHintText, useTransferUsageHint } from './TransferUsage'
 import { useAccountLocked } from '../hooks/useAccountLocked'
 import { exitCarried } from '../helpers/locationWords'
+import { personName } from '../helpers/personHelper'
 
 /* Route through (graphql-api docs/LOCATIONS.md §3.1, Device.route), one control as the device's own app and its menu
    show it: Off, or one of the locations whose exit the device may go out through (locations(deviceId): never the one
@@ -337,7 +338,7 @@ export function chosenLine(t: T, route: Chooser | null): string | null {
   if (!route) return null
   if (route.setOnDevice) {
     const signedIn = route.setOnDeviceSignedIn
-    const name = signedIn?.email || signedIn?.id
+    const name = personName(signedIn)
     if (name)
       return t('deviceExit.setOnComputerBy', 'Set on the device by {{name}}, until {{name}} signs out', {
         name,
@@ -348,8 +349,8 @@ export function chosenLine(t: T, route: Chooser | null): string | null {
       ? t('deviceExit.setOnDeviceAdmin', 'Set on the device by its administrator')
       : t('deviceExit.setOnDevice', 'Set on the device')
   }
-  if (route.setBy?.email)
-    return t('deviceExit.setInPortalBy', 'Set in Remote.It by {{name}}', { name: route.setBy.email })
+  if (route.setBy)
+    return t('deviceExit.setInPortalBy', 'Set in Remote.It by {{name}}', { name: personName(route.setBy) })
   return null
 }
 
@@ -360,7 +361,7 @@ export function lentLine(t: T, route: Chooser | null): string | null {
   const person = route?.throughPerson
   if (!location || !person) return null
   return t('deviceExit.lent', 'The whole device goes through {{exit}}, {{name}}’s exit', {
-    name: person.email || person.id,
+    name: personName(person),
     exit: location.name,
   })
 }

@@ -43,6 +43,7 @@ const aiCommands = (control: string, more: Partial<Setting> = {}): Setting => ({
   value: true,
   at: null,
   by: null,
+  onDeviceBy: null,
   onDevice: false,
   control: control as any,
   locked: null,

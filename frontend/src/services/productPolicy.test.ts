@@ -604,19 +604,26 @@ const APPS: Desc = {
       'needsConsent',
       'locked',
       'at',
-      'by',
     ]
       .map(name => [name, { type: scalar() }])
       .concat([
+        ['by', { type: object('UserReference') }],
         ['rootConsent', { type: object('DeviceProductRootConsent') }],
         ['settings', { type: nonNull(list(nonNull(object('DeviceProductAppSetting')))) }],
       ])
   ),
-  DeviceProductRootConsent: { by: { type: scalar() }, at: { type: scalar('DateTime') }, version: { type: scalar() } },
+  DeviceProductRootConsent: {
+    by: { type: object('UserReference') },
+    at: { type: scalar('DateTime') },
+    version: { type: scalar() },
+  },
   DeviceProductAppSetting: Object.fromEntries(
-    ['name', 'type', 'label', 'help', 'default', 'value', 'at', 'by', 'forcible', 'locked', 'deprecated', 'declaration']
+    ['name', 'type', 'label', 'help', 'default', 'value', 'at', 'forcible', 'locked', 'deprecated', 'declaration']
       .map(name => [name, { type: scalar() }])
-      .concat([['choices', { type: list(nonNull(object('DeviceAppSettingChoice'))) }]])
+      .concat([
+        ['by', { type: object('UserReference') }],
+        ['choices', { type: list(nonNull(object('DeviceAppSettingChoice'))) }],
+      ])
   ),
   DeviceApp: { id: { type: scalar() }, locked: { type: object('DeviceSettingLock') } },
   ProductPlanItem: {
@@ -637,11 +644,11 @@ const consoleApp = {
   state: 'enabled',
   channel: 'stable',
   pinned: null,
-  rootConsent: { by: 'evan@example.com', at: '2026-11-12T18:00:00Z', version: '1.4.0' },
+  rootConsent: { by: { id: 'E1', email: 'evan@example.com' }, at: '2026-11-12T18:00:00Z', version: '1.4.0' },
   needsConsent: false,
   locked: true,
   at: '2026-11-12T18:00:00Z',
-  by: 'evan@example.com',
+  by: { id: 'E1', email: 'evan@example.com' },
   settings: [
     {
       name: 'ai_commands',
@@ -677,16 +684,15 @@ describe('product apps', () => {
     const policy = (await graphQLProductPolicy('P1')) as any
     const call = asked(request.mock.calls.length - 1)
     expect(call.query).toContain(
-      'apps { id name publisher description root version state channel pinned rootConsent { by at version } needsConsent locked at by settings { name type label help default value at by forcible locked deprecated choices { value label } } }'
+      'apps { id name publisher description root version state channel pinned rootConsent { by { id email } at version } needsConsent locked at by { id email } settings { name type label help default value at by { id email } forcible locked deprecated choices { value label } } }'
     )
     expect(call.query).not.toContain('declaration')
-    // An API from before consents named their person, releases waiting for root, removed settings, or what an app asks
-    // of remote.it and how its service opens: none of them.
+    // An API from before releases waiting for root, removed settings, or what an app asks of remote.it and how its
+    // service opens: none of them.
     expect(call.query).not.toMatch(/capabilities|protocol|icon/)
     expect(policy.apps).toEqual([
       {
         ...consoleApp,
-        rootConsent: { ...consoleApp.rootConsent, email: null },
         awaitingRoot: null,
         removedSettings: [],
         capabilities: [],
@@ -725,7 +731,7 @@ describe('product apps', () => {
     expect(app).toMatchObject({ capabilities: ['person-certificates'], protocol: 'ssh' })
   })
 
-  it('where the API has them: the consent’s person, a release waiting for root, and removed settings with the release that removed them', async () => {
+  it('where the API has them: a release waiting for root, and removed settings with the release that removed them', async () => {
     const schema = {
       ...APPS,
       DeviceProductApp: {
@@ -733,9 +739,14 @@ describe('product apps', () => {
         awaitingRoot: { type: scalar() },
         removedSettings: { type: nonNull(list(nonNull(object('DeviceProductRemovedAppSetting')))) },
       },
-      DeviceProductRootConsent: { ...APPS.DeviceProductRootConsent, user: { type: object('UserReference') } },
     }
-    const removed = { name: 'colour', value: true, at: '2026-11-12T18:00:00Z', by: 'AAAA', removedIn: '1.5.0' }
+    const removed = {
+      name: 'colour',
+      value: true,
+      at: '2026-11-12T18:00:00Z',
+      by: { id: 'AAAA', email: 'pat@example.com' },
+      removedIn: '1.5.0',
+    }
     serve(schema, () => ({
       login: {
         account: {
@@ -750,7 +761,7 @@ describe('product apps', () => {
                     version: '1.4.0',
                     needsConsent: true,
                     awaitingRoot: '1.5.0',
-                    rootConsent: { ...consoleApp.rootConsent, by: 'AAAA', user: { email: 'pat@example.com' } },
+                    rootConsent: { ...consoleApp.rootConsent, by: { id: 'AAAA', email: 'pat@example.com' } },
                     removedSettings: [removed],
                   },
                 ],
@@ -762,12 +773,12 @@ describe('product apps', () => {
     }))
     const [app] = ((await graphQLProductPolicy('P1')) as any).apps
     const call = asked(request.mock.calls.length - 1)
-    expect(call.query).toContain('rootConsent { by at version user { email } } needsConsent awaitingRoot')
-    expect(call.query).toContain('removedSettings { name value at by removedIn }')
+    expect(call.query).toContain('rootConsent { by { id email } at version } needsConsent awaitingRoot')
+    expect(call.query).toContain('removedSettings { name value at by { id email } removedIn }')
     expect(app).toMatchObject({
       needsConsent: true,
       awaitingRoot: '1.5.0',
-      rootConsent: { by: 'AAAA', email: 'pat@example.com', version: '1.4.0' },
+      rootConsent: { by: { id: 'AAAA', email: 'pat@example.com' }, version: '1.4.0' },
       removedSettings: [removed],
     })
   })
@@ -864,13 +875,13 @@ describe('product apps', () => {
         awaitingRoot: { type: scalar() },
       },
       DeviceAppRootConsent: Object.fromEntries(
-        ['by', 'at', 'version', 'via']
+        ['onDeviceBy', 'at', 'version', 'via']
           .map(name => [name, { type: scalar() }])
-          .concat([['user', { type: object('UserReference') }]])
+          .concat([['by', { type: object('UserReference') }]])
       ),
     })
     expect(await appPolicyFields()).toBe(
-      'locked { product level } rootConsent { by at version via user { email } } awaitingRoot'
+      'locked { product level } rootConsent { by { id email } onDeviceBy at version via } awaitingRoot'
     )
     resetProductPolicy()
     serve(WAVE4)

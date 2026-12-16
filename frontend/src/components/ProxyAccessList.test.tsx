@@ -45,7 +45,7 @@ const visit = {
   bytesOut: 20480,
   code: null,
   reason: null,
-  userEmail: null,
+  user: null,
   passwordFailures: 0,
 }
 
@@ -113,6 +113,20 @@ describe('ProxyAccessList', () => {
     document.body.innerHTML = ''
     el = await render({ deviceId: 'E1' })
     expect(el.textContent).not.toContain(' · E1')
+  })
+
+  it('names a signed-in visitor by email, or by id where graphql has none', async () => {
+    access.mockResolvedValue({
+      items: [
+        { ...visit, user: { id: 'P1', email: 'pat@example.com' } },
+        { ...visit, id: 'a2', user: { id: 'P2', email: null } },
+      ],
+      hasMore: false,
+      last: null,
+    })
+    const el = await render({ serviceId: 'S1' })
+    expect(el.textContent).toContain(' · pat@example.com')
+    expect(el.textContent).toContain(' · P2')
   })
 
   it('shows nothing on an API without proxies', async () => {

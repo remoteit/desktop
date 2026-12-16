@@ -62,6 +62,7 @@ const setting = (more: Partial<DeviceAppSetting> = {}): DeviceAppSetting => ({
   value: true,
   at: null,
   by: null,
+  onDeviceBy: null,
   onDevice: false,
   control: 'cloud+local',
   locked: null,
@@ -416,7 +417,13 @@ describe('the switch enables and disables', () => {
   })
 
   it('a consent kept that covers its release (none awaited): turned on at once; one awaited asks again', async () => {
-    const consent = { by: 'U1', email: null, at: '2026-11-10T00:00:00Z', version: '1.4.0', via: 'person' }
+    const consent = {
+      by: { id: 'U1', email: null },
+      onDeviceBy: null,
+      at: '2026-11-10T00:00:00Z',
+      version: '1.4.0',
+      via: 'person',
+    }
     apps.value = { ...apps.value, apps: [consoleApp({ enabled: false, state: 'disabled', rootConsent: consent })] }
     let page = await render(<DeviceApps device={device()} />)
     await click(switchOf(appRow(page, 'remoteit.console')))
