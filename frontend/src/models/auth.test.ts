@@ -1097,7 +1097,17 @@ describe('auth model — a tab whose account was signed out elsewhere', () => {
     oidcSignedIn.mockReturnValue(false)
     oidcTabAccountGone.mockReturnValue('x@x.test')
     const dispatch = makeDispatch()
+    await effectsFor(dispatch).checkSession({ status: 401 }, { auth: { authenticated: true, user: { id: 'u' } } })
+    expect(dispatch.auth.signedOut).not.toHaveBeenCalled()
+    expect(dispatch.auth.set).not.toHaveBeenCalled()
+  })
+
+  it('signed out elsewhere before its user loaded: the signed-out screen, which says so', async () => {
+    oidcSignedIn.mockReturnValue(false)
+    oidcTabAccountGone.mockReturnValue('x@x.test')
+    const dispatch = makeDispatch()
     await effectsFor(dispatch).checkSession({ status: 401 }, { auth: { authenticated: true } })
+    expect(dispatch.auth.set).toHaveBeenCalledWith({ authenticated: false })
     expect(dispatch.auth.signedOut).not.toHaveBeenCalled()
   })
 

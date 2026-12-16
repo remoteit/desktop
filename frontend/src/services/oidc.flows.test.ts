@@ -59,7 +59,7 @@ const load = async () => {
 }
 /** The browser's default account: its key, or — not taken in yet — the active set a bundle before this one left. */
 const defaultSub = () =>
-  localStorage.getItem('oidc.default') ??
+  JSON.parse(localStorage.getItem('oidc.default') ?? 'null')?.sub ??
   JSON.parse(atob(JSON.parse(localStorage.getItem('oidc.tokens')!).id_token.split('.')[1])).sub
 
 /** This tab, bound to `sub`, leaves for the AS; then the AS comes back as `as`, in this tab or a new one. */
@@ -177,5 +177,15 @@ describe('the address', () => {
     window.location.hash = `#/u/${oidc.oidcAccountKey('y')}/devices/123`
     window.dispatchEvent(new HashChangeEvent('hashchange'))
     expect(reload).toHaveBeenCalledTimes(1)
+  })
+
+  it('a link with no key followed in a tab puts the tab’s account back on the address', async () => {
+    savedXY()
+    const oidc = await load()
+    oidc.oidcSetTabSubject('y')
+    oidc.oidcFollowAddress()
+    window.location.hash = '#/devices/123'
+    window.dispatchEvent(new HashChangeEvent('hashchange'))
+    expect(window.location.hash).toBe(`#/u/${oidc.oidcAccountKey('y')}/devices/123`)
   })
 })

@@ -208,7 +208,7 @@ describe('the registry moves to one key per account', () => {
     expect(Object.values(JSON.parse(localStorage.getItem('oidc.accounts')!)).some((e: any) => e.refresh_token)).toBe(
       false
     )
-    expect(localStorage.getItem('oidc.default')).toBe('x')
+    expect(JSON.parse(localStorage.getItem('oidc.default') ?? 'null')?.sub).toBe('x')
     noSpentToken()
   })
 })
@@ -332,7 +332,7 @@ describe('beside a tab still on the bundle before this one', () => {
     const later = await tab()
     await later.oidcTakeLegacy()
     expect(later.oidcAccounts().map(account => account.sub)).toEqual(['z', 'x']) // this tab's — a new tab takes the default — first
-    expect(localStorage.getItem('oidc.default')).toBe('z')
+    expect(JSON.parse(localStorage.getItem('oidc.default') ?? 'null')?.sub).toBe('z')
     expect(subOf(await later.oidcAccessToken())).toBe('z')
     noSpentToken()
   })
@@ -452,5 +452,35 @@ describe('what an account is called and looks like', () => {
     a.oidcSubscribe(() => heard.push(a.oidcTabAccountGone()))
     a.oidcClearLocal('x')
     expect(heard.at(-1)).toBe('x@x.test')
+  })
+})
+
+describe('taking in what the bundle before left', () => {
+  it('a set whose copy the storage refused stays where it was, read there, and is taken in later', async () => {
+    signedInBefore(['x', 'y'], 'x')
+    const a = await tab()
+    const setItem = Storage.prototype.setItem
+    const full = vi
+      .spyOn(Storage.prototype, 'setItem')
+      .mockImplementation(function (this: Storage, k: string, v: string) {
+        if (k === 'oidc.account:y') throw new DOMException('full', 'QuotaExceededError')
+        return setItem.call(this, k, v)
+      })
+    await a.oidcTakeLegacy()
+    full.mockRestore()
+    expect(JSON.parse(localStorage.getItem('oidc.accounts')!).y.refresh_token).toBe(service.current('y'))
+    expect(a.oidcIsSavedAccount('y')).toBe(true)
+    await a.oidcTakeLegacy()
+    expect(JSON.parse(localStorage.getItem('oidc.account:y')!).refresh_token).toBe(service.current('y'))
+    expect(JSON.parse(localStorage.getItem('oidc.accounts')!).y).toBeUndefined()
+    noSpentToken()
+  })
+
+  it('a new tab takes an older tab’s newer sign-in as the default even before it is taken in', async () => {
+    signedInBefore(['x'], 'x')
+    await (await tab()).oidcTakeLegacy()
+    // A tab of the bundle before signs z in afterwards: its active set.
+    localStorage.setItem('oidc.tokens', JSON.stringify(service.signIn('z')))
+    expect((await tab()).oidcTabSubject()).toBe('z')
   })
 })

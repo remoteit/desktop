@@ -12,6 +12,7 @@ vi.mock('react-redux', () => ({
   useDispatch: () => ({ auth }),
 }))
 vi.mock('react-i18next', () => ({
+  initReactI18next: { type: '3rdParty', init: () => {} },
   useTranslation: () => ({
     t: (_: string, text: string, values?: Record<string, string>) =>
       text.replace(/{{(\w+)}}/g, (__, name) => values?.[name] ?? ''),

@@ -430,7 +430,11 @@ export default createModel<RootModel>()({
       if (!oidcSignedIn() && state.auth.authenticated) {
         // This tab's account signed out elsewhere: the tab says so and waits for the person (TabAccountNotice); it
         // neither signs itself out nor goes on as anyone else.
-        if (oidcTabAccountGone()) return
+        // With no user loaded yet (signed out elsewhere while it booted), the signed-out screen says it, binding kept.
+        if (oidcTabAccountGone()) {
+          if (!state.auth.user) dispatch.auth.set({ authenticated: false })
+          return
+        }
         console.error('SESSION ERROR: session gone (refresh family dead or signed out)')
         await dispatch.auth.signedOut()
       }

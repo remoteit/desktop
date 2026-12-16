@@ -155,12 +155,10 @@ export const App: React.FC = () => {
 
   if (terminalRoute && !isChatPopout)
     return (
-      <>
-        <TabAccountNotice bar />
-        <PersistGate persistor={persistor} loading={<LoadingMessage message="Restoring state..." />}>
-          <Router layout={layout} />
-        </PersistGate>
-      </>
+      // The terminal fills the window: its notices are its own (pages/TerminalPage).
+      <PersistGate persistor={persistor} loading={<LoadingMessage message="Restoring state..." />}>
+        <Router layout={layout} />
+      </PersistGate>
     )
 
   return (

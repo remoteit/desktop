@@ -591,7 +591,12 @@ const subOf = (jwt?: string): string | undefined => {
 /** The browser's DEFAULT account — the one a new tab takes; a support tab's own session. */
 const activeSub = (): string | undefined => {
   if (oidcIsSupportTab()) return subOf(stored()?.id_token)
-  return getItem(DEFAULT_KEY) || subOf(inboxActive()?.id_token)
+  // An active set an older tab left after the default was set is newer than it (takeInbox makes it the default): a tab
+  // bound before it is taken in takes it, as it will be. The default remembers the one it saw (setDefault).
+  const chosen = readDefault()
+  const left = inboxActive()
+  if (left?.refresh_token && left.refresh_token !== chosen?.seen) return subOf(left.id_token)
+  return chosen?.sub
 }
 /** The token set `sub` holds: its entry's — or one an older tab left in the legacy keys, not taken in yet, which is the
  *  newer (this bundle never writes them); in a support tab, its own tab-scoped set, which is never filed. */
@@ -861,13 +866,16 @@ export const oidcCacheKey = (): string => {
   return key ? `app:${key}` : 'app'
 }
 /** Follows the address: a key put on it in this tab — a link pasted, or opened here — for an account other than the
- *  tab's reloads the page, which binds the tab to it (oidcBootTab) and starts every model as that account. */
+ *  tab's reloads the page, which binds the tab to it (oidcBootTab) and starts every model as that account; an address
+ *  with no key gets the tab's. */
 export function oidcFollowAddress(): void {
   if (!urlKeys()) return
   window.addEventListener('hashchange', () => {
     const key = KEYED.exec(window.location.hash)?.[1]
     const sub = tabSub()
-    if (key && key !== (sub && oidcAccountKey(sub))) oidcShellHooks.reload()
+    if (key && key !== (sub && oidcAccountKey(sub))) return oidcShellHooks.reload()
+    // A link without a key (an older one, a raw href) followed here: the address takes this tab's back.
+    if (!key) syncTabHash()
   })
 }
 /** A path of the app as a link from this tab (a raw href, a new window): with its account on it. */
@@ -1579,12 +1587,14 @@ const getItem = (key: string): string | null => {
     return null
   }
 }
-const setItem = (key: string, value: string | null) => {
+/** False when the storage refused it (blocked, or full). */
+const setItem = (key: string, value: string | null): boolean => {
   try {
     if (value === null) tokenStore().removeItem(key)
     else tokenStore().setItem(key, value)
+    return true
   } catch {
-    /* storage blocked — the menu degrades to what it had */
+    return false
   }
 }
 const parseJson = <T>(raw: string | null): T | undefined => {
@@ -1623,28 +1633,37 @@ function takeInbox(): void {
   // Nothing left, and the marker in place: nothing to do. The marker goes in even with nothing to take — a tab of the
   // bundle before may still be open, signed out, and its sign-out must find the blob not empty.
   if (!Object.keys(blob).length && !active && getItem(ACCOUNTS_KEY) === MOVED_BLOB) return
+  // Each set is taken out of the old keys only once its copy is written: a storage too full to take a copy leaves it
+  // where it is, to be read there and taken in on a later try.
   const activeSubject = subOf(active?.id_token)
+  const kept: { [sub: string]: RegistryEntry } = {}
+  let activeTaken = !active
   for (const [sub, e] of Object.entries(blob)) {
     const tokens = sub === activeSubject ? active : e
-    if (tokens?.refresh_token)
+    const copied =
+      !tokens?.refresh_token ||
       writeTokens(sub, {
         refresh_token: tokens.refresh_token,
         id_token: tokens.id_token ?? e.id_token,
         declaration: e.declaration ?? (sub === activeSubject ? getItem(DECLARATION_KEY) ?? undefined : undefined),
       })
     if (!getItem(PROFILE_PREFIX + sub)) writeProfile(sub, { email: e.email, name: e.name, picture: e.picture })
+    if (!copied) kept[sub] = e
+    else if (sub === activeSubject) activeTaken = true
   }
   if (activeSubject && !blob[activeSubject] && active?.refresh_token)
-    writeTokens(activeSubject, {
+    activeTaken = writeTokens(activeSubject, {
       refresh_token: active.refresh_token,
       id_token: active.id_token,
       declaration: getItem(DECLARATION_KEY) ?? undefined,
     })
   // The active set is what that bundle last signed in or switched to: the browser's default from now, as it is there.
-  if (activeSubject) setItem(DEFAULT_KEY, activeSubject)
-  setItem(ACCOUNTS_KEY, MOVED_BLOB)
-  setItem(TOKENS_KEY, null)
-  setItem(DECLARATION_KEY, null)
+  if (activeSubject && activeTaken) setItem(DEFAULT_KEY, JSON.stringify({ sub: activeSubject }))
+  setItem(ACCOUNTS_KEY, JSON.stringify({ ...JSON.parse(MOVED_BLOB), ...kept }))
+  if (activeTaken) {
+    setItem(TOKENS_KEY, null)
+    setItem(DECLARATION_KEY, null)
+  }
   registryChanged()
 }
 /** At boot: what an older tab left is taken in at once, so such a tab stops rather than going on beside this one. */
@@ -1679,12 +1698,23 @@ function writeProfile(sub: string, profile: Profile) {
   setItem(PROFILE_PREFIX + sub, JSON.stringify({ ...prev, ...definedOf(profile) }))
   registryChanged()
 }
-/** Writes `sub`'s tokens, its one copy. */
-function writeTokens(sub: string, tokens: { refresh_token?: string; id_token?: string; declaration?: string }) {
-  setItem(ACCOUNT_PREFIX + sub, JSON.stringify(tokens))
+/** Writes `sub`'s tokens, its one copy; false when the storage refused it. */
+function writeTokens(
+  sub: string,
+  tokens: { refresh_token?: string; id_token?: string; declaration?: string }
+): boolean {
+  const written = setItem(ACCOUNT_PREFIX + sub, JSON.stringify(tokens))
   registryChanged()
+  return written
 }
-const setDefault = (sub: string | undefined) => setItem(DEFAULT_KEY, sub ?? null)
+/** The browser's default, with the active set an older tab had left when it was chosen (`seen`), if one was there. */
+type Default = { sub: string; seen?: string }
+const readDefault = (): Default | undefined => {
+  const raw = getItem(DEFAULT_KEY)
+  return raw ? parseJson<Default>(raw) : undefined
+}
+const setDefault = (sub: string | undefined) =>
+  setItem(DEFAULT_KEY, sub ? JSON.stringify({ sub, seen: inboxActive()?.refresh_token }) : null)
 
 /** Every account in the registry, by subject: this bundle's keys and what an older tab left. */
 function listAccounts(): [string, RegistryEntry][] {
@@ -1717,7 +1747,7 @@ function removeAccount(sub: string) {
     setItem(ACCOUNTS_KEY, JSON.stringify(blob))
   }
   if (subOf(inboxActive()?.id_token) === sub) setItem(TOKENS_KEY, null)
-  if (getItem(DEFAULT_KEY) === sub) setDefault(undefined)
+  if (readDefault()?.sub === sub) setDefault(undefined)
   registryChanged()
 }
 
@@ -1732,7 +1762,7 @@ function saveTokens(sub: string, tokens: Stored, declaration?: string) {
     name: claims?.name ?? prev?.name,
     // Belt on the AS's own https-only guard — this string lands in an <img src>. A refresh that
     // brings no new id_token keeps the picture set since (oidcSetPicture), not the sign-in's.
-    picture: tokens.id_token === prev?.id_token ? prev?.picture : httpsOnly(claims?.picture),
+    picture: tokens.id_token === prev?.id_token ? prev?.picture : httpsOnly(claims?.picture) ?? null,
   })
   writeTokens(sub, {
     refresh_token: tokens.refresh_token,

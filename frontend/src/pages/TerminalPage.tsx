@@ -1,6 +1,10 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { useLocation } from 'react-router-dom'
 import { Box, Button, useMediaQuery } from '@mui/material'
+import { useDispatch, useSelector } from 'react-redux'
+import { Dispatch, State } from '../store'
+import { TabAccountNotice } from '../components/TabAccountNotice'
+import { Notice } from '../components/Notice'
 import { Terminal } from '@xterm/xterm'
 import { FitAddon } from '@xterm/addon-fit'
 import '@xterm/xterm/css/xterm.css'
@@ -22,6 +26,8 @@ const RESET_OFFER_MS = 20_000
 const TOUCH_QUERY = '(any-pointer: coarse)'
 
 export const TerminalPage: React.FC = () => {
+  const { ui } = useDispatch<Dispatch>()
+  const noticeMessage = useSelector((state: State) => state.ui.noticeMessage)
   const touch = useMediaQuery(TOUCH_QUERY)
   const frame = useRef<HTMLDivElement>(null)
   const box = useRef<HTMLDivElement>(null)
@@ -232,6 +238,14 @@ export const TerminalPage: React.FC = () => {
 
   return (
     <Box ref={frame} sx={{ position: 'fixed', inset: 0, bgcolor: '#111111', display: 'flex', flexDirection: 'column' }}>
+      {/* The window is the terminal's: which account it is, said inside it — its account signed out elsewhere, or a
+          link for an account not signed in here opened as this tab's. */}
+      <TabAccountNotice bar />
+      {!!noticeMessage && (
+        <Notice severity="info" fullWidth onClose={() => ui.set({ noticeMessage: undefined })}>
+          {noticeMessage}
+        </Notice>
+      )}
       {offerReset && (
         <Box sx={{ display: 'flex', justifyContent: 'flex-end', px: 1 }}>
           <Button variant="contained" size="small" disabled={resetting} onClick={reset}>
