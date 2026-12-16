@@ -11,7 +11,15 @@ import { initialize } from '@common/adaptor'
 import { getApplication } from '@common/applications'
 
 const openServiceURL = vi.fn()
-const { detect, sessions } = vi.hoisted(() => ({ detect: vi.fn(), sessions: { on: true } }))
+const { detect, sessions, own } = vi.hoisted(() => ({
+  detect: vi.fn(),
+  sessions: { on: true },
+  own: { account: undefined as string | undefined },
+}))
+// graphql's sshAccount (hooks/useSshAccount): the person's own account, for an app that signs people in by certificate.
+vi.mock('../hooks/useSshAccount', () => ({
+  useSshAccount: (serviceId?: string, byCertificate?: boolean) => (serviceId && byCertificate ? own.account : undefined),
+}))
 
 vi.mock('../services/browser', () => ({ default: {}, openServiceURL: (...args: unknown[]) => openServiceURL(...args) }))
 vi.mock('../services/Controller', () => ({ emit: vi.fn() }))
@@ -92,6 +100,7 @@ describe('LocalSubnetConnect', () => {
     openServiceURL.mockClear()
     detect.mockReset().mockResolvedValue({})
     sessions.on = true
+    own.account = undefined
   })
 
   afterEach(() => {
@@ -199,6 +208,31 @@ describe('LocalSubnetConnect', () => {
     })
     await click('launch')
     expect(openServiceURL).toHaveBeenCalledExactlyOnceWith(`https://${NAME}:9000/app`)
+  })
+
+  // The console of an app that signs people in by certificate, on its name's port.
+  const console_ = { ...service, typeID: 28, port: 2222, attributes: {} }
+  const sshConnection = { ...connection, typeID: 28, launchType: 'URL' as const }
+
+  it('opens a terminal as the person’s own account there, as the command it copies names it', async () => {
+    own.account = 'r3-evan'
+    await render({ service: console_, connection: sshConnection, byCertificate: true })
+    expect(container.querySelector('[data-testid="copy"]')!.getAttribute('data-value')).toBe(
+      `ssh -p 2222 r3-evan@${NAME}`
+    )
+    await click('launch')
+    expect(openServiceURL).toHaveBeenCalledExactlyOnceWith(`ssh://r3-evan@${NAME}:2222`)
+  })
+
+  it('a username set on the connection stands; no own account, none is put in', async () => {
+    own.account = 'r3-evan'
+    await render({ service: console_, connection: { ...sshConnection, username: 'admineb' }, byCertificate: true })
+    await click('launch')
+    expect(openServiceURL).toHaveBeenLastCalledWith(`ssh://admineb@${NAME}:2222`)
+    own.account = undefined
+    await render({ service: console_, connection: { ...sshConnection, username: 'pi' }, byCertificate: true })
+    await click('launch')
+    expect(openServiceURL).toHaveBeenLastCalledWith(`ssh://pi@${NAME}:2222`)
   })
 
   it('copies a service that is not a web one as name:port', async () => {
