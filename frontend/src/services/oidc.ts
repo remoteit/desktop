@@ -67,7 +67,11 @@ const DECLARATION_KEY = 'oidc.declaration'
 // other accounts' saved sessions. A support session (id_token carries `act`) is NEVER
 // saved: impersonation must not become a stored identity (support tabs keep an isolated
 // per-tab store anyway).
+// Each account's set is kept under a key of its own (ACCOUNT_PREFIX + sub): a write for one account can never carry
+// another's tokens back. ACCOUNTS_KEY is the single blob that held them all before; it is still written, as a mirror,
+// for tabs still running a bundle that reads it (see readAccount).
 const ACCOUNTS_KEY = 'oidc.accounts'
+const ACCOUNT_PREFIX = 'oidc.account:'
 
 /* Authorizes this tab has started on its OWN — no click, nobody asked. This client is
    first-party skipConsent, so an automatic authorize shows the person NOTHING: a loop
@@ -566,6 +570,20 @@ const stored = (): Stored | undefined => {
   }
 }
 
+/** The ACTIVE account's subject: whose set the shared token store holds. */
+const activeSub = (): string | undefined => {
+  const sub = decodeJwt(stored()?.id_token)?.sub
+  return typeof sub === 'string' ? sub : undefined
+}
+/** The token set `sub` holds in this tab: the registry's for a saved account; in a support tab, its own tab-scoped set,
+ *  which is never filed. */
+function tokensFor(sub: string | undefined): Stored | undefined {
+  if (!sub) return undefined
+  if (oidcIsSupportTab()) return activeSub() === sub ? stored() : undefined
+  const entry = readAccount(sub)
+  return entry && { refresh_token: entry.refresh_token, id_token: entry.id_token, support: entry.support }
+}
+
 export const oidcConfigured = () => !!OAUTH_ISSUER || !!shell
 
 /** A session upgrade's page (multi-account contract §1.4): Permitteer's /upgrade, on this page's issuer — the only page an
@@ -646,7 +664,7 @@ export const oidcTakeSupportTicket = () => takeSession(SUPPORT_TICKET_KEY)
 export const oidcTakeSwitched = (): boolean => !!takeSession(SWITCHED_KEY)
 /** Ends this tab's support state: the tokens it held and the flag that made it a support tab. */
 export function oidcEndSupportTab() {
-  clearLocal()
+  clearLocal(activeSub())
   try {
     sessionStorage.removeItem(SUPPORT_FLAG)
   } catch {}
@@ -902,10 +920,13 @@ const declarationFingerprint = () =>
  *  proof, which is acceptable only because being wrong costs one silent re-authorize: an
  *  install with no stamp (cleared storage, or signed in before this existed) heals once and
  *  then matches. What it deliberately cannot see is a grant narrowed on the server. */
-export function oidcGrantStale(): boolean {
+export function oidcGrantStale(sub: string | undefined): boolean {
   if (shell) return false // the shell's grant, written from the shell's own request
   try {
-    return tokenStore().getItem(DECLARATION_KEY) !== declarationFingerprint()
+    const stamp = (!oidcIsSupportTab() && sub && readAccount(sub)?.declaration) || undefined
+    // An account filed before stamps were kept per account has only the active stamp, which is its own.
+    const stamped = stamp ?? (sub === activeSub() ? tokenStore().getItem(DECLARATION_KEY) : null)
+    return stamped !== declarationFingerprint()
   } catch {
     return false
   }
@@ -1095,39 +1116,37 @@ async function exchangeCallback(
     }
     if (!admitted) return undefined
   }
-  // Sub-aware handover: the SAME account signing in again replaces its family (revoke the
-  // old refresh token — it is dead weight); a DIFFERENT account arriving is the
-  // add-account path, and the previous account's set is a LIVING saved session — persist()
-  // already filed it in the registry, so it must absolutely not be revoked here.
-  const previousSet = stored()
-  const previousSub = decodeJwt(previousSet?.id_token)?.sub
-  const previous = previousSet?.refresh_token
-  if (previous && previous !== body.refresh_token && (!claims?.sub || previousSub === claims.sub)) revoke(previous)
+  // Sub-aware handover: an account signing in again replaces ITS OWN family (the old refresh token
+  // is revoked — dead weight), wherever it sat in the registry, active or not; a DIFFERENT account
+  // arriving is the add-account path, and every other account's set is a LIVING saved session that
+  // must absolutely not be revoked here.
+  const previousSub = activeSub()
+  const replaced = (claims?.sub ? tokensFor(claims.sub) : stored())?.refresh_token
+  if (replaced && replaced !== body.refresh_token) revoke(replaced)
 
   if (claims?.act) {
     // A SUPPORT session (docs/desktop-support.md): the AS mints no refresh token, and the access
     // token lives exactly as long as the session — so it is stored (tab-scoped) and used until
     // it expires; that expiry IS the end of the support session. Never filed as an account.
-    persist({
-      id_token: body.id_token,
-      support: { access_token: body.access_token, exp: tokenExpiry(body), type: body.token_type },
-    })
+    tokenStore().setItem(
+      TOKENS_KEY,
+      JSON.stringify({
+        id_token: body.id_token,
+        support: { access_token: body.access_token, exp: tokenExpiry(body), type: body.token_type },
+      })
+    )
+  } else if (claims?.sub) {
+    // The account signing in becomes the active one, and its set is filed — stamped with this build's declaration:
+    // the authorize that just completed asked for DECLARED, and a skipConsent first-party grant is merged from exactly
+    // that, so the grant now covers this build.
+    tokenStore().setItem(TOKENS_KEY, JSON.stringify({ refresh_token: body.refresh_token, id_token: body.id_token }))
+    saveTokens(claims.sub, { refresh_token: body.refresh_token, id_token: body.id_token }, declarationFingerprint())
   } else {
-    persist({ refresh_token: body.refresh_token, id_token: body.id_token })
+    tokenStore().setItem(TOKENS_KEY, JSON.stringify({ refresh_token: body.refresh_token, id_token: body.id_token }))
   }
   clearActivationHint()
-  // The authorize that just completed asked for DECLARED, and a skipConsent first-party grant
-  // is merged from exactly that — so the grant now covers this build. Stamp it — active AND
-  // this account's registry entry, so a later activation restores the right measurement.
   try {
     tokenStore().setItem(DECLARATION_KEY, declarationFingerprint())
-    if (claims?.sub && !claims?.act) {
-      const reg = readRegistry()
-      if (reg[claims.sub]) {
-        reg[claims.sub].declaration = declarationFingerprint()
-        writeRegistry(reg)
-      }
-    }
   } catch {
     /* non-fatal */
   }
@@ -1168,7 +1187,8 @@ export async function oidcAccessToken(resource: string = OAUTH_GRAPHQL_RESOURCE)
   }
   const hit = fresh()
   if (hit) return hit
-  const next = minting.then(() => fresh() ?? refresh(resource))
+  const sub = activeSub()
+  const next = minting.then(() => fresh() ?? refresh(sub, resource))
   minting = next.catch(() => {})
   return next
 }
@@ -1193,56 +1213,49 @@ export async function oidcAccessToken(resource: string = OAUTH_GRAPHQL_RESOURCE)
 const REFRESH_LOCK = 'oidc.refresh'
 const REFRESH_LOCK_WAIT_MS = 10_000
 
-async function refresh(resource: string): Promise<string> {
+async function refresh(sub: string | undefined, resource: string): Promise<string> {
   const locks = (navigator as { locks?: { request: Function } } | undefined)?.locks
-  if (!locks?.request) return refreshOnce(resource)
+  if (!locks?.request) return refreshOnce(sub, resource)
   try {
     return await locks.request(REFRESH_LOCK, { signal: timeoutSignal(REFRESH_LOCK_WAIT_MS) }, () =>
-      refreshOnce(resource)
+      refreshOnce(sub, resource)
     )
   } catch (error: any) {
     // Only the WAIT aborts here — refreshOnce swallows its own failures and returns ''. Waiting
     // longer than the bound means some tab is wedged mid-refresh; go ahead unlocked rather than
     // leave this tab unable to call anything.
     console.warn('OIDC REFRESH LOCK: proceeding unlocked —', error?.name || error?.message)
-    return refreshOnce(resource)
+    return refreshOnce(sub, resource)
   }
 }
 
-async function refreshOnce(resource: string): Promise<string> {
-  const current = stored()
-  if (!current?.refresh_token) return ''
+/** One rotation of `sub`'s refresh token, read from the registry INSIDE the lock (see above). The successor is saved
+ *  onto `sub`'s own entry whoever is active by the time it lands, and only while that entry still holds the token it
+ *  replaces: a sign-out that landed mid-flight left nothing to save onto, and an entry already moved on was rotated by
+ *  someone else. The access token is handed out only while `sub` is still the account the caller asked for. */
+async function refreshOnce(sub: string | undefined, resource: string): Promise<string> {
+  const current = tokensFor(sub)
+  if (!sub || !current?.refresh_token) return ''
+  const holds = () => tokensFor(sub)?.refresh_token === current.refresh_token
   try {
     const body = await tokenRequest({
       grant_type: 'refresh_token',
       refresh_token: current.refresh_token,
       resource,
     })
-    // Rotated — persist the successor FIRST, before anything can race another mint. But
-    // ONLY onto the same token set we rotated from: a sign-out or an account activation
-    // that landed mid-flight has already moved the store, and writing the rotation would
-    // resurrect the signed-out account (persist() re-files it in the registry — caught by
-    // the multi-account e2e, ~50% of runs) or clobber the activated one. The successor is
-    // not dropped, though: it still belongs to the account we rotated FOR, whose saved
-    // registry token is now the SPENT one — switching back would replay it (dev: the app.ai
-    // replays a minute after a switch). Re-file it there — update only; a signed-out account
-    // has no entry left, so nothing comes back.
-    if (stored()?.refresh_token !== current.refresh_token) {
-      refileSuccessor(current.refresh_token, {
-        refresh_token: body.refresh_token || current.refresh_token,
-        id_token: body.id_token || current.id_token,
-      })
-      return ''
-    }
-    persist({ refresh_token: body.refresh_token || current.refresh_token, id_token: body.id_token || current.id_token })
+    if (!holds()) return ''
+    saveTokens(sub, {
+      refresh_token: body.refresh_token || current.refresh_token,
+      id_token: body.id_token || current.id_token,
+    })
+    if (activeSub() !== sub) return ''
     access[resource] = { token: body.access_token, exp: tokenExpiry(body), type: body.token_type }
     return body.access_token
   } catch (error: any) {
     console.error('OIDC REFRESH FAILED', error?.message)
-    // The same guard as the success path: a store that moved mid-flight belongs to another
-    // account (or to nobody), and this refusal is not its to answer — a recover round here
-    // would name the OLD account's login_hint, a clearLocal() would take the NEW tokens.
-    if (error?.oauthError === 'invalid_grant' && stored()?.refresh_token === current.refresh_token) {
+    // Answered only for the set that was refused: an entry that moved on mid-flight (signed out, rotated) is not this
+    // refusal's to end.
+    if (error?.oauthError === 'invalid_grant' && holds()) {
       // The AS tells a STALE COPY apart from a dead grant: "…this copy is stale and the session was
       // not ended" means the family rotated on without this tab (a response lost to a navigation,
       // another tab) and the successor is spent too — this store holds nothing newer, but the AS
@@ -1251,13 +1264,14 @@ async function refreshOnce(resource: string): Promise<string> {
       // gets the same person back rather than whichever member the AS has active. One-shot: a
       // second stale refusal for the same account within a minute means the silent round came
       // back refused (the AS cookie is gone while the tokens lingered), and that is a sign-out.
+      // Only for the active account: the round leaves this page, which is showing that one.
       const email = decodeJwt(current.id_token)?.email
-      if (/session was not ended/.test(String(error?.message)) && email) {
+      if (/session was not ended/.test(String(error?.message)) && email && activeSub() === sub) {
         if (await oidcStart({ prompt: 'none', loginHint: email, auto: `recover:${email}` })) return ''
       }
-      // A dead grant (revoked / expired session / family revoked on reuse) ends the session;
+      // A dead grant (revoked / expired session / family revoked on reuse) ends that account's session here;
       // transient network errors keep it and the next call retries.
-      clearLocal()
+      clearLocal(sub)
     }
     return ''
   }
@@ -1276,7 +1290,7 @@ export function invalidateOidcToken() {
  * app's other saved accounts, and the account's sessions on other devices are separate
  * sessions and stay. Nothing to end for a support session (the operator's console owns it) or
  * with no id_token. Resolves the AS's status; a network error rejects. */
-export async function oidcEndSession(): Promise<number | undefined> {
+export async function oidcEndSession(sub: string | undefined): Promise<number | undefined> {
   if (shell) {
     // The person signing out of the app's window signs the app out (the shell ends its session as its own sign-out
     // does): expected, so its auth event does not reload the page out from under the sign-out.
@@ -1286,8 +1300,8 @@ export async function oidcEndSession(): Promise<number | undefined> {
     shellSignedOut(s)
     return 204
   }
-  const hint = stored()?.id_token
-  if (!hint || oidcActor()) return undefined
+  const hint = tokensFor(sub)?.id_token
+  if (!hint || decodeJwt(hint)?.act) return undefined
   const r = await fetch(`${OAUTH_ISSUER}/session/end`, {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
@@ -1296,12 +1310,12 @@ export async function oidcEndSession(): Promise<number | undefined> {
   return r.status
 }
 
-/** Local teardown: clears the ACTIVE account's tokens (and its registry entry) and NOTHING
+/** Local teardown: clears `sub`'s tokens (its registry entry, and the active set when it is the active one) and NOTHING
  * else. It never touches the AS — the failure paths land here and a dead refresh token is not
  * a reason to end a session — and never the OTHER saved accounts: signing out one identity is
  * not signing out of the app's memory of the rest. The person's own sign-out ends the AS
  * session first (oidcEndSession, models/auth signOut). */
-export { clearLocal as oidcClearLocal }
+export const oidcClearLocal = (sub: string | undefined) => clearLocal(sub)
 
 /** Tokens and saved accounts belong to the login server that issued them, so a boot on another stage
  *  (Test Settings, or a version whose default stage differs) drops them. Sessions stored before the
@@ -1317,74 +1331,169 @@ export function oidcReconcileIssuer() {
     }
     const marked = tokenStore().getItem(ISSUER_KEY)
     const switched = !!marked && !same(marked)
-    const registry = readRegistry()
-    const kept = switched ? {} : Object.fromEntries(Object.entries(registry).filter(([, entry]) => !foreign(entry)))
+    const foreignSubs = listAccounts()
+      .filter(([, entry]) => switched || foreign(entry))
+      .map(([sub]) => sub)
     if (switched || foreign(stored())) {
       clearActivationHint()
-      writeRegistry(kept)
-      clearLocal()
-    } else if (Object.keys(kept).length !== Object.keys(registry).length) writeRegistry(kept)
+      clearLocal(activeSub())
+    }
+    for (const sub of foreignSubs) removeAccount(sub)
     tokenStore().setItem(ISSUER_KEY, OAUTH_ISSUER)
   } catch {
     /* storage blocked — nothing stored to reconcile */
   }
 }
 
-function clearLocal() {
-  clearActivationHint()
+function clearLocal(sub: string | undefined) {
   if (shell) {
     // Nothing is stored here: drop the tokens in memory, and this page's view of who is signed in.
+    clearActivationHint()
     access = {}
     shell.expected = undefined
     shellSignedOut(shell)
     return
   }
-  const activeSub = oidcClaims()?.sub
-  const reg = readRegistry()
-  if (activeSub && reg[activeSub]) {
-    delete reg[activeSub]
-    writeRegistry(reg)
+  const active = !sub || sub === activeSub()
+  if (sub && !oidcIsSupportTab()) removeAccount(sub)
+  if (active) {
+    clearActivationHint()
+    access = {}
+    tokenStore().removeItem(TOKENS_KEY)
+    tokenStore().removeItem(DECLARATION_KEY)
   }
   // The one DPoP key binds EVERY saved account's refresh token, so it rotates only when
   // the last account leaves — "key loss ≡ session loss" now means ALL sessions. A support
   // tab's registry is its own empty sessionStorage, never the operator's accounts: ending
   // it must not rotate the key their tabs' tokens are bound to.
-  if (Object.keys(reg).length === 0 && !oidcIsSupportTab()) void clearDpopKey()
-  access = {}
-  tokenStore().removeItem(TOKENS_KEY)
-  tokenStore().removeItem(DECLARATION_KEY)
-}
-
-function persist(tokens: Stored) {
-  tokenStore().setItem(TOKENS_KEY, JSON.stringify(tokens))
-  // Keep the registry entry in step with the ACTIVE set. This runs on every refresh too,
-  // which is load-bearing: refresh tokens rotate single-use, so a registry copy left
-  // behind would be a REPLAY when later activated — revoking the whole family.
-  fileAccount(tokens)
+  if (!oidcIsSupportTab() && !listAccounts().length && !stored()) void clearDpopKey()
 }
 
 // The account registry (multi-account menu).
 
-type RegistryEntry = Stored & { email?: string; name?: string; picture?: string; declaration?: string }
+/** `legacy`: the refresh token this entry last mirrored into the legacy keys — present once it has been mirrored. */
+type RegistryEntry = Stored & {
+  email?: string
+  name?: string
+  picture?: string
+  declaration?: string
+  legacy?: string
+}
 
-const readRaw = (): string | null => {
+const getItem = (key: string): string | null => {
   try {
-    return tokenStore().getItem(ACCOUNTS_KEY)
+    return tokenStore().getItem(key)
   } catch {
     return null
   }
 }
-const parseRegistry = (raw: string | null): { [sub: string]: RegistryEntry } => {
+const parseJson = <T>(raw: string | null): T | undefined => {
   try {
-    return raw ? JSON.parse(raw) : {}
+    return raw ? JSON.parse(raw) : undefined
   } catch {
-    return {}
+    return undefined
   }
 }
-const readRegistry = () => parseRegistry(readRaw())
+const readLegacy = (): { [sub: string]: RegistryEntry } => parseJson(getItem(ACCOUNTS_KEY)) ?? {}
+
+/* TABS ON THE BUNDLE BEFORE THIS ONE share this storage and still rotate through the legacy keys only: the active set in
+   TOKENS_KEY and the ACCOUNTS_KEY blob. Every write here mirrors into them, under the same lock name, so such a tab
+   never redeems a token this one has spent; and every read takes what such a tab wrote since. The entry remembers the
+   refresh token it last mirrored (`legacy`): a different one in the legacy keys was written by an older tab, and is the
+   newer; an entry mirrored before and missing from the blob now was signed out by one. An entry never mirrored is the
+   blob's, the one-time migration: read from it until this bundle first writes it. */
+function readAccount(sub: string): RegistryEntry | undefined {
+  const own = parseJson<RegistryEntry>(getItem(ACCOUNT_PREFIX + sub))
+  const old = readLegacy()[sub]
+  if (!own || own.legacy === undefined) return own ? { ...old, ...own } : old
+  if (!old) return undefined
+  const active = parseJson<Stored>(getItem(TOKENS_KEY))
+  const activeHere = decodeJwt(active?.id_token)?.sub === sub ? active?.refresh_token : undefined
+  const theirs = [old.refresh_token, activeHere].find(token => token && token !== own.legacy)
+  if (theirs && theirs !== own.refresh_token) {
+    const from = theirs === old.refresh_token ? old : { ...old, ...active }
+    return { ...own, ...old, refresh_token: theirs, id_token: from.id_token ?? own.id_token, legacy: own.legacy }
+  }
+  return { ...own, email: old.email ?? own.email, name: old.name ?? own.name, picture: old.picture ?? own.picture }
+}
+
+/** Every account in the registry, by subject: this bundle's keys and the blob's. */
+function listAccounts(): [string, RegistryEntry][] {
+  const subs = new Set(Object.keys(readLegacy()))
+  try {
+    const store = tokenStore()
+    for (let i = 0; i < store.length; i++) {
+      const key = store.key(i)
+      if (key?.startsWith(ACCOUNT_PREFIX)) subs.add(key.slice(ACCOUNT_PREFIX.length))
+    }
+  } catch {
+    /* storage blocked — no accounts */
+  }
+  return [...subs].flatMap(sub => {
+    const entry = readAccount(sub)
+    return entry ? [[sub, entry] as [string, RegistryEntry]] : []
+  })
+}
+
+/** Writes `sub`'s entry: the legacy keys first, so an interrupted write leaves the newer token where the next read
+ *  takes it from (readAccount), then its own key. */
+function writeAccount(sub: string, entry: RegistryEntry) {
+  const { legacy: _, ...shared } = entry
+  try {
+    const blob = readLegacy()
+    blob[sub] = shared
+    tokenStore().setItem(ACCOUNTS_KEY, JSON.stringify(blob))
+    const active = parseJson<Stored>(getItem(TOKENS_KEY))
+    if (entry.refresh_token && !active?.support && decodeJwt(active?.id_token)?.sub === sub)
+      tokenStore().setItem(TOKENS_KEY, JSON.stringify({ refresh_token: entry.refresh_token, id_token: entry.id_token }))
+    tokenStore().setItem(ACCOUNT_PREFIX + sub, JSON.stringify({ ...shared, legacy: entry.refresh_token ?? '' }))
+  } catch {
+    /* storage blocked — menu degrades to active-only */
+  }
+  registryChanged()
+}
+
+function removeAccount(sub: string) {
+  try {
+    const blob = readLegacy()
+    if (blob[sub]) {
+      delete blob[sub]
+      tokenStore().setItem(ACCOUNTS_KEY, JSON.stringify(blob))
+    }
+    tokenStore().removeItem(ACCOUNT_PREFIX + sub)
+  } catch {
+    /* storage blocked — nothing stored */
+  }
+  registryChanged()
+}
+
+/** Saves a set `sub`'s rotation or sign-in produced — never a support session's (`act`). `declaration`: the grant was
+ *  just written from this build's (exchangeCallback). */
+function saveTokens(sub: string, tokens: Stored, declaration?: string) {
+  const claims = decodeJwt(tokens.id_token)
+  if (claims?.act || oidcIsSupportTab()) return
+  const prev = readAccount(sub)
+  writeAccount(sub, {
+    ...prev,
+    refresh_token: tokens.refresh_token,
+    id_token: tokens.id_token,
+    email: claims?.email ?? prev?.email,
+    name: claims?.name ?? prev?.name,
+    // Belt on the AS's own https-only guard — this string lands in an <img src>. A refresh that
+    // brings no new id_token keeps the picture set since (oidcSetPicture), not the sign-in's.
+    picture: tokens.id_token === prev?.id_token ? prev?.picture : httpsOnly(claims?.picture),
+    declaration: declaration ?? prev?.declaration,
+  })
+}
+
+let registryVersion = 0
 const registryListeners = new Set<() => void>()
+function registryChanged() {
+  registryVersion++
+  registryListeners.forEach(listener => listener())
+}
 window.addEventListener('storage', event => {
-  if (event.key === ACCOUNTS_KEY) registryListeners.forEach(listener => listener())
+  if (event.key === ACCOUNTS_KEY || event.key?.startsWith(ACCOUNT_PREFIX)) registryChanged()
 })
 
 /** Hear about registry changes — this tab's writes, and another tab's through `storage` — so a
@@ -1392,44 +1501,6 @@ window.addEventListener('storage', event => {
 export function oidcSubscribe(listener: () => void): () => void {
   registryListeners.add(listener)
   return () => registryListeners.delete(listener)
-}
-
-const writeRegistry = (reg: { [sub: string]: RegistryEntry }) => {
-  try {
-    tokenStore().setItem(ACCOUNTS_KEY, JSON.stringify(reg))
-  } catch {
-    /* storage blocked — menu degrades to active-only */
-  }
-  registryListeners.forEach(listener => listener())
-}
-
-/** File a token set under its subject — silently NOT for support sessions (`act`). */
-function fileAccount(tokens: Stored) {
-  const claims = decodeJwt(tokens.id_token)
-  const sub = claims?.sub
-  if (!sub || claims?.act) return
-  const reg = readRegistry()
-  reg[sub] = {
-    ...tokens,
-    email: claims?.email,
-    name: claims?.name,
-    // Belt on the AS's own https-only guard — this string lands in an <img src>. A refresh that
-    // brings no new id_token keeps the picture set since (oidcSetPicture), not the sign-in's.
-    picture: tokens.id_token === reg[sub]?.id_token ? reg[sub]?.picture : httpsOnly(claims?.picture),
-    declaration: reg[sub]?.declaration,
-  }
-  writeRegistry(reg)
-}
-
-/** A rotation that completed for an account no longer in the active store: put its successor on
- *  that account's registry entry — UPDATE only, never insert (a signed-out account has no entry and
- *  must stay gone). Without this the entry keeps the spent token and the next activation replays it. */
-function refileSuccessor(spent: string, tokens: Stored) {
-  const reg = readRegistry()
-  const sub = Object.keys(reg).find(k => reg[k].refresh_token === spent)
-  if (!sub) return
-  reg[sub] = { ...reg[sub], refresh_token: tokens.refresh_token, id_token: tokens.id_token ?? reg[sub].id_token }
-  writeRegistry(reg)
 }
 
 /** `known`: signed in on this BROWSER (the AS's session set) but not in this app yet — no tokens
@@ -1449,36 +1520,34 @@ export function oidcAccounts(): OidcAccount[] {
     return shell.accounts
       .map(a => ({ sub: a.sub, email: a.email, name: a.name, active: a.active, known: false }))
       .sort((a, b) => Number(b.active) - Number(a.active) || (a.email ?? a.sub).localeCompare(b.email ?? b.sub))
-  const activeSub = oidcClaims()?.sub
-  const reg = readRegistry()
-  return Object.entries(reg)
+  const active = activeSub()
+  return listAccounts()
     .map(([sub, e]) => ({
       sub,
       email: e.email,
       name: e.name,
       picture: e.picture,
-      active: sub === activeSub,
+      active: sub === active,
       known: !e.refresh_token && !e.support,
     }))
     .sort((a, b) => Number(b.active) - Number(a.active) || (a.email ?? a.sub).localeCompare(b.email ?? b.sub))
 }
 
 // Every avatar asks on every render, so the registry is parsed once per change, not once per ask.
-let pictures: { raw: string | null; byEmail: Map<string, string | null> } | undefined
+let pictures: { version: number; byEmail: Map<string, string | null> } | undefined
 
 /** The picture Permitteer holds for an account signed in on this browser, by email: null when that
  *  account has none, undefined when no account here has that email. Under the shell no account is signed in on
  *  this browser: its accounts carry no picture, and a registry left from the page's own sign-in is not theirs. */
 export function oidcPicture(email?: string): string | null | undefined {
   if (!email || shell) return undefined
-  const raw = readRaw()
-  if (!pictures || pictures.raw !== raw) {
+  if (!pictures || pictures.version !== registryVersion) {
     const byEmail = new Map<string, string | null>()
-    for (const e of Object.values(parseRegistry(raw))) {
+    for (const [, e] of listAccounts()) {
       const key = e.email?.toLowerCase()
       if (key && !byEmail.get(key)) byEmail.set(key, e.picture || null)
     }
-    pictures = { raw, byEmail }
+    pictures = { version: registryVersion, byEmail }
   }
   return pictures.byEmail.get(email.toLowerCase())
 }
@@ -1487,11 +1556,10 @@ export function oidcPicture(email?: string): string | null | undefined {
  *  show it now rather than at the next token refresh. */
 export function oidcSetPicture(picture: string | null) {
   if (shell) return // nothing stored here to update
-  const sub = oidcClaims()?.sub
-  const reg = readRegistry()
-  if (!sub || !reg[sub]) return
-  reg[sub] = { ...reg[sub], picture: httpsOnly(picture) }
-  writeRegistry(reg)
+  const sub = activeSub()
+  const entry = sub && readAccount(sub)
+  if (!sub || !entry) return
+  writeAccount(sub, { ...entry, picture: httpsOnly(picture) })
 }
 
 /** WHO was just activated, so a boot that finds the saved tokens dead can try one silent recovery
@@ -1517,14 +1585,14 @@ const clearActivationHint = () => {
 
 /** A SAVED account (tokens in the registry), as opposed to a known one or none at all. Never under the shell, whose
  *  accounts switch through it (oidcSelectKnownAccount). */
-export const oidcIsSavedAccount = (sub: string): boolean => !shell && !!readRegistry()[sub]?.refresh_token
+export const oidcIsSavedAccount = (sub: string): boolean => !shell && !!readAccount(sub)?.refresh_token
 
 /** Make a saved account the ACTIVE one. Storage-only — the caller reloads the app so
  *  every model boots as the new identity (a soft swap would bleed one account's data
  *  into the other's view). Returns false when the account is unknown. */
 export function oidcActivateAccount(sub: string): boolean {
   if (shell) return false // the shell's accounts switch through it (oidcSelectKnownAccount)
-  const entry = readRegistry()[sub]
+  const entry = readAccount(sub)
   if (!entry?.refresh_token) return false
   try {
     sessionStorage.setItem(SWITCHED_KEY, '1')
@@ -1944,19 +2012,18 @@ export async function oidcRefreshBrowserAccounts(): Promise<void> {
     return
   }
   const listed = new Set<string>()
-  const reg = readRegistry()
   for (const a of body.accounts ?? []) {
     if (!a.sub) continue
     listed.add(a.sub)
     // The caller's own (`current`) is listed — it is a member — but its identity is its own tokens', not the list's.
     if (a.current) continue
-    const prev = reg[a.sub]
-    reg[a.sub] = {
+    const prev = readAccount(a.sub)
+    writeAccount(a.sub, {
       ...(prev ?? {}),
       email: a.email ?? prev?.email,
       name: a.name ?? prev?.name,
       picture: httpsOnly(a.picture) ?? prev?.picture,
-    }
+    })
   }
   // The AS has just told us who is signed in on this browser, so that answer WINS: a member it
   // no longer lists was signed out elsewhere or has expired, and an entry we keep is one the
@@ -1988,13 +2055,12 @@ export async function oidcRefreshBrowserAccounts(): Promise<void> {
   const multi = body.multi === true
   const authoritative = body.authoritative === true
   const mayPruneSaved = multi && authoritative
-  const activeSub = oidcClaims()?.sub
-  for (const [sub, e] of Object.entries(reg)) {
-    if (e.support || listed.has(sub) || sub === activeSub) continue
+  const active = activeSub()
+  for (const [sub, e] of listAccounts()) {
+    if (e.support || listed.has(sub) || sub === active) continue
     if (e.refresh_token && !mayPruneSaved) continue
-    delete reg[sub]
+    removeAccount(sub)
   }
-  writeRegistry(reg)
 }
 /** Pick a KNOWN account: silent selection through the AS. False when the sub is not a known entry. */
 export async function oidcSelectKnownAccount(sub: string): Promise<boolean> {
@@ -2013,7 +2079,7 @@ export async function oidcSelectKnownAccount(sub: string): Promise<boolean> {
     oidcShellHooks.reload()
     return true
   }
-  const e = readRegistry()[sub]
+  const e = readAccount(sub)
   if (!e || e.refresh_token || !e.email) return false
   return await oidcStart({ prompt: 'none', loginHint: e.email })
 }

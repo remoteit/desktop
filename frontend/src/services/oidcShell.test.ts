@@ -46,7 +46,13 @@ beforeEach(() => {
 afterEach(() => vi.unstubAllGlobals())
 
 const headersFor = (oidc: typeof import('./oidc')) =>
-  oidc.oidcAuthorized('POST', API + '/graphql', API, async headers => headers, () => undefined)
+  oidc.oidcAuthorized(
+    'POST',
+    API + '/graphql',
+    API,
+    async headers => headers,
+    () => undefined
+  )
 
 const stored = () => [...Object.keys(localStorage), ...Object.keys(sessionStorage)]
 
@@ -90,7 +96,7 @@ describe('with the shell signing in', () => {
     expect(oidc.oidcSignedIn()).toBe(true)
     expect(oidc.oidcClaims()).toMatchObject({ sub: 'sub-person', email: 'person@example.com' })
     expect(await oidc.oidcCompleteFromUrl()).toBeUndefined()
-    expect(oidc.oidcGrantStale()).toBe(false)
+    expect(oidc.oidcGrantStale(undefined)).toBe(false)
     expect(oidc.oidcActor()).toBeNull()
     expect(stored()).toEqual([])
     expect(fetchSpy).not.toHaveBeenCalled() // no discovery, no token endpoint, no MCP metadata
@@ -111,7 +117,10 @@ describe('with the shell signing in', () => {
   it('presents a DPoP-bound token with the shell’s proof, and makes no key of its own', async () => {
     const { oidc, bridge } = await boot({ tokenType: 'DPoP' })
     const headers = await headersFor(oidc)
-    expect(headers).toEqual({ authorization: 'DPoP token-for:sub-person:' + API, DPoP: 'proof:POST:' + API + '/graphql' })
+    expect(headers).toEqual({
+      authorization: 'DPoP token-for:sub-person:' + API,
+      DPoP: 'proof:POST:' + API + '/graphql',
+    })
     expect(bridge!.calls.find(c => c.method === 'auth.dpopProof')!.args).toEqual({
       method: 'POST',
       url: API + '/graphql',
@@ -143,9 +152,9 @@ describe('with the shell signing in', () => {
 
   it('signs out through the shell, and its own sign-out does not reload the page', async () => {
     const { oidc, bridge, reload } = await boot()
-    expect(await oidc.oidcEndSession()).toBe(204)
+    expect(await oidc.oidcEndSession(undefined)).toBe(204)
     expect(bridge!.calls.find(c => c.method === 'auth.signOut')!.args).toEqual({ sub: 'sub-person' })
-    oidc.oidcClearLocal()
+    oidc.oidcClearLocal(undefined)
     expect(oidc.oidcSignedIn()).toBe(false)
     await new Promise(r => setTimeout(r)) // the shell's auth event
     expect(reload).not.toHaveBeenCalled()

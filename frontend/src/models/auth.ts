@@ -259,7 +259,7 @@ export default createModel<RootModel>()({
         // rename the cached name is the OLD one until the boot metadata refresh lands. Wait for it
         // (bounded, resolved instantly thereafter) so this cannot call a renamed-away grant current.
         await oidcMcpDetailReady()
-        if (!options?.force && !oidcGrantStale()) return
+        if (!options?.force && !oidcGrantStale(oidcClaims()?.sub)) return
         const email = oidcClaims()?.email
         if (!email) return console.warn('AUTH: this session has no email to name, so its grant is not healed')
         console.log('AUTH: re-authorizing for this build’s declaration')
@@ -404,7 +404,7 @@ export default createModel<RootModel>()({
       // ended — by the user, by the operator's relaunch, or by its own expiry. The end is the end
       // (docs/desktop-support.md). A 403 is an ordinary refused write and changes nothing.
       if (oidcActor() && options.status === 401) {
-        oidcClearLocal()
+        oidcClearLocal(oidcClaims()?.sub)
         dispatch.ui.set({ errorMessage: 'Support session ended.' })
         await dispatch.auth.signedOut()
         return
@@ -525,7 +525,7 @@ export default createModel<RootModel>()({
         // stayed). Done here, signedOut finds nothing left to do; its own call stays for the paths that never come here.
         await forgetBrowserClientAtSignOut()
         try {
-          const status = await withTimeout(oidcEndSession(), SIGN_OUT_SESSION_TIMEOUT)
+          const status = await withTimeout(oidcEndSession(oidcClaims()?.sub), SIGN_OUT_SESSION_TIMEOUT)
           if (status && status !== 204) console.warn('SIGN OUT: AS session end refused', status)
         } catch (error) {
           console.warn('SIGN OUT: AS session end failed — signing out locally', error)
@@ -567,7 +567,7 @@ export default createModel<RootModel>()({
       await persistor.purge()
       // Drop this app's tokens. The AS is never called from here — the failure paths land here
       // too; the person's own sign-out ended the AS session in signOut before this.
-      oidcClearLocal()
+      oidcClearLocal(oidcClaims()?.sub)
       oidcSetTabSubject(undefined)
       /* signInCleared as well as the user: a failure recorded while SIGNED IN — a refused
          account switch, say — would otherwise survive into the signed-out screen, where
