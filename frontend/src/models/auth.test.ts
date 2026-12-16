@@ -1102,6 +1102,15 @@ describe('auth model — a tab whose account was signed out elsewhere', () => {
     expect(dispatch.auth.set).not.toHaveBeenCalled()
   })
 
+  it('signed out elsewhere before its login was even sent: the signed-out screen too', async () => {
+    vi.mocked(graphQLLogin).mockResolvedValue('ERROR')
+    oidcShell.mockReturnValue(false)
+    oidcTabAccountGone.mockReturnValue('x@x.test')
+    const { dispatch } = spyDispatch()
+    await effectsFor(dispatch).fetchUser()
+    expect(dispatch.auth.set).toHaveBeenCalledWith({ authenticated: false })
+  })
+
   it('signed out elsewhere before its user loaded: the signed-out screen, which says so', async () => {
     oidcSignedIn.mockReturnValue(false)
     oidcTabAccountGone.mockReturnValue('x@x.test')

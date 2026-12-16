@@ -183,6 +183,8 @@ type Flow = {
   sub?: string
   /** The only account this flow may complete as ("Sign in again"): another is refused, its tokens revoked. */
   expect?: string
+  /** The address it left from named an account not signed in here (oidcTakeUnknownLink): said once the sign-in is in. */
+  unknownLink?: boolean
 }
 
 /* THE ROUTE AN AUTHORIZE LEAVES FROM rides its flow and is put back when the sign-in completes: the AS returns to
@@ -595,7 +597,7 @@ const activeSub = (): string | undefined => {
   // bound before it is taken in takes it, as it will be. The default remembers the one it saw (setDefault).
   const chosen = readDefault()
   const left = inboxActive()
-  if (left?.refresh_token && left.refresh_token !== chosen?.seen) return subOf(left.id_token)
+  if (left?.refresh_token && markOf(left.refresh_token) !== chosen?.seen) return subOf(left.id_token)
   return chosen?.sub
 }
 /** The token set `sub` holds: its entry's — or one an older tab left in the legacy keys, not taken in yet, which is the
@@ -805,7 +807,8 @@ export function oidcTabAccountGone(): string | undefined {
 /* THE ACCOUNT ON THE ADDRESS (#/u/<key>/…): the hash router's basename (main.tsx), in a plain browser only — the
    desktop app and a phone have one window, and under a shell the page is single-account. The key is the account's,
    derived from its subject: opaque, short, and the same in every tab and on every visit. */
-const urlKeys = (): boolean => !EMBEDDED && !browser?.isNative && !shell
+// A support tab's session is tab-scoped and no saved account: no key of one goes on its address.
+const urlKeys = (): boolean => !EMBEDDED && !browser?.isNative && !shell && !oidcIsSupportTab()
 /** A short, stable key for `sub`: two FNV-1a hashes, in base 36. */
 export function oidcAccountKey(sub: string): string {
   const fnv = (seed: number) => {
@@ -1134,6 +1137,7 @@ export async function oidcStart(
     route: appRoute(window.location.hash.replace(KEYED, '#').slice(1)),
     sub: tabSub(),
     expect: opts.expect,
+    unknownLink: unknownLink || undefined,
   }
   const url = new URL(d.authorization_endpoint)
   const params: { [key: string]: string } = {
@@ -1309,8 +1313,6 @@ async function exchangeCallback(
   // Who the tab that started this was: the flow says (a callback can land in another tab — the email-link case), else
   // this tab.
   const previousSub = flow.sub ?? tabSub()
-  const replaced = (claims?.sub ? tokensFor(claims.sub) : stored())?.refresh_token
-  if (replaced && replaced !== body.refresh_token) revoke(replaced)
 
   if (claims?.act) {
     // A SUPPORT session (docs/desktop-support.md): the AS mints no refresh token, and the access
@@ -1333,11 +1335,18 @@ async function exchangeCallback(
     const sub = claims.sub
     await withRefreshLock(async () => {
       takeInbox()
-      if (!saveTokens(sub, { refresh_token: body.refresh_token, id_token: body.id_token }, declarationFingerprint()))
+      // The family this account held is revoked only once the new one is stored: a write the storage refuses leaves
+      // the working sign-in as it was, and the new family, which nothing holds, is revoked instead.
+      const replaced = tokensFor(sub)?.refresh_token
+      if (!saveTokens(sub, { refresh_token: body.refresh_token, id_token: body.id_token }, declarationFingerprint())) {
+        if (body.refresh_token) revoke(body.refresh_token)
         throw new OidcError('unavailable', 'This browser could not store the sign-in (its storage is full)')
+      }
+      if (replaced && replaced !== body.refresh_token) revoke(replaced)
       if (previousSub !== sub || !activeSub()) setDefault(sub)
     })
     bindTab(sub)
+    if (flow.unknownLink) unknownLink = true
   } else {
     if (body.refresh_token) revoke(body.refresh_token)
     throw new OidcError('refused', 'The sign-in named no account')
@@ -1670,8 +1679,13 @@ function takeInbox(): void {
     })
   // The active set is what that bundle last signed in or switched to: the browser's default from now, as it is there —
   // unless this bundle chose a default after that set was written (it saw it: setDefault).
-  if (activeSubject && activeTaken && active?.refresh_token !== readDefault()?.seen)
-    setItem(DEFAULT_KEY, JSON.stringify({ sub: activeSubject }))
+  const chosen = readDefault()
+  if (activeSubject && activeTaken && markOf(active?.refresh_token) !== chosen?.seen)
+    activeTaken = setItem(DEFAULT_KEY, JSON.stringify({ sub: activeSubject }))
+  // Once the set it saw is taken in, the mark is nothing to compare with: it goes.
+  else if (chosen?.seen && activeTaken) setItem(DEFAULT_KEY, JSON.stringify({ sub: chosen.sub }))
+  // The blob first (freeing what was copied), then the active set only if its account is the default by now: a default
+  // the storage refused leaves the active set where a new tab still finds it.
   setItem(ACCOUNTS_KEY, JSON.stringify({ ...JSON.parse(MOVED_BLOB), ...kept }))
   if (activeTaken) {
     setItem(TOKENS_KEY, null)
@@ -1726,8 +1740,10 @@ const readDefault = (): Default | undefined => {
   const raw = getItem(DEFAULT_KEY)
   return raw ? parseJson<Default>(raw) : undefined
 }
+// Not the token itself — a copy of a refresh token anywhere else would outlive its sign-out — but a mark of it.
+const markOf = (token: string | undefined) => token && oidcAccountKey(token)
 const setDefault = (sub: string | undefined) =>
-  setItem(DEFAULT_KEY, sub ? JSON.stringify({ sub, seen: inboxActive()?.refresh_token }) : null)
+  setItem(DEFAULT_KEY, sub ? JSON.stringify({ sub, seen: markOf(inboxActive()?.refresh_token) }) : null)
 
 /** Every account in the registry, by subject: this bundle's keys and what an older tab left. */
 function listAccounts(): [string, RegistryEntry][] {

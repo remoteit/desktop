@@ -52,10 +52,11 @@ const owners = (): Owners => {
   return { '': raw }
 }
 const ownerId = (account: string | undefined): string | null => owners()[account ?? ''] ?? null
-/* Messages name the account they are of (each window's: the opener's tab account, the popout's own). One naming
-   another is not for this window; one naming none is from a build before accounts, and is taken as before. */
+/* Messages name the account they are of (each window's: the opener's tab account, the popout's own), and a window
+   hears only its own account's. One naming none — a window of a build before accounts — is no account's: a window that
+   has an account takes no transcript from it, nor gives one; the chat stays where it is. */
 const otherAccount = (message: { account?: string }, mine: string | undefined) =>
-  !!message.account && !!mine && message.account !== mine
+  (message.account || '') !== (mine || '')
 
 export type ChatHandoff = {
   messages: ChatTranscriptMessage[]

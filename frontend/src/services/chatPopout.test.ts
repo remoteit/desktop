@@ -145,10 +145,13 @@ describe('chatPopout — one account’s popout and window', () => {
     })
     const popout = await popoutOf('key-a', id)
     vi.spyOn(window, 'close').mockImplementation(() => {})
-    popout.popIn({ messages: [], conversationId: 'c', title: 'a’s chat' })
+    popout.popIn({ messages: [], conversationId: 'c', title: 'a’s chat' }, 'key-a')
     expect(adopt).not.toHaveBeenCalled()
     account = 'key-a'
+    // A popout of a build before accounts names none: no account's, so no transcript of it is taken.
     popout.popIn({ messages: [], conversationId: 'c', title: 'a’s chat' })
+    expect(adopt).not.toHaveBeenCalled()
+    popout.popIn({ messages: [], conversationId: 'c', title: 'a’s chat' }, 'key-a')
     expect(adopt).toHaveBeenCalledTimes(1)
   })
 })

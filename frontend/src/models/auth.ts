@@ -373,6 +373,8 @@ export default createModel<RootModel>()({
         // user: it shows This device, whose controls are the machine's own, saying remote.it is not reached
         // (components/ThisDeviceApp). The shell keeps the sign-in; a retry or the network's return boots it again.
         if (oidcShell()) auth.set({ authenticated: false })
+        // This tab's account signed out elsewhere before its user loaded: the signed-out screen says so (binding kept).
+        else if (oidcTabAccountGone()) auth.set({ authenticated: false })
         return
       }
 

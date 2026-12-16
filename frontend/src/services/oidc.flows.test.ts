@@ -189,3 +189,78 @@ describe('the address', () => {
     expect(window.location.hash).toBe(`#/u/${oidc.oidcAccountKey('y')}/devices/123`)
   })
 })
+
+describe('a sign-in the storage cannot keep', () => {
+  it('leaves the account’s working sign-in, and revokes the new family nothing holds', async () => {
+    savedXY()
+    let oidc = await load()
+    oidc.oidcSetTabSubject('y')
+    await oidc.oidcStart({ prompt: 'none', loginHint: 'y@x.test' })
+    const authorize = new URL(leaveTo.mock.calls.at(-1)![0])
+    nonce = authorize.searchParams.get('nonce')!
+    signsInAs = 'y'
+    history.replaceState({}, '', `/authCallback?code=c&state=${authorize.searchParams.get('state')}`)
+    oidc = await load()
+    const revoked: string[] = []
+    const fetching = fetchSpy.getMockImplementation()!
+    fetchSpy.mockImplementation(async (input: RequestInfo | URL, init?: RequestInit) => {
+      if (String(input).endsWith('/revoke')) revoked.push(new URLSearchParams(String(init?.body)).get('token')!)
+      return fetching(input as any)
+    })
+    const setItem = Storage.prototype.setItem
+    const full = vi
+      .spyOn(Storage.prototype, 'setItem')
+      .mockImplementation(function (this: Storage, k: string, v: string) {
+        if (k === 'oidc.account:y') throw new DOMException('full', 'QuotaExceededError')
+        return setItem.call(this, k, v)
+      })
+    try {
+      await expect(oidc.oidcCompleteFromUrl()).rejects.toMatchObject({ code: 'unavailable' })
+    } finally {
+      full.mockRestore()
+      fetchSpy.mockImplementation(fetching)
+    }
+    expect(revoked).toEqual(['rt-y-new'])
+    expect(oidc.oidcIsSavedAccount('y')).toBe(true)
+  })
+})
+
+describe('the default’s mark of what it saw', () => {
+  it('is no copy of a refresh token', async () => {
+    savedXY()
+    const oidc = await load()
+    oidc.oidcActivateAccount('y') // with x’s set from an older tab still in the old keys
+    const stored = localStorage.getItem('oidc.default')!
+    expect(stored).not.toContain('rt-x')
+    expect(JSON.parse(stored).sub).toBe('y')
+  })
+})
+
+describe('a support tab', () => {
+  it('puts no account key on its address', async () => {
+    sessionStorage.setItem('oidc.support', '1')
+    sessionStorage.setItem(
+      'oidc.tokens',
+      JSON.stringify({ id_token: idToken('s'), support: { access_token: 'a', exp: 1e10 } })
+    )
+    const oidc = await load()
+    expect(oidc.oidcTabBasename()).toBe('')
+  })
+})
+
+describe('a link for an account not signed in here', () => {
+  it('is said once the sign-in it led to is in, in the page the sign-in returns to', async () => {
+    history.replaceState({}, '', '/#/u/zzzzzz/devices')
+    let oidc = await load()
+    oidc.oidcBootTab()
+    await oidc.oidcStart({ prompt: 'select_account' })
+    const authorize = new URL(leaveTo.mock.calls.at(-1)![0])
+    nonce = authorize.searchParams.get('nonce')!
+    signsInAs = 'y'
+    history.replaceState({}, '', `/authCallback?code=c&state=${authorize.searchParams.get('state')}`)
+    oidc = await load()
+    expect(await oidc.oidcCompleteFromUrl()).toMatchObject({ sub: 'y' })
+    expect(oidc.oidcTakeUnknownLink()).toBe(true)
+    expect(oidc.oidcTakeUnknownLink()).toBe(false)
+  })
+})
