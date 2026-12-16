@@ -118,6 +118,20 @@ export async function graphQLJobs(args: {
   )
 }
 
+export async function graphQLUserAttributes(accountId: string) {
+  return await graphQLBasicRequest(
+    ` query UserAttributes($accountId: String) {
+        login {
+          account(id: $accountId) {
+            attributes
+          }
+        }
+      }`,
+    { accountId },
+    true
+  )
+}
+
 export async function graphQLUser(accountId: string) {
   return await graphQLBasicRequest(
     ` query User($accountId: String) {

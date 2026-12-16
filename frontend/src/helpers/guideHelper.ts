@@ -64,7 +64,12 @@ export const serializeGuides = (guides: ICloudGuides): string => JSON.stringify(
 export const mergeGuides = (cloud: ICloudGuides, local: ICloudGuides): ICloudGuides => {
   const cloudReset = cloud.reset ?? 0
   const localReset = local.reset ?? 0
-  if (cloudReset !== localReset) return cloudReset > localReset ? cloud : local
+  if (cloudReset !== localReset) {
+    const [newer, older] = cloudReset > localReset ? [cloud, local] : [local, cloud]
+    // A "dismiss all" made after the reset still stands; pops carry no time, so the older side's are dropped
+    const dismissed = Math.max(newer.dismissed ?? 0, older.dismissed ?? 0)
+    return dismissed > (newer.reset ?? 0) && dismissed !== newer.dismissed ? { ...newer, dismissed } : newer
+  }
   return {
     popped: [...new Set([...cloud.popped, ...local.popped])],
     dismissed: Math.max(cloud.dismissed ?? 0, local.dismissed ?? 0) || null,

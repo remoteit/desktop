@@ -35,10 +35,16 @@ describe('guideHelper', () => {
   })
 
   it('lets the newer reset win outright', () => {
-    const before = { popped: ['a', 'b'], dismissed: 50, reset: 10 }
+    const before = { popped: ['a', 'b'], dismissed: 15, reset: 10 }
     const after = { popped: [], dismissed: null, reset: 20 }
     expect(mergeGuides(before, after)).toBe(after)
     expect(mergeGuides(after, before)).toBe(after)
+  })
+
+  it('keeps a dismiss-all made after the newer reset', () => {
+    const reset = { popped: [], dismissed: null, reset: 20 }
+    const dismissedLater = { popped: ['a'], dismissed: 30, reset: 10 }
+    expect(mergeGuides(reset, dismissedLater)).toEqual({ popped: [], dismissed: 30, reset: 20 })
   })
 
   it('keeps every pop and the latest dismissal since the same reset', () => {

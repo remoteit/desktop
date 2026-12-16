@@ -11,6 +11,7 @@ import { OAUTH_ISSUER, SIDEBAR_WIDTH, CHAT_PANEL_WIDTH } from '../constants'
 import { selectActiveAccountId } from '../selectors/accounts'
 import browser, { getLocalStorage, setLocalStorage } from '../services/browser'
 import { oidcIsSupportTab } from '../services/oidc'
+import { graphQLUserAttributes } from '../services/graphQLRequest'
 import {
   parseCloudGuides,
   toCloudGuides,
@@ -322,21 +323,25 @@ export default createModel<RootModel>()({
       dispatch.ui.setPersistent(params)
       dispatch.ui.saveGuides()
     },
+    // There is no conditional write, so a save merges with the account's latest copy: a blind write of this
+    // device's copy erased what another device had saved since this one last synced.
     async saveGuides(_: void, state) {
-      // A support tab is an operator clicking through the customer's account, not the customer
-      if (!state.auth.user?.id || oidcIsSupportTab()) return
-      await dispatch.user.setAttribute({ guides: serializeGuides(toCloudGuides(state.ui)) })
+      const account = state.auth.user?.id
+      if (!account || oidcIsSupportTab()) return
+      const result = await graphQLUserAttributes(account)
+      const record = result === 'ERROR' ? undefined : result.data?.data?.login?.account
+      if (!record) return
+      await dispatch.ui.syncGuides(record.attributes?.$remoteit?.guides)
     },
     async syncGuides(stored: unknown, state) {
+      if (!state.auth.user?.id) return
       const cloud = parseCloudGuides(stored)
       const local = toCloudGuides(state.ui)
-      if (!cloud) {
-        if (local.popped.length || local.dismissed || local.reset) await dispatch.ui.saveGuides()
-        return
-      }
-      const merged = mergeGuides(cloud, local)
+      const merged = cloud ? mergeGuides(cloud, local) : local
       if (!sameGuides(merged, local)) dispatch.ui.setPersistent(fromCloudGuides(merged))
-      if (!sameGuides(merged, cloud)) await dispatch.ui.saveGuides()
+      const changed = cloud ? !sameGuides(merged, cloud) : !!(local.popped.length || local.dismissed || local.reset)
+      // A support tab is an operator clicking through the customer's account, not the customer
+      if (changed && !oidcIsSupportTab()) await dispatch.user.setAttribute({ guides: serializeGuides(merged) })
     },
     async accordion(params: ILookup<boolean>, state) {
       const accordion = { ...state.ui.accordion, ...params }
