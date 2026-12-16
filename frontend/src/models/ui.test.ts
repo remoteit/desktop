@@ -112,7 +112,7 @@ describe('ui — restoreState and saved API targets', () => {
 
 describe('ui — pop', () => {
   const pop = async (bubble: string, poppedBubbles: string[]) => {
-    const dispatch = { ui: { setPersistent: vi.fn() } }
+    const dispatch = { ui: { setPersistent: vi.fn(), saveGuides: vi.fn() } }
     await (uiModel as any).effects(dispatch).pop(bubble, { ui: { poppedBubbles } })
     return dispatch.ui.setPersistent
   }
@@ -123,5 +123,46 @@ describe('ui — pop', () => {
 
   it('does not record a bubble twice when two controls dismiss it at once', async () => {
     expect(await pop('chatAgent', ['chatAgent'])).not.toHaveBeenCalled()
+  })
+})
+
+describe('ui — guides in the cloud', () => {
+  const run = async (effect: string, payload: unknown, ui: object, signedIn = true) => {
+    const dispatch = { ui: { setPersistent: vi.fn(), saveGuides: vi.fn() }, user: { setAttribute: vi.fn() } }
+    const state = { auth: { user: signedIn ? { id: 'u1' } : undefined }, ui }
+    await (uiModel as any).effects(dispatch)[effect](payload, state)
+    return dispatch
+  }
+  const local = { poppedBubbles: ['a'], expireBubbles: 500, guidesResetDate: 100 }
+
+  it('saves the bubble state to the account', async () => {
+    const { user } = await run('saveGuides', undefined, local)
+    expect(user.setAttribute).toHaveBeenCalledWith({ guides: { popped: ['a'], dismissed: 500, reset: 100 } })
+  })
+
+  it('does not save while signed out', async () => {
+    const { user } = await run('saveGuides', undefined, local, false)
+    expect(user.setAttribute).not.toHaveBeenCalled()
+  })
+
+  it('takes the account copy over this device', async () => {
+    const { ui } = await run('syncGuides', { popped: ['b'], dismissed: null, reset: 200 }, local)
+    expect(ui.setPersistent).toHaveBeenCalledWith({ poppedBubbles: ['b'], expireBubbles: false, guidesResetDate: 200 })
+  })
+
+  it('changes nothing when they already match', async () => {
+    const { ui } = await run('syncGuides', { popped: ['a'], dismissed: 500, reset: 100 }, local)
+    expect(ui.setPersistent).not.toHaveBeenCalled()
+  })
+
+  it('uploads this device history when the account has none yet', async () => {
+    const { ui } = await run('syncGuides', undefined, local)
+    expect(ui.saveGuides).toHaveBeenCalled()
+    expect(ui.setPersistent).not.toHaveBeenCalled()
+  })
+
+  it('uploads nothing from a device with no history', async () => {
+    const { ui } = await run('syncGuides', undefined, { poppedBubbles: [], expireBubbles: false })
+    expect(ui.saveGuides).not.toHaveBeenCalled()
   })
 })

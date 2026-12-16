@@ -5,6 +5,7 @@ import { useTranslation } from 'react-i18next'
 import { State, Dispatch } from '../store'
 import { spacing, radius, fontSizes, toSxArray } from '../styling'
 import { Link } from './Link'
+import { dismissedAt } from '../helpers/guideHelper'
 
 const boxSx = (highlight?: boolean) => (theme: Theme) => ({
   border: highlight ? `1px dotted ${theme.palette.guide.main}` : undefined,
@@ -59,14 +60,7 @@ const tipSx = (theme: Theme) => ({
 /* "Dismiss all" used to be permanent AND retroactive: one boolean hid every bubble ever
    written, including ones added long afterwards, so a single click quietly opted the user
    out of all future onboarding. It now records WHEN it happened, and a bubble introduced
-   after that moment still gets its chance.
-
-   A legacy `true` is read as a dismissal dated to the release that made this change — so
-   everything that existed then stays dismissed, and only genuinely newer bubbles return. */
-const DISMISSAL_DATED_FROM = new Date('2026-08-01').getTime()
-
-const dismissedAt = (value: number | boolean): number | undefined =>
-  value === true ? DISMISSAL_DATED_FROM : typeof value === 'number' ? value : undefined
+   after that moment still gets its chance. See dismissedAt for how a legacy `true` reads. */
 
 /* Bubbles queue behind one another (queueAfter), so dismissing one is often what
    makes the next appear. Every rendered bubble registers here — open or not — so an

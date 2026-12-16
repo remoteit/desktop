@@ -33,7 +33,7 @@ let dispatch: {
     fetch: ReturnType<typeof vi.fn>
     parse: ReturnType<typeof vi.fn>
   }
-  ui: { setLanguage: ReturnType<typeof vi.fn> }
+  ui: { setLanguage: ReturnType<typeof vi.fn>; syncGuides: ReturnType<typeof vi.fn> }
 }
 const effects = () => (userModel as any).effects(dispatch)
 
@@ -43,7 +43,7 @@ beforeEach(() => {
   state.user = {}
   dispatch = {
     user: { set: vi.fn(params => Object.assign(state.user, params)), fetch: vi.fn(), parse: vi.fn() },
-    ui: { setLanguage: vi.fn() },
+    ui: { setLanguage: vi.fn(), syncGuides: vi.fn() },
   }
   graphQLNotificationSettings.mockResolvedValue({ data: {} })
 })

@@ -37,6 +37,9 @@ const timezoneFilled = new Set<string>()
 // A fetch that overlapped a zone write (a choice or a fill) read the zone it replaces: keep the written one
 let timezoneSaving = 0
 let timezoneSaved = 0
+// Same for attribute writes: a fetch that overlapped one read the attributes it replaces
+let attributesSaving = 0
+let attributesSaved = 0
 const writeTimezone = <T>(write: () => Promise<T>) => {
   timezoneSaving++
   return settingsWrites(write).finally(() => {
@@ -64,15 +67,26 @@ export default createModel<RootModel>()({
       const account = state.auth.user?.id
       if (!account) return
       const saved = timezoneSaved
+      const attributesBefore = attributesSaved
       const result = await graphQLUser(account)
       if (result === 'ERROR') return
       const data = await dispatch.user.parse(result)
       if (data) {
         const overlapped = timezoneSaving > 0 || saved !== timezoneSaved
-        dispatch.user.set(overlapped ? { ...data, timezone: store.getState().user.timezone } : data)
-        // The account is the source of truth for the app-language override, so it
-        // wins across devices. Absent override (null/undefined) means follow the OS.
-        dispatch.ui.setLanguage((data.attributes?.language ?? 'system') as LanguageMode)
+        const attributesOverlapped = attributesSaving > 0 || attributesBefore !== attributesSaved
+        const current = store.getState().user
+        dispatch.user.set({
+          ...data,
+          ...(overlapped ? { timezone: current.timezone } : {}),
+          ...(attributesOverlapped ? { attributes: current.attributes } : {}),
+        })
+        if (!attributesOverlapped) {
+          // The account is the source of truth for the app-language override, so it
+          // wins across devices. Absent override (null/undefined) means follow the OS.
+          dispatch.ui.setLanguage((data.attributes?.language ?? 'system') as LanguageMode)
+          // Likewise for which guide bubbles have been seen
+          dispatch.ui.syncGuides(data.attributes?.guides)
+        }
         // A support tab runs on the operator's device, whose zone is not the account owner's.
         if (!overlapped && !data.timezone && !oidcIsSupportTab() && !timezoneFilled.has(account)) {
           timezoneFilled.add(account)
@@ -120,7 +134,14 @@ export default createModel<RootModel>()({
     },
     async setAttribute(attribute: ILookup<any>, state) {
       dispatch.user.set({ attributes: { ...state.user.attributes, ...attribute } })
-      await graphQLSetAttributes(attribute)
+      attributesSaving++
+      // Queued, and each write sends the whole set as it stands when it runs: two quick writes
+      // (a guide dismissed, then the next) must not land out of order, and a partial write must
+      // not drop the keys it leaves out if the API replaces the set rather than merging it.
+      await settingsWrites(() => graphQLSetAttributes(store.getState().user.attributes)).finally(() => {
+        attributesSaving--
+        attributesSaved++
+      })
     },
     // Persists the app-language override to the account (cloud) and applies it now.
     // 'system' clears the override so the app follows the OS language everywhere.
