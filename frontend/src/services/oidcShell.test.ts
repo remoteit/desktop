@@ -495,3 +495,40 @@ describe('without the shell signing in', () => {
     expect(used).toBe(false)
   })
 })
+
+// Which of the browser's accounts is asking, as the AS's pages opened from here take it (oidcAccountHint): the operator
+// signed in here, never both hints, and nothing rather than a name the AS knows no one by.
+describe('naming the account signed in here to the AS', () => {
+  const jwt = (claims: object) => ['e30', btoa(JSON.stringify(claims)).replace(/=+$/, ''), 'sig'].join('.')
+
+  it('under a shell: the subject, as login_hint', async () => {
+    const { oidc } = await boot({ accounts: [{ sub: 'sub_operator', email: 'op@example.com', active: true }] })
+    expect(oidc.oidcSubject()).toBe('sub_operator')
+    expect(oidc.oidcAccountHint()).toEqual({ login_hint: 'sub_operator' })
+  })
+
+  it('under a shell that knows only the address: the address, never the placeholder subject', async () => {
+    const { oidc } = await boot({ accounts: [{ sub: 'email:op@example.com', email: 'op@example.com', active: true }] })
+    expect(oidc.oidcSubject()).toBeUndefined()
+    expect(oidc.oidcAccountHint()).toEqual({ login_hint: 'op@example.com' })
+  })
+
+  it('under a shell with nobody signed in: nothing', async () => {
+    const { oidc } = await boot({ accounts: [{ sub: 'sub_other', email: 'o@example.com', active: false }] })
+    expect(oidc.oidcSubject()).toBeUndefined()
+    expect(oidc.oidcAccountHint()).toEqual({})
+  })
+
+  it('in a browser holding the id_token: id_token_hint alone', async () => {
+    const idToken = jwt({ sub: 'sub_operator', email: 'op@example.com', iss: 'https://login.solo.remote.it' })
+    localStorage.setItem('oidc.tokens', JSON.stringify({ refresh_token: 'r1', id_token: idToken }))
+    const { oidc } = await boot(null)
+    expect(oidc.oidcSubject()).toBe('sub_operator')
+    expect(oidc.oidcAccountHint()).toEqual({ id_token_hint: idToken })
+  })
+
+  it('in a browser signed out: nothing', async () => {
+    const { oidc } = await boot(null)
+    expect(oidc.oidcAccountHint()).toEqual({})
+  })
+})
