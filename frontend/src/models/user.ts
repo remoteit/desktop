@@ -52,7 +52,7 @@ const trackedWrites = () => {
 }
 const timezoneWrites = trackedWrites()
 const attributeWrites = trackedWrites()
-let attributeWritePending: Promise<unknown> | undefined
+let attributeWritePending: { attributes: ILookup<any>; write: Promise<unknown> } | undefined
 
 const defaultState: IUserState = {
   id: '',
@@ -90,7 +90,6 @@ export default createModel<RootModel>()({
           // The account is the source of truth for the app-language override, so it
           // wins across devices. Absent override (null/undefined) means follow the OS.
           dispatch.ui.setLanguage((data.attributes?.language ?? 'system') as LanguageMode)
-          // Likewise for which guide bubbles have been seen
           dispatch.ui.syncGuides(data.attributes?.guides)
         }
         // A support tab runs on the operator's device, whose zone is not the account owner's.
@@ -140,15 +139,19 @@ export default createModel<RootModel>()({
     },
     async setAttribute(attribute: ILookup<any>, state) {
       dispatch.user.set({ attributes: { ...state.user.attributes, ...attribute } })
-      // Each write sends the whole set as it stands when it runs, so a write already queued
-      // carries this change too, and a partial set would drop keys if the API replaces it.
-      if (attributeWritePending) return attributeWritePending
-      const pending = attributeWrites.run(() => {
+      // The API keeps every key it is not sent, so only changes go: resending this device's whole copy
+      // put its stale values over newer ones saved from another device.
+      if (attributeWritePending) {
+        Object.assign(attributeWritePending.attributes, attribute)
+        return attributeWritePending.write
+      }
+      const attributes = { ...attribute }
+      const write = attributeWrites.run(() => {
         attributeWritePending = undefined
-        return graphQLSetAttributes(store.getState().user.attributes)
+        return graphQLSetAttributes(attributes)
       })
-      attributeWritePending = pending
-      await pending.finally(() => {
+      const pending = (attributeWritePending = { attributes, write })
+      await write.finally(() => {
         if (attributeWritePending === pending) attributeWritePending = undefined
       })
     },

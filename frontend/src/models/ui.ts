@@ -10,7 +10,15 @@ import { createModel } from '@rematch/core'
 import { OAUTH_ISSUER, SIDEBAR_WIDTH, CHAT_PANEL_WIDTH } from '../constants'
 import { selectActiveAccountId } from '../selectors/accounts'
 import browser, { getLocalStorage, setLocalStorage } from '../services/browser'
-import { parseCloudGuides, toCloudGuides, fromCloudGuides, sameGuides } from '../helpers/guideHelper'
+import { oidcIsSupportTab } from '../services/oidc'
+import {
+  parseCloudGuides,
+  toCloudGuides,
+  fromCloudGuides,
+  sameGuides,
+  mergeGuides,
+  serializeGuides,
+} from '../helpers/guideHelper'
 
 export const DEFAULT_INTERFACE = 'searching'
 
@@ -314,13 +322,11 @@ export default createModel<RootModel>()({
       dispatch.ui.setPersistent(params)
       dispatch.ui.saveGuides()
     },
-    // Signed out, the state stays on this device and is uploaded by syncGuides at the next sign-in.
     async saveGuides(_: void, state) {
-      if (!state.auth.user?.id) return
-      await dispatch.user.setAttribute({ guides: toCloudGuides(state.ui) })
+      // A support tab is an operator clicking through the customer's account, not the customer
+      if (!state.auth.user?.id || oidcIsSupportTab()) return
+      await dispatch.user.setAttribute({ guides: serializeGuides(toCloudGuides(state.ui)) })
     },
-    // Called by user.fetch with the account's stored record. The account wins once it has one;
-    // an account without one (first sign-in since this shipped) takes this device's history.
     async syncGuides(stored: unknown, state) {
       const cloud = parseCloudGuides(stored)
       const local = toCloudGuides(state.ui)
@@ -328,7 +334,9 @@ export default createModel<RootModel>()({
         if (local.popped.length || local.dismissed || local.reset) await dispatch.ui.saveGuides()
         return
       }
-      if (!sameGuides(cloud, local)) dispatch.ui.setPersistent(fromCloudGuides(cloud))
+      const merged = mergeGuides(cloud, local)
+      if (!sameGuides(merged, local)) dispatch.ui.setPersistent(fromCloudGuides(merged))
+      if (!sameGuides(merged, cloud)) await dispatch.ui.saveGuides()
     },
     async accordion(params: ILookup<boolean>, state) {
       const accordion = { ...state.ui.accordion, ...params }

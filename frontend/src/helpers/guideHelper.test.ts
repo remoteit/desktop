@@ -1,5 +1,12 @@
 import { describe, it, expect } from 'vitest'
-import { DISMISSAL_DATED_FROM, parseCloudGuides, toCloudGuides, fromCloudGuides } from './guideHelper'
+import {
+  DISMISSAL_DATED_FROM,
+  parseCloudGuides,
+  toCloudGuides,
+  fromCloudGuides,
+  mergeGuides,
+  serializeGuides,
+} from './guideHelper'
 
 describe('guideHelper', () => {
   it('reads a legacy permanent dismissal as dated', () => {
@@ -19,6 +26,28 @@ describe('guideHelper', () => {
       popped: ['a'],
       dismissed: null,
       reset: 9,
+    })
+  })
+
+  it('reads back the string it saves', () => {
+    const guides = { popped: ['a'], dismissed: 1_800_000_000_000, reset: null }
+    expect(parseCloudGuides(serializeGuides(guides))).toEqual(guides)
+  })
+
+  it('lets the newer reset win outright', () => {
+    const before = { popped: ['a', 'b'], dismissed: 50, reset: 10 }
+    const after = { popped: [], dismissed: null, reset: 20 }
+    expect(mergeGuides(before, after)).toBe(after)
+    expect(mergeGuides(after, before)).toBe(after)
+  })
+
+  it('keeps every pop and the latest dismissal since the same reset', () => {
+    expect(
+      mergeGuides({ popped: ['a'], dismissed: null, reset: 10 }, { popped: ['b', 'a'], dismissed: 50, reset: 10 })
+    ).toEqual({
+      popped: ['a', 'b'],
+      dismissed: 50,
+      reset: 10,
     })
   })
 })

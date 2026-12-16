@@ -7,9 +7,11 @@ vi.mock('../i18n', () => ({ default: {}, resolveLanguage: vi.fn() }))
 vi.mock('../constants', () => ({ SIDEBAR_WIDTH: 0, CHAT_PANEL_WIDTH: 400, OAUTH_ISSUER: 'https://login.remote.it' }))
 vi.mock('../selectors/accounts', () => ({ selectActiveAccountId: vi.fn() }))
 vi.mock('../services/browser', () => ({ default: {}, getLocalStorage: vi.fn(), setLocalStorage: vi.fn() }))
+vi.mock('../services/oidc', () => ({ oidcIsSupportTab: vi.fn(() => false) }))
 
 import uiModel from './ui'
 import { getLocalStorage, setLocalStorage } from '../services/browser'
+import { oidcIsSupportTab } from '../services/oidc'
 
 describe('ui — clearAutoLaunch', () => {
   const run = (pending: string | undefined, connectionId: string) => {
@@ -137,7 +139,15 @@ describe('ui — guides in the cloud', () => {
 
   it('saves the bubble state to the account', async () => {
     const { user } = await run('saveGuides', undefined, local)
-    expect(user.setAttribute).toHaveBeenCalledWith({ guides: { popped: ['a'], dismissed: 500, reset: 100 } })
+    expect(user.setAttribute).toHaveBeenCalledWith({
+      guides: JSON.stringify({ popped: ['a'], dismissed: 500, reset: 100 }),
+    })
+  })
+
+  it('does not save from a support tab', async () => {
+    vi.mocked(oidcIsSupportTab).mockReturnValueOnce(true)
+    const { user } = await run('saveGuides', undefined, local)
+    expect(user.setAttribute).not.toHaveBeenCalled()
   })
 
   it('does not save while signed out', async () => {
@@ -145,9 +155,21 @@ describe('ui — guides in the cloud', () => {
     expect(user.setAttribute).not.toHaveBeenCalled()
   })
 
-  it('takes the account copy over this device', async () => {
+  it('takes a newer reset from the account over this device', async () => {
     const { ui } = await run('syncGuides', { popped: ['b'], dismissed: null, reset: 200 }, local)
     expect(ui.setPersistent).toHaveBeenCalledWith({ poppedBubbles: ['b'], expireBubbles: false, guidesResetDate: 200 })
+    expect(ui.saveGuides).not.toHaveBeenCalled()
+  })
+
+  it('keeps what this device popped that the account missed, and saves it back', async () => {
+    const stored = JSON.stringify({ popped: ['b'], dismissed: null, reset: 100 })
+    const { ui } = await run('syncGuides', stored, local)
+    expect(ui.setPersistent).toHaveBeenCalledWith({
+      poppedBubbles: ['b', 'a'],
+      expireBubbles: 500,
+      guidesResetDate: 100,
+    })
+    expect(ui.saveGuides).toHaveBeenCalled()
   })
 
   it('changes nothing when they already match', async () => {

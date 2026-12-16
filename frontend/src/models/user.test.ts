@@ -1,16 +1,23 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 
-const { graphQLNotificationSettings, graphQLUpdateAccount, graphQLUser, state } = vi.hoisted(() => ({
-  graphQLNotificationSettings: vi.fn(),
-  graphQLUpdateAccount: vi.fn(),
-  graphQLUser: vi.fn(),
-  state: {
-    auth: { user: { id: 'user-1' } as { id: string } | undefined },
-    user: {} as { timezone?: string | null },
-  },
-}))
+const { graphQLNotificationSettings, graphQLSetAttributes, graphQLUpdateAccount, graphQLUser, state } = vi.hoisted(
+  () => ({
+    graphQLNotificationSettings: vi.fn(),
+    graphQLSetAttributes: vi.fn(),
+    graphQLUpdateAccount: vi.fn(),
+    graphQLUser: vi.fn(),
+    state: {
+      auth: { user: { id: 'user-1' } as { id: string } | undefined },
+      user: {} as { timezone?: string | null; attributes?: ILookup<any> },
+    },
+  })
+)
 
-vi.mock('../services/graphQLMutation', () => ({ graphQLNotificationSettings, graphQLUpdateAccount }))
+vi.mock('../services/graphQLMutation', () => ({
+  graphQLNotificationSettings,
+  graphQLSetAttributes,
+  graphQLUpdateAccount,
+}))
 vi.mock('../services/graphQLRequest', () => ({ graphQLUser }))
 vi.mock('../services/remoteit', () => ({}))
 vi.mock('../services/oidc', () => ({ oidcIsSupportTab: () => false }))
@@ -198,5 +205,17 @@ describe('time zone', () => {
     expect(state.user.timezone).toBe(device)
     fill.resolve({ data: {} })
     await vi.waitFor(() => expect(graphQLUpdateAccount.mock.calls).toEqual([[device, true]]))
+  })
+})
+
+describe('setAttribute', () => {
+  it('sends only the changed keys, folding a change made while a write is queued into it', async () => {
+    state.user = { attributes: { connectionDefaults: { a: 1 } } }
+    graphQLSetAttributes.mockResolvedValue({ data: {} })
+    const first = effects().setAttribute({ language: 'de' }, structuredClone(state))
+    const second = effects().setAttribute({ guides: 'x' }, structuredClone(state))
+    await Promise.all([first, second])
+    expect(graphQLSetAttributes.mock.calls).toEqual([[{ language: 'de', guides: 'x' }]])
+    expect(state.user.attributes).toEqual({ connectionDefaults: { a: 1 }, language: 'de', guides: 'x' })
   })
 })
