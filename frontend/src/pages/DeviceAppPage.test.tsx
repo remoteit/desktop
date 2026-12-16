@@ -123,6 +123,7 @@ const backup = (more: Partial<DeviceApp> = {}): DeviceApp =>
         value: 'nightly',
         at: null,
         by: null,
+        onDeviceBy: null,
         onDevice: false,
         control: 'cloud+local',
         locked: null,
@@ -434,7 +435,15 @@ describe('channel and pin', () => {
     // Consented to 1.5.0: 1.6.0 asks nothing more, and is pinned at once.
     setRelease.mockClear()
     apps.value.apps = [
-      backup({ rootConsent: { by: 'U1', email: null, at: '2026-11-10T00:00:00Z', version: '1.5.0', via: 'person' } }),
+      backup({
+        rootConsent: {
+          by: { id: 'U1', email: null },
+          onDeviceBy: null,
+          at: '2026-11-10T00:00:00Z',
+          version: '1.5.0',
+          via: 'person',
+        },
+      }),
     ]
     page = await render()
     await select(page.querySelector('[data-app-pin]') as HTMLSelectElement, '1.6.0')
@@ -807,8 +816,8 @@ describe('its service, settings, root, delivery and problems', () => {
       backup({
         root: true,
         rootConsent: {
-          by: 'U1',
-          email: 'bob@acme.com',
+          by: { id: 'U1', email: 'bob@acme.com' },
+          onDeviceBy: null,
           at: '2026-11-14T18:02:00.000Z',
           version: '1.4.0',
           via: 'person',

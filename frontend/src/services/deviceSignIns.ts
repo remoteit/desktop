@@ -1,6 +1,7 @@
 import { post } from './post'
 import { graphQLGetErrors } from './graphQL'
 import { forgettings } from '../models/accountScope'
+import type { PersonRef } from '../helpers/personHelper'
 
 /* Who is signed in on a device (graphql-api docs/PROXY-GROUPS.md §15): a sign-in belongs to the OS account that made
    it, several at once — each the account (its OS id, and its name there), the person, since when, and whether they
@@ -22,7 +23,7 @@ export type DeviceSignIn = {
   manages: boolean
 }
 
-export type PersonRef = { id: string; email: string | null }
+export type { PersonRef } from '../helpers/personHelper'
 
 // A setting's fields for who set it on the machine: the person signed in there, or its administrator.
 export const SETTING_SIGN_IN_FIELDS = 'signedIn { id email } admin'

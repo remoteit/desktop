@@ -89,7 +89,7 @@ describe('Device.apps', () => {
     for (const field of ['id', 'name', 'publisher', 'root', 'enabled', 'added', 'channel', 'pinned', 'version', 'release', 'latest', 'upToDate', 'grantUntil', 'adminControl', 'state', 'detail', 'serviceId'])
       expect(query).toMatch(new RegExp(`\\b${field}\\b`))
     expect(query).toContain(
-      'settings { name type label help default value at by onDevice control locked { product level } deprecated choices { value label } declaration }'
+      'settings { name type label help default value at by { id email } onDeviceBy onDevice control locked { product level } deprecated choices { value label } declaration }'
     )
     // What draws any app, none by its id: the contract it is written to, how its service opens, what it asks of
     // remote.it, the key its service presents, the sessions it serves, what it serves at runtime, and the setting
@@ -220,7 +220,7 @@ describe('Device.apps', () => {
     )
     const apps = (await readApps('D1'))!
     expect(post.mock.calls[0][0].query).toMatch(
-      /sessionsOpen features portSetting services \{[^}]*\{[^}]*}[^}]*} listen listeners \{ name listen } problems \{ name error detail } settings \{[^}]*\{[^}]*}[^}]*\{[^}]*} declaration } locked \{ product level }/
+      /sessionsOpen features portSetting services \{[^}]*\{[^}]*}[^}]*} listen listeners \{ name listen } problems \{ name error detail } settings \{[^}]*\{[^}]*}[^}]*\{[^}]*}[^}]*\{[^}]*} declaration } locked \{ product level }/
     )
     expect(apps[0].locked).toEqual({ product: 'Acme', level: 'enforced' })
     expect(apps[1].locked).toBeNull()
@@ -230,15 +230,16 @@ describe('Device.apps', () => {
     expect(post.mock.calls[1][0].query).not.toMatch(/} locked/)
   })
 
-  it('the consent to root it runs under — who, their email, when, which release, how — and a release waiting for one', async () => {
-    lockFields.mockResolvedValue('rootConsent { by at version via user { email } } awaitingRoot')
+  it('the consent to root it runs under — who, when, which release, how — and a release waiting for one', async () => {
+    lockFields.mockResolvedValue('rootConsent { by { id email } onDeviceBy at version via } awaitingRoot')
     const consent = {
-      by: 'AAAA',
+      by: { id: 'AAAA', email: 'pat@example.com' },
+      onDeviceBy: null,
       at: '2026-11-13T18:00:00.000Z',
       version: '1.4.0',
       via: 'product',
-      user: { email: 'pat@example.com' },
     }
+    const onDevice = { by: null, onDeviceBy: 'root', at: '2026-11-13T18:00:00.000Z', version: '1.4.0', via: 'device' }
     post.mockResolvedValue(
       answer({
         login: {
@@ -247,6 +248,7 @@ describe('Device.apps', () => {
               apps: [
                 { ...consoleApp, rootConsent: consent, awaitingRoot: null },
                 { ...consoleApp, id: 'acme.logs', root: false, rootConsent: null, awaitingRoot: '2.0.0' },
+                { ...consoleApp, id: 'acme.shell', rootConsent: onDevice, awaitingRoot: null },
               ],
             },
           ],
@@ -254,11 +256,13 @@ describe('Device.apps', () => {
       })
     )
     const apps = (await readApps('D1'))!
-    expect(post.mock.calls[0][0].query).toContain('rootConsent { by at version via user { email } } awaitingRoot')
+    expect(post.mock.calls[0][0].query).toContain(
+      'rootConsent { by { id email } onDeviceBy at version via } awaitingRoot'
+    )
     expect(apps[0]).toMatchObject({
       rootConsent: {
-        by: 'AAAA',
-        email: 'pat@example.com',
+        by: { id: 'AAAA', email: 'pat@example.com' },
+        onDeviceBy: null,
         at: '2026-11-13T18:00:00.000Z',
         version: '1.4.0',
         via: 'product',
@@ -266,6 +270,8 @@ describe('Device.apps', () => {
       awaitingRoot: null,
     })
     expect(apps[1]).toMatchObject({ rootConsent: null, awaitingRoot: '2.0.0' })
+    // One made on the device: its OS user there, and no person.
+    expect(apps[2].rootConsent).toEqual(onDevice)
     // An API that says neither: none.
     lockFields.mockResolvedValue('')
     post.mockResolvedValue(answer({ login: { device: [{ apps: [consoleApp] }] } }))

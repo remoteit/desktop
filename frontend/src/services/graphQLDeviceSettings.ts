@@ -34,7 +34,8 @@ export type SettingState = {
   name: string
   value: any
   at: string | null
-  by: string | null
+  by: PersonRef | null // the person who set it in the portal
+  onDeviceBy: string | null // the OS user who set it on the device, or configuration
   onDevice: boolean
   control: string // an app setting's may also be a choice its administrator fixed
   locked?: SettingLock | null // held by a synced or enforced product
@@ -51,7 +52,7 @@ export type DeviceSetting = SettingState & {
   fromProduct?: boolean // its product sets it
 }
 
-const FIELDS = 'name value at by onDevice control'
+const FIELDS = 'name value at by { id email } onDeviceBy onDevice control'
 
 // Settings no product sets: the route a device goes out through, and Protect, are each device's own at every level, so
 // never shown as its product's.

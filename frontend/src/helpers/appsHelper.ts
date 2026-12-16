@@ -10,6 +10,7 @@ import { needsNewer, SCREENVIEW } from '../services/deviceAppsShared'
 import type { SettingLock } from '../services/productPolicy'
 import type { CatalogApp, CatalogAppRelease } from '../services/graphQLAppCatalog'
 import { timeOptions } from '../components/Timestamp'
+import { personName } from '../helpers/personHelper'
 
 /* The words the Apps pages share (presence-server docs/device-apps-design.md, "The Apps pages"): who publishes an app,
    how it runs, its state on a device, why it is held back, its channel, and who consented to its running as root. */
@@ -318,7 +319,7 @@ export function day(at: string) {
 
 // Who consented to its running as root, and when — or how it came to run as root without a person's word here.
 export function consentLine(t: TFunction, consent: DeviceAppRootConsent): string {
-  const words = { by: consent.email || consent.by, when: when(consent.at) }
+  const words = { by: consent.via === 'device' ? consent.onDeviceBy : personName(consent.by), when: when(consent.at) }
   switch (consent.via) {
     case 'product':
       return t('deviceApps.consentedProduct', 'Has full control by its product’s consent: {{by}}, {{when}}', words)

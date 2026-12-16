@@ -228,6 +228,7 @@ const proxySetting = (
   value,
   at: '2026-10-05T17:04:05.123Z',
   by: null,
+  onDeviceBy: null,
   onDevice: false,
   control,
   ...more,
@@ -245,14 +246,14 @@ describe('a proxy’s listening, where it disagrees with its running one', () =>
     expect(proxyListeningLine(t, true, proxySetting(true, 'off'))).toBe(
       'Not listening: turned off on the device by its administrator'
     )
-    expect(proxyListeningLine(t, true, proxySetting(false, 'local', { onDevice: true, by: 'bob' }))).toBe(
+    expect(proxyListeningLine(t, true, proxySetting(false, 'local', { onDevice: true, onDeviceBy: 'bob' }))).toBe(
       'Not listening: set only on the device, which keeps it off'
     )
-    expect(proxyListeningLine(t, true, proxySetting(false, 'cloud+local', { onDevice: true, by: 'bob' }))).toBe(
+    expect(proxyListeningLine(t, true, proxySetting(false, 'cloud+local', { onDevice: true, onDeviceBy: 'bob' }))).toBe(
       'Not listening: turned off on the device by bob'
     )
     expect(
-      proxyListeningLine(t, true, proxySetting(false, 'cloud+local', { onDevice: true, by: 'configuration' }))
+      proxyListeningLine(t, true, proxySetting(false, 'cloud+local', { onDevice: true, onDeviceBy: 'configuration' }))
     ).toBe("Not listening: turned off in the device's configuration")
   })
 
@@ -260,7 +261,7 @@ describe('a proxy’s listening, where it disagrees with its running one', () =>
     expect(proxyListeningLine(t, false, proxySetting(false, 'on'))).toBe(
       'Listening, though not a proxy: turned on on the device by its administrator'
     )
-    expect(proxyListeningLine(t, false, proxySetting(true, 'cloud+local', { onDevice: true, by: 'bob' }))).toBe(
+    expect(proxyListeningLine(t, false, proxySetting(true, 'cloud+local', { onDevice: true, onDeviceBy: 'bob' }))).toBe(
       'Listening, though not a proxy: turned on on the device by bob'
     )
   })

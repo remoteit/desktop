@@ -16,15 +16,13 @@ const FLOW = {
   location: { id: 'L1', name: 'Portland' },
   start: '2026-11-10T18:00:00.000Z',
   end: '2026-11-10T18:02:00.000Z',
-  accountId: 'A1',
-  accountEmail: 'owner@example.com',
+  account: { id: 'A1', email: 'owner@example.com' },
   clientId: 'C1',
   destination: '93.184.216.34:443',
   up: 1200,
   down: 34000,
   localAccount: '501',
-  personId: 'P1',
-  personEmail: 'pat@example.com',
+  person: { id: 'P1', email: 'pat@example.com' },
 }
 
 const answer = (found: any) => ({ data: { data: { adminExitFlows: found } } })
@@ -49,7 +47,7 @@ describe('a lookup', () => {
     expect(variables).toEqual({ at: '2026-11-10T18:01:00.000Z', address: '203.0.113.7', withinMinutes: 15 })
     expect(query).toContain('adminExitFlows(at: $at, address: $address, port: $port')
     expect(query).toContain('exitId location { id name }')
-    expect(query).toContain('localAccount personId personEmail')
+    expect(query).toContain('localAccount person { id email }')
   })
 
   it('says when more matched than were given', async () => {
@@ -77,12 +75,12 @@ describe('a lookup', () => {
 describe('who opened a flow', () => {
   it('the person on their OS account, by email, else by ID', () => {
     expect(flowOpener(FLOW)).toBe('pat@example.com on account 501')
-    expect(flowOpener({ ...FLOW, personEmail: null })).toBe('P1 on account 501')
+    expect(flowOpener({ ...FLOW, person: { id: 'P1', email: null } })).toBe('P1 on account 501')
   })
 
   it('the OS account alone where no one was signed in; the person alone where the account was not said', () => {
-    expect(flowOpener({ localAccount: 'S-1-5-21-1-1001', personId: null })).toBe('OS account S-1-5-21-1-1001')
-    expect(flowOpener({ personId: 'P1', personEmail: 'pat@example.com' })).toBe('pat@example.com')
+    expect(flowOpener({ localAccount: 'S-1-5-21-1-1001', person: null })).toBe('OS account S-1-5-21-1-1001')
+    expect(flowOpener({ person: { id: 'P1', email: 'pat@example.com' } })).toBe('pat@example.com')
     expect(flowOpener({})).toBeNull()
   })
 })

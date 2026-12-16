@@ -2,6 +2,7 @@ import { post } from './post'
 import { graphQLGetErrors, graphQLRequestWithReason } from './graphQL'
 import type { NetworkDeviceRole } from './graphQLDeviceNetworks'
 import { choiceOf } from './deviceAppsShared'
+import type { PersonRef } from '../helpers/personHelper'
 
 /* Product policy for Control Link devices (graphql-api docs/PROXY-GROUPS.md §11, "Wave 4: product policy"). A product
    holds settings and grants — networks, a location, tags — and a sync level that says what its devices get of them:
@@ -67,7 +68,7 @@ export type ProductPolicy = {
    device in it, now and later; a release that newly runs as root needs it again (needsConsent). graphql's
    DeviceProduct.apps, setDeviceProductApp and setDeviceProductAppSetting. */
 
-export type ProductRootConsent = { by: string; email?: string | null; at: string; version: string | null }
+export type ProductRootConsent = { by: PersonRef | null; at: string; version: string | null }
 
 // A value the product sets of a setting the release its devices are given no longer declares: no effect on them,
 // "Removed in <version>", until graphql's daily sweep deletes it — or the product unsets it.
@@ -75,7 +76,7 @@ export type ProductRemovedSetting = {
   name: string
   value: any
   at: string | null
-  by: string | null
+  by: PersonRef | null
   removedIn: string | null
 }
 
@@ -87,7 +88,7 @@ export type ProductAppSetting = {
   default: any
   value: any // the product's; null unset: each device's own
   at: string | null
-  by: string | null
+  by: PersonRef | null
   forcible: boolean // may be forced on (a bool) or fixed (a choice), and so held on its devices
   locked: boolean // held on its devices: set, the product synced or enforced, and a value that may be held
   deprecated: string | null
@@ -119,7 +120,7 @@ export type ProductApp = {
   awaitingRoot?: string | null
   locked: boolean // held on its devices: set, and the product synced or enforced
   at: string | null
-  by: string | null
+  by: PersonRef | null
   settings: ProductAppSetting[]
   removedSettings?: ProductRemovedSetting[]
 }
@@ -416,7 +417,7 @@ const APP_SETTING: Want = {
   default: true,
   value: true,
   at: true,
-  by: true,
+  by: 'id email',
   forcible: true,
   locked: true,
   deprecated: true,
@@ -435,14 +436,14 @@ const APP: Want = {
   state: true,
   channel: true,
   pinned: true,
-  rootConsent: { by: true, at: true, version: true, user: 'email' },
+  rootConsent: { by: 'id email', at: true, version: true },
   needsConsent: true,
   awaitingRoot: true,
   locked: true,
   at: true,
-  by: true,
+  by: 'id email',
   settings: APP_SETTING,
-  removedSettings: 'name value at by removedIn',
+  removedSettings: 'name value at by { id email } removedIn',
 }
 
 export const productAppOf = (app: any): ProductApp => ({
@@ -458,10 +459,9 @@ export const productAppOf = (app: any): ProductApp => ({
   state: PRODUCT_APP_STATES.includes(app.state) ? app.state : null,
   channel: app.channel ?? null,
   pinned: app.pinned ?? null,
-  rootConsent: app.rootConsent?.by
+  rootConsent: app.rootConsent?.at
     ? {
-        by: app.rootConsent.by,
-        email: app.rootConsent.user?.email ?? null,
+        by: app.rootConsent.by ?? null,
         at: app.rootConsent.at,
         version: app.rootConsent.version ?? null,
       }
@@ -521,7 +521,7 @@ export async function appPolicyFields(): Promise<string> {
   const { schema } = await read()
   return select(schema, 'DeviceApp', {
     locked: 'product level',
-    rootConsent: { by: true, at: true, version: true, via: true, user: 'email' },
+    rootConsent: { by: 'id email', onDeviceBy: true, at: true, version: true, via: true },
     awaitingRoot: true,
   })
 }

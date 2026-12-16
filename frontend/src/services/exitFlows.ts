@@ -28,8 +28,8 @@ export const WINDOWS = [1, 24, 24 * 7, 24 * LOOK_BACK_DAYS]
 export const DEFAULT_WINDOW = 24
 export const PAGE_SIZE = 50
 
-const FLOW_FIELDS = `id exitId start end destination up down location { id name } proto clientId accountId accountEmail
-  address port localAccount personId personEmail`
+const FLOW_FIELDS = `id exitId start end destination up down location { id name } proto clientId account { id email }
+  address port localAccount person { id email }`
 
 const QUERY = `query ExitFlows($deviceId: String, $location: ID, $from: DateTime, $to: DateTime, $limit: Int, $after: String) {
   exitFlows(deviceId: $deviceId, location: $location, from: $from, to: $to, limit: $limit, after: $after) {

@@ -2,6 +2,7 @@ import { post } from './post'
 import { graphQLBasicRequest, graphQLGetErrors } from './graphQL'
 import { UNSUPPORTED, withoutDeviceSessions } from './graphQLDaemon'
 import { memberPolicyFields } from './productPolicy'
+import type { PersonRef } from '../helpers/personHelper'
 
 /* Networks of devices (presence-server docs/device-principals.md §2, §8): each network's devices — initiators, targets
    or both, and what a target exposes (the services the network lists, or all of them) — its tag
@@ -33,7 +34,7 @@ export type NetworkRule = {
   accountName: string
   holds: boolean
   editable: boolean // you manage the network and administer both accounts
-  addedByEmail?: string
+  addedBy?: PersonRef | null // who set it last, and so whom it holds through
   tags: string[]
   tagColors: { name: string; color: number | null }[] // its account's colours, which may not be the viewer's
   operator: 'ANY' | 'ALL'
@@ -166,7 +167,7 @@ export async function graphQLDeviceNetworks(
           permissions
           owner { id email }
           devices { deviceId role scope name accountId accountName services { id name }${policy ? ` ${policy}` : ''} }
-          deviceRules { id accountId accountName holds editable addedByEmail tags tagColors { name color } operator initiator allServices devices overridden named { id name services { id name } } }
+          deviceRules { id accountId accountName holds editable addedBy { id email } tags tagColors { name color } operator initiator allServices devices overridden named { id name services { id name } } }
           ruleAccounts { id name tags }
           connections { service { id name device { id name } } }
           access { user { id email } role organizationName }
@@ -265,7 +266,7 @@ export type TaggedInto = {
   initiator: boolean
   allServices: boolean
   devices: string[]
-  addedByEmail?: string
+  addedBy?: PersonRef | null // who set it last, and so whom it holds through
   network: { id: string; name: string; owner: { email: string } } | null
 }
 
@@ -273,7 +274,7 @@ export async function graphQLTaggedInto(accountId: string): Promise<TaggedInto[]
   const query = `query TaggedInto($accountId: String) {
     login {
       account(id: $accountId) {
-        taggedInto { id tags operator initiator allServices devices addedByEmail network { id name owner { email } } }
+        taggedInto { id tags operator initiator allServices devices addedBy { id email } network { id name owner { email } } }
       }
     }
   }`
