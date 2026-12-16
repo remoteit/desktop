@@ -170,18 +170,24 @@ export const BackgroundWorkSetting: React.FC = () => {
     if (pollingFor.current === mine) return
     pollingFor.current = mine
     try {
-      while (polls.current > 0 && here()) {
-        polls.current--
-        await sleep(POLL_INTERVAL_MS)
-        if (!here()) return
-        if (await statusWithin()) {
-          if (here()) confirmed()
-          return
+      for (;;) {
+        while (polls.current > 0 && here()) {
+          polls.current--
+          await sleep(POLL_INTERVAL_MS)
+          if (!here()) return
+          if (await statusWithin()) {
+            if (here()) confirmed()
+            return
+          }
         }
+        if (!here()) return
+        const verdict = await statusWithin()
+        if (!here()) return
+        if (verdict) return confirmed()
+        // A retry's Continue while that last read was out gave the watch more polls: they are this watch's to make.
+        if (polls.current > 0) continue
+        return setEnrolled(false)
       }
-      if (!here()) return
-      const verdict = await statusWithin()
-      if (here()) verdict ? confirmed() : setEnrolled(false)
     } finally {
       if (pollingFor.current === mine) pollingFor.current = -1
     }

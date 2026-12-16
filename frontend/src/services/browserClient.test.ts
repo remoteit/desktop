@@ -214,6 +214,32 @@ describe('a client per account', () => {
     expect(got).toBeUndefined()
   })
 
+  it('a frame reloaded onto an older client is that client: no code for it, whatever the load before said', async () => {
+    tab.sub = 'x'
+    handoff.mockReset().mockResolvedValue({ code: 'CODE', presence: [], reflector: 'wss://r' })
+    void m.clientChannel()
+    frameOf('key-x', { type: 'port', port: new MessageChannel().port1, account: 'key-x' })
+    frameOf('key-x', { type: 'client-ready' }) // reloaded — a rollback to a client that knows no accounts
+    frameOf('key-x', { type: 'state', state: 'needs-handoff' })
+    await new Promise(r => setTimeout(r, 0))
+    expect(handoff).not.toHaveBeenCalled()
+  })
+
+  it('a code minted while the frame reloaded onto another client is not handed to it', async () => {
+    tab.sub = 'x'
+    let mint: (h: unknown) => void = () => {}
+    handoff.mockReset().mockReturnValue(new Promise(resolve => (mint = resolve)))
+    void m.clientChannel()
+    const frame = frameFor('key-x')!
+    const post = vi.spyOn(frame.contentWindow!, 'postMessage')
+    frameOf('key-x', { type: 'port', port: new MessageChannel().port1, account: 'key-x' })
+    frameOf('key-x', { type: 'state', state: 'needs-handoff' })
+    frameOf('key-x', { type: 'client-ready' })
+    mint({ code: 'CODE', presence: [], reflector: 'wss://r' })
+    await new Promise(r => setTimeout(r, 0))
+    expect(post.mock.calls.some(([msg]) => (msg as any)?.type === 'handoff')).toBe(false)
+  })
+
   it('an account’s client is handed no code before its frame says it is that account’s', async () => {
     tab.sub = 'x'
     handoff.mockReset().mockResolvedValue({ code: 'CODE', presence: [], reflector: 'wss://r' })

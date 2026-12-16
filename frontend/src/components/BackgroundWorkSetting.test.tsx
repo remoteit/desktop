@@ -200,6 +200,31 @@ describe('BackgroundWorkSetting', () => {
     expect(continueAction()).toBeNull()
   })
 
+  it('a retry’s Continue while the last status read is out keeps the watch going', async () => {
+    let reads = 0
+    let retry = async () => {}
+    mocks.backgroundStatus.mockImplementation(async () => {
+      reads++
+      if (reads === 31) {
+        // The watch's last read, after its 30 polls: the person retries and clicks Continue meanwhile.
+        await retry()
+        return false
+      }
+      return reads > 31
+    })
+    await turnOn()
+    retry = async () => {
+      toggle().click()
+      await new Promise(resolve => setTimeout(resolve, 0))
+      continueAction()!.click()
+      await new Promise(resolve => setTimeout(resolve, 0))
+    }
+    await act(() => continueAction()!.click())
+    await act(() => new Promise(resolve => setTimeout(resolve, 50)))
+    expect(reads).toBeGreaterThan(31)
+    expect(toggle().getAttribute('aria-pressed')).toBe('true')
+  })
+
   it('a retry keeps watching for the consent the first click opened, even when the retry fails', async () => {
     let approve = false
     mocks.backgroundStatus.mockImplementation(async () => approve)

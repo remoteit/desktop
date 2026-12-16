@@ -1333,7 +1333,8 @@ async function exchangeCallback(
     const sub = claims.sub
     await withRefreshLock(async () => {
       takeInbox()
-      saveTokens(sub, { refresh_token: body.refresh_token, id_token: body.id_token }, declarationFingerprint())
+      if (!saveTokens(sub, { refresh_token: body.refresh_token, id_token: body.id_token }, declarationFingerprint()))
+        throw new OidcError('unavailable', 'This browser could not store the sign-in (its storage is full)')
       if (previousSub !== sub || !activeSub()) setDefault(sub)
     })
     bindTab(sub)
@@ -1430,9 +1431,12 @@ const refresh = (sub: string | undefined, resource: string): Promise<string> =>
  *  someone else. The access token is handed out only while `sub` is still this tab's account. */
 async function refreshOnce(sub: string | undefined, resource: string): Promise<string> {
   takeInbox()
-  const current = tokensFor(sub)
+  // Only a token this bundle holds — one taken in, under its own key — is redeemed: its successor has a place to be
+  // written. One still left in the old keys (its copy refused) is not spent from there.
+  const own = () => (sub ? parseJson<Stored>(getItem(ACCOUNT_PREFIX + sub)) : undefined)
+  const current = own()
   if (!sub || !current?.refresh_token) return ''
-  const holds = () => tokensFor(sub)?.refresh_token === current.refresh_token
+  const holds = () => own()?.refresh_token === current.refresh_token
   try {
     const body = await tokenRequest({
       grant_type: 'refresh_token',
@@ -1440,10 +1444,17 @@ async function refreshOnce(sub: string | undefined, resource: string): Promise<s
       resource,
     })
     if (!holds()) return ''
-    saveTokens(sub, {
+    const saved = saveTokens(sub, {
       refresh_token: body.refresh_token || current.refresh_token,
       id_token: body.id_token || current.id_token,
     })
+    if (!saved) {
+      // The successor could not be written (storage full): what is stored is now spent, and redeeming it would end the
+      // sign-in. It goes, and the account with it here; the sign-in itself stays alive at the sign-in service.
+      console.error('OIDC REFRESH: the new refresh token could not be stored — signing this account out here')
+      clearLocal(sub)
+      return ''
+    }
     if (tabSub() !== sub) return ''
     access[resource] = { token: body.access_token, exp: tokenExpiry(body), type: body.token_type }
     return body.access_token
@@ -1657,8 +1668,10 @@ function takeInbox(): void {
       id_token: active.id_token,
       declaration: getItem(DECLARATION_KEY) ?? undefined,
     })
-  // The active set is what that bundle last signed in or switched to: the browser's default from now, as it is there.
-  if (activeSubject && activeTaken) setItem(DEFAULT_KEY, JSON.stringify({ sub: activeSubject }))
+  // The active set is what that bundle last signed in or switched to: the browser's default from now, as it is there —
+  // unless this bundle chose a default after that set was written (it saw it: setDefault).
+  if (activeSubject && activeTaken && active?.refresh_token !== readDefault()?.seen)
+    setItem(DEFAULT_KEY, JSON.stringify({ sub: activeSubject }))
   setItem(ACCOUNTS_KEY, JSON.stringify({ ...JSON.parse(MOVED_BLOB), ...kept }))
   if (activeTaken) {
     setItem(TOKENS_KEY, null)
@@ -1753,9 +1766,10 @@ function removeAccount(sub: string) {
 
 /** Saves a set `sub`'s rotation or sign-in produced — never a support session's (`act`). `declaration`: the grant was
  *  just written from this build's (exchangeCallback). Under the refresh lock. */
-function saveTokens(sub: string, tokens: Stored, declaration?: string) {
+/** False when the storage refused the tokens. */
+function saveTokens(sub: string, tokens: Stored, declaration?: string): boolean {
   const claims = decodeJwt(tokens.id_token)
-  if (claims?.act || oidcIsSupportTab()) return
+  if (claims?.act || oidcIsSupportTab()) return true
   const prev = readAccount(sub)
   writeProfile(sub, {
     email: claims?.email ?? prev?.email,
@@ -1764,7 +1778,7 @@ function saveTokens(sub: string, tokens: Stored, declaration?: string) {
     // brings no new id_token keeps the picture set since (oidcSetPicture), not the sign-in's.
     picture: tokens.id_token === prev?.id_token ? prev?.picture : httpsOnly(claims?.picture) ?? null,
   })
-  writeTokens(sub, {
+  return writeTokens(sub, {
     refresh_token: tokens.refresh_token,
     id_token: tokens.id_token,
     declaration: declaration ?? prev?.declaration,

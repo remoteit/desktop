@@ -484,3 +484,54 @@ describe('taking in what the bundle before left', () => {
     expect((await tab()).oidcTabSubject()).toBe('z')
   })
 })
+
+describe('a refresh whose tokens cannot be stored', () => {
+  it('a token left in the old keys because its copy was refused is not redeemed from there', async () => {
+    signedInBefore(['x', 'y'], 'y')
+    const a = await tab()
+    const setItem = Storage.prototype.setItem
+    const full = vi
+      .spyOn(Storage.prototype, 'setItem')
+      .mockImplementation(function (this: Storage, k: string, v: string) {
+        if (k === 'oidc.account:y') throw new DOMException('full', 'QuotaExceededError')
+        return setItem.call(this, k, v)
+      })
+    try {
+      expect(await a.oidcAccessToken()).toBe('')
+    } finally {
+      full.mockRestore()
+    }
+    expect(service.current('y')).toBe('y.rt0') // never sent
+    noSpentToken()
+  })
+
+  it('a successor the storage refuses signs the account out here rather than leave the spent token stored', async () => {
+    signedInBefore(['x'], 'x')
+    const a = await tab()
+    await a.oidcTakeLegacy()
+    const setItem = Storage.prototype.setItem
+    const full = vi
+      .spyOn(Storage.prototype, 'setItem')
+      .mockImplementation(function (this: Storage, k: string, v: string) {
+        if (k === 'oidc.account:x') throw new DOMException('full', 'QuotaExceededError')
+        return setItem.call(this, k, v)
+      })
+    try {
+      expect(await a.oidcAccessToken()).toBe('')
+    } finally {
+      full.mockRestore()
+    }
+    expect(storedTokens().filter(t => t.sub === 'x')).toEqual([])
+    expect(service.reused).toEqual([])
+  })
+})
+
+describe('the default chosen while an older tab’s sign-in waits to be taken in', () => {
+  it('stands when that sign-in is taken in', async () => {
+    signedInBefore(['x', 'z'], 'x')
+    const [a, b] = [await tab(), await tab()]
+    b.oidcActivateAccount('z') // chosen here, with x's set from the older tab still in the old keys
+    await a.oidcTakeLegacy()
+    expect(JSON.parse(localStorage.getItem('oidc.default')!).sub).toBe('z')
+  })
+})

@@ -67,17 +67,26 @@ export function clientChannel(name: string = tabClient()): Promise<MessagePort> 
     frame.style.display = 'none'
     frame.setAttribute('aria-hidden', 'true')
     let resolved = false
+    // That the frame's current load said it is this account's client (its port, below): what an earlier load said is
+    // not this one's — a frame reloaded onto an older client (a rollback) is that client, which knows no accounts.
+    let ownClient = !name
     let handingOff = false
+    // A code is this tab's account's: given only to the client that is its account's now, and that the frame's current
+    // load said is that account's — an older client would register the shared one with this account's code.
+    const clientIsOurs = () => ownClient && name === tabClient()
     const timer = setTimeout(() => reject(new Error('the remote.it client did not answer')), 20_000)
     window.addEventListener('message', async e => {
       if (e.origin !== origin || e.source !== frame.contentWindow) return
       const d = e.data
-      if (d?.type === 'client-ready') frame.contentWindow?.postMessage({ type: 'connect' }, origin)
-      else if (d?.type === 'port') {
+      if (d?.type === 'client-ready') {
+        ownClient = !name
+        frame.contentWindow?.postMessage({ type: 'connect' }, origin)
+      } else if (d?.type === 'port') {
         // An account's channel only from a frame that says it is that account's client (connectd web/client.html): a
         // client published before clients were per account runs the shared one under any name, and this account's
         // reset through it would forget the shared client's keys. No channel then — the call fails, and nothing is reset.
         if ((d.account ?? '') !== name) return
+        ownClient = true
         clearTimeout(timer)
         if (resolved) c.channel = Promise.resolve(d.port)
         resolved = true
@@ -87,16 +96,13 @@ export function clientChannel(name: string = tabClient()): Promise<MessagePort> 
         d.state === 'needs-handoff' &&
         !handingOff &&
         !c.handoffsStopped &&
-        // An account's client only once its frame said it is that account's (the port, above): an older client would
-        // register the shared one with this account's code.
-        (resolved || !name) &&
-        // A code is this tab's account's: given only to the client that is its account's now.
-        name === tabClient()
+        clientIsOurs()
       ) {
         handingOff = true
         try {
           const h = await handoff()
-          if (h) frame.contentWindow?.postMessage({ type: 'handoff', handoff: h }, origin)
+          // Asked again once the code is in: the frame may have reloaded onto another client while it was minted.
+          if (h && clientIsOurs()) frame.contentWindow?.postMessage({ type: 'handoff', handoff: h }, origin)
         } finally {
           handingOff = false
         }
