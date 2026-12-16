@@ -373,8 +373,7 @@ export default createModel<RootModel>()({
         // user: it shows This device, whose controls are the machine's own, saying remote.it is not reached
         // (components/ThisDeviceApp). The shell keeps the sign-in; a retry or the network's return boots it again.
         if (oidcShell()) auth.set({ authenticated: false })
-        // This tab's account signed out elsewhere before its user loaded: the signed-out screen says so (binding kept).
-        else if (oidcTabAccountGone()) auth.set({ authenticated: false })
+        else if (oidcTabAccountGone()) await auth.accountGone()
         return
       }
 
@@ -432,11 +431,7 @@ export default createModel<RootModel>()({
       if (!oidcSignedIn() && state.auth.authenticated) {
         // This tab's account signed out elsewhere: the tab says so and waits for the person (TabAccountNotice); it
         // neither signs itself out nor goes on as anyone else.
-        // With no user loaded yet (signed out elsewhere while it booted), the signed-out screen says it, binding kept.
-        if (oidcTabAccountGone()) {
-          if (!state.auth.user) dispatch.auth.set({ authenticated: false })
-          return
-        }
+        if (oidcTabAccountGone()) return dispatch.auth.accountGone()
         console.error('SESSION ERROR: session gone (refresh family dead or signed out)')
         await dispatch.auth.signedOut()
       }
@@ -639,6 +634,15 @@ export default createModel<RootModel>()({
       cloudController.reset()
       Controller.close()
       reloadIfStageChanged()
+    },
+    /** This tab's account signed out elsewhere (services/oidc oidcTabAccountGone): the tab stays bound to it and says so
+     *  (TabAccountNotice) — no sign-out of its own, nothing of another account — and what it had connected as that
+     *  account is closed: the events socket and the desktop's local backend. With no user loaded yet, the signed-out
+     *  screen, which says it. */
+    async accountGone(_: void, state) {
+      cloudController.reset()
+      Controller.close()
+      if (!state.auth.user) dispatch.auth.set({ authenticated: false })
     },
     /** Every persisted model: what sign-out clears, and what a sign-in finding another account's state clears — and
      *  every account's data kept beside the store, with each read of it still out (accountScope). */

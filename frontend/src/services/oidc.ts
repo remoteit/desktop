@@ -374,6 +374,13 @@ function readShellAccounts(s: Shell, said?: { active?: AuthAccount }): Promise<s
 /** Use the shell's sign-in when there is one: thisDevice present, its bridge's major version this page's, and `auth`
  *  offered. Once, at boot (models/auth init), before anything asks for a token. False: the browser's own sign-in. */
 export async function oidcUseShell(): Promise<boolean> {
+  try {
+    return await useShell()
+  } finally {
+    shellDecided()
+  }
+}
+async function useShell(): Promise<boolean> {
   if (shell) return true
   const device = await thisDevice()
   if (device) followShellOffer(device)
@@ -1197,14 +1204,19 @@ export async function oidcReopen(): Promise<boolean> {
    (the persisted cache, store.ts) waits on this, which the boot's completion settles however it ends. Bounded, so a
    boot that never gets that far is not held. */
 /** Resolves true once the tab's account is known; false when the wait ran out first, and the account is not known. */
+/* Known once boot has decided who signs in for the page — the shell, or this page (oidcUseShell) — and, on a boot that
+   completes a sign-in, once its exchange is in. */
 let tabSettled: () => void = () => {}
+let shellDecided: () => void = () => {}
 const tabReady: Promise<boolean> = (() => {
   const query = new URLSearchParams(window.location.search)
-  if (!query.has('state') || !(query.has('code') || query.has('error'))) return Promise.resolve(true)
-  return new Promise<boolean>(resolve => {
-    tabSettled = () => resolve(true)
-    setTimeout(() => resolve(false), TAB_READY_MS)
-  })
+  const callback = query.has('state') && (query.has('code') || query.has('error'))
+  const decided = new Promise<void>(resolve => (shellDecided = resolve))
+  const signedIn = callback ? new Promise<void>(resolve => (tabSettled = resolve)) : Promise.resolve()
+  return Promise.race([
+    Promise.all([decided, signedIn]).then(() => true),
+    new Promise<boolean>(resolve => setTimeout(() => resolve(false), TAB_READY_MS)),
+  ])
 })()
 export const oidcTabReady = (): Promise<boolean> => tabReady
 
@@ -1680,12 +1692,12 @@ function takeInbox(): void {
   // The active set is what that bundle last signed in or switched to: the browser's default from now, as it is there —
   // unless this bundle chose a default after that set was written (it saw it: setDefault).
   const chosen = readDefault()
+  // A default the storage refuses is not written: new tabs then open on the sign-in screen. The token still goes from
+  // the old keys — it is never in two places.
   if (activeSubject && activeTaken && markOf(active?.refresh_token) !== chosen?.seen)
-    activeTaken = setItem(DEFAULT_KEY, JSON.stringify({ sub: activeSubject }))
+    setItem(DEFAULT_KEY, JSON.stringify({ sub: activeSubject }))
   // Once the set it saw is taken in, the mark is nothing to compare with: it goes.
   else if (chosen?.seen && activeTaken) setItem(DEFAULT_KEY, JSON.stringify({ sub: chosen.sub }))
-  // The blob first (freeing what was copied), then the active set only if its account is the default by now: a default
-  // the storage refused leaves the active set where a new tab still finds it.
   setItem(ACCOUNTS_KEY, JSON.stringify({ ...JSON.parse(MOVED_BLOB), ...kept }))
   if (activeTaken) {
     setItem(TOKENS_KEY, null)
@@ -1925,7 +1937,9 @@ export function oidcActivateAccount(sub: string): boolean {
   }
   access = {}
   setDefault(sub)
-  bindTab(sub)
+  // Quietly: the page is about to be replaced (the caller reloads), and nothing of it — its router, its models — may
+  // go on as the new account with the old one's state.
+  bindTab(sub, true)
   return true
 }
 

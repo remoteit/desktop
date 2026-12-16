@@ -20,11 +20,14 @@ export const TAB_READY_MS = 30_000
 /** `ready`: resolves once the tab's account is known — on a boot that completes a sign-in, when the exchange is in —
  *  true; false when the wait ran out first: that page then keeps no cache at all, rather than one that may be another
  *  account's. */
+/** `close()`: the tab's account is gone from this browser — nothing more of it is written, a write already queued
+ *  included, and what is kept of it is removed (store.ts). */
 export function accountCacheStorage(
   storage: Storage,
   cacheKey: () => string,
   ready: () => Promise<boolean> = () => Promise.resolve(true)
-): Storage {
+): Storage & { close: () => Promise<void> } {
+  let closed = false
   let own: Promise<string | null> | undefined
   const mapped = (key: string): Promise<string | null> => {
     own ??= (async () => {
@@ -40,11 +43,16 @@ export function accountCacheStorage(
     },
     setItem: async (key, value) => {
       const target = await mapped(key)
-      if (target) await storage.setItem(target, value)
+      if (target && !closed) await storage.setItem(target, value)
     },
     removeItem: async key => {
       const target = await mapped(key)
       if (target) await storage.removeItem(target)
+    },
+    close: async () => {
+      closed = true
+      const target = await mapped(SHARED_CACHE)
+      if (target && target !== SHARED_CACHE) await storage.removeItem(target)
     },
   }
 }

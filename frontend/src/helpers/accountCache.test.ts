@@ -86,3 +86,15 @@ describe('accountCacheStorage when the sign-in’s account is not known in time'
     expect(store.items.get(SHARED_CACHE)).toBe('shared')
   })
 })
+
+describe('accountCacheStorage once the tab’s account is gone', () => {
+  it('writes nothing more, a write already queued included, and removes what is kept', async () => {
+    const store = memory({ 'persist:app:k1': 'before sign-out' })
+    const cache = accountCacheStorage(store, () => 'app:k1')
+    const queued = cache.setItem(SHARED_CACHE, 'written back') // a write on its way as the account goes
+    await cache.close()
+    await queued
+    await cache.setItem(SHARED_CACHE, 'later')
+    expect(store.items.has('persist:app:k1')).toBe(false)
+  })
+})

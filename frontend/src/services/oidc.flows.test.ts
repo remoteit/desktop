@@ -264,3 +264,29 @@ describe('a link for an account not signed in here', () => {
     expect(oidc.oidcTakeUnknownLink()).toBe(false)
   })
 })
+
+describe('switching this tab to another account', () => {
+  it('tells the page it is leaving nothing: it is replaced, not re-rendered as the new account', async () => {
+    savedXY()
+    const oidc = await load()
+    oidc.oidcSetTabSubject('x')
+    const heard = vi.fn()
+    oidc.oidcSubscribe(heard)
+    expect(oidc.oidcActivateAccount('y')).toBe(true)
+    expect(heard).not.toHaveBeenCalled()
+    expect(oidc.oidcTabBasename()).toBe(`/u/${oidc.oidcAccountKey('y')}`) // what the next page boots as
+  })
+})
+
+describe('the tab’s account is known', () => {
+  it('only once boot has decided who signs in for the page', async () => {
+    const oidc = await load()
+    let known = false
+    void oidc.oidcTabReady().then(() => (known = true))
+    await new Promise(r => setTimeout(r, 0))
+    expect(known).toBe(false)
+    await oidc.oidcUseShell()
+    await new Promise(r => setTimeout(r, 0))
+    expect(known).toBe(true)
+  })
+})

@@ -2,7 +2,7 @@ import { numericVersion } from './helpers/versionHelper'
 import { models, RootModel } from './models'
 import { defaultChatState, IChatState } from './models/chat'
 import { isChatPopout, popoutScopeId } from './services/chatPopout'
-import { oidcCacheKey, oidcIsSupportTab, oidcTabReady } from './services/oidc'
+import { oidcCacheKey, oidcIsSupportTab, oidcSubscribe, oidcTabAccountGone, oidcTabReady } from './services/oidc'
 import { createLogger, ReduxLoggerOptions } from 'redux-logger'
 import { init, RematchDispatch, RematchRootState } from '@rematch/core'
 import { createTransform, PersistConfig } from 'redux-persist'
@@ -103,6 +103,16 @@ export const { dispatch } = store
 listsReadFrom(() => store.getState())
 
 export const persistor = getPersistor()
+/* TWO TABS OF ONE ACCOUNT: signed out in one, the other still holds its state, and would write it back to the cache the
+   sign-out removed — the person's data on disk again after they signed out. A tab whose account is gone from this
+   browser (services/oidc oidcTabAccountGone: it says so, TabAccountNotice) writes nothing more of it and removes what
+   is kept. Heard after the modules have loaded, not while they load. */
+setTimeout(() =>
+  oidcSubscribe(() => {
+    if (persistsState && oidcTabAccountGone()) void accountStorage.close()
+  })
+)
+
 /** Sign-out: this account's cache. */
 export const purgePersisted = (): Promise<void> => persistor.purge()
 

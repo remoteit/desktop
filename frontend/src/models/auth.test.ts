@@ -1093,31 +1093,37 @@ describe('auth model — sign-out forgets this browser’s remote.it client', ()
 describe('auth model — a tab whose account was signed out elsewhere', () => {
   beforeEach(() => oidcTabAccountGone.mockReset())
 
-  it('neither signs itself out nor goes on as anyone: it waits for the person', async () => {
+  it('neither signs itself out nor goes on as anyone: it hands over to accountGone', async () => {
     oidcSignedIn.mockReturnValue(false)
     oidcTabAccountGone.mockReturnValue('x@x.test')
-    const dispatch = makeDispatch()
+    const { dispatch } = spyDispatch()
     await effectsFor(dispatch).checkSession({ status: 401 }, { auth: { authenticated: true, user: { id: 'u' } } })
     expect(dispatch.auth.signedOut).not.toHaveBeenCalled()
-    expect(dispatch.auth.set).not.toHaveBeenCalled()
+    expect(dispatch.auth.accountGone).toHaveBeenCalledTimes(1)
   })
 
-  it('signed out elsewhere before its login was even sent: the signed-out screen too', async () => {
+  it('signed out elsewhere before its login was even sent: accountGone too', async () => {
     vi.mocked(graphQLLogin).mockResolvedValue('ERROR')
     oidcShell.mockReturnValue(false)
     oidcTabAccountGone.mockReturnValue('x@x.test')
     const { dispatch } = spyDispatch()
     await effectsFor(dispatch).fetchUser()
-    expect(dispatch.auth.set).toHaveBeenCalledWith({ authenticated: false })
+    expect(dispatch.auth.accountGone).toHaveBeenCalledTimes(1)
   })
 
-  it('signed out elsewhere before its user loaded: the signed-out screen, which says so', async () => {
-    oidcSignedIn.mockReturnValue(false)
-    oidcTabAccountGone.mockReturnValue('x@x.test')
-    const dispatch = makeDispatch()
-    await effectsFor(dispatch).checkSession({ status: 401 }, { auth: { authenticated: true } })
-    expect(dispatch.auth.set).toHaveBeenCalledWith({ authenticated: false })
+  it('accountGone closes what was connected as that account, and keeps the loaded user’s screen', async () => {
+    controllerClose.mockReset()
+    const { dispatch } = spyDispatch()
+    await effectsFor(dispatch).accountGone(undefined, { auth: { authenticated: true, user: { id: 'u' } } })
+    expect(controllerClose).toHaveBeenCalledTimes(1)
+    expect(dispatch.auth.set).not.toHaveBeenCalled()
     expect(dispatch.auth.signedOut).not.toHaveBeenCalled()
+  })
+
+  it('accountGone with no user loaded yet: the signed-out screen, which says so', async () => {
+    const { dispatch } = spyDispatch()
+    await effectsFor(dispatch).accountGone(undefined, { auth: { authenticated: true } })
+    expect(dispatch.auth.set).toHaveBeenCalledWith({ authenticated: false })
   })
 
   it('signs out as before when nothing is left of the tab’s session for another reason', async () => {

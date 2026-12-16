@@ -535,3 +535,28 @@ describe('the default chosen while an older tab’s sign-in waits to be taken in
     expect(JSON.parse(localStorage.getItem('oidc.default')!).sub).toBe('z')
   })
 })
+
+describe('a token is in one place only', () => {
+  it('taken in, it leaves the old keys even when the default cannot be written', async () => {
+    signedInBefore(['x'], 'x')
+    const a = await tab()
+    const setItem = Storage.prototype.setItem
+    const full = vi
+      .spyOn(Storage.prototype, 'setItem')
+      .mockImplementation(function (this: Storage, k: string, v: string) {
+        if (k === 'oidc.default') throw new DOMException('full', 'QuotaExceededError')
+        return setItem.call(this, k, v)
+      })
+    try {
+      await a.oidcTakeLegacy()
+    } finally {
+      full.mockRestore()
+    }
+    expect(localStorage.getItem('oidc.tokens')).toBeNull()
+    expect(
+      storedTokens()
+        .filter(t => t.sub === 'x')
+        .map(t => t.where)
+    ).toEqual(['oidc.account:x'])
+  })
+})
