@@ -141,6 +141,17 @@ describe('the chat popout', () => {
     expect(oidc.oidcClaims()?.sub).toBe('y')
   })
 
+  it('one whose account is no longer saved here acts as no one, not as the browser’s default', async () => {
+    savedXY()
+    const oidc = await load()
+    popout.is = true
+    popout.key = oidc.oidcAccountKey('gone')
+    oidc.oidcBootTab()
+    expect(oidc.oidcTabSubject()).toBeUndefined()
+    expect(oidc.oidcClaims()).toBeUndefined()
+    expect(oidc.oidcSignedIn()).toBe(false)
+  })
+
   it('names that account in the address it opens with', async () => {
     savedXY()
     const oidc = await load()

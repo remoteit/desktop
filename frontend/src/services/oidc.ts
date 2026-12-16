@@ -16,6 +16,7 @@ import { thisDevice, ThisDevice, AuthAccount } from './thisDevice'
 import { toBase64url, decodeBase64url } from '../helpers/base64url'
 import { idbOpen } from '../helpers/idbOpen'
 import { httpsOnly } from '../helpers/utilHelper'
+import { TAB_READY_MS } from '../helpers/accountCache'
 
 /**
  * The renderer-owned OIDC client (permitteer docs/remoteit-desktop-login.md, D8):
@@ -72,6 +73,9 @@ const DECLARATION_KEY = 'oidc.declaration'
 // for tabs still running a bundle that reads it (see readAccount).
 const ACCOUNTS_KEY = 'oidc.accounts'
 const ACCOUNT_PREFIX = 'oidc.account:'
+// What an account is called and looks like (email, name, picture), apart from its tokens: the menu's reads write it —
+// a picture, the browser's accounts — with no refresh lock, so a write of it can never carry an older token back.
+const PROFILE_PREFIX = 'oidc.profile:'
 
 /* Authorizes this tab has started on its OWN — no click, nobody asked. This client is
    first-party skipConsent, so an automatic authorize shows the person NOTHING: a loop
@@ -826,10 +830,8 @@ export const oidcTakeUnknownLink = (): boolean => {
 export function oidcBootTab(): void {
   if (EMBEDDED) return
   // A chat popout acts as the account of the tab that opened it (services/chatPopout).
-  if (isChatPopout && popoutAccountKey) {
-    const sub = accountByKey(popoutAccountKey)
-    if (sub) bindTab(sub, true)
-  }
+  // One whose account is no longer saved here acts as no one: never as the browser's default in its place.
+  if (isChatPopout && popoutAccountKey) bindTab(accountByKey(popoutAccountKey), true)
   if (!urlKeys()) return
   const key = KEYED.exec(window.location.hash)?.[1]
   if (key) {
@@ -1174,7 +1176,7 @@ const tabReady: Promise<void> = (() => {
   if (!query.has('state') || !(query.has('code') || query.has('error'))) return Promise.resolve()
   return new Promise<void>(resolve => {
     tabSettled = resolve
-    setTimeout(resolve, 30_000)
+    setTimeout(resolve, TAB_READY_MS)
   })
 })()
 export const oidcTabReady = (): Promise<void> => tabReady
@@ -1537,6 +1539,8 @@ function clearLocal(sub: string | undefined) {
   // tab's registry is its own empty sessionStorage, never the operator's accounts: ending
   // it must not rotate the key their tabs' tokens are bound to.
   if (!oidcIsSupportTab() && !listAccounts().length && !stored()) void clearDpopKey()
+  // Said once every copy is gone: a listener asking now finds the account signed out (TabAccountNotice).
+  registryChanged()
 }
 
 // The account registry (multi-account menu).
@@ -1545,7 +1549,7 @@ function clearLocal(sub: string | undefined) {
 type RegistryEntry = Stored & {
   email?: string
   name?: string
-  picture?: string
+  picture?: string | null
   declaration?: string
   legacy?: string
 }
@@ -1573,10 +1577,18 @@ const readLegacy = (): { [sub: string]: RegistryEntry } => parseJson(getItem(ACC
    newer; an entry mirrored before and missing from the blob now was signed out by one. An entry never mirrored is the
    blob's, the one-time migration: read from it until this bundle first writes it. */
 function readAccount(sub: string): RegistryEntry | undefined {
+  const tokens = readTokens(sub)
+  const profile = parseJson<Profile>(getItem(PROFILE_PREFIX + sub))
+  if (tokens === null) return undefined
+  if (!tokens && !profile) return undefined
+  return { ...tokens, ...definedOf(profile) }
+}
+/** `sub`'s token side (see above): null when an older tab signed it out; undefined when there is none. */
+function readTokens(sub: string): RegistryEntry | null | undefined {
   const own = parseJson<RegistryEntry>(getItem(ACCOUNT_PREFIX + sub))
   const old = readLegacy()[sub]
   if (!own || own.legacy === undefined) return own ? { ...old, ...own } : old
-  if (!old) return undefined
+  if (!old) return null
   const active = parseJson<Stored>(getItem(TOKENS_KEY))
   const activeHere = decodeJwt(active?.id_token)?.sub === sub ? active?.refresh_token : undefined
   const theirs = [old.refresh_token, activeHere].find(token => token && token !== own.legacy)
@@ -1585,6 +1597,19 @@ function readAccount(sub: string): RegistryEntry | undefined {
     return { ...own, ...old, refresh_token: theirs, id_token: from.id_token ?? own.id_token, legacy: own.legacy }
   }
   return { ...own, email: old.email ?? own.email, name: old.name ?? own.name, picture: old.picture ?? own.picture }
+}
+type Profile = { email?: string; name?: string; picture?: string | null }
+const definedOf = (profile: Profile | undefined): Profile =>
+  Object.fromEntries(Object.entries(profile ?? {}).filter(([, value]) => value !== undefined))
+/** Writes what `sub` is called and looks like, and nothing of its tokens. */
+function writeProfile(sub: string, profile: Profile) {
+  try {
+    const prev = parseJson<Profile>(getItem(PROFILE_PREFIX + sub))
+    tokenStore().setItem(PROFILE_PREFIX + sub, JSON.stringify({ ...prev, ...profile }))
+  } catch {
+    /* storage blocked — the menu shows what it had */
+  }
+  registryChanged()
 }
 
 /** Every account in the registry, by subject: this bundle's keys and the blob's. */
@@ -1595,6 +1620,7 @@ function listAccounts(): [string, RegistryEntry][] {
     for (let i = 0; i < store.length; i++) {
       const key = store.key(i)
       if (key?.startsWith(ACCOUNT_PREFIX)) subs.add(key.slice(ACCOUNT_PREFIX.length))
+      else if (key?.startsWith(PROFILE_PREFIX)) subs.add(key.slice(PROFILE_PREFIX.length))
     }
   } catch {
     /* storage blocked — no accounts */
@@ -1631,6 +1657,7 @@ function removeAccount(sub: string) {
       tokenStore().setItem(ACCOUNTS_KEY, JSON.stringify(blob))
     }
     tokenStore().removeItem(ACCOUNT_PREFIX + sub)
+    tokenStore().removeItem(PROFILE_PREFIX + sub)
   } catch {
     /* storage blocked — nothing stored */
   }
@@ -1643,15 +1670,19 @@ function saveTokens(sub: string, tokens: Stored, declaration?: string) {
   const claims = decodeJwt(tokens.id_token)
   if (claims?.act || oidcIsSupportTab()) return
   const prev = readAccount(sub)
-  writeAccount(sub, {
-    ...prev,
-    refresh_token: tokens.refresh_token,
-    id_token: tokens.id_token,
+  const profile = {
     email: claims?.email ?? prev?.email,
     name: claims?.name ?? prev?.name,
     // Belt on the AS's own https-only guard — this string lands in an <img src>. A refresh that
     // brings no new id_token keeps the picture set since (oidcSetPicture), not the sign-in's.
     picture: tokens.id_token === prev?.id_token ? prev?.picture : httpsOnly(claims?.picture),
+  }
+  writeProfile(sub, profile)
+  writeAccount(sub, {
+    ...prev,
+    ...profile,
+    refresh_token: tokens.refresh_token,
+    id_token: tokens.id_token,
     declaration: declaration ?? prev?.declaration,
   })
 }
@@ -1665,7 +1696,8 @@ function registryChanged() {
   registryListeners.forEach(listener => listener())
 }
 window.addEventListener('storage', event => {
-  if (event.key === ACCOUNTS_KEY || event.key?.startsWith(ACCOUNT_PREFIX)) registryChanged()
+  if (event.key === ACCOUNTS_KEY || event.key?.startsWith(ACCOUNT_PREFIX) || event.key?.startsWith(PROFILE_PREFIX))
+    registryChanged()
 })
 
 /** Hear about registry changes — this tab's writes, and another tab's through `storage` — so a
@@ -1698,7 +1730,7 @@ export function oidcAccounts(): OidcAccount[] {
       sub,
       email: e.email,
       name: e.name,
-      picture: e.picture,
+      picture: e.picture ?? undefined,
       active: sub === active,
       known: !e.refresh_token && !e.support,
     }))
@@ -1729,9 +1761,9 @@ export function oidcPicture(email?: string): string | null | undefined {
 export function oidcSetPicture(picture: string | null) {
   if (shell) return // nothing stored here to update
   const sub = tabSub()
-  const entry = sub && readAccount(sub)
-  if (!sub || !entry) return
-  writeAccount(sub, { ...entry, picture: httpsOnly(picture) })
+  if (!sub || !readAccount(sub)) return
+  // null: removed — the sign-in's own picture is not shown in its place.
+  writeProfile(sub, { picture: httpsOnly(picture) ?? null })
 }
 
 /** WHO was just activated, so a boot that finds the saved tokens dead can try one silent recovery
@@ -2191,8 +2223,7 @@ export async function oidcRefreshBrowserAccounts(): Promise<void> {
     // The caller's own (`current`) is listed — it is a member — but its identity is its own tokens', not the list's.
     if (a.current) continue
     const prev = readAccount(a.sub)
-    writeAccount(a.sub, {
-      ...(prev ?? {}),
+    writeProfile(a.sub, {
       email: a.email ?? prev?.email,
       name: a.name ?? prev?.name,
       picture: httpsOnly(a.picture) ?? prev?.picture,

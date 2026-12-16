@@ -15,7 +15,7 @@ import { PER_RUN_MODELS, requestsAfter, withoutPerRun } from './models/accountSc
 import { newestStamp } from './models/itemCache'
 import { listsReadFrom } from './models/lists'
 import localForage from 'localforage'
-import { accountCacheStorage, SHARED_CACHE, sharedCacheOwner } from './helpers/accountCache'
+import { accountCacheStorage, SHARED_CACHE, sharedCacheOwner, TAB_READY_MS } from './helpers/accountCache'
 
 const loggerConfig: ReduxLoggerOptions = {
   predicate: () => !!(window as any).stateLogging,
@@ -72,6 +72,9 @@ const accountStorage = accountCacheStorage(localForage, oidcCacheKey, oidcTabRea
 const persistConfig: PersistConfig<RootModel> = {
   key: 'app',
   version: numericVersion(),
+  // The first read waits, on a boot that completes a sign-in, for its account (oidcTabReady, bounded at TAB_READY_MS):
+  // restoring gives up only after that, so a slow exchange still restores the account's cache.
+  timeout: TAB_READY_MS + 5000,
   // The popout and support tabs persist nothing (noopStorage), so neither can clobber a main window's cache.
   storage: persistsState ? accountStorage : noopStorage,
   whitelist: [...PERSISTED_MODELS],

@@ -36,20 +36,22 @@ const ACCOUNT_PARAM = 'chatPopoutAccount'
 export const popoutAccountKey = bootQuery.get(ACCOUNT_PARAM) || ''
 
 // Per-tab (sessionStorage survives a reload of the owning tab, but no other
-// tab has it): the id of the popout this tab opened, if any — while this tab is still the account that opened it. A
-// tab switched to another account since has no popout: the one it opened goes on as the account it was opened as, and
-// nothing of it is handed to this one.
-const ownerId = (account: string | undefined): string | null => {
+// tab has it): the id of the popout this tab opened, by the account it opened it as. A tab switched to another account
+// pairs with that account's popout only; the one it opened as the first goes on as that account, is nothing of this
+// one's, and is its again once the tab is switched back.
+type Owners = { [account: string]: string }
+const owners = (): Owners => {
   const raw = window.sessionStorage.getItem(OWNER_KEY)
-  if (!raw) return null
+  if (!raw) return {}
   try {
-    const owner = JSON.parse(raw) as { id?: string; account?: string }
-    if (typeof owner?.id === 'string') return (owner.account || undefined) === account ? owner.id : null
+    const parsed = JSON.parse(raw)
+    if (parsed && typeof parsed === 'object') return parsed as Owners
   } catch {
-    /* a bare id, from a build before popouts were per account */
+    /* a bare id, from a build before popouts were per account: the account-less one's */
   }
-  return account ? null : raw
+  return { '': raw }
 }
+const ownerId = (account: string | undefined): string | null => owners()[account ?? ''] ?? null
 /* Messages name the account they are of (each window's: the opener's tab account, the popout's own). One naming
    another is not for this window; one naming none is from a build before accounts, and is taken as before. */
 const otherAccount = (message: { account?: string }, mine: string | undefined) =>
@@ -87,6 +89,9 @@ export type PopoutMainHandlers = {
 }
 
 export type PopoutWindowHandlers = {
+  /** The account this popout actually acts as (its tab account's key): what its messages name, so an opener of another
+   *  account never takes or gives it a transcript. */
+  account: () => string | undefined
   adopt: (payload: ChatHandoff) => void
   getHandoff: () => ChatHandoff
   onSignout: () => void
@@ -143,7 +148,7 @@ export function openChatPopout(scope?: string, account?: string): boolean {
   // orphaning the first tab's handle (its dock never restored, its ping never sent).
   const opened = window.open(`${window.location.origin}/?${query}`, `${WINDOW_NAME}-${id}`, WINDOW_FEATURES)
   if (!opened) return false // popup blocked — dock stays; hello never arrives
-  window.sessionStorage.setItem(OWNER_KEY, JSON.stringify({ id, account }))
+  window.sessionStorage.setItem(OWNER_KEY, JSON.stringify({ ...owners(), [account ?? '']: id }))
   popoutWindow = opened
   return true
 }
@@ -243,7 +248,7 @@ export function initChatPopoutWindow(handlers: PopoutWindowHandlers): () => void
   const messageListener = (event: MessageEvent<PopoutMessage>) => {
     const message = event.data
     // Directed messages must come from the owning tab; sign-out is broadcast, to one account's popouts
-    if (otherAccount(message, popoutAccountKey || undefined)) return
+    if (otherAccount(message, handlers.account())) return
     if (message.type !== 'signout' && message.id !== popoutId) return
     switch (message.type) {
       case 'adopt':
@@ -252,7 +257,7 @@ export function initChatPopoutWindow(handlers: PopoutWindowHandlers): () => void
         handlers.adopt(message.payload)
         break
       case 'ping':
-        post({ type: 'alive', id: popoutId, account: popoutAccountKey || undefined })
+        post({ type: 'alive', id: popoutId, account: handlers.account() })
         break
       case 'signout':
         suppressHandback = true // sign-out clears the transcript; nothing to hand back
@@ -262,19 +267,20 @@ export function initChatPopoutWindow(handlers: PopoutWindowHandlers): () => void
   }
   const beforeUnloadListener = () => {
     if (!suppressHandback)
-      post({ type: 'handback', id: popoutId, account: popoutAccountKey || undefined, payload: handlers.getHandoff() })
+      post({ type: 'handback', id: popoutId, account: handlers.account(), payload: handlers.getHandoff() })
   }
   channel.addEventListener('message', messageListener)
   window.addEventListener('beforeunload', beforeUnloadListener)
-  post({ type: 'hello', id: popoutId, account: popoutAccountKey || undefined })
+  post({ type: 'hello', id: popoutId, account: handlers.account() })
   return () => {
     channel.removeEventListener('message', messageListener)
     window.removeEventListener('beforeunload', beforeUnloadListener)
   }
 }
 
-export function popIn(payload: ChatHandoff): void {
-  post({ type: 'handback', id: popoutId, account: popoutAccountKey || undefined, payload })
+/** `account`: the account this popout acts as (PopoutWindowHandlers.account). */
+export function popIn(payload: ChatHandoff, account?: string): void {
+  post({ type: 'handback', id: popoutId, account, payload })
   suppressHandback = true // beforeunload would duplicate it (harmless but noisy)
   window.close()
 }

@@ -341,7 +341,7 @@ export default createModel<RootModel>()({
     async popIn(_: void, state) {
       if (selectTurnActive(state)) return
       await dispatch.chat.stop()
-      closePopoutWithHandback(toChatHandoff(store.getState().chat))
+      closePopoutWithHandback(toChatHandoff(store.getState().chat), oidcTabAccountKey())
     },
     async checkHealth(_: void, state) {
       /* Connectivity is the app's to detect and report — services/Network owns the

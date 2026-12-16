@@ -335,7 +335,9 @@ export default createModel<RootModel>()({
       dispatch.auth.set({ signingIn: true, ...signInCleared })
       try {
         // Only this tab's own account may come back (Flow.expect): another one is refused, and the tab stays as it was.
-        if (!(await oidcStart({ loginHint: email, expect: oidcTabSubject() }))) dispatch.auth.set({ signingIn: false })
+        // prompt=login: the account named signs in — no other session this browser holds answers for it.
+        if (!(await oidcStart({ prompt: 'login', loginHint: email, expect: oidcTabSubject() })))
+          dispatch.auth.set({ signingIn: false })
       } catch (error: any) {
         dispatch.auth.set(signInFailure(error))
       }

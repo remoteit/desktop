@@ -416,3 +416,33 @@ describe('a tab keeps its own account', () => {
     expect(await as({}, async () => (await tab()).oidcClaims()?.sub)).toBe('x')
   })
 })
+
+describe('what an account is called and looks like', () => {
+  const tokenKeys = () =>
+    Object.fromEntries(
+      Object.keys(localStorage)
+        .filter(k => k === 'oidc.tokens' || k === 'oidc.accounts' || k.startsWith('oidc.account:'))
+        .map(k => [k, localStorage.getItem(k)])
+    )
+
+  it('a picture or the browser’s accounts written leave every token key as it was', async () => {
+    signedInBefore(['x', 'y'], 'x')
+    const a = await tab()
+    await a.oidcAccessToken()
+    const before = tokenKeys()
+    a.oidcSetPicture('https://login.example/avatar/x?v=2')
+    expect(tokenKeys()).toEqual(before)
+    expect(a.oidcAccounts().find(account => account.sub === 'x')?.picture).toBe('https://login.example/avatar/x?v=2')
+    noSpentToken()
+  })
+
+  it('its own sign-in ended here: whoever listens hears it once every copy is gone', async () => {
+    signedInBefore(['x'], 'x')
+    const a = await tab()
+    await a.oidcAccessToken()
+    const heard: (string | undefined)[] = []
+    a.oidcSubscribe(() => heard.push(a.oidcTabAccountGone()))
+    a.oidcClearLocal('x')
+    expect(heard.at(-1)).toBe('x@x.test')
+  })
+})

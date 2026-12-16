@@ -132,6 +132,7 @@ export const useChatPopoutSync = (): void => {
   useEffect(() => {
     document.title = t('chat.windowTitle', 'Remote.It chat')
     const unsubscribe = initChatPopoutWindow({
+      account: oidcTabAccountKey,
       adopt: payload => dispatch.chat.adoptHandoff(payload),
       getHandoff: currentHandoff,
       onSignout: () => window.close(),

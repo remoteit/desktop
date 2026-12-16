@@ -1113,6 +1113,6 @@ describe('auth model — a tab whose account was signed out elsewhere', () => {
     const dispatch = makeDispatch()
     oidcClaims.mockReturnValue({ sub: 'x' })
     await effectsFor(dispatch).signInAgain('x@x.test')
-    expect(oidcStart).toHaveBeenCalledExactlyOnceWith({ loginHint: 'x@x.test', expect: 'x' })
+    expect(oidcStart).toHaveBeenCalledExactlyOnceWith({ prompt: 'login', loginHint: 'x@x.test', expect: 'x' })
   })
 })

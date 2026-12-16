@@ -155,9 +155,12 @@ export const App: React.FC = () => {
 
   if (terminalRoute && !isChatPopout)
     return (
-      <PersistGate persistor={persistor} loading={<LoadingMessage message="Restoring state..." />}>
-        <Router layout={layout} />
-      </PersistGate>
+      <>
+        <TabAccountNotice bar />
+        <PersistGate persistor={persistor} loading={<LoadingMessage message="Restoring state..." />}>
+          <Router layout={layout} />
+        </PersistGate>
+      </>
     )
 
   return (

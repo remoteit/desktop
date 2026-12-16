@@ -177,8 +177,8 @@ describe('a client per account', () => {
     expect(frameFor('key-x')).toBeTruthy()
     expect(frameFor('key-y')).toBeTruthy()
     const [px, py] = [new MessageChannel().port1, new MessageChannel().port1]
-    frameOf('key-x', { type: 'port', port: px })
-    frameOf('key-y', { type: 'port', port: py })
+    frameOf('key-x', { type: 'port', port: px, account: 'key-x' })
+    frameOf('key-y', { type: 'port', port: py, account: 'key-y' })
     expect(await forX).toBe(px)
     expect(await forY).toBe(py)
   })
@@ -188,14 +188,14 @@ describe('a client per account', () => {
     decommission.mockResolvedValue({ data: { data: { decommissionDevices: true } } })
     tab.sub = 'y'
     const forY = m.clientChannel()
-    frameOf('key-y', { type: 'port', port: new MessageChannel().port1 })
+    frameOf('key-y', { type: 'port', port: new MessageChannel().port1, account: 'key-y' })
     await forY
     tab.sub = 'x'
     const ch = new MessageChannel()
     ch.port2.onmessage = m =>
       m.data?.type === 'forget' && ch.port2.postMessage({ type: 'forgotten', id: m.data.id, uid: UID })
     const forX = m.clientChannel()
-    frameOf('key-x', { type: 'port', port: ch.port1 })
+    frameOf('key-x', { type: 'port', port: ch.port1, account: 'key-x' })
     await forX
     await m.resetBrowserClient({ signingOut: true })
     expect(frameFor('key-x')).toBeUndefined()
@@ -214,6 +214,16 @@ describe('a client per account', () => {
     void m.clientChannel()
     expect(frameFor('key-x')).toBeUndefined()
     expect([...document.querySelectorAll('iframe')].some(f => f.src.endsWith('/client.html'))).toBe(true)
+  })
+
+  it('an account’s channel is not taken from a frame that does not say it is that account’s client', async () => {
+    tab.sub = 'x'
+    let got: MessagePort | undefined
+    void m.clientChannel().then(port => (got = port))
+    frameOf('key-x', { type: 'port', port: new MessageChannel().port1 }) // a client from before accounts
+    frameOf('key-x', { type: 'port', port: new MessageChannel().port1, account: 'key-y' })
+    await new Promise(r => setTimeout(r, 0))
+    expect(got).toBeUndefined()
   })
 
   it('asking the shared client who is signed in on it hands it no code for this account', async () => {

@@ -94,6 +94,10 @@ export function clientChannel(name: string = tabClient()): Promise<MessagePort> 
       const d = e.data
       if (d?.type === 'client-ready') frame.contentWindow?.postMessage({ type: 'connect' }, origin)
       else if (d?.type === 'port') {
+        // An account's channel only from a frame that says it is that account's client (connectd web/client.html): a
+        // client published before clients were per account runs the shared one under any name, and this account's
+        // reset through it would forget the shared client's keys. No channel then — the call fails, and nothing is reset.
+        if ((d.account ?? '') !== name) return
         clearTimeout(timer)
         if (resolved) c.channel = Promise.resolve(d.port)
         resolved = true

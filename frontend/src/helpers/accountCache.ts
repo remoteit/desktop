@@ -14,6 +14,9 @@ type Storage = {
 }
 
 export const SHARED_CACHE = 'persist:app'
+/** How long a boot that completes a sign-in waits for its account before choosing a cache (services/oidc tabReady). Here,
+ *  not in services/oidc, because the store reads it while the modules load. */
+export const TAB_READY_MS = 30_000
 
 /** Whose state the shared cache holds: its user model's id, as redux-persist stores it (each model a JSON string). */
 export function sharedCacheOwner(stored: unknown): string | undefined {
