@@ -29,8 +29,34 @@ import {
   resetBrowserClient,
 } from './browserClient'
 
+// The browser's Web Locks (navigator.locks), as one page's tabs share them: held by name until the holder's run ends,
+// or its tab closes (closeTabs).
+const heldLocks = new Map<string, () => void>()
+Object.defineProperty(globalThis.navigator, 'locks', {
+  configurable: true,
+  value: {
+    async request(name: string, _: { ifAvailable: boolean }, run: (lock: unknown) => Promise<void> | void) {
+      if (heldLocks.has(name)) return void (await run(null))
+      let close = () => {}
+      const closed = new Promise<void>(r => (close = r))
+      heldLocks.set(name, close)
+      try {
+        await Promise.race([run({ name }), closed])
+      } finally {
+        heldLocks.delete(name)
+      }
+    },
+    async query() {
+      return { held: [...heldLocks.keys()].map(name => ({ name })) }
+    },
+  },
+})
+/** The tabs holding locks close: the browser releases what they held. */
+const closeTabs = () => [...heldLocks.values()].forEach(close => close())
+
 afterEach(() => {
   tab.session = SIGNED_IN
+  closeTabs()
 })
 
 // The portal's frame of the shared client (connectd web/client.html), played here: what it says to the page.
@@ -229,6 +255,7 @@ describe('a client per account', () => {
       if (e.data?.type === 'forget') forget = uid => ch.port2.postMessage({ type: 'forgotten', id: e.data.id, uid })
     }
     const signingOut = signingOutTab.resetBrowserClient({ signingOut: true })
+    await vi.waitFor(() => expect(frames()[1]).toBeDefined()) // its frame, once its ending lock is held
     say(frames()[1], { type: 'port', port: ch.port1, account: 'key-x' })
     await vi.waitFor(() => expect(forget).toBeDefined())
     forget!(UID)
@@ -250,10 +277,10 @@ describe('a client per account', () => {
     expect(handoff).toHaveBeenCalledTimes(1)
   })
 
-  // The mark lasts as long as the sign-out: once the account's tokens are gone (signedOut), no tab of that sign-in is
+  // The lock lasts as long as the sign-out: once the account's tokens are gone (signedOut), no tab of that sign-in is
   // signed in to hand anything off, and a sign-in that comes back to the same AS session — its sign-out at the AS
   // failed, and the person picked it again — is handed codes as any other.
-  it('the mark goes when the sign-out is done: the same AS session signed in again hands off', async () => {
+  it('the lock goes when the sign-out is done: the same AS session signed in again hands off', async () => {
     disable.mockResolvedValue({ data: { data: { disableDevices: true } } })
     decommission.mockResolvedValue({ data: { data: { decommissionDevices: true } } })
     handoff.mockReset().mockResolvedValue({ code: 'CODE', presence: [], reflector: 'wss://r' })
@@ -266,7 +293,9 @@ describe('a client per account', () => {
     frameOf('key-x', { type: 'port', port: ch.port1, account: 'key-x' })
     await opening
     await m.resetBrowserClient({ signingOut: true })
+    expect(heldLocks.size, 'the sign-in’s ending lock, held through the sign-out').toBe(1)
     m.browserClientSignOutDone()
+    await vi.waitFor(() => expect(heldLocks.size).toBe(0))
 
     const again = m.clientChannel() // the same sign-in, back: a terminal opened
     frameOf('key-x', { type: 'port', port: new MessageChannel().port1, account: 'key-x' })
@@ -276,64 +305,77 @@ describe('a client per account', () => {
     expect(handoff).toHaveBeenCalledTimes(1)
   })
 
-  // The tab signing out may close before its sign-out is done: its mark is no one's to remove then, and the account is
-  // still signed in. A mark lasts as long as a sign-out can (at most two minutes); past that, it stops nothing.
-  it('a mark left by a tab that closed mid-sign-out stops nothing once a sign-out could not still be going', async () => {
+  // Another tab signs out; this one, of the same sign-in, has a terminal open. Its ending lock is the browser's, so it
+  // lives exactly as long as the signing-out tab: kept however long that tab is suspended, released when it closes
+  // (its sign-out never finished, so the account is still signed in), and needing no storage — full storage stops nothing.
+  const signOutInAnotherTab = async (session: string) => {
+    vi.resetModules()
+    const other = await import('./browserClient')
+    tab.session = session
+    const before = heldLocks.size
+    void other.resetBrowserClient({ signingOut: true }).catch(() => {})
+    await vi.waitFor(() => expect(heldLocks.size).toBe(before + 1))
+    return other
+  }
+  const terminalTab = async () => {
     handoff.mockReset().mockResolvedValue({ code: 'CODE', presence: [], reflector: 'wss://r' })
     tab.sub = 'x'
     tab.session = 'x s1'
-    const now = vi.spyOn(Date, 'now').mockReturnValue(1_000_000)
+    const opening = m.clientChannel()
+    frameOf('key-x', { type: 'port', port: new MessageChannel().port1, account: 'key-x' })
+    await opening
+  }
+  const asked = async () => {
+    frameOf('key-x', { type: 'state', state: 'needs-handoff' })
+    await settle()
+    return handoff.mock.calls.length
+  }
+
+  it('another tab signing out: no code while it is suspended, however long; one at once when it closes', async () => {
+    await terminalTab()
+    await signOutInAnotherTab('x s1')
+    tab.session = 'x s1'
+    expect(await asked(), 'its sign-out under way').toBe(0)
+    const now = vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 60 * 60_000)
     try {
-      // The closed tab's mark, as its resetBrowserClient wrote it (another module: another page, now gone).
-      vi.resetModules()
-      const closedTab = await import('./browserClient')
-      void closedTab.resetBrowserClient({ signingOut: true }).catch(() => {})
-      document.querySelectorAll('iframe').forEach(f => f.remove())
-
-      const opening = m.clientChannel()
-      frameOf('key-x', { type: 'port', port: new MessageChannel().port1, account: 'key-x' })
-      await opening
-      frameOf('key-x', { type: 'state', state: 'needs-handoff' })
-      await settle()
-      expect(handoff, 'within a sign-out’s time: stopped').not.toHaveBeenCalled()
-
-      now.mockReturnValue(1_000_000 + 2 * 60_000 + 1)
-      frameOf('key-x', { type: 'state', state: 'needs-handoff' })
-      await settle()
-      expect(handoff, 'past it: the sign-in hands off again').toHaveBeenCalledTimes(1)
+      expect(await asked(), 'an hour on, the tab suspended: its sign-out is still under way').toBe(0)
     } finally {
       now.mockRestore()
     }
+    closeTabs() // the signing-out tab closes before its sign-out is done: the account is still signed in
+    await vi.waitFor(() => expect(heldLocks.size).toBe(0))
+    expect(await asked()).toBe(1)
   })
 
-  // Two sign-ins of one account (a person's, and a support session's in its own tab) each mark their own end, and
-  // removing one removes no other.
-  it('each sign-in of an account has its own mark: one sign-out done leaves another’s stop in place', async () => {
-    handoff.mockReset().mockResolvedValue({ code: 'CODE', presence: [], reflector: 'wss://r' })
-    tab.sub = 'x'
-    const opening = m.clientChannel() // a tab of the person's sign-in, its terminal open
-    frameOf('key-x', { type: 'port', port: new MessageChannel().port1, account: 'key-x' })
-    await opening
-
-    const signOutAs = async (session: string) => {
-      vi.resetModules()
-      const t = await import('./browserClient')
-      tab.session = session
-      void t.resetBrowserClient({ signingOut: true }).catch(() => {})
-      return t
+  it('another tab signing out, with storage full: no code', async () => {
+    await terminalTab()
+    const setItem = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+      throw new DOMException('full', 'QuotaExceededError')
+    })
+    try {
+      await signOutInAnotherTab('x s1')
+      tab.session = 'x s1'
+      expect(await asked()).toBe(0)
+    } finally {
+      setItem.mockRestore()
     }
-    await signOutAs('x s1') // the person's sign-out, under way
-    const support = await signOutAs('x support') // a support session's, of the same account
-    support.browserClientSignOutDone() // the support session's is done first
-
-    tab.session = 'x s1'
-    frameOf('key-x', { type: 'state', state: 'needs-handoff' })
-    await settle()
-    expect(handoff, 'the person’s sign-in is still ending').not.toHaveBeenCalled()
   })
 
-  // The tab signing out refuses by itself too, whether or not the shared mark could be written (storage full).
-  it('the signing-out tab hands no code during its sign-out though the mark could not be written', async () => {
+  // Two sign-ins of one account (a person's, and a support session's in its own tab) each hold their own lock, and one
+  // sign-out done releases no other.
+  it('each sign-in of an account has its own lock: one sign-out done leaves another’s in place', async () => {
+    await terminalTab()
+    await signOutInAnotherTab('x s1') // the person's sign-out, under way
+    const support = await signOutInAnotherTab('x support') // a support session's, of the same account
+    support.browserClientSignOutDone() // the support session's is done first
+    tab.session = 'x s1'
+    expect(await asked(), 'the person’s sign-in is still ending').toBe(0)
+    tab.session = 'x support'
+    expect(await asked(), 'the support session’s has ended').toBe(1)
+  })
+
+  // The tab signing out refuses by itself too: in memory, before its lock is held, and where a browser has no locks.
+  it('the signing-out tab hands no code during its sign-out, locks or none', async () => {
     disable.mockResolvedValue({ data: { data: { disableDevices: true } } })
     decommission.mockResolvedValue({ data: { data: { decommissionDevices: true } } })
     handoff.mockReset().mockResolvedValue({ code: 'CODE', presence: [], reflector: 'wss://r' })
@@ -347,9 +389,8 @@ describe('a client per account', () => {
     const opening = m.clientChannel()
     frameOf('key-x', { type: 'port', port: ch.port1, account: 'key-x' })
     await opening
-    const setItem = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
-      throw new DOMException('full', 'QuotaExceededError')
-    })
+    const locks = Object.getOwnPropertyDescriptor(globalThis.navigator, 'locks')!
+    Object.defineProperty(globalThis.navigator, 'locks', { configurable: true, value: undefined })
     try {
       const signingOut = m.resetBrowserClient({ signingOut: true })
       await vi.waitFor(() => expect(forget).toBeDefined())
@@ -359,7 +400,7 @@ describe('a client per account', () => {
       forget!(UID)
       await signingOut
     } finally {
-      setItem.mockRestore()
+      Object.defineProperty(globalThis.navigator, 'locks', locks)
     }
   })
 
