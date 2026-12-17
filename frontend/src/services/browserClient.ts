@@ -1,6 +1,6 @@
 import { handoff } from './browserGateway'
 import { graphQLDecommissionDevices, graphQLDisableDevices } from './deviceDisable'
-import { oidcAccountKey, oidcTabSubject } from './oidc'
+import { oidcAccountKey, oidcSessionKey, oidcTabSubject } from './oidc'
 
 /* The portal's channel to this browser's one remote.it client (presence-server docs/browser-client-plan.md §5a): the
    shared client at client.on.<stage>.remote.it, reached through a hidden frame of that origin. The portal is the
@@ -22,11 +22,11 @@ export function clientOrigin(): string {
    names it (?account=<the account's key>, connectd web/client.html), and it is a worker of its own there, with its own
    key, UID and device, signed in as that person only. The one client every page shared before ('' here, no account
    named) is used by no account: left as it is, to its own expiry. */
-type Client = { channel?: Promise<MessagePort>; frame?: HTMLIFrameElement; handoffsStopped: boolean }
+type Client = { channel?: Promise<MessagePort>; frame?: HTMLIFrameElement }
 const clients = new Map<string, Client>()
 const client = (name: string): Client => {
   let c = clients.get(name)
-  if (!c) clients.set(name, (c = { handoffsStopped: false }))
+  if (!c) clients.set(name, (c = {}))
   return c
 }
 // That this browser has run an account's client for the portal, kept on the portal's own origin by the account's key:
@@ -46,6 +46,23 @@ const write = (key: string, value: string | null) => {
     else localStorage.setItem(key, value)
   } catch {}
 }
+/* AN ACCOUNT'S CLIENT IS HANDED A CODE ONLY FOR A SIGN-IN THAT LIVES. An account's client is one worker, shared by every
+   tab of the account; when it is forgotten it asks each of their frames for a code. At the account's sign-out, every
+   tab of that sign-in — not only the one signing out, which is still signed in until its sign-out ends — must refuse, or
+   a terminal open in another tab registers the client again for an account that is signing out. So the sign-out marks
+   its sign-in ended in the storage the tabs share, before the client forgets itself, and a tab hands its account's
+   client a code only while it is signed in as a sign-in not marked. The mark is a hash of the sign-in (oidcSessionKey:
+   subject and AS session), not the sign-in itself; a new sign-in of the account is another, and is not refused. */
+const endedKey = (name: string) => (name ? `${USED_KEY}-ended@${name}` : `${USED_KEY}-ended`)
+const sessionMark = (): string | undefined => {
+  const session = oidcSessionKey()
+  return session && oidcAccountKey(session)
+}
+const mayHandOff = (name: string): boolean => {
+  const mark = sessionMark()
+  return !!mark && read(endedKey(name)) !== mark
+}
+
 /** This tab's account's client: named by its key; '' with no account. */
 const tabClient = (): string => {
   const sub = oidcTabSubject()
@@ -101,14 +118,15 @@ export function clientChannel(name: string = tabClient()): Promise<MessagePort> 
         d?.type === 'state' &&
         d.state === 'needs-handoff' &&
         !handingOff &&
-        !c.handoffsStopped &&
+        mayHandOff(name) &&
         clientIsOurs()
       ) {
         handingOff = true
         try {
           const h = await handoff()
           // Asked again once the code is in: the frame may have reloaded onto another client while it was minted.
-          if (h && clientIsOurs()) frame.contentWindow?.postMessage({ type: 'handoff', handoff: h }, origin)
+          if (h && clientIsOurs() && mayHandOff(name))
+            frame.contentWindow?.postMessage({ type: 'handoff', handoff: h }, origin)
         } finally {
           handingOff = false
         }
@@ -151,12 +169,14 @@ export function browserClientUsed(): boolean {
 // The person's reset of this tab's account's client — one that does not work — or their sign-out: the client forgets
 // itself, and its device is removed as the person (disabled, then decommissioned; a device not theirs any more is
 // refused, and left to its own expiry). After a reset the client registers anew the next time it is used. Signing out,
-// it is not handed a code, and the frame goes: nothing of the client stays in the browser for whoever signs in next.
+// its sign-in is marked ended first, so no tab of it hands the client a code (mayHandOff), and the frame goes: nothing
+// of the client stays in the browser for whoever signs in next.
 // Every other account's client is left as it is.
 export async function resetBrowserClient(options: { signingOut?: boolean } = {}): Promise<void> {
   const name = tabClient()
   const c = client(name)
-  if (options.signingOut) c.handoffsStopped = true
+  const mark = sessionMark()
+  if (options.signingOut && mark) write(endedKey(name), mark)
   const uid = await forgetBrowserClient(undefined, name)
   if (uid && (await graphQLDisableDevices([uid])) !== 'ERROR') await graphQLDecommissionDevices([uid])
   if (!options.signingOut) return
