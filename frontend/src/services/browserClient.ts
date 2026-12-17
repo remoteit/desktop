@@ -1,6 +1,6 @@
 import { handoff } from './browserGateway'
 import { graphQLDecommissionDevices, graphQLDisableDevices } from './deviceDisable'
-import { oidcAccountKey, oidcTabSubject } from './oidc'
+import { oidcAccountKey, oidcSessionKey, oidcTabSubject } from './oidc'
 
 /* The portal's channel to this browser's one remote.it client (presence-server docs/browser-client-plan.md §5a): the
    shared client at client.on.<stage>.remote.it, reached through a hidden frame of that origin. The portal is the
@@ -22,11 +22,11 @@ export function clientOrigin(): string {
    names it (?account=<the account's key>, connectd web/client.html), and it is a worker of its own there, with its own
    key, UID and device, signed in as that person only. The one client every page shared before ('' here, no account
    named) is used by no account: left as it is, to its own expiry. */
-type Client = { channel?: Promise<MessagePort>; frame?: HTMLIFrameElement; handoffsStopped: boolean }
+type Client = { channel?: Promise<MessagePort>; frame?: HTMLIFrameElement }
 const clients = new Map<string, Client>()
 const client = (name: string): Client => {
   let c = clients.get(name)
-  if (!c) clients.set(name, (c = { handoffsStopped: false }))
+  if (!c) clients.set(name, (c = {}))
   return c
 }
 // That this browser has run an account's client for the portal, kept on the portal's own origin by the account's key:
@@ -46,6 +46,61 @@ const write = (key: string, value: string | null) => {
     else localStorage.setItem(key, value)
   } catch {}
 }
+/* AN ACCOUNT'S CLIENT IS HANDED A CODE ONLY FOR A SIGN-IN THAT LIVES. An account's client is one worker, shared by every
+   tab of the account; when it is forgotten it asks each of their frames for a code. At the account's sign-out, every
+   tab of that sign-in — not only the one signing out, which is still signed in until its sign-out ends — must refuse, or
+   a terminal open in another tab registers the client again for an account that is signing out.
+
+   So the sign-out holds a Web Lock for its sign-in (ENDING, the account's client and a hash of oidcSessionKey: subject
+   and AS session) from before the client forgets itself until the account's tokens are gone (models/auth signedOut,
+   browserClientSignOutDone), and a tab hands its account's client a code only while it is signed in as a sign-in whose
+   lock no tab holds. The browser holds the lock for exactly the sign-out's life: a tab that closes, crashes or is
+   discarded mid-sign-out releases it at once (its account is still signed in then), a tab suspended keeps it, and no
+   storage is written. Each sign-in has its own: two of one account (a person's, a support session's) ending at once each
+   hold theirs, and a sign-in of the same AS session later — its end at the AS failed, and the person picked it again —
+   is not refused once its sign-out is done. Where a browser has no Web Locks, the signing-out tab refuses by itself
+   (endingHere), as it holds the stop too. */
+const ENDING = 'remoteit-client-ending'
+type Locks = {
+  request: (name: string, options: { mode: 'shared' }, run: (lock: unknown) => Promise<void> | void) => Promise<void>
+  query: () => Promise<{ held?: { name?: string }[] }>
+}
+const locks = (): Locks | undefined => (globalThis.navigator as { locks?: Locks } | undefined)?.locks
+const endingLock = (name: string, mark: string) => `${ENDING}:${name}#${mark}`
+const sessionMark = (): string | undefined => {
+  const session = oidcSessionKey()
+  return session && oidcAccountKey(session)
+}
+// The sign-outs this tab began, by account's client; each ends its lock when done.
+const endingHere = new Map<string, () => void>()
+const mayHandOff = async (name: string): Promise<boolean> => {
+  if (endingHere.has(name)) return false
+  const mark = sessionMark()
+  if (!mark) return false
+  const held =
+    (
+      await locks()
+        ?.query()
+        .catch(() => undefined)
+    )?.held ?? []
+  return !held.some(lock => lock.name === endingLock(name, mark))
+}
+// Holds the sign-in's ending lock until `done`; resolves once it is held. Shared: every tab signing that sign-in out
+// holds its own, so each stops the handoffs until its own sign-out is done or its tab closes.
+const holdEnding = (name: string, mark: string): Promise<() => void> =>
+  new Promise(resolve => {
+    let done = () => {}
+    const ended = new Promise<void>(r => (done = r))
+    const manager = locks()
+    if (!manager) return resolve(done)
+    manager
+      .request(endingLock(name, mark), { mode: 'shared' }, () => {
+        resolve(done)
+        return ended
+      })
+      .catch(() => resolve(done))
+  })
+
 /** This tab's account's client: named by its key; '' with no account. */
 const tabClient = (): string => {
   const sub = oidcTabSubject()
@@ -97,18 +152,16 @@ export function clientChannel(name: string = tabClient()): Promise<MessagePort> 
         clearTimeout(timer)
         frame.remove()
         reject(new Error('the remote.it client did not start'))
-      } else if (
-        d?.type === 'state' &&
-        d.state === 'needs-handoff' &&
-        !handingOff &&
-        !c.handoffsStopped &&
-        clientIsOurs()
-      ) {
+      } else if (d?.type === 'state' && d.state === 'needs-handoff' && !handingOff && clientIsOurs()) {
         handingOff = true
         try {
+          if (!(await mayHandOff(name))) return
           const h = await handoff()
-          // Asked again once the code is in: the frame may have reloaded onto another client while it was minted.
-          if (h && clientIsOurs()) frame.contentWindow?.postMessage({ type: 'handoff', handoff: h }, origin)
+          // Asked again once the code is in, and the frame's client last, right before the code goes: the frame may
+          // have reloaded onto another client while it was minted or the locks were asked about, or a sign-out of this
+          // sign-in begun.
+          const may = h && (await mayHandOff(name))
+          if (may && clientIsOurs()) frame.contentWindow?.postMessage({ type: 'handoff', handoff: h }, origin)
         } finally {
           handingOff = false
         }
@@ -151,12 +204,22 @@ export function browserClientUsed(): boolean {
 // The person's reset of this tab's account's client — one that does not work — or their sign-out: the client forgets
 // itself, and its device is removed as the person (disabled, then decommissioned; a device not theirs any more is
 // refused, and left to its own expiry). After a reset the client registers anew the next time it is used. Signing out,
-// it is not handed a code, and the frame goes: nothing of the client stays in the browser for whoever signs in next.
+// its sign-in's ending lock is held first, so no tab of it hands the client a code (mayHandOff), and the frame goes:
+// nothing of the client stays in the browser for whoever signs in next.
 // Every other account's client is left as it is.
 export async function resetBrowserClient(options: { signingOut?: boolean } = {}): Promise<void> {
   const name = tabClient()
   const c = client(name)
-  if (options.signingOut) c.handoffsStopped = true
+  // Once per sign-out: signedOut tries the reset again where signOut's did not finish, and the lock it holds is kept.
+  if (options.signingOut && !endingHere.has(name)) {
+    let release = () => {}
+    const stop = () => release()
+    endingHere.set(name, stop)
+    const mark = sessionMark()
+    if (mark) release = await holdEnding(name, mark)
+    // The sign-out done before its lock was held (browserClientSignOutDone ran meanwhile): let it go at once.
+    if (endingHere.get(name) !== stop) release()
+  }
   const uid = await forgetBrowserClient(undefined, name)
   if (uid && (await graphQLDisableDevices([uid])) !== 'ERROR') await graphQLDecommissionDevices([uid])
   if (!options.signingOut) return
@@ -164,6 +227,13 @@ export async function resetBrowserClient(options: { signingOut?: boolean } = {})
   // The frame gone, nothing of it can ask for a code: the next person to sign in here starts a client of their own.
   c.frame?.remove()
   clients.delete(name)
+}
+
+/** The sign-out is done: the account's tokens are gone (models/auth signedOut), so its ending lock goes. No tab is
+ *  signed in as that sign-in to hand its client anything, and the same AS session signed in again is not refused. */
+export function browserClientSignOutDone(): void {
+  for (const done of endingHere.values()) done()
+  endingHere.clear()
 }
 
 export type SSHEvents = {

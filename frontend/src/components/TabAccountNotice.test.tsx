@@ -19,6 +19,8 @@ vi.mock('react-i18next', () => ({
   }),
 }))
 vi.mock('../services/oidc', () => ({ oidcSubscribe: () => () => {}, oidcTabAccountGone: () => gone.email }))
+// The store is the app's, never this test's: loaded, it would read oidc through the mock above.
+vi.mock('../store', () => ({}))
 
 import { TabAccountNotice } from './TabAccountNotice'
 

@@ -56,7 +56,7 @@ import { RootModel } from '.'
 import zendesk from '../services/zendesk'
 import i18n from '../i18n'
 import { withTimeout } from '../helpers/sleep'
-import { browserClientUsed, resetBrowserClient } from '../services/browserClient'
+import { browserClientSignOutDone, browserClientUsed, resetBrowserClient } from '../services/browserClient'
 
 // Bounded: a client that does not answer never holds the sign-out. Only in a browser that ran one; once done, the mark is
 // gone, so the second call of a sign-out does nothing.
@@ -599,6 +599,8 @@ export default createModel<RootModel>()({
       // too; the person's own sign-out ended the AS session in signOut before this.
       oidcClearLocal(oidcTabSubject())
       oidcSetTabSubject(undefined)
+      // The account's tokens gone, no tab is signed in as the sign-in that ended: its browser client's stop goes with it.
+      browserClientSignOutDone()
       /* signInCleared as well as the user: a failure recorded while SIGNED IN — a refused
          account switch, say — would otherwise survive into the signed-out screen, where
          signInFailed is the brake on auto sign-in. The next person to land here would get
