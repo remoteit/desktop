@@ -62,11 +62,7 @@ const write = (key: string, value: string | null) => {
    (endingHere), as it holds the stop too. */
 const ENDING = 'remoteit-client-ending'
 type Locks = {
-  request: (
-    name: string,
-    options: { ifAvailable: boolean },
-    run: (lock: unknown) => Promise<void> | void
-  ) => Promise<void>
+  request: (name: string, options: { mode: 'shared' }, run: (lock: unknown) => Promise<void> | void) => Promise<void>
   query: () => Promise<{ held?: { name?: string }[] }>
 }
 const locks = (): Locks | undefined => (globalThis.navigator as { locks?: Locks } | undefined)?.locks
@@ -89,8 +85,8 @@ const mayHandOff = async (name: string): Promise<boolean> => {
     )?.held ?? []
   return !held.some(lock => lock.name === endingLock(name, mark))
 }
-// Holds the sign-in's ending lock until `done`; resolves once it is held — or held already by another tab of the same
-// sign-in signing out, which stops the same handoffs.
+// Holds the sign-in's ending lock until `done`; resolves once it is held. Shared: every tab signing that sign-in out
+// holds its own, so each stops the handoffs until its own sign-out is done or its tab closes.
 const holdEnding = (name: string, mark: string): Promise<() => void> =>
   new Promise(resolve => {
     let done = () => {}
@@ -98,9 +94,9 @@ const holdEnding = (name: string, mark: string): Promise<() => void> =>
     const manager = locks()
     if (!manager) return resolve(done)
     manager
-      .request(endingLock(name, mark), { ifAvailable: true }, lock => {
+      .request(endingLock(name, mark), { mode: 'shared' }, () => {
         resolve(done)
-        return lock ? ended : undefined
+        return ended
       })
       .catch(() => resolve(done))
   })
@@ -161,10 +157,11 @@ export function clientChannel(name: string = tabClient()): Promise<MessagePort> 
         try {
           if (!(await mayHandOff(name))) return
           const h = await handoff()
-          // Asked again once the code is in: the frame may have reloaded onto another client while it was minted, or a
-          // sign-out of this sign-in begun.
-          if (h && clientIsOurs() && (await mayHandOff(name)))
-            frame.contentWindow?.postMessage({ type: 'handoff', handoff: h }, origin)
+          // Asked again once the code is in, and the frame's client last, right before the code goes: the frame may
+          // have reloaded onto another client while it was minted or the locks were asked about, or a sign-out of this
+          // sign-in begun.
+          const may = h && (await mayHandOff(name))
+          if (may && clientIsOurs()) frame.contentWindow?.postMessage({ type: 'handoff', handoff: h }, origin)
         } finally {
           handingOff = false
         }
@@ -213,10 +210,15 @@ export function browserClientUsed(): boolean {
 export async function resetBrowserClient(options: { signingOut?: boolean } = {}): Promise<void> {
   const name = tabClient()
   const c = client(name)
-  if (options.signingOut) {
-    endingHere.set(name, () => {})
+  // Once per sign-out: signedOut tries the reset again where signOut's did not finish, and the lock it holds is kept.
+  if (options.signingOut && !endingHere.has(name)) {
+    let release = () => {}
+    const stop = () => release()
+    endingHere.set(name, stop)
     const mark = sessionMark()
-    if (mark) endingHere.set(name, await holdEnding(name, mark))
+    if (mark) release = await holdEnding(name, mark)
+    // The sign-out done before its lock was held (browserClientSignOutDone ran meanwhile): let it go at once.
+    if (endingHere.get(name) !== stop) release()
   }
   const uid = await forgetBrowserClient(undefined, name)
   if (uid && (await graphQLDisableDevices([uid])) !== 'ERROR') await graphQLDecommissionDevices([uid])

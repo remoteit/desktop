@@ -29,30 +29,48 @@ import {
   resetBrowserClient,
 } from './browserClient'
 
-// The browser's Web Locks (navigator.locks), as one page's tabs share them: held by name until the holder's run ends,
-// or its tab closes (closeTabs).
-const heldLocks = new Map<string, () => void>()
+// The browser's Web Locks (navigator.locks), as one page's tabs share them: an exclusive lock is one holder's, a shared
+// one each holder's own, until the holder's run ends or its tab closes (closeTab); ifAvailable answers null rather than
+// wait. `queryGate` holds a query's answer back, for a test of what happens meanwhile.
+type Holder = { name: string; mode: string; close: () => void }
+const holders: Holder[] = []
+const heldLocks = {
+  get size() {
+    return holders.length
+  },
+}
+let queryGate: Promise<void> = Promise.resolve()
 Object.defineProperty(globalThis.navigator, 'locks', {
   configurable: true,
   value: {
-    async request(name: string, _: { ifAvailable: boolean }, run: (lock: unknown) => Promise<void> | void) {
-      if (heldLocks.has(name)) return void (await run(null))
+    async request(
+      name: string,
+      { mode = 'exclusive', ifAvailable }: { mode?: string; ifAvailable?: boolean },
+      run: (lock: unknown) => Promise<void> | void
+    ) {
+      const taken = holders.some(h => h.name === name && (mode === 'exclusive' || h.mode === 'exclusive'))
+      if (taken && ifAvailable) return void (await run(null))
+      if (taken) throw new Error('the fake grants no lock it would have to wait for')
       let close = () => {}
       const closed = new Promise<void>(r => (close = r))
-      heldLocks.set(name, close)
+      const holder = { name, mode, close }
+      holders.push(holder)
       try {
         await Promise.race([run({ name }), closed])
       } finally {
-        heldLocks.delete(name)
+        holders.splice(holders.indexOf(holder), 1)
       }
     },
     async query() {
-      return { held: [...heldLocks.keys()].map(name => ({ name })) }
+      const held = holders.map(({ name }) => ({ name }))
+      await queryGate
+      return { held }
     },
   },
 })
-/** The tabs holding locks close: the browser releases what they held. */
-const closeTabs = () => [...heldLocks.values()].forEach(close => close())
+/** A tab holding locks closes: the browser releases what it held (its first lock's tab, by default: the oldest). */
+const closeTab = (holder: Holder | undefined = holders[0]) => holder?.close()
+const closeTabs = () => [...holders].forEach(h => h.close())
 
 afterEach(() => {
   tab.session = SIGNED_IN
@@ -342,7 +360,7 @@ describe('a client per account', () => {
     } finally {
       now.mockRestore()
     }
-    closeTabs() // the signing-out tab closes before its sign-out is done: the account is still signed in
+    closeTab() // the signing-out tab closes before its sign-out is done: the account is still signed in
     await vi.waitFor(() => expect(heldLocks.size).toBe(0))
     expect(await asked()).toBe(1)
   })
@@ -372,6 +390,74 @@ describe('a client per account', () => {
     expect(await asked(), 'the person’s sign-in is still ending').toBe(0)
     tab.session = 'x support'
     expect(await asked(), 'the support session’s has ended').toBe(1)
+  })
+
+  // Two tabs of one sign-in signing out at once each hold the stop: the first closing leaves the second's.
+  it('two tabs signing one sign-in out: the first closing leaves the second’s stop', async () => {
+    await terminalTab()
+    await signOutInAnotherTab('x s1')
+    await signOutInAnotherTab('x s1')
+    closeTab() // the first of them closes mid-sign-out
+    await vi.waitFor(() => expect(heldLocks.size).toBe(1))
+    tab.session = 'x s1'
+    expect(await asked(), 'the second is still signing out').toBe(0)
+  })
+
+  // signedOut tries the client's reset again when signOut's timed out: the tab's one lock is kept, and released when done.
+  it('a sign-out’s reset tried again holds one lock, released when the sign-out is done', async () => {
+    disable.mockResolvedValue({ data: { data: { disableDevices: true } } })
+    decommission.mockResolvedValue({ data: { data: { decommissionDevices: true } } })
+    tab.sub = 'x'
+    tab.session = 'x s1'
+    const ch = new MessageChannel()
+    ch.port2.onmessage = e =>
+      e.data?.type === 'forget' && ch.port2.postMessage({ type: 'forgotten', id: e.data.id, uid: null })
+    const opening = m.clientChannel()
+    frameOf('key-x', { type: 'port', port: ch.port1, account: 'key-x' })
+    await opening
+    const first = m.resetBrowserClient({ signingOut: true }) // signOut's, not waited on past its bound
+    await vi.waitFor(() => expect(heldLocks.size).toBe(1))
+    const again = m.resetBrowserClient({ signingOut: true }).catch(() => {}) // signedOut's
+    await first
+    await again
+    expect(heldLocks.size, 'one lock, the first').toBe(1)
+    m.browserClientSignOutDone()
+    await vi.waitFor(() => expect(heldLocks.size).toBe(0))
+  })
+
+  // A sign-out done before its lock was granted leaves no lock behind.
+  it('a sign-out done before its lock is held holds none after', async () => {
+    tab.sub = 'x'
+    tab.session = 'x s1'
+    void m.resetBrowserClient({ signingOut: true }).catch(() => {})
+    m.browserClientSignOutDone() // at once: the lock not yet granted
+    await settle()
+    expect(heldLocks.size).toBe(0)
+  })
+
+  // The frame may reload onto another client while the lock is asked about: no code is posted to it.
+  it('a frame reloaded while the sign-out locks were asked about is handed no code', async () => {
+    await terminalTab()
+    let answer = () => {}
+    let minted = () => {}
+    const codeMinted = new Promise<void>(r => (minted = r))
+    handoff.mockImplementation(async () => {
+      queryGate = new Promise(r => (answer = r)) // the check after the code is minted waits
+      minted()
+      return { code: 'CODE', presence: [], reflector: 'wss://r' }
+    })
+    try {
+      frameOf('key-x', { type: 'state', state: 'needs-handoff' })
+      await codeMinted
+      await tick()
+      frameOf('key-x', { type: 'client-ready' }) // reloaded meanwhile: not yet said whose client it is
+      const posted = vi.spyOn(frameFor('key-x')!.contentWindow!, 'postMessage')
+      answer()
+      await settle()
+      expect(posted.mock.calls.filter(([d]) => (d as { type?: string })?.type === 'handoff')).toEqual([])
+    } finally {
+      queryGate = Promise.resolve()
+    }
   })
 
   // The tab signing out refuses by itself too: in memory, before its lock is held, and where a browser has no locks.
