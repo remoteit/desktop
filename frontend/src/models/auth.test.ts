@@ -101,7 +101,11 @@ vi.mock('../services/oidc', () => ({
   OidcError: class OidcError extends Error {},
 }))
 vi.mock('../helpers/stageHelper', () => ({ chooseStage, reloadIfStageChanged }))
-const browserClient = vi.hoisted(() => ({ browserClientUsed: vi.fn(), resetBrowserClient: vi.fn() }))
+const browserClient = vi.hoisted(() => ({
+  browserClientUsed: vi.fn(),
+  resetBrowserClient: vi.fn(),
+  browserClientSignOutDone: vi.fn(),
+}))
 vi.mock('../services/browserClient', () => browserClient)
 vi.mock('../services/permitteerAccount', () => ({ signOutEverywhere }))
 const { broadcastChatSignout } = vi.hoisted(() => ({ broadcastChatSignout: vi.fn() }))
@@ -1051,6 +1055,10 @@ describe('auth model — sign-out forgets this browser’s remote.it client', ()
     await effectsFor(dispatch).signedOut()
     expect(browserClient.resetBrowserClient).toHaveBeenCalledWith({ signingOut: true })
     expect(browserClient.resetBrowserClient.mock.invocationCallOrder[0]).toBeLessThan(
+      vi.mocked(oidcClearLocal).mock.invocationCallOrder.at(-1)!
+    )
+    // The client's sign-out stop goes only once the tokens are gone: no tab is signed in as that sign-in any more.
+    expect(browserClient.browserClientSignOutDone.mock.invocationCallOrder.at(-1)!).toBeGreaterThan(
       vi.mocked(oidcClearLocal).mock.invocationCallOrder.at(-1)!
     )
   })

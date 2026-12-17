@@ -52,13 +52,18 @@ const write = (key: string, value: string | null) => {
    a terminal open in another tab registers the client again for an account that is signing out. So the sign-out marks
    its sign-in ended in the storage the tabs share, before the client forgets itself, and a tab hands its account's
    client a code only while it is signed in as a sign-in not marked. The mark is a hash of the sign-in (oidcSessionKey:
-   subject and AS session), not the sign-in itself; a new sign-in of the account is another, and is not refused. */
+   subject and AS session), not the sign-in itself, and it lasts as long as the sign-out: once the account's tokens are
+   gone (models/auth signedOut, browserClientSignOutDone), no tab is signed in as it, and a sign-in of the same AS
+   session later — its end at the AS failed, and the person picked it again — is not refused. The signing-out tab also
+   holds the stop itself (endingHere), so it refuses even where the mark could not be written. */
 const endedKey = (name: string) => (name ? `${USED_KEY}-ended@${name}` : `${USED_KEY}-ended`)
 const sessionMark = (): string | undefined => {
   const session = oidcSessionKey()
   return session && oidcAccountKey(session)
 }
+const endingHere = new Set<string>()
 const mayHandOff = (name: string): boolean => {
+  if (endingHere.has(name)) return false
   const mark = sessionMark()
   return !!mark && read(endedKey(name)) !== mark
 }
@@ -176,7 +181,10 @@ export async function resetBrowserClient(options: { signingOut?: boolean } = {})
   const name = tabClient()
   const c = client(name)
   const mark = sessionMark()
-  if (options.signingOut && mark) write(endedKey(name), mark)
+  if (options.signingOut) {
+    endingHere.add(name)
+    if (mark) write(endedKey(name), mark)
+  }
   const uid = await forgetBrowserClient(undefined, name)
   if (uid && (await graphQLDisableDevices([uid])) !== 'ERROR') await graphQLDecommissionDevices([uid])
   if (!options.signingOut) return
@@ -184,6 +192,14 @@ export async function resetBrowserClient(options: { signingOut?: boolean } = {})
   // The frame gone, nothing of it can ask for a code: the next person to sign in here starts a client of their own.
   c.frame?.remove()
   clients.delete(name)
+}
+
+/** The sign-out is done: the account's tokens are gone (models/auth signedOut), so the mark of its ending sign-in goes.
+ *  No tab is signed in as that sign-in to hand its client anything, and the same AS session signed in again is not
+ *  refused. */
+export function browserClientSignOutDone(): void {
+  for (const name of endingHere) write(endedKey(name), null)
+  endingHere.clear()
 }
 
 export type SSHEvents = {

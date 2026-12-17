@@ -21,6 +21,7 @@ vi.mock('./oidc', () => ({
 }))
 
 import {
+  browserClientSignOutDone,
   browserClientUsed,
   clientChannel,
   clientOrigin,
@@ -148,7 +149,9 @@ describe('forgetting this browser’s client', () => {
     expect(document.querySelector('iframe')).toBeNull()
     expect(browserClientUsed()).toBe(false)
 
-    // The next person signs in on this page and opens a terminal: a frame of its own, handed a code when it asks.
+    // The sign-out done (models/auth signedOut), the next person signs in on this page and opens a terminal: a frame of
+    // its own, handed a code when it asks.
+    browserClientSignOutDone()
     tab.session = 'q s1'
     const opening = clientChannel()
     frameSays({ type: 'state', state: 'needs-handoff' })
@@ -245,6 +248,63 @@ describe('a client per account', () => {
     say(frames()[0], { type: 'state', state: 'needs-handoff' })
     await settle()
     expect(handoff).toHaveBeenCalledTimes(1)
+  })
+
+  // The mark lasts as long as the sign-out: once the account's tokens are gone (signedOut), no tab of that sign-in is
+  // signed in to hand anything off, and a sign-in that comes back to the same AS session — its sign-out at the AS
+  // failed, and the person picked it again — is handed codes as any other.
+  it('the mark goes when the sign-out is done: the same AS session signed in again hands off', async () => {
+    disable.mockResolvedValue({ data: { data: { disableDevices: true } } })
+    decommission.mockResolvedValue({ data: { data: { decommissionDevices: true } } })
+    handoff.mockReset().mockResolvedValue({ code: 'CODE', presence: [], reflector: 'wss://r' })
+    tab.sub = 'x'
+    tab.session = 'x s1'
+    const ch = new MessageChannel()
+    ch.port2.onmessage = e =>
+      e.data?.type === 'forget' && ch.port2.postMessage({ type: 'forgotten', id: e.data.id, uid: UID })
+    const opening = m.clientChannel()
+    frameOf('key-x', { type: 'port', port: ch.port1, account: 'key-x' })
+    await opening
+    await m.resetBrowserClient({ signingOut: true })
+    m.browserClientSignOutDone()
+
+    const again = m.clientChannel() // the same sign-in, back: a terminal opened
+    frameOf('key-x', { type: 'port', port: new MessageChannel().port1, account: 'key-x' })
+    await again
+    frameOf('key-x', { type: 'state', state: 'needs-handoff' })
+    await settle()
+    expect(handoff).toHaveBeenCalledTimes(1)
+  })
+
+  // The tab signing out refuses by itself too, whether or not the shared mark could be written (storage full).
+  it('the signing-out tab hands no code during its sign-out though the mark could not be written', async () => {
+    disable.mockResolvedValue({ data: { data: { disableDevices: true } } })
+    decommission.mockResolvedValue({ data: { data: { decommissionDevices: true } } })
+    handoff.mockReset().mockResolvedValue({ code: 'CODE', presence: [], reflector: 'wss://r' })
+    tab.sub = 'x'
+    tab.session = 'x s1'
+    let forget: ((uid: string) => void) | undefined
+    const ch = new MessageChannel()
+    ch.port2.onmessage = e => {
+      if (e.data?.type === 'forget') forget = uid => ch.port2.postMessage({ type: 'forgotten', id: e.data.id, uid })
+    }
+    const opening = m.clientChannel()
+    frameOf('key-x', { type: 'port', port: ch.port1, account: 'key-x' })
+    await opening
+    const setItem = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+      throw new DOMException('full', 'QuotaExceededError')
+    })
+    try {
+      const signingOut = m.resetBrowserClient({ signingOut: true })
+      await vi.waitFor(() => expect(forget).toBeDefined())
+      frameOf('key-x', { type: 'state', state: 'needs-handoff' }) // the forgotten client's next worker
+      await settle()
+      expect(handoff).not.toHaveBeenCalled()
+      forget!(UID)
+      await signingOut
+    } finally {
+      setItem.mockRestore()
+    }
   })
 
   it('signing one account out forgets its client only', async () => {
