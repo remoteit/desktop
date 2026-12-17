@@ -276,6 +276,62 @@ describe('a client per account', () => {
     expect(handoff).toHaveBeenCalledTimes(1)
   })
 
+  // The tab signing out may close before its sign-out is done: its mark is no one's to remove then, and the account is
+  // still signed in. A mark lasts as long as a sign-out can (at most two minutes); past that, it stops nothing.
+  it('a mark left by a tab that closed mid-sign-out stops nothing once a sign-out could not still be going', async () => {
+    handoff.mockReset().mockResolvedValue({ code: 'CODE', presence: [], reflector: 'wss://r' })
+    tab.sub = 'x'
+    tab.session = 'x s1'
+    const now = vi.spyOn(Date, 'now').mockReturnValue(1_000_000)
+    try {
+      // The closed tab's mark, as its resetBrowserClient wrote it (another module: another page, now gone).
+      vi.resetModules()
+      const closedTab = await import('./browserClient')
+      void closedTab.resetBrowserClient({ signingOut: true }).catch(() => {})
+      document.querySelectorAll('iframe').forEach(f => f.remove())
+
+      const opening = m.clientChannel()
+      frameOf('key-x', { type: 'port', port: new MessageChannel().port1, account: 'key-x' })
+      await opening
+      frameOf('key-x', { type: 'state', state: 'needs-handoff' })
+      await settle()
+      expect(handoff, 'within a sign-out’s time: stopped').not.toHaveBeenCalled()
+
+      now.mockReturnValue(1_000_000 + 2 * 60_000 + 1)
+      frameOf('key-x', { type: 'state', state: 'needs-handoff' })
+      await settle()
+      expect(handoff, 'past it: the sign-in hands off again').toHaveBeenCalledTimes(1)
+    } finally {
+      now.mockRestore()
+    }
+  })
+
+  // Two sign-ins of one account (a person's, and a support session's in its own tab) each mark their own end, and
+  // removing one removes no other.
+  it('each sign-in of an account has its own mark: one sign-out done leaves another’s stop in place', async () => {
+    handoff.mockReset().mockResolvedValue({ code: 'CODE', presence: [], reflector: 'wss://r' })
+    tab.sub = 'x'
+    const opening = m.clientChannel() // a tab of the person's sign-in, its terminal open
+    frameOf('key-x', { type: 'port', port: new MessageChannel().port1, account: 'key-x' })
+    await opening
+
+    const signOutAs = async (session: string) => {
+      vi.resetModules()
+      const t = await import('./browserClient')
+      tab.session = session
+      void t.resetBrowserClient({ signingOut: true }).catch(() => {})
+      return t
+    }
+    await signOutAs('x s1') // the person's sign-out, under way
+    const support = await signOutAs('x support') // a support session's, of the same account
+    support.browserClientSignOutDone() // the support session's is done first
+
+    tab.session = 'x s1'
+    frameOf('key-x', { type: 'state', state: 'needs-handoff' })
+    await settle()
+    expect(handoff, 'the person’s sign-in is still ending').not.toHaveBeenCalled()
+  })
+
   // The tab signing out refuses by itself too, whether or not the shared mark could be written (storage full).
   it('the signing-out tab hands no code during its sign-out though the mark could not be written', async () => {
     disable.mockResolvedValue({ data: { data: { disableDevices: true } } })
