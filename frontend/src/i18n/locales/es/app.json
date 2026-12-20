@@ -4806,8 +4806,6 @@
     "api": "",
     "apiHelp": "",
     "controlRole": "",
-    "devices": "",
-    "devicesHelp": "",
     "guideRole": "",
     "limits": "",
     "never": "",
@@ -4816,6 +4814,8 @@
     "onlyControl": "",
     "permission": "",
     "purpose": "",
+    "requireUser": "",
+    "requireUserHelp": "",
     "scope": "",
     "shared": "",
     "viewRole": ""

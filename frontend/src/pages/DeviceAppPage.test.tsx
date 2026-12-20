@@ -1044,11 +1044,11 @@ describe('screen sharing settings', () => {
   }
   const groups = (page: HTMLElement) => Array.from(row(page, 'settings').querySelectorAll('button[aria-expanded]'))
   const menu = (page: HTMLElement, key: string) => page.querySelector('[data-setting="screen_' + key + '"]') as HTMLSelectElement
-  it('shows one rule followed by independent roles and the link switch', async () => {
+  it('shows the approval rule, independent roles and the user requirement', async () => {
     screen()
     const page = await render()
     expect(groups(page).map(g => g.textContent)).toEqual([
-      'Require permissionNever', 'Viewer accessControl', 'Apps and scripts (API)Guide', 'Linked devicesOff',
+      'Require permissionNever', 'Viewer accessControl', 'Apps and scripts (API)Guide', 'Require userOn',
     ])
     expect(groups(page).every(g => g.getAttribute('aria-expanded') === 'false')).toBe(true)
     expect(text(page, 'settings')).not.toContain('Advanced')
@@ -1072,6 +1072,33 @@ describe('screen sharing settings', () => {
     await select(menu(page,key),next)
     expect(setSettings.mock.calls).toEqual([[app,{['screen_'+key]:next}]])
     expect(setSetting).not.toHaveBeenCalled()
+  })
+  it.each([
+    ['disabled', 'On', 'Off', 'enabled'],
+    ['enabled', 'Off', 'On', 'disabled'],
+  ])('shows device access %s as Require user %s and saves the inverse', async (value, shown, target, stored) => {
+    const app = screen()
+    app.settings.find(s => s.name === 'screen_device_access')!.value = value
+    const page = await render()
+    const group = groups(page)[3]
+    expect(group.textContent).toBe('Require user' + shown)
+    await click(group)
+    const input = menu(page, 'device_access')
+    expect(input.selectedOptions[0].text).toBe(shown)
+    expect(input.title).toContain('signed-in Remote.It user')
+    expect(setSettings).not.toHaveBeenCalled()
+    await select(input, Array.from(input.options).find(o => o.text === target)!.value)
+    expect(setSettings.mock.calls).toEqual([[app, { screen_device_access: stored }]])
+  })
+  it('displays a fixed device grant as Require user Off and leaves it locked', async () => {
+    const app = screen()
+    app.settings.find(s => s.name === 'screen_device_access')!.control = 'enabled'
+    const page = await render()
+    const group = groups(page)[3]
+    expect(group.textContent).toBe('Require userOff')
+    await click(group)
+    await select(menu(page, 'device_access'), 'disabled')
+    expect(setSettings).not.toHaveBeenCalled()
   })
   it('uses the administrator rule and does not write a fixed setting', async () => {
     const app = screen()

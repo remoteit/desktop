@@ -63,6 +63,9 @@ export const ScreenAccessSettings: React.FC<Props> = ({ settings, row, disabled,
     const s = fields.get(name)!
     const choices =
       s.choices?.map(c => ({ ...c, label: Object.hasOwn(labels, c.value) ? labels[c.value] : c.label })) ?? []
+    // The stored opt-in permits device-only access. Its inverse is the user requirement.
+    if (name === 'screen_device_access')
+      choices.sort((a, b) => Number(a.value !== 'disabled') - Number(b.value !== 'disabled'))
     const summary = choices.find(c => c.value === current(s))?.label ?? ''
     const update = (next: string) => {
       if (!disabled && !settingLocked(s) && next !== current(s) && choices.some(c => c.value === next)) {
@@ -111,14 +114,14 @@ export const ScreenAccessSettings: React.FC<Props> = ({ settings, row, disabled,
       )}
       {group(
         'screen_device_access',
-        t('screenAccess.devices', 'Linked devices'),
+        t('screenAccess.requireUser', 'Require user'),
         {
-          enabled: t('screenAccess.on', 'On'),
-          disabled: off,
+          disabled: t('screenAccess.on', 'On'),
+          enabled: off,
         },
         t(
-          'screenAccess.devicesHelp',
-          'Allow a linked device to connect without a signed-in Remote.It user. Existing permissions and approval rules still apply.'
+          'screenAccess.requireUserHelp',
+          'On requires a signed-in Remote.It user. Off also allows authorized linked devices. The same approval rule applies.'
         )
       )}
       {settings.filter(s => !keys.includes(s.name)).map(s => row(s))}
