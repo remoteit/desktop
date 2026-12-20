@@ -4723,6 +4723,7 @@
     "requireUserHelp": "",
     "scope": "",
     "shared": "",
+    "viewerHelp": "",
     "viewRole": ""
   },
   "scriptDeleteButton": {

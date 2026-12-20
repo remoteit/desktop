@@ -1063,6 +1063,24 @@ describe('screen sharing settings', () => {
     expect(setSettings).not.toHaveBeenCalled()
   })
   it.each([
+    ['always', 'control'],
+    ['control', 'control'],
+    ['never', 'control'],
+    ['never', 'guide'],
+    ['never', 'view'],
+    ['never', 'disabled'],
+  ])('explains Viewer access with %s approval and %s access', async (permission, role) => {
+    const app = screen()
+    app.settings.find(s => s.name === 'screen_permission')!.value = permission
+    app.settings.find(s => s.name === 'screen_viewer_access')!.value = role
+    const page = await render()
+    await click(groups(page)[1])
+    const help = menu(page, 'viewer_access').title
+    expect(help).toContain('View lets people watch the screen. Guide adds pointing and drawing. Control adds keyboard and mouse input.')
+    expect(help.includes('credentials')).toBe(permission === 'never' && role === 'control')
+    expect(setSettings).not.toHaveBeenCalled()
+  })
+  it.each([
     [0,'permission','always'],[0,'permission','control'],[1,'viewer_access','disabled'],
     [2,'api_role','control'],[3,'device_access','enabled'],
   ] as const)('row %i changes only %s to %s', async (index,key,next) => {

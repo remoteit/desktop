@@ -80,6 +80,19 @@ export const ScreenAccessSettings: React.FC<Props> = ({ settings, row, disabled,
   }
   const login =
     current(fields.get('screen_permission')!) === 'never' && current(fields.get('screen_viewer_access')!) === 'control'
+  const viewerHelp = [
+    t(
+      'screenAccess.viewerHelp',
+      'View lets people watch the screen. Guide adds pointing and drawing. Control adds keyboard and mouse input.'
+    ),
+    login &&
+      t(
+        'screenAccess.scope',
+        'Authorized viewers can reach supported sign-in and lock screens. They still need the computer’s credentials.'
+      ),
+  ]
+    .filter(Boolean)
+    .join(' ')
   return (
     <>
       {group(
@@ -95,17 +108,7 @@ export const ScreenAccessSettings: React.FC<Props> = ({ settings, row, disabled,
           'Applies to viewers, apps, scripts and linked devices. Only for control lets them view or guide without asking.'
         )
       )}
-      {group(
-        'screen_viewer_access',
-        t('screenAccess.limits', 'Viewer access'),
-        roles,
-        login
-          ? t(
-              'screenAccess.scope',
-              'Authorized viewers can reach supported sign-in and lock screens. They still need the computer’s credentials.'
-            )
-          : undefined
-      )}
+      {group('screen_viewer_access', t('screenAccess.limits', 'Viewer access'), roles, viewerHelp)}
       {group(
         'screen_api_role',
         t('screenAccess.api', 'API Access'),
