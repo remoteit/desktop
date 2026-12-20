@@ -1002,3 +1002,90 @@ describe('enable, disable and remove', () => {
     expect(page.querySelector('[data-app-missing]')?.textContent).toBe('This app is not on this device.')
   })
 })
+
+describe('screen sharing settings', () => {
+  function screen(values: Record<string, string> = {}) {
+    const entries = {
+      api_view: 'inherit',
+      api_guide: 'inherit',
+      api_consent: 'attended',
+      api_control: 'disabled',
+      api_access: 'disabled',
+      viewer_view: 'inherit',
+      login_access: 'disabled',
+      device_access: 'disabled',
+      viewer_access: 'control',
+      viewer_consent: 'unattended',
+      viewer_control: 'unattended',
+      ...values,
+    }
+    const settings = Object.entries(entries).map(([key, value]) => ({
+      ...backup().settings[0],
+      name: 'screen_' + key,
+      value,
+      label: key,
+      choices: [value, 'attended', 'disabled'].map(v => ({ value: v, label: v })),
+    }))
+    params.appID = 'remoteit.screenview'
+    const app = backup({ id: params.appID, settings })
+    apps.value.apps = [app]
+    return app
+  }
+  const names = (page: HTMLElement) =>
+    Array.from(page.querySelectorAll('[data-setting]'), el => el.getAttribute('data-setting'))
+  const group = (page: HTMLElement, title: string) =>
+    Array.from(row(page, 'settings').querySelectorAll('button[aria-expanded]')).find(el =>
+      el.textContent?.startsWith(title)
+    )!
+  it('shows three browser choices and the status of separate grants without saving', async () => {
+    screen()
+    const page = await render()
+    expect(names(page)).toEqual(['screen_viewer_access', 'screen_viewer_consent', 'screen_viewer_control'])
+    expect(page.querySelector('[data-app-purpose]')?.textContent).toContain('view or control')
+    expect(group(page, 'Apps and scripts').textContent).toContain('Off')
+    await click(group(page, 'Apps and scripts'))
+    expect(names(page).filter(n => n?.startsWith('screen_api'))).toEqual(['screen_api_access'])
+    await click(group(page, 'Approval exceptions'))
+    expect(names(page)).toContain('screen_viewer_view')
+    expect(setSetting).not.toHaveBeenCalled()
+  })
+  it('shows active exceptions, future settings, and the original field when saving', async () => {
+    const app = screen({
+      viewer_view: 'attended',
+      new_option: 'future',
+      api_access: 'control',
+      api_control: 'attended',
+      api_guide: 'unattended',
+    })
+    const page = await render(['MANAGE'])
+    expect(names(page)).toContain('screen_viewer_view')
+    expect(names(page)).toContain('screen_new_option')
+    await click(group(page, 'Apps and scripts'))
+    expect(names(page)).toContain('screen_api_guide')
+    await click(page.querySelector('[data-setting="screen_api_guide"]'))
+    expect(setSetting).toHaveBeenCalledTimes(1)
+    expect(setSetting).toHaveBeenCalledWith(app, 'screen_api_guide', false)
+  })
+  it('respects fixed choices when showing summaries and keeps read-only controls disabled', async () => {
+    const app = screen({ viewer_access: 'guide', viewer_control: 'disabled', device_access: 'enabled' })
+    app.settings.find(s => s.name === 'screen_device_access')!.control = 'disabled'
+    const page = await render([])
+    expect(group(page, 'Linked devices').textContent).toContain('Off')
+    expect(names(page)).not.toContain('screen_viewer_control')
+    await click(group(page, 'Linked devices'))
+    expect(page.querySelector('[data-setting="screen_device_access"]:disabled')).toBeTruthy()
+    expect(setSetting).not.toHaveBeenCalled()
+  })
+  it('keeps saved control rules visible when a lower role conflicts and falls back for partial schemas', async () => {
+    screen({ viewer_access: 'guide' })
+    const page = await render()
+    expect(names(page)).toContain('screen_viewer_control')
+    act(() => root.unmount())
+    container.remove()
+    const app = screen()
+    app.settings = app.settings.filter(s => s.name !== 'screen_viewer_control')
+    const oldPage = await render()
+    expect(names(oldPage)).toHaveLength(10)
+    expect(text(oldPage, 'settings')).not.toContain('Approval exceptions')
+  })
+})

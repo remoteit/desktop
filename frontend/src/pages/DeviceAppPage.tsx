@@ -10,6 +10,7 @@ import { firstPortOf, formatPorts } from '../services/multiPortServices'
 import { CatalogApp, graphQLCatalogApp } from '../services/graphQLAppCatalog'
 import { useDeviceApps } from '../hooks/useDeviceApps'
 import { useAppSwitch, RootConsent } from '../components/AppRootConsent'
+import { hasScreenAccess, ScreenAccessSettings } from '../components/ScreenAccessSettings'
 import { DeviceAppSetting } from '../components/DeviceAppSetting'
 import { AppOpen } from '../components/DeviceApps'
 import { AppTerminalAction } from '../components/AppTerminal'
@@ -201,7 +202,10 @@ export const DeviceAppPage: React.FC = () => {
 
   const status = appStatus(t, app)
   const word = switching === app.id ? t('deviceApps.switching', 'Waiting for the device…') : status.word
-  const purpose = appPurpose(t, { id: app.id, name: app.name, description: catalog?.description, protocol: app.protocol })
+  const screen = hasScreenAccess(settings)
+  const purpose = screen
+    ? t('screenAccess.purpose', 'Choose how people and apps can view or control this screen.')
+    : appPurpose(t, { id: app.id, name: app.name, description: catalog?.description, protocol: app.protocol })
   const needs = needsLine(t, app.root)
   const aiSetting = (setting: { name: string }) => app.capabilities.includes('ssh-exec') && setting.name === AI_COMMANDS
   // Numbers are limits people rarely change, under Advanced; a port is not one of them.
@@ -461,7 +465,11 @@ export const DeviceAppPage: React.FC = () => {
           </Typography>
           <Gutters top={null}>
             <List dense disablePadding data-app-settings={app.id} sx={{ marginLeft: `-${spacing.sm}px` }}>
-              {everyday.map(settingRow)}
+              {screen ? (
+                <ScreenAccessSettings key={device.id + app.id} settings={everyday} row={settingRow} />
+              ) : (
+                everyday.map(settingRow)
+              )}
             </List>
           </Gutters>
         </Box>
