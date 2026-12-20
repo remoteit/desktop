@@ -57,6 +57,7 @@ export type DeviceApps = {
   setRelease: (app: DeviceApp, release: AppRelease) => Promise<AppChange<true>>
   // Removed from the device, its files and data with it.
   remove: (app: DeviceApp) => Promise<AppChange<true>>
+  setSettings: (app: DeviceApp, settings: Record<string,string>) => Promise<AppChange<true>>
   setSetting: (app: DeviceApp, name: string, value: any) => Promise<boolean>
 }
 
@@ -190,6 +191,42 @@ export function useDeviceApps(
     [change, deviceId]
   )
 
+  // The Apps batch mutation validates all fields at once. It can also enable
+  // apps, so reject disabled, removed or stale rows before submitting it.
+  const setSettings = useCallback(
+    async (app: DeviceApp, settings: Record<string, string>): Promise<AppChange<true>> => {
+      if (!deviceId || !app.enabled || app.state !== 'running' || !Object.keys(settings).length) return { reason: '' }
+      const current = readSince()
+      const before = await graphQLDeviceApps(deviceId)
+      if (!current() || !before || before === 'ERROR') return { reason: '' }
+      const live = before.find(a => a.id === app.id)
+      if (
+        !live?.enabled ||
+        live.state !== 'running' ||
+        live.version !== app.version ||
+        live.serviceId !== app.serviceId ||
+        app.settings.some(
+          s =>
+            !live.settings.some(
+              f => f.name === s.name && f.value === s.value && f.control === s.control && !!f.locked === !!s.locked
+            )
+        )
+      ) {
+        tell(deviceId, before)
+        return { reason: '' }
+      }
+      const answer = await graphQLAddDeviceApp(deviceId, app.id, { settings })
+      if (refused(answer)) return answer
+      if (current())
+        tell(
+          deviceId,
+          before.map(a => (a.id === app.id ? answer : a))
+        )
+      return true
+    },
+    [deviceId]
+  )
+
   const setSetting = useCallback(
     async (app: DeviceApp, name: string, value: any) => {
       if (!deviceId) return false
@@ -219,6 +256,7 @@ export function useDeviceApps(
     turn,
     setRelease,
     remove,
+    setSettings,
     setSetting,
   }
 }

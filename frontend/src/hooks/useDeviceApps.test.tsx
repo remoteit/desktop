@@ -462,3 +462,25 @@ describe('a read that did not go through', () => {
     expect(seen.f.failed).toBe(false)
   })
 })
+
+describe('saving related app settings', () => {
+  it('uses a single settings mutation without changing pin or consent', async () => {
+    const before = app('running')
+    read.mockResolvedValue([before])
+    await render(<Apps deviceId="D1" name="a" />)
+    await act(async () => {
+      await seen.a.setSettings(before, { first: 'one', second: 'two' })
+    })
+    expect(addApp.mock.calls).toEqual([['D1', before.id, { settings: { first: 'one', second: 'two' } }]])
+    expect(setSetting).not.toHaveBeenCalled()
+  })
+  it('refuses to re-enable an app switched off since the page loaded', async () => {
+    const before = app('running')
+    read.mockResolvedValueOnce([before])
+    await render(<Apps deviceId="D1" name="a" />)
+    await act(async () => {
+      expect(await seen.a.setSettings(before, { first: 'one' })).not.toBe(true)
+    })
+    expect(addApp).not.toHaveBeenCalled()
+  })
+})

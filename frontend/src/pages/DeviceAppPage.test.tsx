@@ -167,6 +167,7 @@ const turn = vi.fn()
 const setRelease = vi.fn()
 const remove = vi.fn()
 const setSetting = vi.fn()
+const setSettings = vi.fn()
 
 let root: Root
 let container: HTMLElement
@@ -199,8 +200,9 @@ beforeEach(() => {
   turn.mockReset().mockResolvedValue(true)
   setRelease.mockReset().mockResolvedValue(true)
   remove.mockReset().mockResolvedValue(true)
+  setSettings.mockReset().mockResolvedValue(true)
   setSetting.mockReset().mockResolvedValue(true)
-  apps.value = { apps: [backup()], switching: undefined, turn, setRelease, remove, setSetting }
+  apps.value = { apps: [backup()], switching: undefined, turn, setRelease, remove, setSetting, setSettings }
 })
 
 const click = (el: Element | null) => act(async () => (el as HTMLElement).click())
@@ -1014,7 +1016,6 @@ describe('screen sharing settings', () => {
       api_control: 'disabled',
       api_access: 'disabled',
       viewer_view: 'inherit',
-      login_access: 'disabled',
       device_access: 'disabled',
       viewer_access: 'control',
       viewer_consent: 'unattended',
@@ -1026,7 +1027,10 @@ describe('screen sharing settings', () => {
       name: 'screen_' + key,
       value,
       label: key,
-      choices: [value, 'attended', 'unattended', 'disabled'].map(v => ({ value: v, label: v })),
+      choices: ['view', 'guide', 'control', 'inherit', 'attended', 'unattended', 'disabled'].map(v => ({
+        value: v,
+        label: v,
+      })),
     }))
     params.appID = 'remoteit.screenview'
     const app = backup({ id: params.appID, settings })
@@ -1039,116 +1043,67 @@ describe('screen sharing settings', () => {
     Array.from(row(page, 'settings').querySelectorAll('button[aria-expanded]')).find(el =>
       el.textContent?.startsWith(title)
     )!
-  const approval = (page: HTMLElement, action: string) =>
-    page.querySelector('input[aria-label="Require permission to ' + action + '"]') as HTMLInputElement
-  it('keeps one master switch, two local approval switches and no duplicate permission dropdowns', async () => {
+  const level = (page: HTMLElement) => page.querySelector('[data-viewer-level]') as HTMLSelectElement
+  const rule = (page: HTMLElement) => page.querySelector('[data-viewer-rule]') as HTMLSelectElement
+  const options = (s: HTMLSelectElement) => Array.from(s.options, o => o.text)
+  it('shows just the two menus, the scope, and separate advanced sections', async () => {
     screen()
     const page = await render()
-    expect(enabledSwitch(page).checked).toBe(true)
+    expect(options(level(page))).toEqual(['View', 'Guide', 'Control'])
+    expect(options(rule(page))).toEqual(['Always', 'Only for control', 'Never'])
+    expect(rule(page).value).toBe('never')
+    expect(text(page, 'settings')).toContain('credentials')
     expect(names(page)).toEqual([])
-    expect(approval(page, 'view').checked).toBe(false)
-    expect(approval(page, 'control').checked).toBe(false)
-    expect(text(page, 'settings')).not.toMatch(/browser permissions|notify|ask before/i)
-    expect(group(page, 'Viewer access').textContent).toContain('Full control')
-    expect(group(page, 'Apps and scripts').textContent).toContain('Off')
     await click(group(page, 'Apps and scripts'))
-    expect(names(page)).toEqual(['screen_api_access'])
-    await click(group(page, 'Viewer access'))
-    expect(names(page)).toContain('screen_viewer_access')
-    expect(names(page)).not.toContain('screen_viewer_control')
+    await click(group(page, 'Linked devices'))
+    expect(names(page)).toEqual(['screen_api_access', 'screen_device_access'])
+    expect(setSettings).not.toHaveBeenCalled()
+  })
+  it.each(['view', 'guide'])('saves %s and disables input atomically', async target => {
+    const app = screen()
+    const page = await render()
+    await select(level(page), target)
+    expect(options(rule(page))).toEqual(['Always', 'Never'])
+    expect(text(page, 'settings')).not.toContain('credentials')
+    expect(setSettings).not.toHaveBeenCalled()
+    await click(page.querySelector('[data-viewer-save]'))
+    expect(setSettings.mock.calls).toEqual([[app, { screen_viewer_access: target, screen_viewer_control: 'disabled' }]])
     expect(setSetting).not.toHaveBeenCalled()
   })
   it.each([
-    ['view', 'viewer_consent', 'unattended', 'attended'],
-    ['view', 'viewer_consent', 'attended', 'unattended'],
-    ['control', 'viewer_control', 'unattended', 'attended'],
-    ['control', 'viewer_control', 'attended', 'unattended'],
-    ['view', 'viewer_view', 'attended', 'unattended'],
-  ])('changes only the %s rule at %s from %s to %s', async (action, key, current, next) => {
-    const app = screen({ [key]: current, api_access: 'control', api_control: 'attended' })
-    const page = await render(['MANAGE'])
-    expect(approval(page, action).checked).toBe(current === 'attended')
-    await click(approval(page, action))
-    expect(setSetting.mock.calls).toEqual([[app, 'screen_' + key, next]])
-    expect(turn).not.toHaveBeenCalled()
-  })
-  it('shows the viewing prerequisite without rewriting the control choice', async () => {
-    screen({ viewer_consent: 'attended' })
-    const page = await render(['MANAGE'])
-    expect(approval(page, 'control').checked).toBe(true)
-    expect(approval(page, 'control').disabled).toBe(true)
-    expect(text(page, 'settings')).toContain('also remove this requirement')
-    await click(approval(page, 'control'))
-    expect(setSetting).not.toHaveBeenCalled()
-  })
-  it('does not offer a control switch for a view-only grant or widen a fixed permission', async () => {
-    const app = screen({ viewer_access: 'view', viewer_control: 'disabled' })
-    app.settings.find(s => s.name === 'screen_viewer_consent')!.control = 'attended'
-    const page = await render(['MANAGE'])
-    expect(approval(page, 'view').checked).toBe(true)
-    expect(approval(page, 'view').disabled).toBe(true)
-    expect(approval(page, 'control')).toBeNull()
-    expect(group(page, 'Viewer access').textContent).toContain('View only')
-    expect(setSetting).not.toHaveBeenCalled()
-  })
-  it('keeps lock grants explicit instead of converting them to a permission switch', async () => {
-    screen({ viewer_control: 'same-user-console' })
-    const page = await render(['MANAGE'])
-    expect(approval(page, 'control')).toBeNull()
-    expect(group(page, 'Viewer access').textContent).toContain('lock screen')
-    await click(group(page, 'Viewer access'))
-    expect(names(page)).toContain('screen_viewer_control')
-    expect(setSetting).not.toHaveBeenCalled()
-  })
-  it('does not expose saved viewer rules for API-only access', async () => {
-    screen({ viewer_access: 'disabled', api_access: 'control' })
-    const page = await render(['MANAGE'])
-    expect(approval(page, 'view')).toBeNull()
-    expect(approval(page, 'control')).toBeNull()
-    expect(group(page, 'Viewer access').textContent).toContain('Off')
-    expect(group(page, 'Apps and scripts').textContent).toContain('Full control')
-  })
-  it('shows active exceptions, future settings, and the original field when saving', async () => {
-    const app = screen({
-      viewer_view: 'attended',
-      new_option: 'future',
-      api_access: 'control',
-      api_control: 'attended',
-      api_guide: 'unattended',
-    })
-    const page = await render(['MANAGE'])
-    expect(approval(page, 'view').checked).toBe(true)
-    await click(group(page, 'Viewer access'))
-    expect(names(page)).toContain('screen_viewer_view')
-    expect(names(page)).toContain('screen_new_option')
-    await click(group(page, 'Apps and scripts'))
-    expect(names(page)).toContain('screen_api_guide')
-    await click(page.querySelector('[data-setting="screen_api_guide"]'))
-    expect(setSetting).toHaveBeenCalledTimes(1)
-    expect(setSetting).toHaveBeenCalledWith(app, 'screen_api_guide', false)
-  })
-  it('respects fixed choices when showing summaries and keeps read-only controls disabled', async () => {
-    const app = screen({ viewer_access: 'guide', viewer_control: 'disabled', device_access: 'enabled' })
-    app.settings.find(s => s.name === 'screen_device_access')!.control = 'disabled'
-    const page = await render([])
-    expect(approval(page, 'view').disabled).toBe(true)
-    expect(group(page, 'Linked devices').textContent).toContain('Off')
-    expect(names(page)).not.toContain('screen_viewer_control')
-    await click(group(page, 'Linked devices'))
-    expect(page.querySelector('[data-setting="screen_device_access"]:disabled')).toBeTruthy()
-    expect(setSetting).not.toHaveBeenCalled()
-  })
-  it('keeps saved control rules visible when a lower role conflicts and falls back for partial schemas', async () => {
-    screen({ viewer_access: 'guide' })
+    ['always', 'attended', 'attended'],
+    ['control', 'unattended', 'attended'],
+    ['never', 'unattended', 'unattended'],
+  ])('maps %s to the correct consent and control combination', async (target, consent, control) => {
+    const app = screen({ viewer_view: 'attended' })
     const page = await render()
-    await click(group(page, 'Viewer access'))
-    expect(names(page)).toContain('screen_viewer_control')
-    act(() => root.unmount())
-    container.remove()
-    const app = screen()
-    app.settings = app.settings.filter(s => s.name !== 'screen_viewer_control')
-    const oldPage = await render()
-    expect(names(oldPage)).toHaveLength(10)
-    expect(text(oldPage, 'settings')).not.toContain('Require permission')
+    await select(rule(page), target)
+    await click(page.querySelector('[data-viewer-save]'))
+    const saved = { ...Object.fromEntries(app.settings.map(s => [s.name, s.value])), ...setSettings.mock.calls[0][1] }
+    expect(saved.screen_viewer_control).toBe(control)
+    expect(saved.screen_viewer_consent).toBe(consent)
+    expect(saved.screen_viewer_view).toBe('inherit')
+    expect(saved.screen_api_access).toBe('disabled')
+  })
+  it('does not silently allow unattended input on promotion', async () => {
+    screen({ viewer_access: 'guide', viewer_control: 'disabled' })
+    const page = await render()
+    await select(level(page), 'control')
+    expect(rule(page).value).toBe('control')
+    expect(setSettings).not.toHaveBeenCalled()
+  })
+  it('does not change a fixed policy or expose inactive viewer permissions', async () => {
+    const app = screen({ viewer_access: 'disabled' })
+    app.settings[app.settings.findIndex(s => s.name === 'screen_viewer_control')].control = 'local'
+    const page = await render()
+    expect(level(page).disabled).toBe(true)
+    expect(rule(page)).toBeNull()
+    expect(setSettings).not.toHaveBeenCalled()
+  })
+  it('preserves unfamiliar fields and read-only access', async () => {
+    screen({ new_option: 'future' })
+    const page = await render([])
+    expect(names(page)).toEqual(['screen_new_option'])
+    expect(level(page).disabled && rule(page).disabled).toBe(true)
   })
 })

@@ -310,7 +310,7 @@ export const DeviceAppPage: React.FC = () => {
                 control={
                   <Switch
                     checked={enabled}
-                    disabled={busy || held || adminHeld || (app.enabled ? !canManage : !canRun)}
+                    disabled={busy || (screen && !!saving) || held || adminHeld || (app.enabled ? !canManage : !canRun)}
                     onChange={e => flip(app, e.target.checked)}
                     inputProps={{ 'aria-label': t('apps.onSwitch', 'Turn {{app}} on or off', { app: name }) }}
                     data-app-enabled
@@ -467,11 +467,22 @@ export const DeviceAppPage: React.FC = () => {
             <List dense disablePadding data-app-settings={app.id} sx={{ marginLeft: `-${spacing.sm}px` }}>
               {screen ? (
                 <ScreenAccessSettings
-                  key={device.id + app.id}
+                  key={
+                    device.id +
+                    app.id +
+                    JSON.stringify(
+                      everyday.filter(s => s.name.startsWith('screen_viewer_')).map(s => [s.name, s.value, s.control])
+                    )
+                  }
                   settings={everyday}
                   row={settingRow}
-                  disabled={!canManage || !!saving || busy}
-                  save={(name, value) => change(name, () => setSetting(app, name, value))}
+                  disabled={runLocked || !!saving || !enabled || app.state !== 'running' || adminHeld}
+                  save={values =>
+                    change('viewer', async () => {
+                      const answer = await deviceApps.setSettings(app, values)
+                      if (answer !== true) failed(answer.reason)
+                    })
+                  }
                 />
               ) : (
                 everyday.map(settingRow)
