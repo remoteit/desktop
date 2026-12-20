@@ -1063,9 +1063,20 @@ describe('screen sharing settings', () => {
   const level = (page: HTMLElement) => page.querySelector('[data-viewer-level]') as HTMLSelectElement
   const rule = (page: HTMLElement) => page.querySelector('[data-viewer-rule]') as HTMLSelectElement
   const options = (s: HTMLSelectElement) => Array.from(s.options, o => o.text)
-  it('shows just the two menus, the scope, and separate advanced sections', async () => {
+  it('shows three collapsed settings rows with saved values and no Advanced heading', async () => {
     screen()
     const page = await render()
+    const groups = Array.from(row(page, 'settings').querySelectorAll('button[aria-expanded]'))
+    expect(groups.map(g => g.textContent)).toEqual([
+      'Viewer accessControl',
+      'Apps and scripts (API)Off',
+      'Linked devicesOff',
+    ])
+    expect(groups.every(g => g.getAttribute('aria-expanded') === 'false')).toBe(true)
+    expect(text(page, 'settings')).not.toContain('Advanced')
+    expect(level(page)).toBeNull()
+    expect(rule(page)).toBeNull()
+    await click(group(page, 'Viewer access'))
     expect(options(level(page))).toEqual(['View', 'Guide', 'Control'])
     expect(options(rule(page))).toEqual(['Always', 'Only for control', 'Never'])
     expect(rule(page).value).toBe('never')
@@ -1106,9 +1117,24 @@ describe('screen sharing settings', () => {
       'Off',
     ])
   })
+  it('keeps a viewer draft across collapse without changing the saved summary or permissions', async () => {
+    screen()
+    const page = await render()
+    const viewer = group(page, 'Viewer access')
+    await click(viewer)
+    await select(level(page), 'guide')
+    await click(viewer)
+    expect(level(page)).toBeNull()
+    expect(viewer.textContent).toContain('Control')
+    await click(viewer)
+    expect(level(page).value).toBe('guide')
+    expect(setSettings).not.toHaveBeenCalled()
+    expect(setSetting).not.toHaveBeenCalled()
+  })
   it.each(['view', 'guide'])('saves %s and disables input atomically', async target => {
     const app = screen()
     const page = await render()
+    await click(group(page, 'Viewer access'))
     await select(level(page), target)
     expect(options(rule(page))).toEqual(['Always', 'Never'])
     expect(text(page, 'settings')).not.toContain('credentials')
@@ -1124,6 +1150,7 @@ describe('screen sharing settings', () => {
   ])('maps %s to the correct consent and control combination', async (target, consent, control) => {
     const app = screen({ viewer_view: 'attended' })
     const page = await render()
+    await click(group(page, 'Viewer access'))
     await select(rule(page), target)
     await click(page.querySelector('[data-viewer-save]'))
     const saved = { ...Object.fromEntries(app.settings.map(s => [s.name, s.value])), ...setSettings.mock.calls[0][1] }
@@ -1135,6 +1162,7 @@ describe('screen sharing settings', () => {
   it('does not silently allow unattended input on promotion', async () => {
     screen({ viewer_access: 'guide', viewer_control: 'disabled' })
     const page = await render()
+    await click(group(page, 'Viewer access'))
     await select(level(page), 'control')
     expect(rule(page).value).toBe('control')
     expect(setSettings).not.toHaveBeenCalled()
@@ -1143,6 +1171,7 @@ describe('screen sharing settings', () => {
     const app = screen({ viewer_access: 'disabled' })
     app.settings[app.settings.findIndex(s => s.name === 'screen_viewer_control')].control = 'local'
     const page = await render()
+    await click(group(page, 'Viewer access'))
     expect(level(page).disabled).toBe(true)
     expect(rule(page)).toBeNull()
     expect(setSettings).not.toHaveBeenCalled()
@@ -1150,6 +1179,7 @@ describe('screen sharing settings', () => {
   it('preserves unfamiliar fields and read-only access', async () => {
     screen({ new_option: 'future' })
     const page = await render([])
+    await click(group(page, 'Viewer access'))
     expect(names(page)).toEqual(['screen_new_option'])
     expect(level(page).disabled && rule(page).disabled).toBe(true)
   })

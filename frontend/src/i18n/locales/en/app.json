@@ -4707,7 +4707,6 @@
     "title": "Network Scan"
   },
   "screenAccess": {
-    "advanced": "Advanced",
     "always": "Always",
     "api": "Apps and scripts (API)",
     "apiConflict": "To allow control, require approval here or change the default approval rule.",

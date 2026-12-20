@@ -319,12 +319,9 @@ export const ScreenAccessSettings: React.FC<Props> = ({ settings, row, disabled,
   )
   return (
     <>
-      {viewer}
-      {(api || device) && (
-        <Typography component="li" variant="subtitle2" sx={{ listStyle: 'none', ml: 1, mt: 2 }}>
-          {t('screenAccess.advanced', 'Advanced')}
-        </Typography>
-      )}
+      <Group title={level} summary={display('viewer_access')}>
+        {viewer}
+      </Group>
       {api && (
         <Group title={t('screenAccess.api', 'Apps and scripts (API)')} summary={display('api_access')}>
           {api}
