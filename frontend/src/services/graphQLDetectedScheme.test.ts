@@ -10,7 +10,7 @@ vi.mock('./Network', () => ({ default: { offline: vi.fn() } }))
 vi.mock('axios', () => ({ default: { request } }))
 
 import { UNSUPPORTED } from './graphQLDaemon'
-import { graphQLDetectedSchemes, redirectLoops } from './graphQLDetectedScheme'
+import { defaultHttpOnName, graphQLDetectedSchemes, redirectLoops } from './graphQLDetectedScheme'
 
 beforeEach(() => {
   request.mockReset()
@@ -97,5 +97,19 @@ describe('redirectLoops', () => {
     expect(redirectLoops({ ...passed, redirect: undefined }, http, 443)).toBe(false)
     expect(redirectLoops(null, http, 443)).toBe(false)
     expect(redirectLoops(passed, undefined, 443)).toBe(false)
+  })
+})
+
+describe('defaultHttpOnName for managed ScreenView', () => {
+  const screen = { id: 'screen', typeID: 48, host: 'remoteit-app-remoteit-screenview', port: 80 } as IService
+  it('uses the HTTPS entry only for the managed service on port 80', () => {
+    expect(defaultHttpOnName(screen, { services: [screen] } as IDevice)).toBe(true)
+    expect(defaultHttpOnName({ ...screen, host: 'elsewhere' })).toBe(false)
+    expect(defaultHttpOnName({ ...screen, port: 8080 })).toBe(false)
+  })
+  it('does not take the shared name from another web service', () => {
+    for (const other of [{ typeID: 8, port: 443 }, { typeID: 7, port: 80 }, { typeID: 7, port: 8080 }]) {
+      expect(defaultHttpOnName(screen, { services: [screen, other] } as IDevice)).toBe(false)
+    }
   })
 })

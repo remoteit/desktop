@@ -72,6 +72,13 @@ export const HTTPS_TYPE = 8
 
 // The shared name's HTTPS entry forwards to a plain HTTP service on port 80, where no service of the device has port 443.
 export const defaultHttpOnName = (service?: IService, device?: IDevice): boolean =>
-  service?.typeID === HTTP_TYPE &&
+  (service?.typeID === HTTP_TYPE ||
+    // Managed ScreenView speaks HTTP inside the tunnel. The device name serves it over HTTPS only
+    // when no ordinary web service takes precedence (graphql device-principal.webAt).
+    (service?.typeID === 48 &&
+      service.host?.toLowerCase() === 'remoteit-app-remoteit-screenview' &&
+      !device?.services?.some(other =>
+        other.enabled !== false && (other.typeID === HTTP_TYPE || other.typeID === HTTPS_TYPE)
+      ))) &&
   service.port === 80 &&
   !device?.services?.some(other => other.id !== service.id && other.enabled !== false && other.port === 443)
