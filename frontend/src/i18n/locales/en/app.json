@@ -4708,7 +4708,7 @@
   },
   "screenAccess": {
     "always": "Always",
-    "api": "Apps and scripts (API)",
+    "api": "API Access",
     "apiHelp": "Sets the most that authorized apps and MCP clients can do.",
     "controlRole": "Control",
     "guideRole": "Guide",

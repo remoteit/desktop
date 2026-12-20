@@ -108,7 +108,7 @@ export const ScreenAccessSettings: React.FC<Props> = ({ settings, row, disabled,
       )}
       {group(
         'screen_api_role',
-        t('screenAccess.api', 'Apps and scripts (API)'),
+        t('screenAccess.api', 'API Access'),
         roles,
         t('screenAccess.apiHelp', 'Sets the most that authorized apps and MCP clients can do.')
       )}

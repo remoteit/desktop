@@ -1048,7 +1048,7 @@ describe('screen sharing settings', () => {
     screen()
     const page = await render()
     expect(groups(page).map(g => g.textContent)).toEqual([
-      'Require permissionNever', 'Viewer accessControl', 'Apps and scripts (API)Guide', 'Require userOn',
+      'Require permissionNever', 'Viewer accessControl', 'API AccessGuide', 'Require userOn',
     ])
     expect(groups(page).every(g => g.getAttribute('aria-expanded') === 'false')).toBe(true)
     expect(text(page, 'settings')).not.toContain('Advanced')
