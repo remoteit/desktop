@@ -223,7 +223,7 @@ export const DeviceAppPage: React.FC = () => {
           ? t('apps.aiCommandsHelp', 'AI tools you connect run commands as the people you allow.')
           : setting.help
       }
-      disabled={!canManage || saving === setting.name}
+      disabled={!canManage || (screen ? !!saving || busy : saving === setting.name)}
       onChange={value => change(setting.name, () => setSetting(app, setting.name, value))}
       onClear={
         setting.deprecated !== null && setting.at
@@ -466,7 +466,13 @@ export const DeviceAppPage: React.FC = () => {
           <Gutters top={null}>
             <List dense disablePadding data-app-settings={app.id} sx={{ marginLeft: `-${spacing.sm}px` }}>
               {screen ? (
-                <ScreenAccessSettings key={device.id + app.id} settings={everyday} row={settingRow} />
+                <ScreenAccessSettings
+                  key={device.id + app.id}
+                  settings={everyday}
+                  row={settingRow}
+                  disabled={!canManage || !!saving || busy}
+                  save={(name, value) => change(name, () => setSetting(app, name, value))}
+                />
               ) : (
                 everyday.map(settingRow)
               )}

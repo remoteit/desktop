@@ -16,6 +16,7 @@ const { apps, catalog, push, params, openTerminal, web } = vi.hoisted(() => ({
   openTerminal: vi.fn(),
 }))
 // The page reads its services' ports with multiPortServices' formatting; nothing here asks the API.
+vi.mock('../services/graphQL', () => ({ graphQLBasicRequest: vi.fn(), graphQLGetErrors: vi.fn() }))
 vi.mock('../services/post', () => ({ post: vi.fn() }))
 vi.mock('react-router-dom', () => ({ useHistory: () => ({ push }), useParams: () => params }))
 vi.mock('../services/Context', async () => ({ DeviceContext: (await import('react')).createContext({}) }))
@@ -38,6 +39,7 @@ vi.mock('../services/graphQLDeviceApps', async () => ({
   SCREENVIEW: 'remoteit.screenview',
 }))
 vi.mock('../components/DeviceAppSetting', () => ({
+  appSettingNote: () => undefined,
   DeviceAppSetting: ({ setting, label, disabled, onChange }: any) => (
     <button data-setting={setting.name} disabled={disabled} onClick={() => onChange(!setting.value)}>
       {label}
@@ -1024,7 +1026,7 @@ describe('screen sharing settings', () => {
       name: 'screen_' + key,
       value,
       label: key,
-      choices: [value, 'attended', 'disabled'].map(v => ({ value: v, label: v })),
+      choices: [value, 'attended', 'unattended', 'disabled'].map(v => ({ value: v, label: v })),
     }))
     params.appID = 'remoteit.screenview'
     const app = backup({ id: params.appID, settings })
@@ -1037,17 +1039,74 @@ describe('screen sharing settings', () => {
     Array.from(row(page, 'settings').querySelectorAll('button[aria-expanded]')).find(el =>
       el.textContent?.startsWith(title)
     )!
-  it('shows three browser choices and the status of separate grants without saving', async () => {
+  const approval = (page: HTMLElement, action: string) =>
+    page.querySelector('input[aria-label="Require permission to ' + action + '"]') as HTMLInputElement
+  it('keeps one master switch, two local approval switches and no duplicate permission dropdowns', async () => {
     screen()
     const page = await render()
-    expect(names(page)).toEqual(['screen_viewer_access', 'screen_viewer_consent', 'screen_viewer_control'])
-    expect(page.querySelector('[data-app-purpose]')?.textContent).toContain('view or control')
+    expect(enabledSwitch(page).checked).toBe(true)
+    expect(names(page)).toEqual([])
+    expect(approval(page, 'view').checked).toBe(false)
+    expect(approval(page, 'control').checked).toBe(false)
+    expect(text(page, 'settings')).not.toMatch(/browser permissions|notify|ask before/i)
+    expect(group(page, 'Viewer access').textContent).toContain('Full control')
     expect(group(page, 'Apps and scripts').textContent).toContain('Off')
     await click(group(page, 'Apps and scripts'))
-    expect(names(page).filter(n => n?.startsWith('screen_api'))).toEqual(['screen_api_access'])
-    await click(group(page, 'Approval exceptions'))
-    expect(names(page)).toContain('screen_viewer_view')
+    expect(names(page)).toEqual(['screen_api_access'])
+    await click(group(page, 'Viewer access'))
+    expect(names(page)).toContain('screen_viewer_access')
+    expect(names(page)).not.toContain('screen_viewer_control')
     expect(setSetting).not.toHaveBeenCalled()
+  })
+  it.each([
+    ['view', 'viewer_consent', 'unattended', 'attended'],
+    ['view', 'viewer_consent', 'attended', 'unattended'],
+    ['control', 'viewer_control', 'unattended', 'attended'],
+    ['control', 'viewer_control', 'attended', 'unattended'],
+    ['view', 'viewer_view', 'attended', 'unattended'],
+  ])('changes only the %s rule at %s from %s to %s', async (action, key, current, next) => {
+    const app = screen({ [key]: current, api_access: 'control', api_control: 'attended' })
+    const page = await render(['MANAGE'])
+    expect(approval(page, action).checked).toBe(current === 'attended')
+    await click(approval(page, action))
+    expect(setSetting.mock.calls).toEqual([[app, 'screen_' + key, next]])
+    expect(turn).not.toHaveBeenCalled()
+  })
+  it('shows the viewing prerequisite without rewriting the control choice', async () => {
+    screen({ viewer_consent: 'attended' })
+    const page = await render(['MANAGE'])
+    expect(approval(page, 'control').checked).toBe(true)
+    expect(approval(page, 'control').disabled).toBe(true)
+    expect(text(page, 'settings')).toContain('also remove this requirement')
+    await click(approval(page, 'control'))
+    expect(setSetting).not.toHaveBeenCalled()
+  })
+  it('does not offer a control switch for a view-only grant or widen a fixed permission', async () => {
+    const app = screen({ viewer_access: 'view', viewer_control: 'disabled' })
+    app.settings.find(s => s.name === 'screen_viewer_consent')!.control = 'attended'
+    const page = await render(['MANAGE'])
+    expect(approval(page, 'view').checked).toBe(true)
+    expect(approval(page, 'view').disabled).toBe(true)
+    expect(approval(page, 'control')).toBeNull()
+    expect(group(page, 'Viewer access').textContent).toContain('View only')
+    expect(setSetting).not.toHaveBeenCalled()
+  })
+  it('keeps lock grants explicit instead of converting them to a permission switch', async () => {
+    screen({ viewer_control: 'same-user-console' })
+    const page = await render(['MANAGE'])
+    expect(approval(page, 'control')).toBeNull()
+    expect(group(page, 'Viewer access').textContent).toContain('lock screen')
+    await click(group(page, 'Viewer access'))
+    expect(names(page)).toContain('screen_viewer_control')
+    expect(setSetting).not.toHaveBeenCalled()
+  })
+  it('does not expose saved viewer rules for API-only access', async () => {
+    screen({ viewer_access: 'disabled', api_access: 'control' })
+    const page = await render(['MANAGE'])
+    expect(approval(page, 'view')).toBeNull()
+    expect(approval(page, 'control')).toBeNull()
+    expect(group(page, 'Viewer access').textContent).toContain('Off')
+    expect(group(page, 'Apps and scripts').textContent).toContain('Full control')
   })
   it('shows active exceptions, future settings, and the original field when saving', async () => {
     const app = screen({
@@ -1058,6 +1117,8 @@ describe('screen sharing settings', () => {
       api_guide: 'unattended',
     })
     const page = await render(['MANAGE'])
+    expect(approval(page, 'view').checked).toBe(true)
+    await click(group(page, 'Viewer access'))
     expect(names(page)).toContain('screen_viewer_view')
     expect(names(page)).toContain('screen_new_option')
     await click(group(page, 'Apps and scripts'))
@@ -1070,6 +1131,7 @@ describe('screen sharing settings', () => {
     const app = screen({ viewer_access: 'guide', viewer_control: 'disabled', device_access: 'enabled' })
     app.settings.find(s => s.name === 'screen_device_access')!.control = 'disabled'
     const page = await render([])
+    expect(approval(page, 'view').disabled).toBe(true)
     expect(group(page, 'Linked devices').textContent).toContain('Off')
     expect(names(page)).not.toContain('screen_viewer_control')
     await click(group(page, 'Linked devices'))
@@ -1079,6 +1141,7 @@ describe('screen sharing settings', () => {
   it('keeps saved control rules visible when a lower role conflicts and falls back for partial schemas', async () => {
     screen({ viewer_access: 'guide' })
     const page = await render()
+    await click(group(page, 'Viewer access'))
     expect(names(page)).toContain('screen_viewer_control')
     act(() => root.unmount())
     container.remove()
@@ -1086,6 +1149,6 @@ describe('screen sharing settings', () => {
     app.settings = app.settings.filter(s => s.name !== 'screen_viewer_control')
     const oldPage = await render()
     expect(names(oldPage)).toHaveLength(10)
-    expect(text(oldPage, 'settings')).not.toContain('Approval exceptions')
+    expect(text(oldPage, 'settings')).not.toContain('Require permission')
   })
 })
