@@ -45,7 +45,7 @@ const Group: React.FC<{ title: string; summary: string; children: React.ReactNod
 
 type Props = {
   settings: Setting[]
-  row: (setting: Setting) => React.ReactNode
+  row: (setting: Setting, change?: (value: string) => void) => React.ReactNode
   disabled: boolean
   save: (settings: Record<string, string>) => void
 }
@@ -53,6 +53,16 @@ type Props = {
 export const ScreenAccessSettings: React.FC<Props> = ({ settings, row, disabled, save }) => {
   const { t } = useTranslation()
   const fields = new Map(settings.filter(s => s.type === 'choice' && !s.deprecated).map(s => [s.name, s]))
+  // The Apps manifest retains a published synonym, not a second permission.
+  const access = fields.get('screen_api_access')
+  if (access?.choices?.some(c => c.value === 'control')) {
+    fields.set(access.name, {
+      ...access,
+      choices: access.choices.filter(c => c.value !== 'guide-control'),
+      value: access.value === 'guide-control' ? 'control' : access.value,
+      control: access.control === 'guide-control' ? 'control' : access.control,
+    })
+  }
   const field = (key: string) => fields.get('screen_' + key)
   const value = (key: string) => {
     const s = field(key)
@@ -73,24 +83,33 @@ export const ScreenAccessSettings: React.FC<Props> = ({ settings, row, disabled,
     return Object.hasOwn(words, v) ? words[v] : field(key)?.choices?.find(c => c.value === v)?.label ?? String(v ?? '')
   }
   const used = new Set<string>()
-  const show = (key: string, label: string, help?: string, choices: Record<string, string> = {}) => {
+  const show = (
+    key: string,
+    label: string,
+    help?: string,
+    choices: Record<string, string> = {},
+    change?: (value: string) => void
+  ) => {
     const s = field(key)
     if (!s) return null
     used.add(s.name)
-    return row({
-      ...s,
-      label,
-      help: help ?? s.help,
-      choices:
-        s.choices?.map(c => ({
-          ...c,
-          label: Object.hasOwn(choices, c.value)
-            ? choices[c.value]
-            : Object.hasOwn(words, c.value)
-            ? words[c.value]
-            : c.label,
-        })) ?? null,
-    })
+    return row(
+      {
+        ...s,
+        label,
+        help: help ?? s.help,
+        choices:
+          s.choices?.map(c => ({
+            ...c,
+            label: Object.hasOwn(choices, c.value)
+              ? choices[c.value]
+              : Object.hasOwn(words, c.value)
+              ? words[c.value]
+              : c.label,
+          })) ?? null,
+      },
+      change
+    )
   }
   const viewerFields = viewerKeys.map(key => field(key)!)
   viewerFields.forEach(s => used.add(s.name))
@@ -203,22 +222,67 @@ export const ScreenAccessSettings: React.FC<Props> = ({ settings, row, disabled,
     </Box>
   )
   const apiRole = value('api_access')
-  const api = field('api_access') && (
+  const input = field('api_control')
+  // Solo checks the role and input rule together. Never inherit unattended
+  // input on promotion or leave input enabled on a downgrade.
+  const apiChange = (key: string, next: string) => {
+    const patch: Record<string, string> = { ['screen_' + key]: next }
+    const rule = key === 'api_access' ? (next === 'control' ? 'attended' : 'disabled') : 'attended'
+    if (input && value('api_control') !== rule) patch[input.name] = rule
+    save(patch)
+  }
+  const canSetInput = (rule: string) =>
+    input && (value('api_control') === rule || (!settingLocked(input) && input.choices?.some(c => c.value === rule)))
+  const apiAccess = field('api_access')
+  if (apiAccess && input) {
+    fields.set(apiAccess.name, {
+      ...apiAccess,
+      choices:
+        apiAccess.choices?.filter(
+          c => c.value === apiRole || canSetInput(c.value === 'control' ? 'attended' : 'disabled')
+        ) ?? null,
+    })
+  }
+  const unattendedInput = apiRole === 'control' && value('api_control') === 'unattended'
+  const base = field('api_consent')
+  if (base && unattendedInput && !canSetInput('attended')) {
+    fields.set(base.name, { ...base, choices: base.choices?.filter(c => c.value === value('api_consent')) ?? null })
+  }
+  if (input && apiRole === 'control') {
+    fields.set(input.name, {
+      ...input,
+      choices:
+        input.choices?.filter(
+          c =>
+            c.value === value('api_control') ||
+            c.value === 'attended' ||
+            (c.value === 'unattended' && value('api_consent') === 'unattended')
+        ) ?? null,
+    })
+  }
+  const api = apiAccess && (
     <>
       {show(
         'api_access',
         t('screenAccess.apiLevel', 'API permissions'),
         t('screenAccess.apiSeparate', 'These rules apply to authorized apps and scripts, not people using ScreenView.'),
-        { control: t('screenAccess.apiControlRole', 'Control (Windows)') }
+        {},
+        next => apiChange('api_access', next)
       )}
       {apiRole !== 'disabled' && (
         <>
-          {show('api_consent', t('screenAccess.default', 'Default approval'))}
-          {(apiRole === 'control' || apiRole === 'guide-control' || value('api_control') !== 'disabled') &&
+          {show(
+            'api_consent',
+            t('screenAccess.default', 'Default approval'),
+            undefined,
+            {},
+            unattendedInput ? next => apiChange('api_consent', next) : undefined
+          )}
+          {(apiRole === 'control' || value('api_control') !== 'disabled') &&
             show(
               'api_control',
               t('screenAccess.input', 'Keyboard and mouse'),
-              apiRole !== 'control' && apiRole !== 'guide-control'
+              apiRole !== 'control'
                 ? t('screenAccess.inputOff', 'Turn this off for View or Guide.')
                 : value('api_control') === 'unattended' && value('api_consent') === 'attended'
                 ? t(
@@ -271,7 +335,7 @@ export const ScreenAccessSettings: React.FC<Props> = ({ settings, row, disabled,
           {device}
         </Group>
       )}
-      {settings.filter(s => !used.has(s.name)).map(row)}
+      {settings.filter(s => !used.has(s.name)).map(s => row(s))}
     </>
   )
 }

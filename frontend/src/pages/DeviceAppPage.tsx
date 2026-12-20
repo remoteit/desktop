@@ -213,7 +213,7 @@ export const DeviceAppPage: React.FC = () => {
   const limit = (setting: { name: string; type: string }) => setting.type === 'int' && !portNames.has(setting.name)
   const everyday = settings.filter(setting => !limit(setting)).sort((a, b) => +aiSetting(b) - +aiSetting(a))
   const limits = settings.filter(limit)
-  const settingRow = (setting: (typeof settings)[number]) => (
+  const settingRow = (setting: (typeof settings)[number], update?: (value: string) => void) => (
     <DeviceAppSetting
       key={setting.name}
       setting={setting}
@@ -224,7 +224,7 @@ export const DeviceAppPage: React.FC = () => {
           : setting.help
       }
       disabled={!canManage || (screen ? !!saving || busy : saving === setting.name)}
-      onChange={value => change(setting.name, () => setSetting(app, setting.name, value))}
+      onChange={update ?? (value => change(setting.name, () => setSetting(app, setting.name, value)))}
       onClear={
         setting.deprecated !== null && setting.at
           ? () => change(setting.name, () => setSetting(app, setting.name, null))
@@ -485,7 +485,7 @@ export const DeviceAppPage: React.FC = () => {
                   }
                 />
               ) : (
-                everyday.map(settingRow)
+                everyday.map(s => settingRow(s))
               )}
             </List>
           </Gutters>
@@ -581,7 +581,7 @@ export const DeviceAppPage: React.FC = () => {
           <Box data-app-advanced>
             {!!limits.length && (
               <List dense disablePadding data-app-limits={app.id} sx={{ marginLeft: `-${spacing.sm}px` }}>
-                {limits.map(settingRow)}
+                {limits.map(s => settingRow(s))}
               </List>
             )}
             {app.hostKey && (

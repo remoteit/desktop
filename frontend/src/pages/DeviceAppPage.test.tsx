@@ -40,11 +40,25 @@ vi.mock('../services/graphQLDeviceApps', async () => ({
 }))
 vi.mock('../components/DeviceAppSetting', () => ({
   appSettingNote: () => undefined,
-  DeviceAppSetting: ({ setting, label, disabled, onChange }: any) => (
-    <button data-setting={setting.name} disabled={disabled} onClick={() => onChange(!setting.value)}>
-      {label}
-    </button>
-  ),
+  DeviceAppSetting: ({ setting, label, disabled, onChange }: any) =>
+    setting.name === 'screen_api_access' ? (
+      <select
+        data-setting={setting.name}
+        disabled={disabled}
+        value={setting.control === 'control' ? setting.control : setting.value}
+        onChange={e => onChange(e.target.value)}
+      >
+        {setting.choices.map((c: any) => (
+          <option key={c.value} value={c.value}>
+            {c.label}
+          </option>
+        ))}
+      </select>
+    ) : (
+      <button data-setting={setting.name} disabled={disabled} onClick={() => onChange(!setting.value)}>
+        {label}
+      </button>
+    ),
 }))
 vi.mock('../components/Container', () => ({
   Container: ({ header, children }: any) => (
@@ -1027,7 +1041,10 @@ describe('screen sharing settings', () => {
       name: 'screen_' + key,
       value,
       label: key,
-      choices: ['view', 'guide', 'control', 'inherit', 'attended', 'unattended', 'disabled'].map(v => ({
+      choices: (key === 'api_access'
+        ? ['view', 'guide', 'control', 'guide-control', 'disabled']
+        : ['view', 'guide', 'control', 'inherit', 'attended', 'unattended', 'disabled']
+      ).map(v => ({
         value: v,
         label: v,
       })),
@@ -1058,6 +1075,36 @@ describe('screen sharing settings', () => {
     await click(group(page, 'Linked devices'))
     expect(names(page)).toEqual(['screen_api_access', 'screen_device_access'])
     expect(setSettings).not.toHaveBeenCalled()
+  })
+  it.each(['control', 'guide-control'])('shows one platform-neutral Control for %s', async access => {
+    const app = screen({ api_access: access, api_control: 'unattended', api_consent: 'unattended' })
+    const page = await render()
+    expect(group(page, 'Apps and scripts').textContent).toContain('Control')
+    await click(group(page, 'Apps and scripts'))
+    const menu = page.querySelector('[data-setting="screen_api_access"]') as HTMLSelectElement
+    expect(options(menu)).toEqual(['View', 'Guide', 'Control', 'Off'])
+    expect(menu.value).toBe('control')
+    expect(setSettings).not.toHaveBeenCalled()
+    await select(menu, 'guide')
+    expect(setSettings.mock.calls).toEqual([[app, { screen_api_access: 'guide', screen_api_control: 'disabled' }]])
+  })
+  it('requires local approval when promoting API access to Control', async () => {
+    const app = screen({ api_consent: 'unattended' })
+    const page = await render()
+    await click(group(page, 'Apps and scripts'))
+    await select(page.querySelector('[data-setting="screen_api_access"]') as HTMLSelectElement, 'control')
+    expect(setSettings.mock.calls).toEqual([[app, { screen_api_access: 'control', screen_api_control: 'attended' }]])
+  })
+  it('does not offer Control when input is fixed off', async () => {
+    const app = screen()
+    app.settings.find(s => s.name === 'screen_api_control')!.control = 'disabled'
+    const page = await render()
+    await click(group(page, 'Apps and scripts'))
+    expect(options(page.querySelector('[data-setting="screen_api_access"]') as HTMLSelectElement)).toEqual([
+      'View',
+      'Guide',
+      'Off',
+    ])
   })
   it.each(['view', 'guide'])('saves %s and disables input atomically', async target => {
     const app = screen()

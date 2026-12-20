@@ -4711,7 +4711,6 @@
     "always": "Always",
     "api": "Apps and scripts (API)",
     "apiConflict": "To allow control, require approval here or change the default approval rule.",
-    "apiControlRole": "Control (Windows)",
     "apiLevel": "API permissions",
     "apiSeparate": "These rules apply to authorized apps and scripts, not people using ScreenView.",
     "apiView": "Viewing",
