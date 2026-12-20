@@ -223,7 +223,7 @@ export const DeviceAppPage: React.FC = () => {
           ? t('apps.aiCommandsHelp', 'AI tools you connect run commands as the people you allow.')
           : setting.help
       }
-      disabled={!canManage || (screen ? !!saving || busy : saving === setting.name)}
+      disabled={!canManage || (screen ? !!saving || busy || runLocked || !enabled || app.state !== 'running' || adminHeld : saving === setting.name)}
       onChange={update ?? (value => change(setting.name, () => setSetting(app, setting.name, value)))}
       onClear={
         setting.deprecated !== null && setting.at
@@ -467,18 +467,12 @@ export const DeviceAppPage: React.FC = () => {
             <List dense disablePadding data-app-settings={app.id} sx={{ marginLeft: `-${spacing.sm}px` }}>
               {screen ? (
                 <ScreenAccessSettings
-                  key={
-                    device.id +
-                    app.id +
-                    JSON.stringify(
-                      everyday.filter(s => s.name.startsWith('screen_viewer_')).map(s => [s.name, s.value, s.control])
-                    )
-                  }
+                  key={device.id + app.id}
                   settings={everyday}
                   row={settingRow}
                   disabled={runLocked || !!saving || !enabled || app.state !== 'running' || adminHeld}
                   save={values =>
-                    change('viewer', async () => {
+                    change('screen', async () => {
                       const answer = await deviceApps.setSettings(app, values)
                       if (answer !== true) failed(answer.reason)
                     })
