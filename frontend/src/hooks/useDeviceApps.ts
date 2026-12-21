@@ -57,6 +57,7 @@ export type DeviceApps = {
   setRelease: (app: DeviceApp, release: AppRelease) => Promise<AppChange<true>>
   // Removed from the device, its files and data with it.
   remove: (app: DeviceApp) => Promise<AppChange<true>>
+  setSettings: (app: DeviceApp, settings: Record<string, string>) => Promise<AppChange<true>>
   setSetting: (app: DeviceApp, name: string, value: any) => Promise<boolean>
 }
 
@@ -190,6 +191,44 @@ export function useDeviceApps(
     [change, deviceId]
   )
 
+  // Each ScreenView row now edits one field. Never use addDeviceApp here:
+  // it requests enabled=true, even if an admin disabled the app after the read.
+  const setSettings = useCallback(
+    async (app: DeviceApp, settings: Record<string, string>): Promise<AppChange<true>> => {
+      const entries = Object.entries(settings)
+      if (!deviceId || !app.enabled || app.state !== 'running' || entries.length !== 1) return { reason: '' }
+      const [[name, value]] = entries
+      if (!app.settings.some(s => s.name === name)) return { reason: '' }
+      const current = readSince()
+      const before = await graphQLDeviceApps(deviceId)
+      if (!current() || !before || before === 'ERROR') return { reason: '' }
+      const live = before.find(a => a.id === app.id)
+      if (
+        !live?.enabled ||
+        live.state !== 'running' ||
+        live.version !== app.version ||
+        live.serviceId !== app.serviceId ||
+        app.settings.some(
+          s =>
+            !live.settings.some(
+              f => f.name === s.name && f.value === s.value && f.control === s.control && !!f.locked === !!s.locked
+            )
+        )
+      ) {
+        tell(deviceId, before)
+        return { reason: '' }
+      }
+      const setting = await graphQLSetDeviceAppSetting(deviceId, app.id, name, value)
+      if (!setting) return { reason: '' }
+      if (current()) {
+        const updated = { ...live, settings: live.settings.map(s => (s.name === name ? setting : s)) }
+        tell(deviceId, before.map(a => (a.id === app.id ? updated : a)))
+      }
+      return true
+    },
+    [deviceId]
+  )
+
   const setSetting = useCallback(
     async (app: DeviceApp, name: string, value: any) => {
       if (!deviceId) return false
@@ -219,6 +258,7 @@ export function useDeviceApps(
     turn,
     setRelease,
     remove,
+    setSettings,
     setSetting,
   }
 }

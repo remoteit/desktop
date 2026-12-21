@@ -462,3 +462,48 @@ describe('a read that did not go through', () => {
     expect(seen.f.failed).toBe(false)
   })
 })
+
+describe('saving an independent access setting', () => {
+  const screen = (state = 'running', value = 'always') => ({
+    ...app(state),
+    id: 'remoteit.screenview',
+    settings: [{
+      ...aiCommands(false),
+      onDeviceBy: null,
+      name: 'screen_permission',
+      label: 'Require permission',
+      type: 'choice',
+      default: 'always',
+      value,
+      choices: [{ value: 'always', label: 'Always' }, { value: 'control', label: 'Only for control' }],
+    }],
+  })
+
+  it('only edits the setting, never requesting installation or enablement', async () => {
+    const before = screen()
+    read.mockResolvedValue([before])
+    setSetting.mockResolvedValue(screen('running', 'control').settings[0])
+    await render(<Apps deviceId="D1" name="a" />)
+    await act(async () => {
+      expect(await seen.a.setSettings(before, { screen_permission: 'control' })).toBe(true)
+    })
+    expect(setSetting.mock.calls).toEqual([['D1', before.id, 'screen_permission', 'control']])
+    expect(addApp).not.toHaveBeenCalled()
+    expect(seen.a.apps![0].settings[0].value).toBe('control')
+  })
+
+  it('refuses a disabled app, a stale value or a partial multi-field edit', async () => {
+    const before = screen()
+    read.mockResolvedValueOnce([before])
+    await render(<Apps deviceId="D1" name="a" />)
+    read.mockResolvedValueOnce([screen('disabled')])
+    read.mockResolvedValueOnce([screen('running', 'control')])
+    await act(async () => {
+      expect(await seen.a.setSettings(before, { screen_permission: 'control' })).not.toBe(true)
+      expect(await seen.a.setSettings(before, { screen_permission: 'control' })).not.toBe(true)
+      expect(await seen.a.setSettings(before, { screen_permission: 'control', second: 'two' })).not.toBe(true)
+    })
+    expect(addApp).not.toHaveBeenCalled()
+    expect(setSetting).not.toHaveBeenCalled()
+  })
+})

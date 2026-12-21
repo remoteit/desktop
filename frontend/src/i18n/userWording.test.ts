@@ -61,6 +61,8 @@ describe('the words people read', () => {
     const SHARING_TITLES = ['accessAccordion.subtitle', 'tagFilter.accessLabel', 'usersTab.access']
     const OLD_NAME = /^Access$|^Access (is|was|on|off|and)\b|(?<!^)(?<!Remote[\s\u00a0])\bAccess\b(?! [Kk]eys?\b)/
     const found = flatten(JSON.parse(readFileSync(join(LOCALES, 'en', 'app.json'), 'utf8')), '')
+      // ScreenView's API role is a permission, not the device-by-name feature.
+      .filter(([path, text]) => !(path === 'screenAccess.api' && text === 'API Access'))
       .filter(([path, text]) => OLD_NAME.test(text) && !SHARING_TITLES.includes(path))
       .map(([path, text]) => `${path}: ${text}`)
     expect(found).toEqual([])

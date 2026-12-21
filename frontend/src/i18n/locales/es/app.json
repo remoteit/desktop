@@ -4801,6 +4801,26 @@
     "description": "Escanea tu sistema y red local en busca de puertos disponibles para alojar.",
     "title": "Escaneo de red"
   },
+  "screenAccess": {
+    "always": "",
+    "api": "",
+    "apiHelp": "",
+    "controlRole": "",
+    "guideRole": "",
+    "limits": "",
+    "never": "",
+    "off": "",
+    "on": "",
+    "onlyControl": "",
+    "permission": "",
+    "purpose": "",
+    "requireUser": "",
+    "requireUserHelp": "",
+    "scope": "",
+    "shared": "",
+    "viewerHelp": "",
+    "viewRole": ""
+  },
   "scriptDeleteButton": {
     "title": "Eliminar script",
     "warning": "Esto no se puede deshacer."

@@ -4611,6 +4611,26 @@
     "description": "システムとローカルネットワークをスキャンして、ホストに使用できるポートを検出します。",
     "title": "ネットワークスキャン"
   },
+  "screenAccess": {
+    "always": "",
+    "api": "",
+    "apiHelp": "",
+    "controlRole": "",
+    "guideRole": "",
+    "limits": "",
+    "never": "",
+    "off": "",
+    "on": "",
+    "onlyControl": "",
+    "permission": "",
+    "purpose": "",
+    "requireUser": "",
+    "requireUserHelp": "",
+    "scope": "",
+    "shared": "",
+    "viewerHelp": "",
+    "viewRole": ""
+  },
   "scriptDeleteButton": {
     "title": "スクリプトを削除",
     "warning": "これは元に戻せません。"

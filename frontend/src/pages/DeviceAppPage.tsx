@@ -10,6 +10,7 @@ import { firstPortOf, formatPorts } from '../services/multiPortServices'
 import { CatalogApp, graphQLCatalogApp } from '../services/graphQLAppCatalog'
 import { useDeviceApps } from '../hooks/useDeviceApps'
 import { useAppSwitch, RootConsent } from '../components/AppRootConsent'
+import { hasScreenAccess, ScreenAccessSettings } from '../components/ScreenAccessSettings'
 import { DeviceAppSetting } from '../components/DeviceAppSetting'
 import { AppOpen } from '../components/DeviceApps'
 import { AppTerminalAction } from '../components/AppTerminal'
@@ -201,7 +202,10 @@ export const DeviceAppPage: React.FC = () => {
 
   const status = appStatus(t, app)
   const word = switching === app.id ? t('deviceApps.switching', 'Waiting for the device…') : status.word
-  const purpose = appPurpose(t, { id: app.id, name: app.name, description: catalog?.description, protocol: app.protocol })
+  const screen = hasScreenAccess(settings)
+  const purpose = screen
+    ? t('screenAccess.purpose', 'Choose how people and apps can view or control this screen.')
+    : appPurpose(t, { id: app.id, name: app.name, description: catalog?.description, protocol: app.protocol })
   const needs = needsLine(t, app.root)
   const aiSetting = (setting: { name: string }) => app.capabilities.includes('ssh-exec') && setting.name === AI_COMMANDS
   // Numbers are limits people rarely change, under Advanced; a port is not one of them.
@@ -209,7 +213,7 @@ export const DeviceAppPage: React.FC = () => {
   const limit = (setting: { name: string; type: string }) => setting.type === 'int' && !portNames.has(setting.name)
   const everyday = settings.filter(setting => !limit(setting)).sort((a, b) => +aiSetting(b) - +aiSetting(a))
   const limits = settings.filter(limit)
-  const settingRow = (setting: (typeof settings)[number]) => (
+  const settingRow = (setting: (typeof settings)[number], update?: (value: string) => void) => (
     <DeviceAppSetting
       key={setting.name}
       setting={setting}
@@ -219,8 +223,8 @@ export const DeviceAppPage: React.FC = () => {
           ? t('apps.aiCommandsHelp', 'AI tools you connect run commands as the people you allow.')
           : setting.help
       }
-      disabled={!canManage || saving === setting.name}
-      onChange={value => change(setting.name, () => setSetting(app, setting.name, value))}
+      disabled={!canManage || (screen ? !!saving || busy || runLocked || !enabled || app.state !== 'running' || adminHeld : saving === setting.name)}
+      onChange={update ?? (value => change(setting.name, () => setSetting(app, setting.name, value)))}
       onClear={
         setting.deprecated !== null && setting.at
           ? () => change(setting.name, () => setSetting(app, setting.name, null))
@@ -306,7 +310,7 @@ export const DeviceAppPage: React.FC = () => {
                 control={
                   <Switch
                     checked={enabled}
-                    disabled={busy || held || adminHeld || (app.enabled ? !canManage : !canRun)}
+                    disabled={busy || (screen && !!saving) || held || adminHeld || (app.enabled ? !canManage : !canRun)}
                     onChange={e => flip(app, e.target.checked)}
                     inputProps={{ 'aria-label': t('apps.onSwitch', 'Turn {{app}} on or off', { app: name }) }}
                     data-app-enabled
@@ -461,7 +465,22 @@ export const DeviceAppPage: React.FC = () => {
           </Typography>
           <Gutters top={null}>
             <List dense disablePadding data-app-settings={app.id} sx={{ marginLeft: `-${spacing.sm}px` }}>
-              {everyday.map(settingRow)}
+              {screen ? (
+                <ScreenAccessSettings
+                  key={device.id + app.id}
+                  settings={everyday}
+                  row={settingRow}
+                  disabled={runLocked || !!saving || !enabled || app.state !== 'running' || adminHeld}
+                  save={values =>
+                    change('screen', async () => {
+                      const answer = await deviceApps.setSettings(app, values)
+                      if (answer !== true) failed(answer.reason)
+                    })
+                  }
+                />
+              ) : (
+                everyday.map(s => settingRow(s))
+              )}
             </List>
           </Gutters>
         </Box>
@@ -556,7 +575,7 @@ export const DeviceAppPage: React.FC = () => {
           <Box data-app-advanced>
             {!!limits.length && (
               <List dense disablePadding data-app-limits={app.id} sx={{ marginLeft: `-${spacing.sm}px` }}>
-                {limits.map(settingRow)}
+                {limits.map(s => settingRow(s))}
               </List>
             )}
             {app.hostKey && (

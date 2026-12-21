@@ -16,6 +16,7 @@ const { apps, catalog, push, params, openTerminal, web } = vi.hoisted(() => ({
   openTerminal: vi.fn(),
 }))
 // The page reads its services' ports with multiPortServices' formatting; nothing here asks the API.
+vi.mock('../services/graphQL', () => ({ graphQLBasicRequest: vi.fn(), graphQLGetErrors: vi.fn() }))
 vi.mock('../services/post', () => ({ post: vi.fn() }))
 vi.mock('react-router-dom', () => ({ useHistory: () => ({ push }), useParams: () => params }))
 vi.mock('../services/Context', async () => ({ DeviceContext: (await import('react')).createContext({}) }))
@@ -38,11 +39,27 @@ vi.mock('../services/graphQLDeviceApps', async () => ({
   SCREENVIEW: 'remoteit.screenview',
 }))
 vi.mock('../components/DeviceAppSetting', () => ({
-  DeviceAppSetting: ({ setting, label, disabled, onChange }: any) => (
-    <button data-setting={setting.name} disabled={disabled} onClick={() => onChange(!setting.value)}>
-      {label}
-    </button>
-  ),
+  appSettingNote: () => undefined,
+  DeviceAppSetting: ({ setting, label, disabled, onChange }: any) =>
+    setting.name.startsWith('screen_') ? (
+      <select
+        data-setting={setting.name}
+        disabled={disabled || setting.control === 'local'}
+        title={setting.help}
+        value={setting.choices.some((c: any) => c.value === setting.control) ? setting.control : setting.value}
+        onChange={e => onChange(e.target.value)}
+      >
+        {setting.choices.map((c: any) => (
+          <option key={c.value} value={c.value}>
+            {c.label}
+          </option>
+        ))}
+      </select>
+    ) : (
+      <button data-setting={setting.name} disabled={disabled} onClick={() => onChange(!setting.value)}>
+        {label}
+      </button>
+    ),
 }))
 vi.mock('../components/Container', () => ({
   Container: ({ header, children }: any) => (
@@ -165,6 +182,7 @@ const turn = vi.fn()
 const setRelease = vi.fn()
 const remove = vi.fn()
 const setSetting = vi.fn()
+const setSettings = vi.fn()
 
 let root: Root
 let container: HTMLElement
@@ -197,8 +215,9 @@ beforeEach(() => {
   turn.mockReset().mockResolvedValue(true)
   setRelease.mockReset().mockResolvedValue(true)
   remove.mockReset().mockResolvedValue(true)
+  setSettings.mockReset().mockResolvedValue(true)
   setSetting.mockReset().mockResolvedValue(true)
-  apps.value = { apps: [backup()], switching: undefined, turn, setRelease, remove, setSetting }
+  apps.value = { apps: [backup()], switching: undefined, turn, setRelease, remove, setSetting, setSettings }
 })
 
 const click = (el: Element | null) => act(async () => (el as HTMLElement).click())
@@ -1000,5 +1019,118 @@ describe('enable, disable and remove', () => {
     apps.value.apps = []
     const page = await render()
     expect(page.querySelector('[data-app-missing]')?.textContent).toBe('This app is not on this device.')
+  })
+})
+
+describe('screen sharing settings', () => {
+  const roles = ['view', 'guide', 'control', 'disabled']
+  function screen() {
+    params.appID = 'remoteit.screenview'
+    const settings = [
+      ['screen_api_role', 'guide', roles],
+      ['screen_viewer_access', 'control', roles],
+      ['screen_device_access', 'disabled', ['enabled', 'disabled']],
+      ['screen_permission', 'never', ['always', 'control', 'never']],
+    ].map(([name, value, options]) => ({
+      ...backup().settings[0],
+      name: String(name),
+      label: String(name),
+      value,
+      choices: (options as string[]).map(v => ({ value: v, label: v })),
+    }))
+    const app = backup({ id: params.appID, settings })
+    apps.value.apps = [app]
+    return app
+  }
+  const groups = (page: HTMLElement) => Array.from(row(page, 'settings').querySelectorAll('button[aria-expanded]'))
+  const menu = (page: HTMLElement, key: string) => page.querySelector('[data-setting="screen_' + key + '"]') as HTMLSelectElement
+  it('shows the approval rule, independent roles and the user requirement', async () => {
+    screen()
+    const page = await render()
+    expect(groups(page).map(g => g.textContent)).toEqual([
+      'Require permissionNever', 'Viewer accessControl', 'API AccessGuide', 'Require userOn',
+    ])
+    expect(groups(page).every(g => g.getAttribute('aria-expanded') === 'false')).toBe(true)
+    expect(text(page, 'settings')).not.toContain('Advanced')
+    for (const g of groups(page)) await click(g)
+    expect(page.querySelectorAll('[data-setting]')).toHaveLength(4)
+    const options = (key: string) => Array.from(menu(page, key).options, o => o.text)
+    expect(options('permission')).toEqual(['Always', 'Only for control', 'Never'])
+    expect(menu(page, 'permission').title).toContain('linked devices')
+    expect(menu(page, 'viewer_access').title).toContain('credentials')
+    for (const key of ['viewer_access', 'api_role']) expect(options(key)).toEqual(['View','Guide','Control','Off'])
+    expect(options('device_access')).toEqual(['On','Off'])
+    expect(setSettings).not.toHaveBeenCalled()
+  })
+  it.each([
+    ['always', 'control'],
+    ['control', 'control'],
+    ['never', 'control'],
+    ['never', 'guide'],
+    ['never', 'view'],
+    ['never', 'disabled'],
+  ])('explains Viewer access with %s approval and %s access', async (permission, role) => {
+    const app = screen()
+    app.settings.find(s => s.name === 'screen_permission')!.value = permission
+    app.settings.find(s => s.name === 'screen_viewer_access')!.value = role
+    const page = await render()
+    await click(groups(page)[1])
+    const help = menu(page, 'viewer_access').title
+    expect(help).toContain('View lets people watch the screen. Guide adds pointing and drawing. Control adds keyboard and mouse input.')
+    expect(help.includes('credentials')).toBe(permission === 'never' && role === 'control')
+    expect(setSettings).not.toHaveBeenCalled()
+  })
+  it.each([
+    [0,'permission','always'],[0,'permission','control'],[1,'viewer_access','disabled'],
+    [2,'api_role','control'],[3,'device_access','enabled'],
+  ] as const)('row %i changes only %s to %s', async (index,key,next) => {
+    const app = screen()
+    const page = await render()
+    await click(groups(page)[index])
+    await select(menu(page,key),next)
+    expect(setSettings.mock.calls).toEqual([[app,{['screen_'+key]:next}]])
+    expect(setSetting).not.toHaveBeenCalled()
+  })
+  it.each([
+    ['disabled', 'On', 'Off', 'enabled'],
+    ['enabled', 'Off', 'On', 'disabled'],
+  ])('shows device access %s as Require user %s and saves the inverse', async (value, shown, target, stored) => {
+    const app = screen()
+    app.settings.find(s => s.name === 'screen_device_access')!.value = value
+    const page = await render()
+    const group = groups(page)[3]
+    expect(group.textContent).toBe('Require user' + shown)
+    await click(group)
+    const input = menu(page, 'device_access')
+    expect(input.selectedOptions[0].text).toBe(shown)
+    expect(input.title).toContain('signed-in Remote.It user')
+    expect(setSettings).not.toHaveBeenCalled()
+    await select(input, Array.from(input.options).find(o => o.text === target)!.value)
+    expect(setSettings.mock.calls).toEqual([[app, { screen_device_access: stored }]])
+  })
+  it('displays a fixed device grant as Require user Off and leaves it locked', async () => {
+    const app = screen()
+    app.settings.find(s => s.name === 'screen_device_access')!.control = 'enabled'
+    const page = await render()
+    const group = groups(page)[3]
+    expect(group.textContent).toBe('Require userOff')
+    await click(group)
+    await select(menu(page, 'device_access'), 'disabled')
+    expect(setSettings).not.toHaveBeenCalled()
+  })
+  it('uses the administrator rule and does not write a fixed setting', async () => {
+    const app = screen()
+    app.settings.find(s => s.name === 'screen_permission')!.control = 'always'
+    const page = await render()
+    expect(groups(page)[0].textContent).toContain('Always')
+    await click(groups(page)[0])
+    await select(menu(page,'permission'),'never')
+    expect(setSettings).not.toHaveBeenCalled()
+  })
+  it('keeps all four controls read-only without Manage', async () => {
+    screen()
+    const page = await render([])
+    for (const g of groups(page)) await click(g)
+    for (const key of ['permission','viewer_access','api_role','device_access']) expect(menu(page,key).disabled).toBe(true)
   })
 })

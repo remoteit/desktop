@@ -4706,6 +4706,26 @@
     "description": "Scan your system and local network for available ports to host.",
     "title": "Network Scan"
   },
+  "screenAccess": {
+    "always": "Always",
+    "api": "API Access",
+    "apiHelp": "Sets the most that authorized apps and MCP clients can do.",
+    "controlRole": "Control",
+    "guideRole": "Guide",
+    "limits": "Viewer access",
+    "never": "Never",
+    "off": "Off",
+    "on": "On",
+    "onlyControl": "Only for control",
+    "permission": "Require permission",
+    "purpose": "Choose how people and apps can view or control this screen.",
+    "requireUser": "Require user",
+    "requireUserHelp": "On requires a signed-in Remote.It user. Off also allows authorized linked devices. The same approval rule applies.",
+    "scope": "Authorized viewers can reach supported sign-in and lock screens. They still need the computer’s credentials.",
+    "shared": "Applies to viewers, apps, scripts and linked devices. Only for control lets them view or guide without asking.",
+    "viewerHelp": "View lets people watch the screen. Guide adds pointing and drawing. Control adds keyboard and mouse input.",
+    "viewRole": "View"
+  },
   "scriptDeleteButton": {
     "title": "Delete script",
     "warning": "This can not be undone."
