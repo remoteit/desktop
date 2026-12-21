@@ -284,12 +284,15 @@ export const openWebService = (target: WebTarget): Promise<WebAddressOpened> =>
     return local ? { url: local } : graphQLOpenWebAddress(target.id)
   })
 
-async function localWebURL({ id, deviceID }: WebTarget): Promise<string | undefined> {
+async function localWebURL({ id, deviceID, type }: WebTarget): Promise<string | undefined> {
+  // A reachable subnet name does not prove this client can carry a signed
+  // viewer on a service port. Use the authenticated web address, not bare TCP.
+  const [service, device] = selectById(store.getState(), undefined, id)
+  if ((type ?? service?.typeID) === 48 && !defaultHttpOnName(service, device)) return undefined
   const info = deviceID ? deviceSessionInfo(deviceID) : undefined
   const name = info?.services?.[id]
   const local = name ? await localSubnetName(id, name) : null
   if (!local) return undefined
-  const [service, device] = selectById(store.getState(), undefined, id)
   // A name of the service's own has its port; the one this machine answered may be its device's, at the service's own.
   const named = info?.serviceNames?.[id]
   const port = (local.name === name && named?.own && named.port) || service?.port

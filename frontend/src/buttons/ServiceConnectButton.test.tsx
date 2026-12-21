@@ -32,7 +32,7 @@ vi.mock('../hooks/useWebAddress', async () => {
   const { useState } = await import('react')
   return {
     useWebTarget: (service?: IService) => service,
-    useWebAddress: (service?: IService) => (service?.typeID === 8 ? web.value : false),
+    useWebAddress: (service?: IService) => (service?.typeID === 8 || service?.typeID === 48 ? web.value : false),
     useKnownWebAddress: () => web.known,
     useRecheck: () => ({ checking: false, recheck }),
     useOpenWebAddress: (id: string) => {
@@ -393,6 +393,15 @@ describe('ServiceConnectButton', () => {
         expect(create).not.toHaveBeenCalled()
       }
     )
+
+    it('uses the signed-in ScreenView address instead of a raw port on an Access-enabled phone', async () => {
+      reach.value = { name: NAME, checked: true, local: { name: NAME } }
+      await render({ ...webService, typeID: 48, port: 8959, host: 'remoteit-app-remoteit-screenview' })
+      expect(route()).toBe('webAddress')
+      await act(async () => primary().querySelector('button')!.click())
+      expect(openWebAddress).toHaveBeenCalledExactlyOnceWith('S1')
+      expect(create).not.toHaveBeenCalled()
+    })
 
     it('shows its address to copy once there is one', async () => {
       web.known = 'https://web-acme.solo.r3proxy.com'
