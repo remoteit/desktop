@@ -41,7 +41,7 @@ describe('useSubnetReach', () => {
   let seen: SubnetReach
 
   const Probe: React.FC = () => {
-    seen = useSubnetReach('D1', 'S1')
+    seen = useSubnetReach('D1', 'S1', 48)
     return null
   }
   const render = () => act(async () => root.render(<Probe />))
@@ -64,12 +64,12 @@ describe('useSubnetReach', () => {
     await render()
     expect(seen).toEqual({ name: NAME, local: undefined, checked: true })
     expect(local.ask).toHaveBeenCalledTimes(1)
-    expect(local.ask).toHaveBeenLastCalledWith('S1', NAME, undefined)
+    expect(local.ask).toHaveBeenLastCalledWith('S1', NAME, undefined, 48)
 
     local.ask.mockResolvedValue({ name: NAME })
     await wait(REACH_RETRY_MS[0])
     expect(local.ask).toHaveBeenCalledTimes(2)
-    expect(local.ask).toHaveBeenLastCalledWith('S1', NAME, true)
+    expect(local.ask).toHaveBeenLastCalledWith('S1', NAME, true, 48)
     expect(seen.local).toEqual({ name: NAME })
 
     await wait(total)

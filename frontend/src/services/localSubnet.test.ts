@@ -5,7 +5,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 // that has the fields, and only a link of the app's own shape.
 const { request, browser } = vi.hoisted(() => ({
   request: vi.fn(),
-  browser: { isElectron: false },
+  browser: { isElectron: false, isIOSDeviceApp: false },
 }))
 vi.mock('./graphQL', () => ({ graphQLBasicRequest: (...args: unknown[]) => request(...args) }))
 vi.mock('./browser', () => ({ default: browser }))
@@ -37,6 +37,7 @@ const load = async () => {
 beforeEach(() => {
   request.mockReset()
   browser.isElectron = false
+  browser.isIOSDeviceApp = false
 })
 
 describe('signInLinkOf', () => {
@@ -548,5 +549,70 @@ describe('whether an agent is here', () => {
       expect(await none).toBeNull()
       expect(mod.localPresent()).toBe(true)
     })
+  })
+})
+
+
+const phone = vi.hoisted(() => ({ call: vi.fn(), on: vi.fn(), compatible: true, info: { platform: 'ios' } }))
+vi.mock('./thisDevice', () => ({ thisDevice: async () => phone }))
+
+describe('ScreenView in the native iOS app', () => {
+  const name = 'macstudio-evan.on.solo.remote.it'
+  const up = {
+    engine: 'online',
+    vpn: { on: true },
+    access: { on: true },
+    subnet: { on: true, domain: 'on.solo.remote.it' },
+    signedIn: { sub: 'a' },
+    signIns: [{ sub: 'a' }],
+  }
+
+  beforeEach(() => {
+    browser.isIOSDeviceApp = true
+    phone.call.mockReset().mockResolvedValue(up)
+    phone.on.mockReset()
+  })
+
+  it('uses the confirmed tunnel for Open and Copy without a DNS beacon', async () => {
+    const mod = await load()
+    const local = await mod.localSubnetName('S1', name, undefined, 48)
+    expect(local?.name).toBe(name)
+    expect(mod.subnetWebURL(local!.name, 8959)).toBe('https://macstudio-evan.on.solo.remote.it:8959')
+    expect(request).not.toHaveBeenCalled()
+    expect(await mod.localSubnetName('S1', 'noton.solo.remote.it', undefined, 48)).toBeNull()
+  })
+
+  it.each([
+    { engine: 'offline' },
+    { vpn: { on: false } },
+    { vpn: { on: true, changing: true } },
+    { access: { on: false } },
+    { subnet: { on: false } },
+    { signIns: [] },
+    { signIns: [{ sub: 'another' }] },
+  ])('does not keep an old direct answer after %j', async change => {
+    const mod = await load()
+    expect(await mod.localSubnetName('S1', name, undefined, 48)).toEqual({ name })
+    phone.call.mockResolvedValue({ ...up, ...change })
+    expect(await mod.localSubnetName('S1', name, undefined, 48)).toBeNull()
+  })
+
+  it('rechecks the open page on Access changes and stops listening on sign-out', async () => {
+    const mod = await load()
+    const off = vi.fn()
+    phone.on.mockReturnValue(off)
+    request.mockResolvedValue('ERROR')
+    const stop = mod.followLocalAgent()
+    await Promise.resolve()
+    const changed = vi.fn()
+    const unsubscribe = mod.onLocalForgotten(changed)
+    const notify = phone.on.mock.calls[0][1]
+    notify(up)
+    notify(up)
+    notify({ ...up, access: { on: false } })
+    expect(changed).toHaveBeenCalledTimes(2)
+    unsubscribe()
+    stop()
+    expect(off).toHaveBeenCalledTimes(1)
   })
 })

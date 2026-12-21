@@ -284,12 +284,12 @@ export const openWebService = (target: WebTarget): Promise<WebAddressOpened> =>
     return local ? { url: local } : graphQLOpenWebAddress(target.id)
   })
 
-async function localWebURL({ id, deviceID }: WebTarget): Promise<string | undefined> {
+async function localWebURL({ id, deviceID, type }: WebTarget): Promise<string | undefined> {
   const info = deviceID ? deviceSessionInfo(deviceID) : undefined
   const name = info?.services?.[id]
-  const local = name ? await localSubnetName(id, name) : null
-  if (!local) return undefined
   const [service, device] = selectById(store.getState(), undefined, id)
+  const local = name ? await localSubnetName(id, name, undefined, type ?? service?.typeID) : null
+  if (!local) return undefined
   // A name of the service's own has its port; the one this machine answered may be its device's, at the service's own.
   const named = info?.serviceNames?.[id]
   const port = (local.name === name && named?.own && named.port) || service?.port

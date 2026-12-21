@@ -1,4 +1,5 @@
 import browser from './browser'
+import { thisDevice, type DeviceStatus } from './thisDevice'
 import { graphQLBasicRequest } from './graphQL'
 import { within } from '../helpers/within'
 
@@ -136,11 +137,27 @@ export function followLocalAgent(): () => void {
     if (!document.hidden) recheck('looked')
   }
   const online = () => recheck('online')
+  let stopped = false
+  let off: (() => void) | undefined
+  if (browser.isIOSDeviceApp) {
+    let previous: string | undefined
+    void thisDevice().then(shell => {
+      if (stopped || !shell?.compatible) return
+      off = shell.on('status', status => {
+        const route = phoneDomain(status) ?? ''
+        if (route === previous) return
+        previous = route
+        forgotten.forEach(listener => listener())
+      })
+    })
+  }
   window.addEventListener('focus', looked)
   document.addEventListener('visibilitychange', looked)
   window.addEventListener('online', online)
   recheck('looked')
   return () => {
+    stopped = true
+    off?.()
     window.removeEventListener('focus', looked)
     document.removeEventListener('visibilitychange', looked)
     window.removeEventListener('online', online)
@@ -200,8 +217,29 @@ const ask = (query: string, variables: ILookup<any> = {}) => graphQLBasicRequest
 // name it had is not the new one's.
 const keyOf = (id: string, name: string) => `${id} ${name}`
 
+// The iOS app can ask its own packet tunnel. A failed WebView DNS beacon
+// does not mean Safari cannot use it. This selects a URL only: the daemon
+// and service still authorize every connection.
+function phoneDomain(status: DeviceStatus): string | undefined {
+  const sub = status.signedIn?.sub
+  if (!sub || !status.signIns?.some(login => login.sub === sub)) return
+  if (status.engine !== 'online' || !status.vpn.on || status.vpn.changing || status.vpn.error) return
+  if (!status.access?.on || status.access.changing || status.access.error || !status.subnet?.on) return
+  return status.subnet.domain?.toLowerCase().replace(/^\.|\.$/g, '')
+}
+
+async function phoneScreenView(name: string): Promise<Answer> {
+  const shell = await thisDevice()
+  if (!shell?.compatible || shell.info.platform !== 'ios') return null
+  const status = await within(shell.call('status', {}), AGENT_WAIT_MS)
+  const domain = status && phoneDomain(status)
+  if (!domain || !/^[a-z0-9.-]+$/i.test(name) || !name.toLowerCase().endsWith('.' + domain)) return null
+  return { name }
+}
+
 /** What is known now, with nothing asked: whether an answer is — the last there was —, and which. */
-export function localNow(id: string, name: string): { local?: LocalSubnetName; checked: boolean } {
+export function localNow(id: string, name: string, type?: number): { local?: LocalSubnetName; checked: boolean } {
+  if (type === 48 && browser.isIOSDeviceApp) return { checked: false }
   if (agent.here === false) return { checked: true }
   const answer = agent.here ? last.get(keyOf(id, name)) : undefined
   return answer === undefined ? { checked: false } : { ...(answer && { local: answer }), checked: true }
@@ -213,8 +251,10 @@ export function localNow(id: string, name: string): { local?: LocalSubnetName; c
 export function localSubnetName(
   id: string,
   name: string,
-  again?: boolean
+  again?: boolean,
+  type?: number
 ): Promise<LocalSubnetName | null | undefined> {
+  if (type === 48 && browser.isIOSDeviceApp) return phoneScreenView(name).catch(() => null)
   const now = Date.now()
   const key = keyOf(id, name)
   const held = kept.get(key)

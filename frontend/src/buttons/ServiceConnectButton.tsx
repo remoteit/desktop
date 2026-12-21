@@ -41,7 +41,7 @@ export const ServiceConnectButton: React.FC = () => {
   const [showError, setShowError] = useState<boolean>(true)
   const reverseProxy = useSelector((state: State) => isReverseProxy(state, service?.typeID))
   const deviceSessions = useDeviceSessions()
-  const reach = useSubnetReach(device?.id, service?.id)
+  const reach = useSubnetReach(device?.id, service?.id, service?.typeID ?? connection.typeID)
   const local = reach.local
   // A service's own name's port goes with that name alone: the one this machine answered may be its device's (a daemon
   // without service names, through the portal's probe), reached at the service's own port.

@@ -181,7 +181,7 @@ const ServiceRow: React.FC<{ service: ServiceShortcut }> = ({ service }) => {
   const port = service.subnetPort ?? undefined
   // Its name opens here only where an agent on this machine reaches it, at the port of that name alone.
   const named = online && web && !!name && !!port
-  const local = useLocalSubnetName(named ? service.device.id : undefined, named ? service.id : undefined)
+  const local = useLocalSubnetName(named ? service.device.id : undefined, named ? service.id : undefined, service.application)
   const destination = named && local?.name === name ? name : undefined
   const secondary = online
     ? service.device.name

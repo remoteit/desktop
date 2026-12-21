@@ -49,7 +49,7 @@ export const REACH_RETRY_MS = [2_000, 5_000, 10_000, 20_000, 40_000]
 // A service's name in device subnets, and whether it works on this machine: through the daemon here when one reaches
 // it. Where none does — once asked and answered — the name is no address a page here can open: only a terminal's
 // session, through the browser's client (components/BrowserGatewayConnect), uses it.
-export const useSubnetReach = (deviceId?: string, serviceId?: string): SubnetReach => {
+export const useSubnetReach = (deviceId?: string, serviceId?: string, type?: number): SubnetReach => {
   const name = useSubnetName(deviceId, serviceId)
   const port = useSubnetPort(deviceId, serviceId)
   const id = serviceId || deviceId
@@ -57,7 +57,7 @@ export const useSubnetReach = (deviceId?: string, serviceId?: string): SubnetRea
   // the last answer — none is waited on for it.
   const of = id && name ? `${id} ${name}` : ''
   const [answered, setAnswered] = useState<{ of: string; local?: LocalSubnetName; checked: boolean }>()
-  const start = useMemo(() => (id && name ? localNow(id, name) : { checked: false }), [id, name])
+  const start = useMemo(() => (id && name ? localNow(id, name, type) : { checked: false }), [id, name, type])
   const reach: Omit<SubnetReach, 'name' | 'port'> = answered?.of === of && of ? answered : start
 
   useEffect(() => {
@@ -65,16 +65,18 @@ export const useSubnetReach = (deviceId?: string, serviceId?: string): SubnetRea
     let current = true
     let timer: ReturnType<typeof setTimeout> | undefined
     let tries = 0
+    let request = 0
     const ask = (again?: boolean) => {
       clearTimeout(timer)
-      localSubnetName(id, name, again).then(answer => {
-        if (!current) return
+      const at = ++request
+      localSubnetName(id, name, again, type).then(answer => {
+        if (!current || at !== request) return
         // Nothing moves from under a press: it acts on what was shown when it began.
         whenReleased(() => {
-          if (!current) return
+          if (!current || at !== request) return
           // Not known now: what was shown stays.
           if (answer === undefined)
-            setAnswered(shown => ({ ...(shown?.of === of ? shown : localNow(id, name)), of, checked: true }))
+            setAnswered(shown => ({ ...(shown?.of === of ? shown : localNow(id, name, type)), of, checked: true }))
           else setAnswered({ of, local: answer ?? undefined, checked: true })
         })
         if (!answer && tries < REACH_RETRY_MS.length && localPresent())
@@ -91,15 +93,15 @@ export const useSubnetReach = (deviceId?: string, serviceId?: string): SubnetRea
       clearTimeout(timer)
       off()
     }
-  }, [id, name])
+  }, [id, name, type])
 
   return { name, ...(port && { port }), local: reach.local, checked: reach.checked }
 }
 
 // A service's name in device subnets when it works on this machine: undefined otherwise — the device-sessions flag off,
 // no name, no daemon here, or one that does not reach it.
-export const useLocalSubnetName = (deviceId?: string, serviceId?: string): LocalSubnetName | undefined =>
-  useSubnetReach(deviceId, serviceId).local
+export const useLocalSubnetName = (deviceId?: string, serviceId?: string, type?: number): LocalSubnetName | undefined =>
+  useSubnetReach(deviceId, serviceId, type).local
 
 // Whether the daemon here would serve this person once they sign in on it, and the link that opens its app's sign-in
 // (services/localSubnet localSignIn): asked only while `enabled` — Connect has nothing to hand off to it otherwise.
