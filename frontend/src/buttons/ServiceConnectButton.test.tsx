@@ -370,6 +370,7 @@ describe('ServiceConnectButton', () => {
     })
 
     it.each([
+      ['ScreenView', { typeID: 48, port: 8959 }, {}],
       ['HTTPS on 443', { typeID: 8, port: 443 }, {}],
       ['plain HTTP on 80', { typeID: 8, port: 80 }, {}],
       ['a web service on another port', { typeID: 8, port: 8123 }, {}],
@@ -394,11 +395,13 @@ describe('ServiceConnectButton', () => {
       }
     )
 
-    it('uses the signed-in ScreenView address instead of a raw port on an Access-enabled phone', async () => {
+    it('prefers local ScreenView and keeps the signed-in proxy available', async () => {
       reach.value = { name: NAME, checked: true, local: { name: NAME } }
       await render({ ...webService, typeID: 48, port: 8959, host: 'remoteit-app-remoteit-screenview' })
-      expect(route()).toBe('webAddress')
-      await act(async () => primary().querySelector('button')!.click())
+      expect(route()).toBe('address')
+      expect(primary().textContent).toContain(NAME)
+      expect(publicOffered()).toBe(false)
+      await act(async () => option('Open at its web address')!.click())
       expect(openWebAddress).toHaveBeenCalledExactlyOnceWith('S1')
       expect(create).not.toHaveBeenCalled()
     })

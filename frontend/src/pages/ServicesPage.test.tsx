@@ -139,6 +139,15 @@ describe('a web service where the new proxies are enabled', () => {
     expect(openWebAddress).not.toHaveBeenCalled()
   })
 
+  it('opens the local ScreenView address on its own port before the signed-in proxy', async () => {
+    state.localNames = { screen: 'home-acme.on.remote.it' }
+    list.mockResolvedValue([{ ...home, id: 'screen', application: 48, subnetPort: 8959 }])
+    const row = (await renderPage()).querySelector('li')!
+    await act(async () => row.querySelector('button')!.click())
+    expect(openServiceURL.mock.calls).toEqual([['https://home-acme.on.remote.it:8959']])
+    expect(openWebAddress).not.toHaveBeenCalled()
+  })
+
   it('has Connect until it is known whether an agent here reaches it', async () => {
     state.checked = false
     list.mockResolvedValue([home])

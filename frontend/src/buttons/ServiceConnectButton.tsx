@@ -67,7 +67,7 @@ export const ServiceConnectButton: React.FC = () => {
   const unanswered = useWaited(webAddress && !reach.checked, WEB_ADDRESS_WAIT_MS)
 
   const routes = chooseRoutes({
-    address: !!local && !(webAddress && (service?.typeID ?? connection.typeID) === 48 && !defaultHttp),
+    address: !!local,
     terminal: named && ssh,
     localPort: localPort.offered,
     localPortChosen: portChosen,

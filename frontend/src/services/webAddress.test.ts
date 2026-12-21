@@ -439,12 +439,15 @@ describe('opening a web service where nothing has asked yet whether an agent her
     expect(tab.location.href).toBe('https://device-acme.on.solo.remote.it:8123')
   })
 
-  it('opens ScreenView through signed-in admission even when the private name resolves', async () => {
-    localName.mockResolvedValue({ name: NAME })
+  it('opens ScreenView locally when reachable and uses its signed-in address otherwise', async () => {
+    info.mockReturnValue({ services: { S1: NAME }, serviceNames: { S1: { own: true, port: 8959 } } })
+    localName.mockResolvedValueOnce({ name: NAME }).mockResolvedValueOnce(null)
+    expect(await openWebService(target({ type: 48 }))).toBe(true)
+    expect(tab.location.href).toBe(`https://${NAME}:8959`)
+    expect(post).not.toHaveBeenCalled()
     post.mockResolvedValue(answered(ADDRESS))
     expect(await openWebService(target({ type: 48 }))).toBe(true)
     expect(tab.location.href).toBe(ADDRESS)
-    expect(localName).not.toHaveBeenCalled()
   })
 
   it('opens its web address where none does, or none that can say', async () => {

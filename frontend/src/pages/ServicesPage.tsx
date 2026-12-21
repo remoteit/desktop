@@ -115,7 +115,7 @@ function ServiceRow({ service }: { service: ServiceShortcut }) {
   const couldBe = online && !!service.subnetName && !!port && web
   const target = { id: service.id, deviceID: service.device.id, route, web: couldBe, type: service.application }
   const checked = useWebAddress(target)
-  const webAddress = checked === true && (!reach.local || service.application === 48) && reach.checked
+  const webAddress = checked === true && !reach.local && reach.checked
   const unchecked = checked === 'UNCHECKED' && !reach.local
   const { checking, recheck } = useRecheck(target)
   const address = useOpenWebAddress(service.id)
