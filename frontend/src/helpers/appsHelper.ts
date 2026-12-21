@@ -253,6 +253,14 @@ export type AppAdminAction = 'enable' | 'disable' | 'remove'
 export const adminRefuses = (app: Pick<DeviceApp, 'adminControl'>, action: AppAdminAction): boolean =>
   app.adminControl === 'local' || (app.adminControl === 'off' && action === 'enable')
 
+// Access settings belong to the enabled assignment, not the running process.
+// An unavailable host may need a setting changed in order to recover.
+export const screenSettingsEditable = (app: DeviceApp): boolean =>
+  app.enabled &&
+  !app.locked &&
+  !adminRefuses(app, 'enable') &&
+  (app.state === 'starting' || app.state === 'running' || app.state === 'unavailable')
+
 // What graphql and the device say of an app its administrator turned off (`<app>_control off`).
 const TURNED_OFF = /turned off on this device by its administrator/i
 

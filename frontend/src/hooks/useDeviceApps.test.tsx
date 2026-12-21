@@ -492,6 +492,32 @@ describe('saving an independent access setting', () => {
     expect(seen.a.apps![0].settings[0].value).toBe('control')
   })
 
+  it('saves while unavailable even if the host starts during the edit', async () => {
+    const before = screen('unavailable')
+    read.mockResolvedValueOnce([before])
+    await render(<Apps deviceId="D1" name="a" />)
+    read.mockResolvedValueOnce([screen('starting')])
+    setSetting.mockResolvedValue(screen('starting', 'control').settings[0])
+    await act(async () => {
+      expect(await seen.a.setSettings(before, { screen_permission: 'control' })).toBe(true)
+    })
+    expect(setSetting.mock.calls).toEqual([['D1', before.id, 'screen_permission', 'control']])
+    expect(addApp).not.toHaveBeenCalled()
+  })
+
+  it('refuses a new administrator lock or removal during recovery', async () => {
+    const before = screen('unavailable')
+    read.mockResolvedValueOnce([before])
+    await render(<Apps deviceId="D1" name="a" />)
+    read.mockResolvedValueOnce([{ ...before, adminControl: 'local' }])
+    read.mockResolvedValueOnce([screen('removing')])
+    await act(async () => {
+      expect(await seen.a.setSettings(before, { screen_permission: 'control' })).not.toBe(true)
+      expect(await seen.a.setSettings(before, { screen_permission: 'control' })).not.toBe(true)
+    })
+    expect(setSetting).not.toHaveBeenCalled()
+  })
+
   it('refuses a disabled app, a stale value or a partial multi-field edit', async () => {
     const before = screen()
     read.mockResolvedValueOnce([before])
