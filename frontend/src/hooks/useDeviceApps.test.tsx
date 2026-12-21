@@ -469,6 +469,7 @@ describe('saving an independent access setting', () => {
     id: 'remoteit.screenview',
     settings: [{
       ...aiCommands(false),
+      onDeviceBy: null,
       name: 'screen_permission',
       label: 'Require permission',
       type: 'choice',
