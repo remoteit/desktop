@@ -55,7 +55,7 @@
     "module-alias": "^2.2.3",
     "netmask": "^2.0.2",
     "network": "^0.7.0",
-    "plist": "^3.1.0",
+    "plist": "^5.0.1",
     "rimraf": "^3.0.2",
     "semver": "^7.6.3",
     "socket.io": "^4.8.0",
