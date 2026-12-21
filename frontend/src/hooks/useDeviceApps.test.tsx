@@ -463,24 +463,46 @@ describe('a read that did not go through', () => {
   })
 })
 
-describe('saving related app settings', () => {
-  it('uses a single settings mutation without changing pin or consent', async () => {
-    const before = app('running')
+describe('saving an independent access setting', () => {
+  const screen = (state = 'running', value = 'always') => ({
+    ...app(state),
+    id: 'remoteit.screenview',
+    settings: [{
+      ...aiCommands(false),
+      name: 'screen_permission',
+      label: 'Require permission',
+      type: 'choice',
+      default: 'always',
+      value,
+      choices: [{ value: 'always', label: 'Always' }, { value: 'control', label: 'Only for control' }],
+    }],
+  })
+
+  it('only edits the setting, never requesting installation or enablement', async () => {
+    const before = screen()
     read.mockResolvedValue([before])
+    setSetting.mockResolvedValue(screen('running', 'control').settings[0])
     await render(<Apps deviceId="D1" name="a" />)
     await act(async () => {
-      await seen.a.setSettings(before, { first: 'one', second: 'two' })
+      expect(await seen.a.setSettings(before, { screen_permission: 'control' })).toBe(true)
     })
-    expect(addApp.mock.calls).toEqual([['D1', before.id, { settings: { first: 'one', second: 'two' } }]])
-    expect(setSetting).not.toHaveBeenCalled()
+    expect(setSetting.mock.calls).toEqual([['D1', before.id, 'screen_permission', 'control']])
+    expect(addApp).not.toHaveBeenCalled()
+    expect(seen.a.apps![0].settings[0].value).toBe('control')
   })
-  it('refuses to re-enable an app switched off since the page loaded', async () => {
-    const before = app('running')
+
+  it('refuses a disabled app, a stale value or a partial multi-field edit', async () => {
+    const before = screen()
     read.mockResolvedValueOnce([before])
     await render(<Apps deviceId="D1" name="a" />)
+    read.mockResolvedValueOnce([screen('disabled')])
+    read.mockResolvedValueOnce([screen('running', 'control')])
     await act(async () => {
-      expect(await seen.a.setSettings(before, { first: 'one' })).not.toBe(true)
+      expect(await seen.a.setSettings(before, { screen_permission: 'control' })).not.toBe(true)
+      expect(await seen.a.setSettings(before, { screen_permission: 'control' })).not.toBe(true)
+      expect(await seen.a.setSettings(before, { screen_permission: 'control', second: 'two' })).not.toBe(true)
     })
     expect(addApp).not.toHaveBeenCalled()
+    expect(setSetting).not.toHaveBeenCalled()
   })
 })

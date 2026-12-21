@@ -57,7 +57,7 @@ export type DeviceApps = {
   setRelease: (app: DeviceApp, release: AppRelease) => Promise<AppChange<true>>
   // Removed from the device, its files and data with it.
   remove: (app: DeviceApp) => Promise<AppChange<true>>
-  setSettings: (app: DeviceApp, settings: Record<string,string>) => Promise<AppChange<true>>
+  setSettings: (app: DeviceApp, settings: Record<string, string>) => Promise<AppChange<true>>
   setSetting: (app: DeviceApp, name: string, value: any) => Promise<boolean>
 }
 
@@ -191,11 +191,14 @@ export function useDeviceApps(
     [change, deviceId]
   )
 
-  // The Apps batch mutation validates all fields at once. It can also enable
-  // apps, so reject disabled, removed or stale rows before submitting it.
+  // Each ScreenView row now edits one field. Never use addDeviceApp here:
+  // it requests enabled=true, even if an admin disabled the app after the read.
   const setSettings = useCallback(
     async (app: DeviceApp, settings: Record<string, string>): Promise<AppChange<true>> => {
-      if (!deviceId || !app.enabled || app.state !== 'running' || !Object.keys(settings).length) return { reason: '' }
+      const entries = Object.entries(settings)
+      if (!deviceId || !app.enabled || app.state !== 'running' || entries.length !== 1) return { reason: '' }
+      const [[name, value]] = entries
+      if (!app.settings.some(s => s.name === name)) return { reason: '' }
       const current = readSince()
       const before = await graphQLDeviceApps(deviceId)
       if (!current() || !before || before === 'ERROR') return { reason: '' }
@@ -215,13 +218,12 @@ export function useDeviceApps(
         tell(deviceId, before)
         return { reason: '' }
       }
-      const answer = await graphQLAddDeviceApp(deviceId, app.id, { settings })
-      if (refused(answer)) return answer
-      if (current())
-        tell(
-          deviceId,
-          before.map(a => (a.id === app.id ? answer : a))
-        )
+      const setting = await graphQLSetDeviceAppSetting(deviceId, app.id, name, value)
+      if (!setting) return { reason: '' }
+      if (current()) {
+        const updated = { ...live, settings: live.settings.map(s => (s.name === name ? setting : s)) }
+        tell(deviceId, before.map(a => (a.id === app.id ? updated : a)))
+      }
       return true
     },
     [deviceId]
