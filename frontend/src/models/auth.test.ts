@@ -32,13 +32,13 @@ const {
   oidcSignedIn,
   oidcActivationHint,
   oidcTakeSwitched,
-  oidcKeyStoreUnavailable,
+  oidcLastRefreshFailure,
   completeCallback,
 } = vi.hoisted(() => ({
   oidcCallbackReason: vi.fn(),
   oidcActivationHint: vi.fn(),
   oidcTakeSwitched: vi.fn(),
-  oidcKeyStoreUnavailable: vi.fn(),
+  oidcLastRefreshFailure: vi.fn(),
   oidcSignedIn: vi.fn(),
   oidcIsSavedAccount: vi.fn(),
   oidcSelectKnownAccount: vi.fn(),
@@ -83,7 +83,7 @@ vi.mock('../services/oidc', () => ({
   oidcSignedIn,
   oidcActivationHint,
   oidcTakeSwitched,
-  oidcKeyStoreUnavailable,
+  oidcLastRefreshFailure,
   invalidateOidcToken: vi.fn(),
   oidcTakeSupportTicket: vi.fn(),
   OidcError: class OidcError extends Error {
@@ -205,7 +205,7 @@ beforeEach(() => {
   oidcSignedIn.mockReset()
   oidcActivationHint.mockReset()
   oidcTakeSwitched.mockReset()
-  oidcKeyStoreUnavailable.mockReset().mockReturnValue(false)
+  oidcLastRefreshFailure.mockReset()
   vi.mocked(getToken).mockReset()
   oidcReconcileIssuer.mockReset()
   chooseStage.mockReset()
@@ -941,7 +941,7 @@ describe('auth model — which boots heal the grant', () => {
      person is told why sign-in can't finish. */
   it('a boot that cannot reach the key store keeps the session and says why, with no recovery round', async () => {
     vi.mocked(getToken).mockResolvedValue('')
-    oidcKeyStoreUnavailable.mockReturnValue(true)
+    oidcLastRefreshFailure.mockReturnValue('keyStore')
     oidcTakeSwitched.mockReturnValue(true)
     oidcActivationHint.mockReturnValue('b@x.test')
     const dispatch = await boot()

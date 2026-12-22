@@ -43,7 +43,7 @@ import {
   oidcTakeSwitched,
   OidcError,
   OidcErrorCode,
-  oidcKeyStoreUnavailable,
+  oidcLastRefreshFailure,
 } from '../services/oidc'
 import { createModel } from '@rematch/core'
 import { RootModel } from '.'
@@ -196,7 +196,7 @@ export default createModel<RootModel>()({
               // Desktop and mobile authorize in the system browser, which opening the app must never show, so
               // there only the boot a switch causes heals. A support tab's heal is refused by oidcStart.
               if (!browser.isNative || switched) await dispatch.auth.healGrant()
-            } else if (oidcKeyStoreUnavailable()) {
+            } else if (oidcLastRefreshFailure() === 'keyStore') {
               // The session is intact, but this run can't reach the key that proves it (the iOS
               // WebView back from days in the background). Say so, and keep every token: the sign-in
               // screen's retry — or reopening the app — finds the key again. Not a dead session.

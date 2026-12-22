@@ -4,10 +4,10 @@ vi.mock('./browser', () => ({ default: {}, leaveTo: vi.fn() }))
 vi.mock('./chatPopout', () => ({ isChatPopout: false }))
 vi.mock('../i18n', () => ({ default: { language: 'en' } }))
 
-/* The DPoP key's lifecycle (oidc.ts, "four rules"). The desktop/mobile client requires DPoP, and every
+/* The DPoP key's lifecycle (oidc.ts, "five rules"). The desktop/mobile client requires DPoP, and every
    saved refresh token is bound to the ONE stored key, so: creation is atomic insert-if-absent, only a
-   sign-in creates a key, a failure is never kept, nobody waits on the store forever, and retirement
-   never takes a newer key. A request that can't be proven is never sent. oidc.ts keeps the key in
+   sign-in creates a key, a failure is never kept, nobody waits on the store forever, and sign-out
+   keeps the key. A request that can't be proven is never sent. oidc.ts keeps the key in
    module state, so every test loads it afresh. */
 
 const TOKEN = 'https://login.test/token'
@@ -15,6 +15,7 @@ type Sent = { url: string; init?: RequestInit }
 
 let oidc: typeof import('./oidc')
 let ISSUER: string
+let GRAPHQL: string
 let sent: Sent[]
 let answer: (init?: RequestInit) => Response
 let idb: ReturnType<typeof fakeIndexedDB>
@@ -115,7 +116,9 @@ const savedState = () => ({
 
 const load = async () => {
   vi.resetModules()
-  ISSUER = (await import('../constants')).OAUTH_ISSUER
+  const constants = await import('../constants')
+  ISSUER = constants.OAUTH_ISSUER
+  GRAPHQL = constants.OAUTH_GRAPHQL_RESOURCE
   oidc = await import('./oidc')
   const browser = (await import('./browser')).default as { hasBackend?: boolean }
   browser.hasBackend = true
@@ -199,14 +202,14 @@ describe('DPoP key: saved sessions', () => {
     await oidc.oidcResourceRequest('https://api.test', '/x').catch(() => undefined)
     expect(sent).toEqual([]) // nothing sent, proofless or otherwise
     expect(savedState()).toEqual(before)
-    expect(oidc.oidcKeyStoreUnavailable()).toBe(true)
+    expect(oidc.oidcLastRefreshFailure()).toBe('keyStore')
 
     idb.set('up')
     await oidc.oidcResourceRequest('https://api.test', '/x').catch(() => undefined)
     expect(sent[0].url).toBe(TOKEN)
     expect(proofX(sent[0])).toBe(originalX)
     expect(JSON.parse(window.localStorage.getItem('oidc.tokens') || '{}').refresh_token).toBe('r2')
-    expect(oidc.oidcKeyStoreUnavailable()).toBe(false)
+    expect(oidc.oidcLastRefreshFailure()).toBeUndefined()
   })
 
   it('never mints a key to refresh with: a saved session whose key is gone ends without a request', async () => {
@@ -259,25 +262,55 @@ describe('DPoP key: one key per store', () => {
     expect(proofX(sent[0])).toBe(await xOf(foreign))
   })
 
-  it('retiring the key on the last sign-out never takes a newer key another tab stored', async () => {
+  it('a sign-in uses the stored key without generating one', async () => {
+    const stored = await newPair()
+    idb.data.set('dpop', stored)
+    const generate = vi.spyOn(crypto.subtle, 'generateKey').mockRejectedValue(new Error('busy'))
     await load()
-    await signIn('c1')
-    const pair = await newPair()
-    const replaced = { privateKey: pair.privateKey, publicKey: pair.publicKey, x: await xOf(pair) }
-    idb.data.set('dpop', replaced) // another tab's newer sign-in, stored as this code stores keys
 
-    oidc.oidcClearLocal()
-    await vi.waitFor(async () => expect(await storedX()).toBe(replaced.x))
-    await new Promise(r => setTimeout(r, 20))
-    expect(idb.data.get('dpop')).toBe(replaced)
+    expect(await signIn('c1')).toMatchObject({ sub: 'a' })
+    expect(proofX(sent[0])).toBe(await xOf(stored))
+    expect(generate).not.toHaveBeenCalled()
   })
 
-  it('retiring the key on the last sign-out deletes the key this renderer used', async () => {
+  it('signing out of the last account keeps the key, and the next sign-in is bound to the same one', async () => {
     await load()
     await signIn('c1')
-    expect(idb.data.has('dpop')).toBe(true)
+    const x = await storedX()
 
     oidc.oidcClearLocal()
-    await vi.waitFor(() => expect(idb.data.has('dpop')).toBe(false))
+    await new Promise(r => setTimeout(r, 20))
+    expect(await storedX()).toBe(x)
+
+    await signIn('c2')
+    expect(proofX(sent[sent.length - 1])).toBe(x)
+  })
+})
+
+describe('DPoP key: a support tab', () => {
+  const supportTab = () => {
+    window.sessionStorage.setItem('oidc.support', '1')
+    window.sessionStorage.setItem(
+      'oidc.tokens',
+      JSON.stringify({
+        id_token: jwtWith({ sub: 'a', iss: ISSUER, act: { sub: 'operator' } }),
+        support: { access_token: 'bound', exp: Math.floor(Date.now() / 1000) + 3600, type: 'DPoP' },
+      })
+    )
+  }
+
+  it('answers 401 once its key is gone, so the session ends, and never presents the bound token', async () => {
+    await load()
+    supportTab()
+    expect(await oidc.oidcResourceRequest(GRAPHQL, '/x')).toEqual({ status: 401 })
+    expect(sent).toEqual([])
+  })
+
+  it('is not ended by a store that is only down', async () => {
+    idb.set('down')
+    await load()
+    supportTab()
+    await expect(oidc.oidcResourceRequest(GRAPHQL, '/x')).rejects.toMatchObject({ code: 'keyStore' })
+    expect(sent).toEqual([])
   })
 })
