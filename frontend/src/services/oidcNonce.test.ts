@@ -298,4 +298,41 @@ describe('DPoP key store that fails', () => {
     expect(sent[0].init?.headers).not.toHaveProperty('DPoP')
     expect(window.localStorage.getItem('oidc.accounts')).toBe(saved)
   })
+
+  // A sign-in that leaves the saved session active must leave no key behind for it to refresh with.
+  const savedSessionIsUntouched = async () => {
+    const saved = window.localStorage.getItem('oidc.accounts')
+    sent = []
+    answer = (_, init) =>
+      Promise.resolve(
+        json({ error: (init?.headers as Record<string, string>).DPoP ? 'invalid_grant' : 'invalid_dpop_proof' }, 400)
+      )
+    await oidc.oidcResourceRequest('https://quiet.test', '/accounts')
+    expect(urls()).toEqual([TOKEN])
+    expect(sent[0].init?.headers).not.toHaveProperty('DPoP')
+    expect(saved).toContain('r1')
+    expect(window.localStorage.getItem('oidc.accounts')).toBe(saved)
+  }
+
+  it('drops the key of a sign-in that fails', async () => {
+    await loadWithBrokenStore()
+    signedIn()
+    await callback('c1')
+    answer = () => Promise.resolve(json({ error: 'invalid_grant' }, 400))
+
+    await expect(oidc.oidcCompleteFromUrl()).rejects.toThrow()
+    expect(proofKey(sent[0])).toBeTruthy()
+    await savedSessionIsUntouched()
+  })
+
+  it('drops the key of a sign-in whose account is refused', async () => {
+    await loadWithBrokenStore()
+    signedIn()
+    const flow = await callback('c1')
+    answer = () =>
+      Promise.resolve(json({ refresh_token: 'rb', access_token: 'at', id_token: idToken('b', ISSUER, flow.nonce) }))
+
+    expect(await oidc.oidcCompleteFromUrl(undefined, async () => false)).toBeUndefined()
+    await savedSessionIsUntouched()
+  })
 })
