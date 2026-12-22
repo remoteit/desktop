@@ -56,7 +56,7 @@ export const EndpointsAccordion: React.FC<Props> = ({ device, service }) => {
   const [proxyError, setProxyError] = useState('')
   const toggleProxy = async (enabled: boolean) => {
     if (!manage || busy || allowed === undefined) return
-    if (!enabled && !window.confirm(t('endpoints.disableConfirm', 'Turn off public proxy? This removes all proxy endpoints for this service. Direct access stays available.'))) return
+    if (!enabled && !window.confirm(t('endpoints.disableConfirm', 'Turn off public proxy? This removes all public addresses for this service. Direct access stays available.'))) return
     setBusy(true)
     setProxyError('')
     try {

@@ -8,7 +8,7 @@ import { getApplication } from '@common/applications'
 // terminal for SSH, its web address for a web service where it is opened at one, else a public address.
 const { env, reach, port, create, listed, openTerminal, web, openWebAddress, recheck, uiSet, clearError } = vi.hoisted(
   () => ({
-    env: { hasBackend: false, isNative: false, isIOSDeviceApp: false },
+    env: { info: undefined as any, hasBackend: false, isNative: false, isIOSDeviceApp: false },
     web: { value: false as boolean | undefined | 'UNCHECKED', autoConnect: '', known: undefined as string | undefined },
     openWebAddress: vi.fn(),
     recheck: vi.fn(),
@@ -69,6 +69,7 @@ vi.mock('../hooks/useLocalSubnetName', () => ({
   useSubnetName: () => undefined,
 }))
 vi.mock('../hooks/useLocalPort', () => ({ useLocalPort: () => port.value }))
+vi.mock('../hooks/useDeviceSessionInfo', () => ({ useDeviceSessionInfo: () => env.info }))
 vi.mock('../hooks/useDeviceSessions', () => ({ useDeviceSessions: () => true, selectDeviceSessions: () => true }))
 vi.mock('../hooks/useDeviceApps', () => ({ useServiceApp: () => ({}) }))
 vi.mock('../services/graphQLDetectedScheme', () => ({
@@ -135,6 +136,7 @@ describe('ServiceConnectButton', () => {
     container = document.createElement('div')
     document.body.appendChild(container)
     root = createRoot(container)
+    env.info = undefined
     env.hasBackend = false
     reach.value = { name: NAME, checked: true }
     port.value = { offered: false, others: [], busy: false, open: vi.fn() }
@@ -256,6 +258,36 @@ describe('ServiceConnectButton', () => {
     expect(primary().getAttribute('data-route')).toBe('address')
     expect(primary().textContent).toContain(NAME)
     expect(more().some(row => row.includes('Connect through a public address'))).toBe(true)
+  })
+
+  it.each([false, true])('keeps private desktop controls with the proxy off (enabled: %s)', async enabled => {
+    env.hasBackend = true
+    env.info = { publicProxy: { S1: false }, subnetName: null }
+    reach.value = { checked: false }
+    web.value = true
+    await render(webService, { public: false, enabled })
+    expect(primary().querySelector('[data-testid="combo"]')).not.toBeNull()
+    expect(primary().textContent).toContain('Starts a connection from this computer')
+    expect(container.textContent).not.toContain('Open in browser')
+  })
+
+  it.each([false, true])('explains a disabled proxy only after name lookup settles (backend: %s)', async backend => {
+    env.hasBackend = backend
+    env.info = { publicProxy: { S1: false } }
+    reach.value = { checked: false }
+    await render(webService, { public: true })
+    expect(primary().textContent).toContain('Finding the best way')
+    env.info.subnetName = null
+    await render(webService, { public: true })
+    expect(primary().textContent).toContain('Public proxy is off')
+    expect(container.querySelector('[data-testid="combo"]')).toBeNull()
+  })
+
+  it('does not wait forever for a missing service name on a named device', async () => {
+    env.info = { publicProxy: { S1: false }, subnetName: NAME, services: { S1: null } }
+    reach.value = { checked: false }
+    await render(webService)
+    expect(primary().textContent).toContain('Public proxy is off')
   })
 
   it('a computer that offers a local port and nothing better: the local port', async () => {

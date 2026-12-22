@@ -6,7 +6,8 @@ export type ConnectSituation = {
   localPort: boolean // a local port is offered on this machine (services/localPorts)
   localPortChosen?: boolean // the person opened or asked for the local port
   publicDisabled?: boolean
-  publicActive?: boolean // a connection through a public address is on
+  backendConnection?: boolean // the legacy 'public' slot renders private desktop controls instead
+  publicActive?: boolean // the connection in that slot is on
   // A web service opened at its web address (services/webAddress): 'unchecked' where that could not be checked, 'pending'
   // until it is known. A public address is never what either falls back to.
   web?: 'address' | 'unchecked' | 'pending'
@@ -24,9 +25,10 @@ export function chooseRoutes(situation: ConnectSituation): ConnectRoutes {
   if (!situation.publicDisabled && web === 'unchecked') order.push('webUnchecked')
   if (terminal) order.push('terminal')
   if (localPort) order.push('localPort')
-  if (!situation.publicDisabled && (!web || publicActive)) order.push('public')
+  const showConnection = situation.publicDisabled ? situation.backendConnection : !web || publicActive
+  if (showConnection) order.push('public')
 
-  const lead: ConnectRouteKind | undefined = publicActive && !situation.publicDisabled
+  const lead: ConnectRouteKind | undefined = publicActive && showConnection
     ? 'public'
     : localPortChosen && localPort
     ? 'localPort'
