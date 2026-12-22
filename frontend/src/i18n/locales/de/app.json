@@ -50,7 +50,7 @@
     "sendPromotionRequest": "Beförderungsanfrage senden"
   },
   "addDevice": {
-    "codeExpiration": "Code läuft in {{hours}}\u00a0Stunden ab.",
+    "codeExpiration": "Code läuft in {{hours}} Stunden ab.",
     "registrationCode": "Registrierungscode"
   },
   "addFromNetwork": {
@@ -515,8 +515,11 @@
     "resetConnection": "Verbindung zurücksetzen"
   },
   "connectAiPage": {
-    "howTo": "So verbinden Sie sich",
+    "chatgpt": "Remote.It über das ChatGPT-Plugin-Verzeichnis hinzufügen",
+    "claude": "Remote.It über das Claude-Verzeichnis hinzufügen",
     "intro": "Verbinden Sie Claude, ChatGPT oder einen anderen KI-Assistenten mit Ihrem Remote.It-Konto. Bitten Sie ihn dann einfach, Ihre Geräte zu prüfen, Verbindungen zu öffnen oder Skripte auszuführen.",
+    "official": "Offizielle Integrationen",
+    "other": "Andere KI-Assistenten",
     "setupGuides": "Einrichtungsanleitungen für Claude, ChatGPT und mehr",
     "step1": "Kopieren Sie die URL des Remote.It-MCP-Servers.",
     "step2": "Fügen Sie in Ihrem KI-Assistenten einen benutzerdefinierten Connector (oder Remote-MCP-Server) hinzu und fügen Sie die URL ein.",

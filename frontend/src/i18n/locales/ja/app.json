@@ -511,8 +511,11 @@
     "resetConnection": "接続をリセット"
   },
   "connectAiPage": {
-    "howTo": "接続方法",
+    "chatgpt": "ChatGPT のプラグインディレクトリから Remote.It を追加",
+    "claude": "Claude のディレクトリから Remote.It を追加",
     "intro": "Claude、ChatGPT などの AIアシスタントを Remote.It アカウントに接続しましょう。あとはデバイスの確認、接続の開始、スクリプトの実行を頼むだけです。",
+    "official": "公式連携",
+    "other": "その他の AIアシスタント",
     "setupGuides": "Claude、ChatGPT などの設定ガイド",
     "step1": "Remote.It MCP サーバーの URL をコピーします。",
     "step2": "AIアシスタントでカスタムコネクタ(またはリモート MCP サーバー)を追加し、URL を貼り付けます。",

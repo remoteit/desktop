@@ -1,13 +1,14 @@
 import React from 'react'
 import { useTranslation } from 'react-i18next'
-import { Box, Stack, Typography } from '@mui/material'
+import { Box, List, Stack, Typography } from '@mui/material'
 import { Container } from '../components/Container'
 import { CopyCodeBlock } from '../components/CopyCodeBlock'
+import { ListItemLink } from '../components/ListItemLink'
 import { Gutters } from '../components/Gutters'
 import { Title } from '../components/Title'
 import { Link } from '../components/Link'
 import { Icon } from '../components/Icon'
-import { OAUTH_MCP_RESOURCE, MCP_CONNECT_DOCS_LINK } from '../constants'
+import { OAUTH_MCP_RESOURCE, MCP_CONNECT_DOCS_LINK, CLAUDE_CONNECTOR_LINK, CHATGPT_PLUGIN_LINK } from '../constants'
 
 const Step: React.FC<{ number: number; label: string; children?: React.ReactNode }> = ({ number, label, children }) => (
   <Stack component="li" direction="row" spacing={1.5} marginBottom={2}>
@@ -54,7 +55,24 @@ export const ConnectAIPage: React.FC = () => {
             )}
           </Typography>
         </Gutters>
-        <Typography variant="subtitle1">{t('connectAiPage.howTo', 'How to connect')}</Typography>
+        <Typography variant="subtitle1">{t('connectAiPage.official', 'Official integrations')}</Typography>
+        <List>
+          <ListItemLink
+            href={CLAUDE_CONNECTOR_LINK}
+            title="Claude"
+            subtitle={t('connectAiPage.claude', 'Add Remote.It from the Claude directory')}
+            icon="claude"
+            iconProps={{ type: 'brands' }}
+          />
+          <ListItemLink
+            href={CHATGPT_PLUGIN_LINK}
+            title="ChatGPT"
+            subtitle={t('connectAiPage.chatgpt', 'Add Remote.It from the ChatGPT plugin directory')}
+            icon="openai"
+            iconProps={{ type: 'brands' }}
+          />
+        </List>
+        <Typography variant="subtitle1">{t('connectAiPage.other', 'Other AI assistants')}</Typography>
         <Gutters top={null} inset="md">
           <Box component="ol" sx={{ listStyle: 'none', margin: 0, paddingX: 0, paddingY: 2 }}>
             <Step number={1} label={t('connectAiPage.step1', 'Copy the Remote.It MCP server URL.')}>
