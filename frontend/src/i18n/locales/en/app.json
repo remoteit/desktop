@@ -2290,6 +2290,7 @@
     "errorClockOffset_one": "This computer's clock is about a minute off, so the sign-in service can't accept the request. Set the date and time to update automatically, then try again.",
     "errorClockOffset_other": "This computer's clock is about {{count}} minutes off, so the sign-in service can't accept the request. Set the date and time to update automatically, then try again.",
     "errorExpired": "That sign-in attempt expired before it finished. Please try again.",
+    "errorKeyStore": "This app can't open its secure storage, so it can't finish signing in. Close the app completely and open it again.",
     "errorRateLimited": "Too many sign-in attempts from this network. Please wait a few minutes and try again.",
     "errorRateLimitedWait_one": "Too many sign-in attempts from this network. Please try again in about a minute.",
     "errorRateLimitedWait_other": "Too many sign-in attempts from this network. Please try again in about {{count}} minutes.",

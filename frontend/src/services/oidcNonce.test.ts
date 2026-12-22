@@ -57,7 +57,7 @@ const callback = async (code: string) => {
   return flow as { state: string; nonce: string }
 }
 
-// Just enough IndexedDB for the DPoP key to be made and kept (jsdom has none); a new one per test.
+// Just enough IndexedDB for the DPoP key to be kept (jsdom has none); a new one per test, seeded with a key.
 const freshKeyStore = () => {
   const data = new Map<string, unknown>()
   const request = (result?: unknown) => {
@@ -79,6 +79,7 @@ const freshKeyStore = () => {
   }
   const db = { transaction, createObjectStore: () => undefined, close: () => undefined }
   vi.stubGlobal('indexedDB', { open: () => request(db) })
+  return data
 }
 
 beforeEach(async () => {
@@ -88,7 +89,8 @@ beforeEach(async () => {
   sent = []
   serverTimeCalls = 0
   answer = () => Promise.reject(new Error('offline'))
-  freshKeyStore()
+  // A browser holding saved tokens holds the key they are bound to (only a sign-in creates one).
+  freshKeyStore().set('dpop', await crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, false, ['sign']))
   vi.stubGlobal(
     'fetch',
     vi.fn((url: unknown, init?: RequestInit) => {

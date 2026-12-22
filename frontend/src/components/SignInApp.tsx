@@ -122,6 +122,11 @@ const SignInError: React.FC<{
               'signIn.errorClock',
               "This computer's date or time is wrong, so the sign-in service can't accept the request. Set the date and time to update automatically, then try again."
             )
+      case 'keyStore':
+        return t(
+          'signIn.errorKeyStore',
+          "This app can't open its secure storage, so it can't finish signing in. Close the app completely and open it again."
+        )
       case 'expired':
         return t('signIn.errorExpired', 'That sign-in attempt expired before it finished. Please try again.')
       default:

@@ -241,7 +241,18 @@ let discovery:
    stays the technical detail — console, support, bug reports — while `code` is what picks
    the sentence they read, so the AS rewording an error_description can never silently
    change our copy, and an untranslated server string can never reach the screen. */
-export type OidcErrorCode = 'rateLimited' | 'unreachable' | 'unavailable' | 'refused' | 'expired' | 'clock'
+export type OidcErrorCode =
+  | 'rateLimited'
+  | 'unreachable'
+  | 'unavailable'
+  | 'refused'
+  | 'expired'
+  | 'clock'
+  // This run can't reach its DPoP key store: the session is intact, but nothing can be proven until it
+  // answers. Raised locally — the request is never sent, so no code or refresh token is spent.
+  | 'keyStore'
+  // The store answered and the key is gone: the refresh tokens bound to it can never be used again.
+  | 'keyLost'
 
 export class OidcError extends Error {
   code: OidcErrorCode
@@ -890,6 +901,10 @@ async function refreshOnce(resource: string): Promise<string> {
       // transient network errors keep it and the next call retries.
       clearLocal()
     }
+    // The key this session is bound to is gone from its store: the session can never refresh again,
+    // so it ends here — as the AS would end it, but without a request proven by some other key.
+    // ('keyStore', the store not answering, keeps the session: the next call tries again.)
+    if (error?.code === 'keyLost' && stored()?.refresh_token === current.refresh_token) clearLocal()
     return ''
   }
 }
@@ -1168,79 +1183,189 @@ const DPOP_DB = 'remoteit-oidc'
 const DPOP_STORE = 'keys'
 // The pair with its proof header: the header carries the public JWK, constant for the key's
 // lifetime, and every API call carries a proof — so it is encoded once, not per request.
-type DpopKey = { pair: CryptoKeyPair; header: string }
-let dpopPair: Promise<DpopKey | null> | undefined
+type DpopKey = { pair: CryptoKeyPair; header: string; x: string }
+/* What a key lookup found:
+   - a key;
+   - 'unsupported': no WebCrypto/IndexedDB here at all — no proof, the AS decides (as ever);
+   - 'absent': the store answered and holds no key, and this lookup may not make one;
+   - 'unavailable': the store (or WebCrypto) failed or didn't answer in time — transient. */
+type KeyLookup = DpopKey | 'unsupported' | 'absent' | 'unavailable'
+// The stored record: the pair, plus its public x so a retirement can tell which key it holds
+// without async work inside the transaction. Records written before x existed have none.
+type KeyRecord = CryptoKeyPair & { x?: string }
 
+/* The key's whole lifecycle lives here, and four rules hold it together:
+   1. ONE key per store, and creation is atomic: insert-if-absent inside a single read-write
+      transaction. IndexedDB runs read-write transactions on a store one at a time, across tabs
+      too, so concurrent loaders (a stale one, another tab) all converge on the key committed
+      first and never overwrite it. (Read-then-put let a late loader replace the key a session
+      had just been bound to; the next reload's refresh then got invalid_grant and lost it.)
+   2. Only a SIGN-IN creates a key. Every saved refresh token is bound to the stored key, so a
+      refresh or an API call that finds none must not mint one: proving a bound token with a new
+      key gets invalid_grant, which ends the session. With no key, a saved session is lost
+      anyway ('absent' → keyLost); the point is never to send a request proven by the wrong key.
+   3. A failure is never kept: the next lookup tries the store again. (Keeping one made every
+      /token call for the rest of the run go without a proof — an iOS WebView back from days in
+      the background stayed unable to sign in until force-quit.) There is deliberately no
+      in-memory fallback key, by rule 2.
+   4. Nobody waits on the store forever: a caller waits at most KEY_WAIT_MS and is told
+      'unavailable', while the load it joined goes on and is kept if it lands — a slow store
+      costs one retry, not a key. A load stuck past KEY_STALE_MS is abandoned for a fresh one.
+   Retirement (sign-out of the last account) deletes the stored key only if it is still the one
+   this renderer used, in one read-write transaction, so it can never take a newer sign-in's
+   key; a generation counter makes loads begun before it start over. */
+const KEY_WAIT_MS = 5000
+const KEY_STALE_MS = 30_000
+
+let keyCached: DpopKey | undefined
+let keyLoad: { promise: Promise<KeyLookup>; started: number; create: boolean } | undefined
+let keyGeneration = 0
+let keyStoreFailed = false
+let dbOpen: Promise<IDBDatabase> | undefined
+
+const keySupported = () => typeof crypto !== 'undefined' && !!crypto.subtle && typeof indexedDB !== 'undefined'
+
+/** One shared connection: every transaction is created on it in call order. Dropped on failure,
+ *  close or a version change, and when a load gives up on it as stuck. */
 function idb(): Promise<IDBDatabase> {
-  return new Promise((resolve, reject) => {
-    const open = indexedDB.open(DPOP_DB, 1)
-    open.onupgradeneeded = () => open.result.createObjectStore(DPOP_STORE)
-    open.onsuccess = () => resolve(open.result)
-    open.onerror = () => reject(open.error)
-  })
+  if (!dbOpen) {
+    const opening = new Promise<IDBDatabase>((resolve, reject) => {
+      const open = indexedDB.open(DPOP_DB, 1)
+      open.onupgradeneeded = () => open.result.createObjectStore(DPOP_STORE)
+      open.onsuccess = () => {
+        const db = open.result
+        const drop = () => {
+          if (dbOpen === opening) dbOpen = undefined
+        }
+        db.onversionchange = () => (drop(), db.close())
+        db.onclose = drop
+        if (dbOpen !== opening) db.close() // abandoned meanwhile: a fresh open owns the store now
+        resolve(db)
+      }
+      open.onerror = () => reject(open.error)
+    })
+    dbOpen = opening
+    opening.catch(() => {
+      if (dbOpen === opening) dbOpen = undefined
+    })
+  }
+  return dbOpen
 }
-async function idbReq<T>(mode: IDBTransactionMode, fn: (store: IDBObjectStore) => IDBRequest): Promise<T> {
+
+/** One transaction; resolves with `run`'s result once the transaction has COMMITTED. */
+async function idbTx<T>(
+  mode: IDBTransactionMode,
+  run: (store: IDBObjectStore, done: (value: T) => void) => void
+): Promise<T> {
   const db = await idb()
-  return new Promise((resolve, reject) => {
-    const req = fn(db.transaction(DPOP_STORE, mode).objectStore(DPOP_STORE))
-    req.onsuccess = () => resolve(req.result as T)
-    req.onerror = () => reject(req.error)
+  return new Promise<T>((resolve, reject) => {
+    let value: T
+    const tx = db.transaction(DPOP_STORE, mode)
+    tx.oncomplete = () => resolve(value)
+    tx.onerror = () => reject(tx.error)
+    tx.onabort = () => reject(tx.error ?? new Error('IndexedDB transaction aborted'))
+    run(tx.objectStore(DPOP_STORE), v => (value = v))
   })
 }
 
 const utf8 = (s: string) => new TextEncoder().encode(s)
 
-/** The DPoP key, from the key store. A failed load is never kept: the next call tries again.
- *  The desktop/mobile client REQUIRES DPoP, and this used to remember a failure for the whole run —
- *  so after one bad load (an iOS WebView back from days in the background) every /token call went
- *  out without a proof and was refused until the app was force-quit.
- *  There is deliberately no in-memory fallback key: every saved account's refresh token is bound to
- *  the STORED key, and a refresh proven with any other key is refused as invalid_grant, which ends
- *  that session here (refreshOnce → clearLocal). A refresh with no proof is refused as
- *  invalid_dpop_proof and leaves the session in place, to work once the store answers. */
-async function dpopKey(): Promise<DpopKey | null> {
-  if (typeof crypto === 'undefined' || !crypto.subtle || typeof indexedDB === 'undefined') return null
-  if (!dpopPair) {
-    const loading = (async () => {
-      try {
-        const existing = await idbReq<CryptoKeyPair | undefined>('readonly', s => s.get('dpop'))
-        const pair = existing?.privateKey
-          ? existing
-          : await crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, false, ['sign'])
-        if (!existing?.privateKey) await idbReq('readwrite', s => s.put(pair, 'dpop'))
-        const jwk = (await crypto.subtle.exportKey('jwk', pair.publicKey)) as {
-          kty: string
-          crv?: string
-          x?: string
-          y?: string
-        }
-        const header = toBase64url(
-          utf8(
-            JSON.stringify({ alg: 'ES256', typ: 'dpop+jwt', jwk: { kty: jwk.kty, crv: jwk.crv, x: jwk.x, y: jwk.y } })
-          )
-        )
-        return { pair, header }
-      } catch (error) {
-        console.warn(
-          'AUTH: no DPoP key this time — token requests go without a proof until the key store answers',
-          error
-        )
-        return null
-      }
-    })()
-    dpopPair = loading
-    void loading.then(key => {
-      if (!key && dpopPair === loading) dpopPair = undefined
-    })
-  }
-  return dpopPair
+async function publicX(pair: CryptoKeyPair): Promise<{ kty: string; crv?: string; x?: string; y?: string }> {
+  return (await crypto.subtle.exportKey('jwk', pair.publicKey)) as { kty: string; crv?: string; x?: string; y?: string }
 }
 
-/** Explicit sign-out rotates the key with the tokens (key loss ≡ session loss anyway). */
-async function clearDpopKey(): Promise<void> {
-  dpopPair = undefined
+async function withHeader(pair: CryptoKeyPair): Promise<DpopKey> {
+  const jwk = await publicX(pair)
+  const header = toBase64url(
+    utf8(JSON.stringify({ alg: 'ES256', typ: 'dpop+jwt', jwk: { kty: jwk.kty, crv: jwk.crv, x: jwk.x, y: jwk.y } }))
+  )
+  return { pair, header, x: jwk.x ?? '' }
+}
+
+/** The stored key, or — when `create` and the store holds none — a new one, inserted only if the
+ *  store is still empty when its transaction runs (rule 1). */
+async function loadKey(create: boolean): Promise<KeyLookup> {
   try {
-    await idbReq('readwrite', s => s.delete('dpop'))
+    let candidate: KeyRecord | undefined
+    if (create) {
+      const pair = (await crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, false, [
+        'sign',
+      ])) as CryptoKeyPair
+      candidate = { privateKey: pair.privateKey, publicKey: pair.publicKey, x: (await publicX(pair)).x }
+    }
+    const record = await idbTx<KeyRecord | undefined>(create ? 'readwrite' : 'readonly', (store, done) => {
+      const get = store.get('dpop')
+      get.onsuccess = () => {
+        const existing = get.result as KeyRecord | undefined
+        if (existing?.privateKey) return done(existing)
+        if (!candidate) return done(undefined)
+        store.put(candidate, 'dpop')
+        done(candidate)
+      }
+    })
+    keyStoreFailed = false
+    return record?.privateKey ? await withHeader(record) : 'absent'
+  } catch (error) {
+    keyStoreFailed = true
+    console.warn('AUTH: DPoP key store failed — this request goes without a key; the next one tries again', error)
+    return 'unavailable'
+  }
+}
+
+/** The DPoP key (see the rules above). `create` only for a sign-in's code exchange. */
+async function dpopKey(opts: { create?: boolean } = {}): Promise<KeyLookup> {
+  if (!keySupported()) return 'unsupported'
+  const create = !!opts.create
+  for (;;) {
+    if (keyCached) return keyCached
+    const generation = keyGeneration
+    // Join the load in flight unless it is stuck, or it may not create and this caller must.
+    if (!keyLoad || Date.now() - keyLoad.started > KEY_STALE_MS || (create && !keyLoad.create)) {
+      if (keyLoad && Date.now() - keyLoad.started > KEY_STALE_MS) dbOpen = undefined
+      const promise = loadKey(create)
+      const load = { promise, started: Date.now(), create }
+      keyLoad = load
+      void promise.then(found => {
+        if (keyLoad === load) keyLoad = undefined
+        if (typeof found === 'object' && generation === keyGeneration) keyCached = found
+      })
+    }
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const found = await Promise.race([
+      keyLoad.promise,
+      new Promise<'unavailable'>(resolve => (timer = setTimeout(() => resolve('unavailable'), KEY_WAIT_MS))),
+    ])
+    clearTimeout(timer)
+    if (found === 'unavailable') keyStoreFailed = true
+    // Retired while this waited: what it found belongs to the session that ended — look again.
+    if (generation !== keyGeneration) continue
+    if (found === 'absent' && create) continue // joined a load that may not create; make one
+    return found
+  }
+}
+
+/** Whether the last key lookup could not reach the store — the boot restore's way to tell "the
+ *  session is fine, this run can't prove it" from a dead session. */
+export const oidcKeyStoreUnavailable = (): boolean => keyStoreFailed
+
+/** Explicit sign-out of the last account retires the key with the tokens: deleted only if the store
+ *  still holds the key this renderer used (a newer sign-in's key is never taken), and any load in
+ *  flight starts over. With no key in use here there is nothing of ours to retire. */
+async function clearDpopKey(): Promise<void> {
+  const retiring = keyCached
+  keyGeneration++
+  keyCached = undefined
+  keyLoad = undefined
+  if (!retiring || !keySupported()) return
+  try {
+    await idbTx<void>('readwrite', (store, done) => {
+      const get = store.get('dpop')
+      get.onsuccess = () => {
+        const existing = get.result as KeyRecord | undefined
+        if (existing && (existing.x === undefined || existing.x === retiring.x)) store.delete('dpop')
+        done()
+      }
+    })
   } catch {
     /* no store, nothing to clear */
   }
@@ -1269,9 +1394,22 @@ const noteDpopNonce = (url: string, header: ReadHeader) => {
  *  server has since named a different one. */
 type DpopProof = { jwt: string; nonce?: string }
 
-async function dpopProof(htm: string, htu: string, accessToken?: string): Promise<DpopProof | null> {
-  const key = await dpopKey()
-  if (!key) return null
+/** A proof by the stored key; null only where DPoP can't exist at all (no WebCrypto/IndexedDB —
+ *  the AS decides). A key that should be there and can't be had is an error, raised before any
+ *  request goes out: 'keyStore' while the store won't answer, 'keyLost' once it says the key is gone.
+ *  `create` only for a sign-in's code exchange (rule 2). */
+async function dpopProof(
+  htm: string,
+  htu: string,
+  accessToken?: string,
+  opts: { create?: boolean } = {}
+): Promise<DpopProof | null> {
+  const key = await dpopKey(opts)
+  if (key === 'unsupported') return null
+  if (key === 'unavailable')
+    throw new OidcError('keyStore', 'DPoP key store unavailable — nothing was sent; the next request tries again')
+  if (key === 'absent')
+    throw new OidcError('keyLost', 'DPoP key missing from its store — its sessions cannot be proven')
   const { pair, header } = key
   const u = new URL(htu)
   const nonce = dpopNonces.get(u.origin)
@@ -1305,13 +1443,14 @@ async function authHeaders(
   const token = await oidcAccessToken(resource)
   if (!token) return { headers: {} }
   if (access[resource]?.type === 'DPoP') {
+    // A key that should be there and can't be had throws here (dpopProof): presenting the bound
+    // token as Bearer would only earn a 401, read downstream as a dead session — which for a
+    // support tab ends it (models/auth checkSession).
     const proof = await dpopProof(method, url, token)
     if (proof) return { headers: { authorization: `DPoP ${token}`, DPoP: proof.jwt }, proof }
-    // A bound token with no proof to present. Falling through to Bearer is deliberate — the AS
-    // decides, and it will refuse (RFC 9449) — but that refusal arrives as a bare 401 with no
-    // hint that the cause was a missing key rather than a dead session. Name it here, because
-    // this is the only place that knows. Reached when WebCrypto/IndexedDB are unavailable,
-    // which on a phone usually means private browsing.
+    // No DPoP here at all (no WebCrypto/IndexedDB — on a phone usually private browsing). Falling
+    // through to Bearer is deliberate — the AS decides, and it will refuse (RFC 9449) — but that
+    // refusal arrives as a bare 401 with no hint of the cause, so name it here.
     console.warn(
       `AUTH: no DPoP proof available for ${resource} — presenting a sender-constrained token as Bearer, which the AS will refuse`
     )
@@ -1442,11 +1581,13 @@ async function tokenRequest(
   params: { [key: string]: string },
   retried: { nonce?: boolean; clock?: boolean } = {}
 ): Promise<any> {
-  // dpopProof is the request's one key lookup: a failed load isn't kept, so a second lookup here
-  // would open the store again, and a stalled open would hold the refresh queue. The key is warmed
-  // at boot (below), alongside discovery.
+  // dpopProof is the request's one key lookup (warmed at boot, below, alongside discovery). Only a
+  // sign-in's code exchange may create the key (rule 2); a key that can't be had throws before the
+  // POST, so nothing is spent.
   const d = await discover()
-  const proof = await dpopProof('POST', d.token_endpoint)
+  const proof = await dpopProof('POST', d.token_endpoint, undefined, {
+    create: params.grant_type === 'authorization_code',
+  })
   const response = await fetch(d.token_endpoint, {
     method: 'POST',
     headers: { 'content-type': 'application/x-www-form-urlencoded', ...(proof ? { DPoP: proof.jwt } : {}) },
