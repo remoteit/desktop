@@ -2,7 +2,7 @@ import { PATHS, MANUFACTURE_ID_HEADLESS, MANUFACTURE_ID_STANDARD, PLATFORM_CODES
 import isElectron from 'is-electron'
 import isElevated from 'is-elevated'
 import detectRPi from 'detect-rpi'
-import plist from 'plist'
+import { parse } from 'plist'
 import path from 'path'
 import os from 'os'
 import fs from 'fs'
@@ -137,7 +137,7 @@ export class Environment {
     let release = os.release()
     if (this.isMac) {
       try {
-        const versionInfo: any = plist.parse(
+        const versionInfo: any = parse(
           fs.readFileSync('/System/Library/CoreServices/SystemVersion.plist', 'utf8')
         )
         release = versionInfo?.ProductVersion
