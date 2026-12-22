@@ -10,6 +10,16 @@ import { createModel } from '@rematch/core'
 import { OAUTH_ISSUER, SIDEBAR_WIDTH, CHAT_PANEL_WIDTH } from '../constants'
 import { selectActiveAccountId } from '../selectors/accounts'
 import browser, { getLocalStorage, setLocalStorage } from '../services/browser'
+import { oidcIsSupportTab } from '../services/oidc'
+import { graphQLUserAttributes } from '../services/graphQLRequest'
+import {
+  parseCloudGuides,
+  toCloudGuides,
+  fromCloudGuides,
+  sameGuides,
+  mergeGuides,
+  serializeGuides,
+} from '../helpers/guideHelper'
 
 export const DEFAULT_INTERFACE = 'searching'
 
@@ -293,21 +303,45 @@ export default createModel<RootModel>()({
       if (state.ui.poppedBubbles.includes(bubble)) return
       let poppedBubbles = [...state.ui.poppedBubbles]
       poppedBubbles.push(bubble)
-      dispatch.ui.setPersistent({ poppedBubbles })
+      dispatch.ui.setGuides({ poppedBubbles })
     },
     async popAll(_: void) {
       // Dated, so this only opts out of the guides that exist TODAY — a single
       // click should not silently cancel every future feature's onboarding.
-      dispatch.ui.setPersistent({ expireBubbles: Date.now() })
+      dispatch.ui.setGuides({ expireBubbles: Date.now() })
     },
     async resetHelp(_: void) {
-      dispatch.ui.setPersistent({
+      dispatch.ui.setGuides({
         poppedBubbles: [...defaultState.poppedBubbles],
         expireBubbles: false,
         // An explicit reset treats the account as new from this moment, so even
         // accounts that predate the guides get onboarded again
         guidesResetDate: Date.now(),
       })
+    },
+    async setGuides(params: Partial<Pick<UIState, 'poppedBubbles' | 'expireBubbles' | 'guidesResetDate'>>) {
+      dispatch.ui.setPersistent(params)
+      dispatch.ui.saveGuides()
+    },
+    // There is no conditional write, so a save merges with the account's latest copy: a blind write of this
+    // device's copy erased what another device had saved since this one last synced.
+    async saveGuides(_: void, state) {
+      const account = state.auth.user?.id
+      if (!account || oidcIsSupportTab()) return
+      const result = await graphQLUserAttributes(account)
+      const record = result === 'ERROR' ? undefined : result.data?.data?.login?.account
+      if (!record) return
+      await dispatch.ui.syncGuides(record.attributes?.$remoteit?.guides)
+    },
+    async syncGuides(stored: unknown, state) {
+      if (!state.auth.user?.id) return
+      const cloud = parseCloudGuides(stored)
+      const local = toCloudGuides(state.ui)
+      const merged = cloud ? mergeGuides(cloud, local) : local
+      if (!sameGuides(merged, local)) dispatch.ui.setPersistent(fromCloudGuides(merged))
+      const changed = cloud ? !sameGuides(merged, cloud) : !!(local.popped.length || local.dismissed || local.reset)
+      // A support tab is an operator clicking through the customer's account, not the customer
+      if (changed && !oidcIsSupportTab()) await dispatch.user.setAttribute({ guides: serializeGuides(merged) })
     },
     async accordion(params: ILookup<boolean>, state) {
       const accordion = { ...state.ui.accordion, ...params }

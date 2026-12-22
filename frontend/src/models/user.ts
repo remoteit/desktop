@@ -34,16 +34,25 @@ const settingsTicket = latestWins()
 const timezoneTicket = latestWins()
 // user.fetch runs on every cloud sync, so a fill that fails must not retry on each one
 const timezoneFilled = new Set<string>()
-// A fetch that overlapped a zone write (a choice or a fill) read the zone it replaces: keep the written one
-let timezoneSaving = 0
-let timezoneSaved = 0
-const writeTimezone = <T>(write: () => Promise<T>) => {
-  timezoneSaving++
-  return settingsWrites(write).finally(() => {
-    timezoneSaving--
-    timezoneSaved++
-  })
+// A fetch that overlapped a write read the value it replaces: keep the written one
+const trackedWrites = () => {
+  let saving = 0
+  let saved = 0
+  return {
+    run: <T>(write: () => Promise<T>) => {
+      saving++
+      return settingsWrites(write).finally(() => {
+        saving--
+        saved++
+      })
+    },
+    mark: () => saved,
+    overlapped: (mark: number) => saving > 0 || mark !== saved,
+  }
 }
+const timezoneWrites = trackedWrites()
+const attributeWrites = trackedWrites()
+let attributeWritePending: { attributes: ILookup<any>; write: Promise<unknown> } | undefined
 
 const defaultState: IUserState = {
   id: '',
@@ -63,28 +72,38 @@ export default createModel<RootModel>()({
     async fetch(_: void, state) {
       const account = state.auth.user?.id
       if (!account) return
-      const saved = timezoneSaved
+      const timezoneMark = timezoneWrites.mark()
+      const attributesMark = attributeWrites.mark()
       const result = await graphQLUser(account)
       if (result === 'ERROR') return
       const data = await dispatch.user.parse(result)
       if (data) {
-        const overlapped = timezoneSaving > 0 || saved !== timezoneSaved
-        dispatch.user.set(overlapped ? { ...data, timezone: store.getState().user.timezone } : data)
-        // The account is the source of truth for the app-language override, so it
-        // wins across devices. Absent override (null/undefined) means follow the OS.
-        dispatch.ui.setLanguage((data.attributes?.language ?? 'system') as LanguageMode)
+        const overlapped = timezoneWrites.overlapped(timezoneMark)
+        const attributesOverlapped = attributeWrites.overlapped(attributesMark)
+        const current = store.getState().user
+        dispatch.user.set({
+          ...data,
+          ...(overlapped ? { timezone: current.timezone } : {}),
+          ...(attributesOverlapped ? { attributes: current.attributes } : {}),
+        })
+        if (!attributesOverlapped) {
+          // The account is the source of truth for the app-language override, so it
+          // wins across devices. Absent override (null/undefined) means follow the OS.
+          dispatch.ui.setLanguage((data.attributes?.language ?? 'system') as LanguageMode)
+          dispatch.ui.syncGuides(data.attributes?.guides)
+        }
         // A support tab runs on the operator's device, whose zone is not the account owner's.
         if (!overlapped && !data.timezone && !oidcIsSupportTab() && !timezoneFilled.has(account)) {
           timezoneFilled.add(account)
           dispatch.user.set({ timezone: getTimeZone() })
-          writeTimezone(() => graphQLUpdateAccount(getTimeZone(), true)).catch(() => {})
+          timezoneWrites.run(() => graphQLUpdateAccount(getTimeZone(), true)).catch(() => {})
         }
       }
     },
     async setTimezone(timezone: string) {
       const isLatest = timezoneTicket.take()
       dispatch.user.set({ timezone })
-      const result = await writeTimezone(() => graphQLUpdateAccount(timezone))
+      const result = await timezoneWrites.run(() => graphQLUpdateAccount(timezone))
       if (result === 'ERROR')
         await settingsWrites(async () => {
           if (isLatest()) await dispatch.user.fetch()
@@ -120,7 +139,21 @@ export default createModel<RootModel>()({
     },
     async setAttribute(attribute: ILookup<any>, state) {
       dispatch.user.set({ attributes: { ...state.user.attributes, ...attribute } })
-      await graphQLSetAttributes(attribute)
+      // The API keeps every key it is not sent, so only changes go: resending this device's whole copy
+      // put its stale values over newer ones saved from another device.
+      if (attributeWritePending) {
+        Object.assign(attributeWritePending.attributes, attribute)
+        return attributeWritePending.write
+      }
+      const attributes = { ...attribute }
+      const write = attributeWrites.run(() => {
+        attributeWritePending = undefined
+        return graphQLSetAttributes(attributes)
+      })
+      const pending = (attributeWritePending = { attributes, write })
+      await write.finally(() => {
+        if (attributeWritePending === pending) attributeWritePending = undefined
+      })
     },
     // Persists the app-language override to the account (cloud) and applies it now.
     // 'system' clears the override so the app follows the OS language everywhere.
