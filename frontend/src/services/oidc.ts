@@ -1442,8 +1442,10 @@ async function tokenRequest(
   params: { [key: string]: string },
   retried: { nonce?: boolean; clock?: boolean } = {}
 ): Promise<any> {
-  // Discovery and the key load are independent; the boot refresh sits on this path.
-  const [d] = await Promise.all([discover(), dpopKey()])
+  // dpopProof is the request's one key lookup: a failed load isn't kept, so a second lookup here
+  // would open the store again, and a stalled open would hold the refresh queue. The key is warmed
+  // at boot (below), alongside discovery.
+  const d = await discover()
   const proof = await dpopProof('POST', d.token_endpoint)
   const response = await fetch(d.token_endpoint, {
     method: 'POST',
