@@ -57,7 +57,7 @@ const callback = async (code: string) => {
   return flow as { state: string; nonce: string }
 }
 
-// Just enough IndexedDB for the DPoP key to be kept (jsdom has none); a new one per test, seeded with a key.
+// Just enough IndexedDB for the DPoP key to be made and kept (jsdom has none); a new one per test.
 const freshKeyStore = () => {
   const data = new Map<string, unknown>()
   const request = (result?: unknown) => {
@@ -65,21 +65,13 @@ const freshKeyStore = () => {
     queueMicrotask(() => r.onsuccess?.())
     return r
   }
-  const transaction = () => {
-    const tx: { oncomplete?: () => void; onerror?: () => void; onabort?: () => void; objectStore: () => unknown } = {
-      objectStore: () => store,
-    }
-    const done = <R>(r: R) => (queueMicrotask(() => queueMicrotask(() => tx.oncomplete?.())), r)
-    const store = {
-      get: (key: string) => done(request(data.get(key))),
-      put: (value: unknown, key: string) => (data.set(key, value), done(request(key))),
-      delete: (key: string) => (data.delete(key), done(request())),
-    }
-    return tx
+  const store = {
+    get: (key: string) => request(data.get(key)),
+    put: (value: unknown, key: string) => (data.set(key, value), request(key)),
+    delete: (key: string) => (data.delete(key), request()),
   }
-  const db = { transaction, createObjectStore: () => undefined, close: () => undefined }
+  const db = { transaction: () => ({ objectStore: () => store }), createObjectStore: () => store }
   vi.stubGlobal('indexedDB', { open: () => request(db) })
-  return data
 }
 
 beforeEach(async () => {
@@ -89,8 +81,7 @@ beforeEach(async () => {
   sent = []
   serverTimeCalls = 0
   answer = () => Promise.reject(new Error('offline'))
-  // A browser holding saved tokens holds the key they are bound to (only a sign-in creates one).
-  freshKeyStore().set('dpop', await crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, false, ['sign']))
+  freshKeyStore()
   vi.stubGlobal(
     'fetch',
     vi.fn((url: unknown, init?: RequestInit) => {
@@ -256,5 +247,55 @@ describe('DPoP server nonces', () => {
     await expect(oidc.oidcCompleteFromUrl()).rejects.toMatchObject({ code: 'clock', clockOffset: -3600 })
     expect(urls()).toEqual([TOKEN, TOKEN, TOKEN])
     expect(serverTimeCalls).toBe(1)
+  })
+})
+
+describe('DPoP key store that fails', () => {
+  /** A fresh page load (every sign-in is one) on a device whose IndexedDB refuses to open. */
+  const loadWithBrokenStore = async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {})
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    vi.stubGlobal('indexedDB', {
+      open: () => {
+        const r: { error?: Error; onerror?: () => void } = { error: new Error('store unavailable') }
+        queueMicrotask(() => r.onerror?.())
+        return r
+      },
+    })
+    vi.resetModules()
+    oidc = await import('./oidc')
+  }
+  const proofKey = (s: Sent) => (s.init?.headers as Record<string, string>).DPoP.split('.')[0]
+
+  it('still signs in, and the session refreshes with the same key', async () => {
+    await loadWithBrokenStore()
+    const flow = await callback('c1')
+    answer = url =>
+      Promise.resolve(
+        url === TOKEN
+          ? json({
+              refresh_token: 'r1',
+              access_token: jwtWith({ exp: Math.floor(Date.now() / 1000) + 300 }),
+              token_type: 'DPoP',
+              id_token: idToken('a', ISSUER, flow.nonce),
+            })
+          : json({ ok: true })
+      )
+
+    expect(await oidc.oidcCompleteFromUrl()).toMatchObject({ sub: 'a' })
+    expect((await oidc.oidcResourceRequest('https://quiet.test', '/accounts')).status).toBe(200)
+    expect(urls()).toEqual([TOKEN, TOKEN, 'https://quiet.test/accounts'])
+    expect(new Set(sent.map(proofKey)).size).toBe(1)
+  })
+
+  it('never proves a saved session with another key, and keeps that session', async () => {
+    await loadWithBrokenStore()
+    signedIn()
+    const saved = window.localStorage.getItem('oidc.accounts')
+    answer = () => Promise.resolve(json({ error: 'invalid_dpop_proof', error_description: 'requires DPoP' }, 400))
+
+    expect((await oidc.oidcResourceRequest('https://quiet.test', '/accounts')).status).toBe(401)
+    expect(sent[0].init?.headers).not.toHaveProperty('DPoP')
+    expect(window.localStorage.getItem('oidc.accounts')).toBe(saved)
   })
 })

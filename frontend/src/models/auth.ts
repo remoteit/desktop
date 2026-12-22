@@ -43,7 +43,6 @@ import {
   oidcTakeSwitched,
   OidcError,
   OidcErrorCode,
-  oidcLastRefreshFailure,
 } from '../services/oidc'
 import { createModel } from '@rematch/core'
 import { RootModel } from '.'
@@ -196,13 +195,6 @@ export default createModel<RootModel>()({
               // Desktop and mobile authorize in the system browser, which opening the app must never show, so
               // there only the boot a switch causes heals. A support tab's heal is refused by oidcStart.
               if (!browser.isNative || switched) await dispatch.auth.healGrant()
-            } else if (oidcLastRefreshFailure() === 'keyStore') {
-              // The session is intact, but this run can't reach the key that proves it (the iOS
-              // WebView back from days in the background). Say so, and keep every token: the sign-in
-              // screen's retry — or reopening the app — finds the key again. Not a dead session.
-              dispatch.auth.set(
-                signInFailure(new OidcError('keyStore', 'DPoP key store unavailable at boot — session kept'))
-              )
             } else {
               invalidateOidcToken()
               // A JUST-ACTIVATED saved account whose refresh family died: one silent
@@ -313,11 +305,6 @@ export default createModel<RootModel>()({
           errorMessage:
             error?.oauthError === 'login_required'
               ? 'That account is no longer signed in on this browser.'
-              : error instanceof OidcError && error.code === 'keyStore'
-              ? i18n.t('notices:auth.keyStore', {
-                  defaultValue:
-                    "Sign-in couldn't finish because this app can't open its secure storage. Close the app completely and open it again.",
-                })
               : i18n.t('notices:auth.callbackFailed', { defaultValue: "Sign-in didn't complete, so nothing changed." }),
         })
       }

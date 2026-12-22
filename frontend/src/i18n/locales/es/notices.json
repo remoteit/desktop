@@ -8,7 +8,6 @@
     "callbackFailed": "El inicio de sesión no se completó, así que no se cambió nada.",
     "emailModified": "Correo electrónico modificado correctamente.",
     "invalidFormat": "Formato no válido.",
-    "keyStore": "No se pudo terminar de iniciar sesión porque esta aplicación no puede abrir su almacenamiento seguro. Cierra la aplicación por completo y vuelve a abrirla.",
     "loginFailed": "Error al iniciar sesión.",
     "passwordChanged": "Contraseña cambiada correctamente.",
     "passwordFailed": "Algo salió mal; inténtalo de nuevo.",

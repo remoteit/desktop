@@ -8,7 +8,6 @@
     "callbackFailed": "Sign-in didn't complete, so nothing changed.",
     "emailModified": "Email modified successfully.",
     "invalidFormat": "Invalid format.",
-    "keyStore": "Sign-in couldn't finish because this app can't open its secure storage. Close the app completely and open it again.",
     "loginFailed": "Login failed.",
     "passwordChanged": "Password changed successfully.",
     "passwordFailed": "Something went wrong — try again.",

@@ -32,13 +32,11 @@ const {
   oidcSignedIn,
   oidcActivationHint,
   oidcTakeSwitched,
-  oidcLastRefreshFailure,
   completeCallback,
 } = vi.hoisted(() => ({
   oidcCallbackReason: vi.fn(),
   oidcActivationHint: vi.fn(),
   oidcTakeSwitched: vi.fn(),
-  oidcLastRefreshFailure: vi.fn(),
   oidcSignedIn: vi.fn(),
   oidcIsSavedAccount: vi.fn(),
   oidcSelectKnownAccount: vi.fn(),
@@ -83,16 +81,9 @@ vi.mock('../services/oidc', () => ({
   oidcSignedIn,
   oidcActivationHint,
   oidcTakeSwitched,
-  oidcLastRefreshFailure,
   invalidateOidcToken: vi.fn(),
   oidcTakeSupportTicket: vi.fn(),
-  OidcError: class OidcError extends Error {
-    code: string
-    constructor(code: string, message?: string) {
-      super(message)
-      this.code = code
-    }
-  },
+  OidcError: class OidcError extends Error {},
 }))
 vi.mock('../helpers/stageHelper', () => ({ chooseStage, reloadIfStageChanged }))
 vi.mock('../services/permitteerAccount', () => ({ signOutEverywhere }))
@@ -205,7 +196,6 @@ beforeEach(() => {
   oidcSignedIn.mockReset()
   oidcActivationHint.mockReset()
   oidcTakeSwitched.mockReset()
-  oidcLastRefreshFailure.mockReset()
   vi.mocked(getToken).mockReset()
   oidcReconcileIssuer.mockReset()
   chooseStage.mockReset()
@@ -934,22 +924,6 @@ describe('auth model — which boots heal the grant', () => {
     oidcTakeSwitched.mockReturnValue(true)
     await boot()
     expect(oidcStart).toHaveBeenCalledWith({ prompt: 'none', loginHint: 'b@x.test', auto: 'activate:b@x.test' })
-  })
-
-  /* The iOS WebView back from days in the background: the session is intact, but this run can't
-     reach the DPoP key that proves it. Not a dead session — no recovery round, no teardown — and the
-     person is told why sign-in can't finish. */
-  it('a boot that cannot reach the key store keeps the session and says why, with no recovery round', async () => {
-    vi.mocked(getToken).mockResolvedValue('')
-    oidcLastRefreshFailure.mockReturnValue('keyStore')
-    oidcTakeSwitched.mockReturnValue(true)
-    oidcActivationHint.mockReturnValue('b@x.test')
-    const dispatch = await boot()
-    expect(oidcStart).not.toHaveBeenCalled()
-    expect(dispatch.auth.handleSignInSuccess).not.toHaveBeenCalled()
-    expect(dispatch.auth.set).toHaveBeenCalledWith(
-      expect.objectContaining({ signInFailed: true, signInErrorCode: 'keyStore' })
-    )
   })
 })
 

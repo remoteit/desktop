@@ -2328,7 +2328,6 @@
     "errorClockOffset_many": "El reloj de este equipo tiene un desfase de aproximadamente {{count}} minutos, por eso el servicio de inicio de sesión no puede aceptar la solicitud. Configura la fecha y la hora para que se ajusten automáticamente y vuelve a intentarlo.",
     "errorClockOffset_other": "El reloj de este equipo tiene un desfase de aproximadamente {{count}} minutos, por eso el servicio de inicio de sesión no puede aceptar la solicitud. Configura la fecha y la hora para que se ajusten automáticamente y vuelve a intentarlo.",
     "errorExpired": "Ese intento de inicio de sesión caducó antes de completarse. Inténtalo de nuevo.",
-    "errorKeyStore": "Esta aplicación no puede abrir su almacenamiento seguro, así que no puede terminar de iniciar sesión. Cierra la aplicación por completo y vuelve a abrirla.",
     "errorRateLimited": "Demasiados intentos de inicio de sesión desde esta red. Espera unos minutos e inténtalo de nuevo.",
     "errorRateLimitedWait_one": "Demasiados intentos de inicio de sesión desde esta red. Vuelve a intentarlo en aproximadamente un minuto.",
     "errorRateLimitedWait_many": "Demasiados intentos de inicio de sesión desde esta red. Vuelve a intentarlo en aproximadamente {{count}} minutos.",
