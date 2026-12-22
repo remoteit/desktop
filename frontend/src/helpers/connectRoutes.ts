@@ -5,7 +5,9 @@ export type ConnectSituation = {
   terminal: boolean // an ssh service this browser can open as a terminal (helpers/terminalHelper)
   localPort: boolean // a local port is offered on this machine (services/localPorts)
   localPortChosen?: boolean // the person opened or asked for the local port
-  publicActive?: boolean // a connection through a public address is on
+  publicDisabled?: boolean
+  backendConnection?: boolean // the legacy 'public' slot renders private desktop controls instead
+  publicActive?: boolean // the connection in that slot is on
   // A web service opened at its web address (services/webAddress): 'unchecked' where that could not be checked, 'pending'
   // until it is known. A public address is never what either falls back to.
   web?: 'address' | 'unchecked' | 'pending'
@@ -19,13 +21,14 @@ export function chooseRoutes(situation: ConnectSituation): ConnectRoutes {
   const { address, terminal, localPort, localPortChosen, publicActive, web } = situation
   const order: ConnectRouteKind[] = []
   if (address) order.push('address')
-  if (web === 'address') order.push('webAddress')
-  if (web === 'unchecked') order.push('webUnchecked')
+  if (!situation.publicDisabled && web === 'address') order.push('webAddress')
+  if (!situation.publicDisabled && web === 'unchecked') order.push('webUnchecked')
   if (terminal) order.push('terminal')
   if (localPort) order.push('localPort')
-  if (!web || publicActive) order.push('public')
+  const showConnection = situation.publicDisabled ? situation.backendConnection : !web || publicActive
+  if (showConnection) order.push('public')
 
-  const lead: ConnectRouteKind | undefined = publicActive
+  const lead: ConnectRouteKind | undefined = publicActive && showConnection
     ? 'public'
     : localPortChosen && localPort
     ? 'localPort'

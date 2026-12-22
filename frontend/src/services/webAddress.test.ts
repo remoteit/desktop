@@ -419,6 +419,18 @@ describe('opening a service at its web address', () => {
 })
 
 describe('opening a web service where nothing has asked yet whether an agent here reaches it', () => {
+  it('opens direct-only services without ever falling back to a proxy', async () => {
+    info.mockReturnValue({ services: { S1: NAME }, publicProxy: { S1: false } })
+    expect(opensAtWebAddress(target())).toBe('DIRECT')
+    expect(await decideWebAddress(target())).toBe('DIRECT')
+    localName.mockResolvedValueOnce({ name: NAME }).mockResolvedValueOnce(null)
+    expect(await openWebService(target())).toBe(true)
+    expect(tab.location.href).toBe(`https://${NAME}:8123`)
+    expect(await openWebService(target())).toEqual({ reason: '' })
+    expect(tab.close).toHaveBeenCalled()
+    expect(post).not.toHaveBeenCalled()
+  })
+
   it('reserves the tab on the click, and opens its name where one does', async () => {
     localName.mockResolvedValue({ name: NAME })
     const opening = openWebService(target())
@@ -437,6 +449,17 @@ describe('opening a web service where nothing has asked yet whether an agent her
     localName.mockResolvedValue({ name: 'device-acme.on.solo.remote.it' })
     await openWebService(target())
     expect(tab.location.href).toBe('https://device-acme.on.solo.remote.it:8123')
+  })
+
+  it('opens ScreenView locally when reachable and uses its signed-in address otherwise', async () => {
+    info.mockReturnValue({ services: { S1: NAME }, serviceNames: { S1: { own: true, port: 8959 } } })
+    localName.mockResolvedValueOnce({ name: NAME }).mockResolvedValueOnce(null)
+    expect(await openWebService(target({ type: 48 }))).toBe(true)
+    expect(tab.location.href).toBe(`https://${NAME}:8959`)
+    expect(post).not.toHaveBeenCalled()
+    post.mockResolvedValue(answered(ADDRESS))
+    expect(await openWebService(target({ type: 48 }))).toBe(true)
+    expect(tab.location.href).toBe(ADDRESS)
   })
 
   it('opens its web address where none does, or none that can say', async () => {

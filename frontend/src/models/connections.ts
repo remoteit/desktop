@@ -35,6 +35,7 @@ import {
 } from '../services/graphQLMutation'
 import { graphQLFetchConnections, graphQLDeviceAdaptor } from '../services/graphQLDevice'
 import { WEB_ADDRESS_WAIT_MS, decideWebAddress, readyWebAddress, webTarget } from '../services/webAddress'
+import { readPublicProxy } from '../services/deviceSessionInfo'
 import { within } from '../helpers/within'
 import { UNSUPPORTED } from '../services/graphQLDaemon'
 import { selectApplication } from '../selectors/applications'
@@ -531,8 +532,26 @@ export default createModel<RootModel>()({
       const target = webTarget(state, service, connection)
       // Where whether it is could not be checked nothing is connected: its proxy connection would be anyone's to use.
       const atAddress = !!target && target.web !== false && (await decideWebAddress(target))
-      if (atAddress !== false) dispatch.ui.clearAutoLaunch(connection.id)
-      if (atAddress === undefined) {
+      // Non-web and legacy-fleet connections may not have asked for device
+      // information yet. Wait for policy before confirmation or auto-start.
+      const proxyAllowed =
+        (connection.public || !browser.hasBackend) && target?.deviceID
+          ? await within(readPublicProxy(target.deviceID, target.id), WEB_ADDRESS_WAIT_MS)
+          : true
+      if (atAddress === 'DIRECT' || proxyAllowed === false) {
+        dispatch.ui.clearAutoLaunch(connection.id)
+        const message = i18n.t('endpoints.directOnly', {
+          defaultValue: 'Public proxy is off. Use the Remote.It app to connect directly.',
+        })
+        if (connection.autoStart)
+          setConnection({ ...connection, enabled: false, autoStart: undefined, error: { message } })
+        else if (target && target.web && !window.location.hash.includes(target.id))
+          dispatch.ui.set({ redirect: `/devices/${target.deviceID}/${target.id}/connect` })
+        else dispatch.ui.set({ errorMessage: message })
+        return false
+      }
+      if (atAddress !== false || proxyAllowed === undefined) dispatch.ui.clearAutoLaunch(connection.id)
+      if (atAddress === undefined || proxyAllowed === undefined) {
         const message = i18n.t('webAddress.unchecked', {
           defaultValue: 'Could not check how this service opens, so it was not connected. Try again.',
         })

@@ -16,6 +16,7 @@ import {
   deviceSessionInfo,
   deviceSessionName,
   readDeviceSessionName,
+  readPublicProxy,
   requestDeviceSessionInfo,
   requestServiceSessionInfo,
   resetDeviceSessionInfo,
@@ -44,6 +45,20 @@ describe('a service’s name, waited on', () => {
   })
   const failure = { data: { errors: [{ message: 'Internal error' }] } }
   const S = { id: 'S', subnetName: 's.on.remote.it' }
+
+  it('reads cold proxy policy even without a service name, sharing the name lookup', async () => {
+    request.mockResolvedValue(device([{ ...S, subnetName: null, publicProxyEnabled: false }]))
+    expect(await Promise.all([readPublicProxy('A', 'S'), readDeviceSessionName('A', 'S')])).toEqual([false, null])
+    expect(request).toHaveBeenCalledTimes(1)
+  })
+
+  it('distinguishes a failed policy read from an API without the field', async () => {
+    request.mockResolvedValueOnce(failure)
+    expect(await readPublicProxy('A', 'S')).toBeUndefined()
+    request.mockResolvedValueOnce({ data: { errors: [{ message: 'Cannot query field "publicProxyEnabled" on type "Service".' }] } })
+    request.mockResolvedValueOnce(device([S]))
+    expect(await readPublicProxy('A', 'S')).toBe(true)
+  })
 
   it('is read once, and kept', async () => {
     request.mockResolvedValue(device([S, { id: 'NONE', subnetName: null }]))
@@ -237,7 +252,7 @@ describe('device session info', () => {
     requestDeviceSessionInfo('A')
     await done
     expect(request.mock.calls[0][0].data.query).toContain(
-      'services { id subnetName subnetOwnName subnetPort subnetPorts subnetDefaultLabel }'
+      'services { id subnetName publicProxyEnabled subnetOwnName subnetPort subnetPorts subnetDefaultLabel }'
     )
     expect(deviceSessionInfo('A')?.serviceNames).toEqual({
       CONSOLE: { own: true, port: 22, ports: ['22 → 2222', '2222'], defaultLabel: 'piconsole' },
@@ -273,7 +288,7 @@ describe('device session info', () => {
     done = settled()
     requestDeviceSessionInfo('A')
     await done
-    expect(request.mock.calls[1][0].data.query).toContain('services { id subnetName subnetOwnName subnetPort }')
+    expect(request.mock.calls[1][0].data.query).toContain('services { id subnetName publicProxyEnabled subnetOwnName subnetPort }')
     expect(deviceSessionInfo('A')?.serviceNames).toEqual({ CONSOLE: { own: true, port: 22 } })
 
     resetDeviceSessionInfo()

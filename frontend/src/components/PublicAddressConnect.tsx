@@ -57,6 +57,8 @@ const openSignedInAddress = (deviceId: string, serviceId: string) => {
   return out
 }
 
+export const usesBackendConnection = (connection: IConnection) => browser.hasBackend && !connection.public
+
 /** Connecting through a public address. A web service from a browser opens at a public address that asks visitors to
  *  sign in. Otherwise the connection's own address, which anyone with it can open while it is on for a web service:
  *  asked about first, as it is wherever it is started (components/PublicAddressConfirm), and only then made. */
@@ -141,7 +143,7 @@ export const PublicAddressConnect: React.FC<Props> = ({
       />
     )
 
-  const isPublic = !browser.hasBackend || connection.public
+  const isPublic = !usesBackendConnection(connection)
   const how = !isPublic
     ? t('publicConnect.desktopHow', 'Starts a connection from this computer.')
     : reverseProxy
@@ -151,8 +153,8 @@ export const PublicAddressConnect: React.FC<Props> = ({
   return (
     <ConnectRoute
       variant={variant}
-      icon="cloud"
-      label={label}
+      icon={isPublic ? 'cloud' : 'laptop'}
+      label={isPublic ? label : t('publicConnect.desktopLabel', 'Connect from this computer')}
       how={
         variant === 'primary' && isPublic ? `${t('publicConnect.through', 'Through a public address.')} ${how}` : how
       }

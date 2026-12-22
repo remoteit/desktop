@@ -6,6 +6,7 @@ import { deviceSessionInfo, subscribeDeviceSessionInfo } from '../services/devic
 import {
   Unchecked,
   WebAddressOpened,
+  WebDecision,
   WebTarget,
   decideWebAddress,
   knownWebAddress,
@@ -39,7 +40,7 @@ export function useWebTarget(service?: IService, connection?: IConnection): WebT
 /* Whether a service is opened at its web address rather than by a proxy connection (services/webAddress): undefined while
    that is read, which is asked for here; UNCHECKED where it could not be, until it is known after all — by whoever tries
    again (useRecheck). Looked at again when the Test setting changes. */
-export function useWebAddress(target: WebTarget | undefined): boolean | undefined | Unchecked {
+export function useWebAddress(target: WebTarget | undefined): WebDecision | Unchecked {
   useDeviceSessions()
   const fleet = useSelector((state: State) => state.ui.proxyFleet)
   useSyncExternalStore(subscribeWebAddresses, webAddressGate)
@@ -50,7 +51,7 @@ export function useWebAddress(target: WebTarget | undefined): boolean | undefine
   const now = opensAtWebAddress(target)
   // What was asked of, and answered or given up on.
   const asked = allowed && target ? `${target.id} ${target.deviceID} ${target.web} ${fleet}` : ''
-  const [answered, setAnswered] = useState<{ asked: string; is?: boolean }>()
+  const [answered, setAnswered] = useState<{ asked: string; is?: WebDecision }>()
 
   useEffect(() => {
     if (!asked) return

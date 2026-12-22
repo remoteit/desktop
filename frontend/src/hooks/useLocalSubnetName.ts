@@ -65,13 +65,15 @@ export const useSubnetReach = (deviceId?: string, serviceId?: string): SubnetRea
     let current = true
     let timer: ReturnType<typeof setTimeout> | undefined
     let tries = 0
+    let request = 0
     const ask = (again?: boolean) => {
       clearTimeout(timer)
+      const at = ++request
       localSubnetName(id, name, again).then(answer => {
-        if (!current) return
+        if (!current || at !== request) return
         // Nothing moves from under a press: it acts on what was shown when it began.
         whenReleased(() => {
-          if (!current) return
+          if (!current || at !== request) return
           // Not known now: what was shown stays.
           if (answer === undefined)
             setAnswered(shown => ({ ...(shown?.of === of ? shown : localNow(id, name)), of, checked: true }))

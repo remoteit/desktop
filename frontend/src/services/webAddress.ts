@@ -135,6 +135,14 @@ export function webTarget(state: State, service?: IService, connection?: IConnec
   }
 }
 
+export const publicProxyOff = (target?: WebTarget): boolean =>
+  !!target?.deviceID && deviceSessionInfo(target.deviceID)?.publicProxy?.[target.id] === false
+
+// A direct-only web service still opens on a click. It must not fall through
+// to an ordinary proxy connection, even if the local agent cannot reach it.
+export type WebDecision = boolean | 'DIRECT' | undefined
+const directOnly = (target?: WebTarget) => !browser.hasBackend && target?.web === true && publicProxyOff(target)
+
 /** Whether a service could be opened at its web address, the gate apart. Not one known not to be web, nor one set to be
  *  reached peer to peer alone. Not where the app has a backend: its connections are its own machine's, peer to peer where
  *  they can be. */
@@ -144,17 +152,19 @@ export const webAddressAllowed = (target: WebTarget | undefined): boolean =>
   !!target.deviceID &&
   !browser.hasBackend &&
   target.route !== 'p2p' &&
+  !publicProxyOff(target) &&
   selectDeviceSessions(store.getState())
 
 /** Whether a service is opened at its web address rather than by a connection, of what is known now: undefined until it
  *  is. One with a name in device subnets — a legacy device's has none, and its sessions are not these proxies' to open. */
-export function opensAtWebAddress(target: WebTarget | undefined): boolean | undefined {
+export function opensAtWebAddress(target: WebTarget | undefined): WebDecision {
+  if (directOnly(target)) return 'DIRECT'
   if (!target?.deviceID || !webAddressAllowed(target)) return false
   const gate = webAddressGate()
   if (!gate) return gate
   if (target.web === undefined) return undefined
   const name = deviceSessionName(target.deviceID, target.id)
-  return name === undefined ? undefined : !!name
+  return name === undefined ? undefined : !!name && webAddressAllowed(target)
 }
 
 /* COULD NOT BE CHECKED: the gate, the list of types or the device's names could not be read, or not in time. That is not that the service
@@ -163,14 +173,16 @@ export function opensAtWebAddress(target: WebTarget | undefined): boolean | unde
 export type Unchecked = 'UNCHECKED'
 
 /** The same, read where it is not known, whatever failed before: undefined where it could not be, or not in time. */
-export async function decideWebAddress(target: WebTarget | undefined): Promise<boolean | undefined> {
+export async function decideWebAddress(target: WebTarget | undefined): Promise<WebDecision> {
+  if (directOnly(target)) return 'DIRECT'
   if (!target?.deviceID || !webAddressAllowed(target)) return false
   const gate = await within(readGate())
   if (!gate) return gate
   const web = await within(readWebType(target))
   if (!web) return web
   const name = await within(readDeviceSessionName(target.deviceID, target.id))
-  return name === undefined ? undefined : !!name
+  if (directOnly(target)) return 'DIRECT'
+  return name === undefined ? undefined : !!name && webAddressAllowed(target)
 }
 
 /** Its URL, made if it has none; a refusal in graphql's words ('' where none were said). */
@@ -281,7 +293,9 @@ export const openWebAddress = (serviceId: string): Promise<WebAddressOpened> =>
 export const openWebService = (target: WebTarget): Promise<WebAddressOpened> =>
   openOnClick(async () => {
     const local = await within(localWebURL(target))
-    return local ? { url: local } : graphQLOpenWebAddress(target.id)
+    if (local) return { url: local }
+    if (publicProxyOff(target)) return { reason: '' }
+    return graphQLOpenWebAddress(target.id)
   })
 
 async function localWebURL({ id, deviceID }: WebTarget): Promise<string | undefined> {

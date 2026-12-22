@@ -30,6 +30,7 @@ import {
   appPurpose,
   appStatus,
   adminRefuses,
+  screenSettingsEditable,
   asksConsent,
   capabilitiesLine,
   channelName,
@@ -203,6 +204,7 @@ export const DeviceAppPage: React.FC = () => {
   const status = appStatus(t, app)
   const word = switching === app.id ? t('deviceApps.switching', 'Waiting for the device…') : status.word
   const screen = hasScreenAccess(settings)
+  const screenReadOnly = !canRun || busy || !!saving || !screenSettingsEditable(app)
   const purpose = screen
     ? t('screenAccess.purpose', 'Choose how people and apps can view or control this screen.')
     : appPurpose(t, { id: app.id, name: app.name, description: catalog?.description, protocol: app.protocol })
@@ -223,7 +225,7 @@ export const DeviceAppPage: React.FC = () => {
           ? t('apps.aiCommandsHelp', 'AI tools you connect run commands as the people you allow.')
           : setting.help
       }
-      disabled={!canManage || (screen ? !!saving || busy || runLocked || !enabled || app.state !== 'running' || adminHeld : saving === setting.name)}
+      disabled={screen ? screenReadOnly : !canManage || saving === setting.name}
       onChange={update ?? (value => change(setting.name, () => setSetting(app, setting.name, value)))}
       onClear={
         setting.deprecated !== null && setting.at
@@ -470,7 +472,7 @@ export const DeviceAppPage: React.FC = () => {
                   key={device.id + app.id}
                   settings={everyday}
                   row={settingRow}
-                  disabled={runLocked || !!saving || !enabled || app.state !== 'running' || adminHeld}
+                  disabled={screenReadOnly}
                   save={values =>
                     change('screen', async () => {
                       const answer = await deviceApps.setSettings(app, values)

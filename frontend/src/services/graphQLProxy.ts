@@ -247,3 +247,12 @@ export const endpointAddress = (endpoint: Pick<Endpoint, 'kind' | 'url' | 'host'
     : endpoint.url.startsWith(`${endpoint.kind}://`)
     ? endpoint.url.slice(endpoint.kind.length + 3)
     : `${endpoint.host}:${endpoint.port}`
+
+
+export function graphQLSetServicePublicProxy(serviceId: string, enabled: boolean) {
+  return names<boolean>(
+    'setServicePublicProxy',
+    'mutation SetServicePublicProxy($serviceId: String!, $enabled: Boolean!) { setServicePublicProxy(serviceId: $serviceId, enabled: $enabled) }',
+    { serviceId, enabled }
+  )
+}

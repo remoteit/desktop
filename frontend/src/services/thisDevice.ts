@@ -258,6 +258,8 @@ export type DeviceStatus = {
   registration?: { name: string; platform: number; pendingAccount?: string }
   engine: EngineState
   signedIn?: { sub: string; email?: string }
+  // iOS 1.13: accounts whose device keys the tunnel has confirmed, not pending logins.
+  signIns?: { sub: string; email?: string }[]
   vpn: { on: boolean; changing?: boolean; error?: string }
   // The exit traffic goes through while the VPN is on; absent: none (the machine's own internet).
   exit?: ExitRef & { state: 'connecting' | 'up' | 'down'; error?: string }

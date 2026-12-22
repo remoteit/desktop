@@ -16,7 +16,7 @@ import {
   graphQLSetDeviceAppSetting,
   refused,
 } from '../services/graphQLDeviceApps'
-import { appServiceOf, isAppService, serviceApp } from '../helpers/appsHelper'
+import { appServiceOf, isAppService, screenSettingsEditable, serviceApp } from '../helpers/appsHelper'
 import { useAccountLocked, useLetIn } from './useAccountLocked'
 import { forgettings, readSince, subscribeForgettings } from '../models/accountScope'
 
@@ -196,7 +196,7 @@ export function useDeviceApps(
   const setSettings = useCallback(
     async (app: DeviceApp, settings: Record<string, string>): Promise<AppChange<true>> => {
       const entries = Object.entries(settings)
-      if (!deviceId || !app.enabled || app.state !== 'running' || entries.length !== 1) return { reason: '' }
+      if (!deviceId || !screenSettingsEditable(app) || entries.length !== 1) return { reason: '' }
       const [[name, value]] = entries
       if (!app.settings.some(s => s.name === name)) return { reason: '' }
       const current = readSince()
@@ -204,8 +204,8 @@ export function useDeviceApps(
       if (!current() || !before || before === 'ERROR') return { reason: '' }
       const live = before.find(a => a.id === app.id)
       if (
-        !live?.enabled ||
-        live.state !== 'running' ||
+        !live ||
+        !screenSettingsEditable(live) ||
         live.version !== app.version ||
         live.serviceId !== app.serviceId ||
         app.settings.some(

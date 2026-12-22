@@ -83,7 +83,7 @@ export const ConnectButton: React.FC<ConnectButtonProps> = ({
       await dispatch.connections.disconnect({ connection, forceStop })
     } else if (held || checking) {
       return
-    } else if (webAddress === true && event) {
+    } else if ((webAddress === true || webAddress === 'DIRECT') && event) {
       await web.open()
     } else {
       connection = connection || newConnection(service)

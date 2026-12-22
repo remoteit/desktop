@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react'
 import { useReadOf } from '../hooks/useReadOf'
 import { useTranslation } from 'react-i18next'
-import { Box, Button, List, ListItem, ListItemIcon, ListItemText, TextField, Typography } from '@mui/material'
+import { Box, Button, Switch, List, ListItem, ListItemIcon, ListItemText, TextField, Typography } from '@mui/material'
 import {
   Endpoint,
   EndpointAccess,
@@ -10,6 +10,7 @@ import {
   NewEndpoint,
   endpointAddress,
   graphQLCreateEndpoint,
+  graphQLSetServicePublicProxy,
   graphQLRemoveEndpoint,
   graphQLServiceEndpoints,
 } from '../services/graphQLProxy'
@@ -24,7 +25,9 @@ import { EndpointLocalAddresses } from './EndpointLocalAddresses'
 import { TransferUsageHintText, useTransferUsageHint } from './TransferUsage'
 import { Timestamp } from './Timestamp'
 import { Icon } from './Icon'
-import { endpointsRead, followEndpoints } from '../services/endpointChanges'
+import { useDeviceSessionInfo } from '../hooks/useDeviceSessionInfo'
+import { publicProxyChanged } from '../services/deviceSessionInfo'
+import { endpointsChanged, endpointsRead, followEndpoints } from '../services/endpointChanges'
 import { locationChoice, madeBy } from '../helpers/publicAddressWords'
 
 const KIND_ICON: Record<EndpointKind, string> = { https: 'globe', tcp: 'arrow-right-arrow-left', udp: 'wave-pulse' }
@@ -49,6 +52,26 @@ export const EndpointsAccordion: React.FC<Props> = ({ device, service }) => {
   const [open, setOpen] = useState(true)
   const [busy, setBusy] = useState(false)
   const manage = device.permissions.includes('MANAGE')
+  const allowed = useDeviceSessionInfo(device.id)?.publicProxy?.[service.id]
+  const [proxyError, setProxyError] = useState('')
+  const toggleProxy = async (enabled: boolean) => {
+    if (!manage || busy || allowed === undefined) return
+    if (!enabled && !window.confirm(t('endpoints.disableConfirm', 'Turn off public proxy? This removes all public addresses for this service. Direct access stays available.'))) return
+    setBusy(true)
+    setProxyError('')
+    try {
+      const answer = await graphQLSetServicePublicProxy(service.id, enabled)
+      if (answer !== true) {
+        setProxyError((typeof answer === 'object' && answer.reason) || t('endpoints.changeFailed', 'Could not change public proxy.'))
+        return
+      }
+      setAdding(false)
+      publicProxyChanged(device.id, service.id, enabled)
+      await endpointsChanged()
+    } finally {
+      setBusy(false)
+    }
+  }
   const listed = Array.isArray(endpoints) && endpoints.length > 0
   // Public transfer is charged to the account whose service it is, and only where the location keeps the stage's
   // policy.
@@ -97,7 +120,7 @@ export const EndpointsAccordion: React.FC<Props> = ({ device, service }) => {
       expanded={open}
       onClick={setOpen}
       elevation={0}
-      action={
+      action={allowed !== false && (
         <Button
           size="small"
           variant="text"
@@ -120,19 +143,28 @@ export const EndpointsAccordion: React.FC<Props> = ({ device, service }) => {
             {adding ? t('endpoints.cancel', 'Cancel') : t('endpoints.addPublicAddress', 'Add public address')}
           </span>
         </Button>
-      }
+      )}
     >
+      {allowed !== undefined && manage && (
+        <ListItem component="div">
+          <ListItemText primary={t('endpoints.publicProxy', 'Public proxy')}
+            secondary={t('endpoints.proxyHint', 'Allow public addresses for this service. Direct access is separate.')} />
+          <Switch checked={allowed} disabled={busy} onChange={(_, on) => toggleProxy(on)}
+            inputProps={{ 'aria-label': t('endpoints.publicProxy', 'Public proxy') }} />
+        </ListItem>
+      )}
+      {proxyError && <Typography color="error" paddingX={2}>{proxyError}</Typography>}
       {endpoints === 'ERROR' && (
         <Typography variant="body2" color="error" paddingX={2}>
           {t('endpoints.readError', "Couldn't load public addresses. Reload the page to try again.")}
         </Typography>
       )}
-      {Array.isArray(endpoints) && !endpoints.length && !adding && (
+      {allowed !== false && Array.isArray(endpoints) && !endpoints.length && !adding && (
         <Typography variant="body2" color="textSecondary" paddingX={2} paddingBottom={1}>
           {t('endpoints.noneYet', 'No public address yet. Add one to share this service with a web link.')}
         </Typography>
       )}
-      {Array.isArray(endpoints) && endpoints.length > 0 && (
+      {allowed !== false && Array.isArray(endpoints) && endpoints.length > 0 && (
         <List dense disablePadding>
           {endpoints.map(endpoint => (
             <ListItem
@@ -204,7 +236,7 @@ export const EndpointsAccordion: React.FC<Props> = ({ device, service }) => {
           <TransferUsageHintText hint={usage} />
         </Box>
       )}
-      {adding && (
+      {allowed !== false && adding && (
         <EndpointForm
           locations={(locations ?? []).filter(location => location.proxy)}
           manage={manage}

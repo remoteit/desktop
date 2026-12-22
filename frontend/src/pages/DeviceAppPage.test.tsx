@@ -1127,6 +1127,38 @@ describe('screen sharing settings', () => {
     await select(menu(page,'permission'),'never')
     expect(setSettings).not.toHaveBeenCalled()
   })
+  it.each([
+    ['unavailable', 1, 'viewer_access'],
+    ['starting', 2, 'api_role'],
+  ] as const)('can recover from both roles Off when %s', async (state, index, key) => {
+    const app = screen()
+    app.state = state
+    for (const s of app.settings) {
+      if (s.name === 'screen_api_role' || s.name === 'screen_viewer_access') s.value = 'disabled'
+    }
+    const page = await render()
+    await click(groups(page)[index])
+    expect(menu(page, key).disabled).toBe(false)
+    await select(menu(page, key), 'view')
+    expect(setSettings.mock.calls).toEqual([[app, { ['screen_' + key]: 'view' }]])
+  })
+
+  it('hides settings during removal', async () => {
+    screen().state = 'removing'
+    expect(row(await render(), 'settings')).toBeNull()
+  })
+
+  it.each([
+    { state: 'unavailable', enabled: false },
+    { state: 'unavailable', adminControl: 'local' },
+    { state: 'unavailable', adminControl: 'off' },
+  ] as const)('keeps restricted hosts read-only: %j', async attrs => {
+    Object.assign(screen(), attrs)
+    const page = await render()
+    await click(groups(page)[1])
+    expect(menu(page, 'viewer_access').disabled).toBe(true)
+  })
+
   it('keeps all four controls read-only without Manage', async () => {
     screen()
     const page = await render([])

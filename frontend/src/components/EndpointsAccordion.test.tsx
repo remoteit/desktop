@@ -40,7 +40,11 @@ const LOCATIONS = [
   location('L4', 'Home exit', { proxy: null, exit: { offered: true } }),
 ]
 vi.mock('../services/graphQLLocations', () => ({ graphQLOfferedLocations: offered }))
+const proxy = vi.hoisted(() => ({ enabled: true, save: vi.fn(), changed: vi.fn() }))
+vi.mock('../hooks/useDeviceSessionInfo', () => ({ useDeviceSessionInfo: () => ({ publicProxy: { SERVICE: proxy.enabled } }) }))
+vi.mock('../services/deviceSessionInfo', () => ({ publicProxyChanged: proxy.changed }))
 vi.mock('../services/graphQLProxy', () => ({
+  graphQLSetServicePublicProxy: proxy.save,
   graphQLServiceEndpoints: endpoints,
   graphQLCreateEndpoint: create,
   graphQLRemoveEndpoint: vi.fn(),
@@ -459,4 +463,35 @@ describe('the account’s public transfer under the public addresses', () => {
       expect(page.querySelector('li')).not.toBeNull()
     }
   })
+})
+
+
+it('only a manager can disable proxy endpoints, after confirmation', async () => {
+  endpoints.mockResolvedValue([])
+  proxy.save.mockResolvedValue(true)
+  const confirm = vi.spyOn(window, 'confirm').mockReturnValueOnce(false).mockReturnValue(true)
+  const container = document.createElement('div')
+  const root = createRoot(container)
+  const render = (permissions: string[]) => act(async () => root.render(
+    <EndpointsAccordion device={{ id: 'DEVICE', permissions } as any} service={{ id: 'SERVICE' } as any} />
+  ))
+  const toggle = () => container.querySelector<HTMLInputElement>('input[aria-label="Public proxy"]')
+  try {
+    await render(['CONNECT'])
+    expect(toggle()).toBeNull()
+    await render(['MANAGE'])
+    await act(async () => toggle()!.click())
+    expect(proxy.save).not.toHaveBeenCalled()
+    await act(async () => toggle()!.click())
+    expect(proxy.save).toHaveBeenCalledWith('SERVICE', false)
+    expect(proxy.changed).toHaveBeenCalledWith('DEVICE', 'SERVICE', false)
+    proxy.enabled = false
+    await render(['MANAGE'])
+    expect(toggle()?.checked).toBe(false)
+    expect(container.textContent).not.toContain('Add public address')
+  } finally {
+    proxy.enabled = true
+    confirm.mockRestore()
+    await act(async () => root.unmount())
+  }
 })

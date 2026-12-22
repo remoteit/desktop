@@ -280,7 +280,7 @@ export const AppOpen: React.FC<{ device: IDevice; app: DeviceApp; service: Devic
       data-app-open
       disabled={webAddress === undefined || web.opening}
       onClick={() => {
-        if (webAddress === true) return web.open()
+        if (webAddress === true || webAddress === 'DIRECT') return web.open()
         if (webAddress === 'UNCHECKED') return web.recheck()
         history.push({
           pathname: `/devices/${device.id}/${service.serviceId}/connect`,
