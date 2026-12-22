@@ -64,3 +64,10 @@ describe('a web service opened at its web address', () => {
     })
   })
 })
+
+
+it('proxy off excludes both web and public addresses without suppressing a direct route', () => {
+  expect(chooseRoutes({ ...none, publicDisabled: true, publicActive: true, web: 'address', address: true, localPort: true }))
+    .toEqual({ primary: 'address', others: ['localPort'] })
+  expect(chooseRoutes({ ...none, publicDisabled: true, web: 'unchecked' })).toEqual({ primary: 'checking', others: [] })
+})

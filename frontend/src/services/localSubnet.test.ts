@@ -556,7 +556,7 @@ describe('whether an agent is here', () => {
 const phone = vi.hoisted(() => ({ call: vi.fn(), on: vi.fn(), compatible: true, info: { platform: 'ios' } }))
 vi.mock('./thisDevice', () => ({ thisDevice: async () => phone }))
 
-describe('ScreenView in the native iOS app', () => {
+describe('All subnet services in the native iOS app', () => {
   const name = 'macstudio-evan.on.solo.remote.it'
   const up = {
     engine: 'online',
@@ -575,11 +575,15 @@ describe('ScreenView in the native iOS app', () => {
 
   it('uses the confirmed tunnel for Open and Copy without a DNS beacon', async () => {
     const mod = await load()
-    const local = await mod.localSubnetName('S1', name, undefined, 48)
+    const local = await mod.localSubnetName('S1', name)
     expect(local?.name).toBe(name)
     expect(mod.subnetWebURL(local!.name, 8959)).toBe('https://macstudio-evan.on.solo.remote.it:8959')
+    for (const service of ['ssh', 'web', 'udp']) {
+      const host = service + '.on.solo.remote.it'
+      expect(await mod.localSubnetName(service, host)).toEqual({ name: host })
+    }
     expect(request).not.toHaveBeenCalled()
-    expect(await mod.localSubnetName('S1', 'noton.solo.remote.it', undefined, 48)).toBeNull()
+    expect(await mod.localSubnetName('S1', 'noton.solo.remote.it')).toBeNull()
   })
 
   it.each([
@@ -592,9 +596,9 @@ describe('ScreenView in the native iOS app', () => {
     { signIns: [{ sub: 'another' }] },
   ])('does not keep an old direct answer after %j', async change => {
     const mod = await load()
-    expect(await mod.localSubnetName('S1', name, undefined, 48)).toEqual({ name })
+    expect(await mod.localSubnetName('S1', name)).toEqual({ name })
     phone.call.mockResolvedValue({ ...up, ...change })
-    expect(await mod.localSubnetName('S1', name, undefined, 48)).toBeNull()
+    expect(await mod.localSubnetName('S1', name)).toBeNull()
   })
 
   it('rechecks the open page on Access changes and stops listening on sign-out', async () => {

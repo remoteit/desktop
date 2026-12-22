@@ -118,6 +118,7 @@ const since = (who: string) => Date.now() - (attempted.get(who) ?? -Infinity)
 /* Asks again behind what is shown. `why`: the page was looked at again, at the pace kept for it; a service was opened
    with an answer over a minute old; or it was asked for outright. */
 function recheck(why: 'looked' | 'opened' | 'asked' | 'online') {
+  if (browser.isIOSDeviceApp) return
   const who = whoSays()
   if (why === 'online') attempted.delete(who)
   const pace =
@@ -228,18 +229,19 @@ function phoneDomain(status: DeviceStatus): string | undefined {
   return status.subnet.domain?.toLowerCase().replace(/^\.|\.$/g, '')
 }
 
-async function phoneScreenView(name: string): Promise<Answer> {
+async function phoneSubnetName(name: string): Promise<Answer> {
   const shell = await thisDevice()
   if (!shell?.compatible || shell.info.platform !== 'ios') return null
   const status = await within(shell.call('status', {}), AGENT_WAIT_MS)
   const domain = status && phoneDomain(status)
-  if (!domain || !/^[a-z0-9.-]+$/i.test(name) || !name.toLowerCase().endsWith('.' + domain)) return null
+  if (!domain || !name.toLowerCase().endsWith('.' + domain)) return null
+  if (name.length > 253 || !name.split('.').every(label => /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/i.test(label))) return null
   return { name }
 }
 
 /** What is known now, with nothing asked: whether an answer is — the last there was —, and which. */
-export function localNow(id: string, name: string, type?: number): { local?: LocalSubnetName; checked: boolean } {
-  if (type === 48 && browser.isIOSDeviceApp) return { checked: false }
+export function localNow(id: string, name: string): { local?: LocalSubnetName; checked: boolean } {
+  if (browser.isIOSDeviceApp) return { checked: false }
   if (agent.here === false) return { checked: true }
   const answer = agent.here ? last.get(keyOf(id, name)) : undefined
   return answer === undefined ? { checked: false } : { ...(answer && { local: answer }), checked: true }
@@ -251,10 +253,9 @@ export function localNow(id: string, name: string, type?: number): { local?: Loc
 export function localSubnetName(
   id: string,
   name: string,
-  again?: boolean,
-  type?: number
+  again?: boolean
 ): Promise<LocalSubnetName | null | undefined> {
-  if (type === 48 && browser.isIOSDeviceApp) return phoneScreenView(name).catch(() => null)
+  if (browser.isIOSDeviceApp) return phoneSubnetName(name).catch(() => null)
   const now = Date.now()
   const key = keyOf(id, name)
   const held = kept.get(key)
@@ -315,7 +316,7 @@ export type LocalSignIn = { link?: string }
 let signInKept: { at: number; answer: Promise<LocalSignIn | null | undefined> } | undefined
 
 export function localSignIn(): Promise<LocalSignIn | null> {
-  if (browser.isElectron || agent.here === false) return Promise.resolve(null)
+  if (browser.isIOSDeviceApp || browser.isElectron || agent.here === false) return Promise.resolve(null)
   if (signInKept && Date.now() - signInKept.at < KEPT_MS) return signInKept.answer.then(answer => answer ?? null)
   const asked = { at: Date.now(), answer: askSignIn() }
   signInKept = asked

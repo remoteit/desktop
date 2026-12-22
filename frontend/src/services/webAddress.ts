@@ -144,6 +144,7 @@ export const webAddressAllowed = (target: WebTarget | undefined): boolean =>
   !!target.deviceID &&
   !browser.hasBackend &&
   target.route !== 'p2p' &&
+  deviceSessionInfo(target.deviceID)?.publicProxy?.[target.id] !== false &&
   selectDeviceSessions(store.getState())
 
 /** Whether a service is opened at its web address rather than by a connection, of what is known now: undefined until it
@@ -154,7 +155,7 @@ export function opensAtWebAddress(target: WebTarget | undefined): boolean | unde
   if (!gate) return gate
   if (target.web === undefined) return undefined
   const name = deviceSessionName(target.deviceID, target.id)
-  return name === undefined ? undefined : !!name
+  return name === undefined ? undefined : !!name && webAddressAllowed(target)
 }
 
 /* COULD NOT BE CHECKED: the gate, the list of types or the device's names could not be read, or not in time. That is not that the service
@@ -170,7 +171,7 @@ export async function decideWebAddress(target: WebTarget | undefined): Promise<b
   const web = await within(readWebType(target))
   if (!web) return web
   const name = await within(readDeviceSessionName(target.deviceID, target.id))
-  return name === undefined ? undefined : !!name
+  return name === undefined ? undefined : !!name && webAddressAllowed(target)
 }
 
 /** Its URL, made if it has none; a refusal in graphql's words ('' where none were said). */
@@ -284,12 +285,12 @@ export const openWebService = (target: WebTarget): Promise<WebAddressOpened> =>
     return local ? { url: local } : graphQLOpenWebAddress(target.id)
   })
 
-async function localWebURL({ id, deviceID, type }: WebTarget): Promise<string | undefined> {
+async function localWebURL({ id, deviceID }: WebTarget): Promise<string | undefined> {
   const info = deviceID ? deviceSessionInfo(deviceID) : undefined
   const name = info?.services?.[id]
-  const [service, device] = selectById(store.getState(), undefined, id)
-  const local = name ? await localSubnetName(id, name, undefined, type ?? service?.typeID) : null
+  const local = name ? await localSubnetName(id, name) : null
   if (!local) return undefined
+  const [service, device] = selectById(store.getState(), undefined, id)
   // A name of the service's own has its port; the one this machine answered may be its device's, at the service's own.
   const named = info?.serviceNames?.[id]
   const port = (local.name === name && named?.own && named.port) || service?.port

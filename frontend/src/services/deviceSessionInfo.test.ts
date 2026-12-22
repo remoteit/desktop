@@ -237,7 +237,7 @@ describe('device session info', () => {
     requestDeviceSessionInfo('A')
     await done
     expect(request.mock.calls[0][0].data.query).toContain(
-      'services { id subnetName subnetOwnName subnetPort subnetPorts subnetDefaultLabel }'
+      'services { id subnetName publicProxyEnabled subnetOwnName subnetPort subnetPorts subnetDefaultLabel }'
     )
     expect(deviceSessionInfo('A')?.serviceNames).toEqual({
       CONSOLE: { own: true, port: 22, ports: ['22 → 2222', '2222'], defaultLabel: 'piconsole' },
@@ -273,7 +273,7 @@ describe('device session info', () => {
     done = settled()
     requestDeviceSessionInfo('A')
     await done
-    expect(request.mock.calls[1][0].data.query).toContain('services { id subnetName subnetOwnName subnetPort }')
+    expect(request.mock.calls[1][0].data.query).toContain('services { id subnetName publicProxyEnabled subnetOwnName subnetPort }')
     expect(deviceSessionInfo('A')?.serviceNames).toEqual({ CONSOLE: { own: true, port: 22 } })
 
     resetDeviceSessionInfo()

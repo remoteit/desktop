@@ -107,7 +107,7 @@ function ServiceRow({ service }: { service: ServiceShortcut }) {
   // Its name opens here only where an agent on this machine reaches it: nothing else answers for the name. Where none
   // does — once asked — it is opened at its web address.
   const named = online && !!name && !!port
-  const reach = useSubnetReach(named ? service.device.id : undefined, named ? service.id : undefined, service.application)
+  const reach = useSubnetReach(named ? service.device.id : undefined, named ? service.id : undefined)
   // The port is this name's: an agent may answer with the device's own name instead, where the port is another's. The
   // service is reached then, from its own page, so it is not opened at its web address.
   const destination = reach.local?.name === name ? name : undefined

@@ -23,6 +23,7 @@ export type DeviceSessionInfo = {
   subnetName: string | null
   actsFor: string | null
   agent: DeviceAgent | null
+  publicProxy?: ILookup<boolean>
   services?: ILookup<string | null> // each service's name: its own, the device's, or its LAN host's (Service.subnetName)
   // Each service's own name, where the API has them (presence-server docs/subnet-service-names.md): whether it has one
   // (Service.subnetOwnName), and the port to use with its name (Service.subnetPort: its usual one with its own name).
@@ -51,6 +52,7 @@ let withUpkeep = true
 // Whether it is at or above its kind's minimum build (supported) only where the API has it, the same way.
 let withSupport = true
 // A service's own name and its port only where the API has them, the same way; and its name's ports.
+let withPublicProxy = true
 let withServiceNames = true
 let withNamePorts = true
 
@@ -138,7 +140,7 @@ async function flush() {
   }`
   const query = `query DeviceSessionInfo { login { device(id: ${JSON.stringify(
     ids
-  )}) { id subnetName actsFor { email } agent { running package { version format } update { version state detail }${upkeep} } services { id subnetName${
+  )}) { id subnetName actsFor { email } agent { running package { version format } update { version state detail }${upkeep} } services { id subnetName${withPublicProxy ? ' publicProxyEnabled' : ''}${
     withServiceNames ? ` subnetOwnName subnetPort${withNamePorts ? ' subnetPorts subnetDefaultLabel' : ''}` : ''
   } } } } }`
   ids.forEach(id => asking.set(id, Date.now()))
@@ -152,6 +154,11 @@ async function flush() {
   let refused = false
   const got = new Set<string>()
   if (response !== 'ERROR') {
+    if (withPublicProxy && withoutDeviceSessions(response.data?.errors, 'publicProxyEnabled')) {
+      withPublicProxy = false
+      ids.forEach(id => wanted.add(id))
+      return flush()
+    }
     if (withUpkeep && withoutDeviceSessions(response.data?.errors, 'howToUpdate')) {
       withUpkeep = false
       ids.forEach(id => wanted.add(id))
@@ -192,6 +199,9 @@ async function flush() {
           subnetName: device.subnetName ?? null,
           actsFor: device.actsFor?.email ?? null,
           agent: device.agent ?? null,
+          ...(withPublicProxy && device.services?.some((s: any) => typeof s.publicProxyEnabled === 'boolean') && {
+            publicProxy: Object.fromEntries(device.services.map((s: any) => [s.id, s.publicProxyEnabled])),
+          }),
           services: Object.fromEntries((device.services || []).map((s: any) => [s.id, s.subnetName ?? null])),
           ...(withServiceNames && {
             serviceNames: Object.fromEntries(
@@ -301,8 +311,17 @@ export function resetDeviceSessionInfo() {
   unsupported = false
   withUpkeep = true
   withSupport = true
+  withPublicProxy = true
   withServiceNames = true
   withNamePorts = true
   if (timer) clearTimeout(timer)
   timer = undefined
+}
+
+
+export function publicProxyChanged(deviceId: string, serviceId: string, enabled: boolean) {
+  const current = info.get(deviceId)
+  if (!current) return
+  info.set(deviceId, { ...current, publicProxy: { ...current.publicProxy, [serviceId]: enabled } })
+  listeners.forEach(listener => listener())
 }

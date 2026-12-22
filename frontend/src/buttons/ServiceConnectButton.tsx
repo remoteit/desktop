@@ -23,6 +23,7 @@ import { WEB_ADDRESS_WAIT_MS } from '../services/webAddress'
 import { AppTerminalOption } from '../components/AppTerminal'
 import { useServiceApp } from '../hooks/useDeviceApps'
 import { useApplication } from '../hooks/useApplication'
+import { useDeviceSessionInfo } from '../hooks/useDeviceSessionInfo'
 import { useDeviceSessions } from '../hooks/useDeviceSessions'
 import { LocalPortConnect } from '../components/LocalPortConnect'
 import { LocalPortsListed } from '../components/LocalPortsListed'
@@ -41,7 +42,9 @@ export const ServiceConnectButton: React.FC = () => {
   const [showError, setShowError] = useState<boolean>(true)
   const reverseProxy = useSelector((state: State) => isReverseProxy(state, service?.typeID))
   const deviceSessions = useDeviceSessions()
-  const reach = useSubnetReach(device?.id, service?.id, service?.typeID ?? connection.typeID)
+  const info = useDeviceSessionInfo(deviceSessions ? device?.id : undefined)
+  const publicDisabled = !!service && info?.publicProxy?.[service.id] === false
+  const reach = useSubnetReach(device?.id, service?.id)
   const local = reach.local
   // A service's own name's port goes with that name alone: the one this machine answered may be its device's (a daemon
   // without service names, through the portal's probe), reached at the service's own port.
@@ -71,6 +74,7 @@ export const ServiceConnectButton: React.FC = () => {
     terminal: named && ssh,
     localPort: localPort.offered,
     localPortChosen: portChosen,
+    publicDisabled,
     publicActive: !!connection.enabled || !!connection.connecting,
     web: webAddress ? 'address' : checked === 'UNCHECKED' ? 'unchecked' : checked === undefined ? 'pending' : undefined,
   })
@@ -222,7 +226,9 @@ export const ServiceConnectButton: React.FC = () => {
             data-route={checking ? 'checking' : routes.primary}
             sx={{ bgcolor: 'primaryHighlight.main', borderRadius: 2, paddingX: { xs: 2, sm: 2.5 }, paddingY: 2 }}
           >
-            {checking ? (
+            {publicDisabled && routes.primary === 'checking' && reach.checked ? (
+              <Typography variant="body2">{t('endpoints.directOnly', 'Public proxy is off. Turn on Access to connect directly.')}</Typography>
+            ) : checking ? (
               <Box sx={{ display: 'flex', alignItems: 'center', gap: 2.5 }}>
                 <Skeleton variant="rounded" width={220} height={48} />
                 <Typography variant="body2" color="textSecondary">
