@@ -49,10 +49,11 @@ vi.mock('../selectors/applications', () => ({}))
 vi.mock('./accounts', () => ({}))
 vi.mock('../selectors/connections', () => ({ selectConnection: selected }))
 vi.mock('../selectors/devices', () => ({ selectById: byId }))
+const policy = vi.hoisted(() => vi.fn(async (): Promise<boolean | undefined> => true))
+vi.mock('../services/deviceSessionInfo', () => ({ readPublicProxy: policy }))
 vi.mock('../services/webAddress', () => ({
   WEB_ADDRESS_WAIT_MS: 5_000,
   decideWebAddress: web,
-  publicProxyOff: (t: any) => t?.proxyOff === true,
   readyWebAddress: ready,
   webTarget: target,
 }))
@@ -149,10 +150,20 @@ describe('a connection whose address anyone who has it can open', () => {
   })
 
   it('does not confirm or create a legacy proxy when the policy disables it', async () => {
-    target.mockReturnValueOnce({ id: 'service-1', web: false, proxyOff: true })
+    target.mockReturnValueOnce({ id: 'service-1', deviceID: 'device-1', web: false })
+    policy.mockResolvedValueOnce(false)
     expect(await connect()).toBe(false)
     expect(dispatch.connections.proxyConnect).not.toHaveBeenCalled()
     expect(dispatch.ui.set).toHaveBeenCalledWith({ errorMessage: expect.stringContaining('Public proxy is off') })
+  })
+
+  it.each([false, undefined])('checks a cold legacy auto-start before proxying (%s)', async allowed => {
+    target.mockReturnValueOnce({ id: 'service-1', deviceID: 'device-1', web: true })
+    policy.mockResolvedValueOnce(allowed)
+    expect(await connect({ autoStart: true })).toBe(false)
+    expect(policy).toHaveBeenCalledWith('device-1', 'service-1')
+    expect(dispatch.connections.proxyConnect).not.toHaveBeenCalled()
+    expect(setConnection).toHaveBeenCalledWith(expect.objectContaining({ enabled: false, error: expect.anything() }))
   })
 
   it('is asked about first: nothing is connected, and no launch is left waiting', async () => {

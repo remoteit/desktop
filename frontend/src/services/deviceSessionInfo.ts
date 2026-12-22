@@ -95,6 +95,15 @@ export async function readDeviceSessionName(deviceId: string, serviceId: string)
   return deviceSessionName(deviceId, serviceId)
 }
 
+// Read the policy in the same batched request as the name. Only a schema
+// known to lack the field permits legacy behavior without an explicit answer.
+export async function readPublicProxy(deviceId: string, serviceId: string): Promise<boolean | undefined> {
+  if (unsupported || !withPublicProxy) return true
+  await readDeviceSessionName(deviceId, serviceId)
+  if (unsupported || !withPublicProxy) return true
+  return info.get(deviceId)?.publicProxy?.[serviceId] ?? undefined
+}
+
 // The devices whose last read failed: none is shown of one never read, which is not that it has no names.
 const failed = new Set<string>()
 // Those being read, since when: one not answered this long is read anew by whoever asks next.

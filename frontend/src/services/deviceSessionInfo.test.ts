@@ -16,6 +16,7 @@ import {
   deviceSessionInfo,
   deviceSessionName,
   readDeviceSessionName,
+  readPublicProxy,
   requestDeviceSessionInfo,
   requestServiceSessionInfo,
   resetDeviceSessionInfo,
@@ -44,6 +45,20 @@ describe('a service’s name, waited on', () => {
   })
   const failure = { data: { errors: [{ message: 'Internal error' }] } }
   const S = { id: 'S', subnetName: 's.on.remote.it' }
+
+  it('reads cold proxy policy even without a service name, sharing the name lookup', async () => {
+    request.mockResolvedValue(device([{ ...S, subnetName: null, publicProxyEnabled: false }]))
+    expect(await Promise.all([readPublicProxy('A', 'S'), readDeviceSessionName('A', 'S')])).toEqual([false, null])
+    expect(request).toHaveBeenCalledTimes(1)
+  })
+
+  it('distinguishes a failed policy read from an API without the field', async () => {
+    request.mockResolvedValueOnce(failure)
+    expect(await readPublicProxy('A', 'S')).toBeUndefined()
+    request.mockResolvedValueOnce({ data: { errors: [{ message: 'Cannot query field "publicProxyEnabled" on type "Service".' }] } })
+    request.mockResolvedValueOnce(device([S]))
+    expect(await readPublicProxy('A', 'S')).toBe(true)
+  })
 
   it('is read once, and kept', async () => {
     request.mockResolvedValue(device([S, { id: 'NONE', subnetName: null }]))
