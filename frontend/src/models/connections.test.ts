@@ -52,6 +52,7 @@ vi.mock('../selectors/devices', () => ({ selectById: byId }))
 vi.mock('../services/webAddress', () => ({
   WEB_ADDRESS_WAIT_MS: 5_000,
   decideWebAddress: web,
+  publicProxyOff: (t: any) => t?.proxyOff === true,
   readyWebAddress: ready,
   webTarget: target,
 }))
@@ -145,6 +146,13 @@ describe('a connection whose address anyone who has it can open', () => {
   afterEach(() => {
     anyone.mockReturnValue(false)
     byId.mockReturnValue([])
+  })
+
+  it('does not confirm or create a legacy proxy when the policy disables it', async () => {
+    target.mockReturnValueOnce({ id: 'service-1', web: false, proxyOff: true })
+    expect(await connect()).toBe(false)
+    expect(dispatch.connections.proxyConnect).not.toHaveBeenCalled()
+    expect(dispatch.ui.set).toHaveBeenCalledWith({ errorMessage: expect.stringContaining('Public proxy is off') })
   })
 
   it('is asked about first: nothing is connected, and no launch is left waiting', async () => {

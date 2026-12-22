@@ -6,7 +6,7 @@ import { DEFAULT_CONNECTION, DEFAULT_SERVICE } from '@common/constants'
 // Connect, wherever it is: a device's list of services, a chip in a list, the service's own page.
 const { state, dispatch, push, openWeb } = vi.hoisted(() => ({
   state: {
-    webAddress: false as boolean | undefined | 'UNCHECKED',
+    webAddress: false as boolean | undefined | 'UNCHECKED' | 'DIRECT',
     opening: false,
     autoConnect: undefined as string | undefined,
     asks: false as boolean | undefined,
@@ -78,6 +78,14 @@ const button = () => container.querySelector('button')!
 const click = () => act(async () => button().click())
 
 describe('a web service opened at its web address', () => {
+  it('opens a direct-only service on click without creating a proxy connection', async () => {
+    state.webAddress = 'DIRECT'
+    await render({})
+    await click()
+    expect(openWeb).toHaveBeenCalledExactlyOnceWith('S1')
+    expect(dispatch.connections.connect).not.toHaveBeenCalled()
+  })
+
   it('is opened on the click, with no connection and none listed; its row is still gone to', async () => {
     const onClick = vi.fn()
     await render({ onClick })

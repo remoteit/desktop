@@ -41,7 +41,7 @@ import { useOpenWebService, useRecheck, useWebAddress } from './useWebAddress'
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true })
 
 const target = { id: 'S1', deviceID: 'D1', web: true }
-let seen: boolean | undefined | 'UNCHECKED'
+let seen: ReturnType<typeof useWebAddress>
 let open: () => Promise<void>
 let recheck: () => Promise<void>
 let panel: ReturnType<typeof useRecheck>
