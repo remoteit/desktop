@@ -1171,40 +1171,85 @@ const DPOP_STORE = 'keys'
 type DpopKey = { pair: CryptoKeyPair; header: string }
 let dpopPair: Promise<DpopKey | null> | undefined
 
-// An open that never settles (blocked, or a WebView whose IndexedDB server went away) must not
-// hold every /token call: past this, the open counts as failed.
-const IDB_OPEN_TIMEOUT_MS = 5000
+// IndexedDB can stall (a blocked open, a WebView whose IndexedDB server went away after a long
+// time in the background): past this, a key-store request counts as failed, so it can't hold
+// every /token call. A late success is closed, never used.
+const IDB_TIMEOUT_MS = 5000
 
 function idb(): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
-    const timer = setTimeout(() => reject(new Error('IndexedDB open timed out')), IDB_OPEN_TIMEOUT_MS)
+    let settled = false
+    const timer = setTimeout(() => {
+      settled = true
+      reject(new Error('IndexedDB open timed out'))
+    }, IDB_TIMEOUT_MS)
     const open = indexedDB.open(DPOP_DB, 1)
     open.onupgradeneeded = () => open.result.createObjectStore(DPOP_STORE)
-    open.onsuccess = () => (clearTimeout(timer), resolve(open.result))
-    open.onerror = () => (clearTimeout(timer), reject(open.error))
+    open.onsuccess = () => {
+      const db = open.result
+      if (settled) return db.close()
+      settled = true
+      clearTimeout(timer)
+      db.onversionchange = () => db.close()
+      resolve(db)
+    }
+    open.onerror = () => {
+      if (settled) return
+      settled = true
+      clearTimeout(timer)
+      reject(open.error)
+    }
   })
 }
+
+/** One request in its own transaction. It settles when the transaction does — a write counts only
+ *  once committed — and the connection is closed after it, whatever happened. */
 async function idbReq<T>(mode: IDBTransactionMode, fn: (store: IDBObjectStore) => IDBRequest): Promise<T> {
   const db = await idb()
-  return new Promise((resolve, reject) => {
-    const req = fn(db.transaction(DPOP_STORE, mode).objectStore(DPOP_STORE))
-    req.onsuccess = () => resolve(req.result as T)
-    req.onerror = () => reject(req.error)
+  return new Promise<T>((resolve, reject) => {
+    const timer = setTimeout(() => {
+      try {
+        tx.abort()
+      } catch {
+        /* already finished */
+      }
+      fail(new Error('IndexedDB request timed out'))
+    }, IDB_TIMEOUT_MS)
+    let done = false
+    const finish = () => {
+      done = true
+      clearTimeout(timer)
+      db.close()
+    }
+    const fail = (error: unknown) => {
+      if (done) return
+      finish()
+      reject(error)
+    }
+    const tx = db.transaction(DPOP_STORE, mode)
+    const req = fn(tx.objectStore(DPOP_STORE))
+    tx.oncomplete = () => {
+      if (done) return
+      finish()
+      resolve(req.result as T)
+    }
+    tx.onerror = () => fail(tx.error ?? req.error)
+    tx.onabort = () => fail(tx.error ?? new Error('IndexedDB transaction aborted'))
   })
 }
 
 const utf8 = (s: string) => new TextEncoder().encode(s)
 
-const IDB_RETRY_MS = 250
-
-const newPair = () =>
-  crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, false, ['sign']) as Promise<CryptoKeyPair>
+// Retries inside one load, for a store that is only briefly unavailable.
+const IDB_RETRY_MS = [250, 1000]
 
 /** The stored key, or a new one stored for next time. Throws when IndexedDB fails. */
 async function storedPair(): Promise<CryptoKeyPair> {
   const existing = await idbReq<CryptoKeyPair | undefined>('readonly', s => s.get('dpop'))
   if (existing?.privateKey) return existing
-  const pair = await newPair()
+  const pair = (await crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, false, [
+    'sign',
+  ])) as CryptoKeyPair
   await idbReq('readwrite', s => s.put(pair, 'dpop'))
   return pair
 }
@@ -1222,36 +1267,28 @@ async function withHeader(pair: CryptoKeyPair): Promise<DpopKey> {
   return { pair, header }
 }
 
-/** The DPoP key: the stored one, or — when IndexedDB keeps failing — one held in memory for this run.
- *  The desktop/mobile client REQUIRES DPoP, so a run with no key can't sign in at all: every /token
- *  call is refused, and the person sees sign-in "succeed" and then nothing. iOS WebViews lose their
- *  IndexedDB connection after a long time in the background, and that used to mean no key until the
- *  app was force-quit. Now IndexedDB gets a second try, and then the run uses a key of its own: tokens
- *  already bound to the stored key can't be refreshed with it, but a new sign-in works, and lasts
- *  until the app restarts. A failure is never cached, so the next call tries again. */
+/** The DPoP key, from the key store only. A failed load is never kept: the next call tries again.
+ *  The desktop/mobile client REQUIRES DPoP, and this used to remember a failure for the whole run —
+ *  so after one bad load (an iOS WebView back from days in the background) every /token call went
+ *  out without a proof and was refused until the app was force-quit.
+ *  There is deliberately no in-memory fallback key: every saved account's refresh token is bound to
+ *  the STORED key, and a refresh proven with any other key is refused as invalid_grant, which ends
+ *  that session here (refreshOnce → clearLocal). A refresh with no proof is refused as
+ *  invalid_dpop_proof and leaves the session in place, to work again once the store does. */
 async function dpopKey(): Promise<DpopKey | null> {
   if (typeof crypto === 'undefined' || !crypto.subtle || typeof indexedDB === 'undefined') return null
   if (!dpopPair) {
     const loading = (async () => {
-      let pair: CryptoKeyPair | undefined
-      for (let attempt = 0; !pair && attempt < 2; attempt++) {
-        if (attempt) await new Promise(r => setTimeout(r, IDB_RETRY_MS))
+      for (let attempt = 0; attempt <= IDB_RETRY_MS.length; attempt++) {
+        if (attempt) await new Promise(r => setTimeout(r, IDB_RETRY_MS[attempt - 1]))
         try {
-          pair = await storedPair()
+          return await withHeader(await storedPair())
         } catch (error) {
           console.warn(`AUTH: DPoP key store failed (attempt ${attempt + 1})`, error)
         }
       }
-      try {
-        if (!pair) {
-          pair = await newPair()
-          console.warn('AUTH: DPoP key store unavailable — using an in-memory key for this run')
-        }
-        return await withHeader(pair)
-      } catch (error) {
-        console.warn('AUTH: no DPoP key — WebCrypto failed', error)
-        return null
-      }
+      console.warn('AUTH: no DPoP key this time — token requests go without a proof until the key store answers')
+      return null
     })()
     dpopPair = loading
     void loading.then(key => {

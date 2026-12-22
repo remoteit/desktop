@@ -65,12 +65,19 @@ const freshKeyStore = () => {
     queueMicrotask(() => r.onsuccess?.())
     return r
   }
-  const store = {
-    get: (key: string) => request(data.get(key)),
-    put: (value: unknown, key: string) => (data.set(key, value), request(key)),
-    delete: (key: string) => (data.delete(key), request()),
+  const transaction = () => {
+    const tx: { oncomplete?: () => void; onerror?: () => void; onabort?: () => void; objectStore: () => unknown } = {
+      objectStore: () => store,
+    }
+    const done = <R>(r: R) => (queueMicrotask(() => queueMicrotask(() => tx.oncomplete?.())), r)
+    const store = {
+      get: (key: string) => done(request(data.get(key))),
+      put: (value: unknown, key: string) => (data.set(key, value), done(request(key))),
+      delete: (key: string) => (data.delete(key), done(request())),
+    }
+    return tx
   }
-  const db = { transaction: () => ({ objectStore: () => store }), createObjectStore: () => store }
+  const db = { transaction, createObjectStore: () => undefined, close: () => undefined }
   vi.stubGlobal('indexedDB', { open: () => request(db) })
 }
 
