@@ -1183,7 +1183,13 @@ function idb(): Promise<IDBDatabase> {
       settled = true
       reject(new Error('IndexedDB open timed out'))
     }, IDB_TIMEOUT_MS)
-    const open = indexedDB.open(DPOP_DB, 1)
+    let open: IDBOpenDBRequest
+    try {
+      open = indexedDB.open(DPOP_DB, 1)
+    } catch (error) {
+      clearTimeout(timer)
+      return reject(error)
+    }
     open.onupgradeneeded = () => open.result.createObjectStore(DPOP_STORE)
     open.onsuccess = () => {
       const db = open.result
@@ -1206,42 +1212,40 @@ function idb(): Promise<IDBDatabase> {
  *  once committed — and the connection is closed after it, whatever happened. */
 async function idbReq<T>(mode: IDBTransactionMode, fn: (store: IDBObjectStore) => IDBRequest): Promise<T> {
   const db = await idb()
+  let tx: IDBTransaction
+  let req: IDBRequest
+  try {
+    tx = db.transaction(DPOP_STORE, mode)
+    req = fn(tx.objectStore(DPOP_STORE))
+  } catch (error) {
+    db.close()
+    throw error
+  }
   return new Promise<T>((resolve, reject) => {
+    let done = false
+    const settle = (error?: unknown) => {
+      if (done) return
+      done = true
+      clearTimeout(timer)
+      db.close()
+      if (error === undefined) resolve(req.result as T)
+      else reject(error)
+    }
     const timer = setTimeout(() => {
       try {
         tx.abort()
       } catch {
-        /* already finished */
+        /* already committing or finished */
       }
-      fail(new Error('IndexedDB request timed out'))
+      settle(new Error('IndexedDB request timed out'))
     }, IDB_TIMEOUT_MS)
-    let done = false
-    const finish = () => {
-      done = true
-      clearTimeout(timer)
-      db.close()
-    }
-    const fail = (error: unknown) => {
-      if (done) return
-      finish()
-      reject(error)
-    }
-    const tx = db.transaction(DPOP_STORE, mode)
-    const req = fn(tx.objectStore(DPOP_STORE))
-    tx.oncomplete = () => {
-      if (done) return
-      finish()
-      resolve(req.result as T)
-    }
-    tx.onerror = () => fail(tx.error ?? req.error)
-    tx.onabort = () => fail(tx.error ?? new Error('IndexedDB transaction aborted'))
+    tx.oncomplete = () => settle()
+    tx.onerror = () => settle(tx.error ?? req.error ?? new Error('IndexedDB request failed'))
+    tx.onabort = () => settle(tx.error ?? new Error('IndexedDB transaction aborted'))
   })
 }
 
 const utf8 = (s: string) => new TextEncoder().encode(s)
-
-// Retries inside one load, for a store that is only briefly unavailable.
-const IDB_RETRY_MS = [250, 1000]
 
 /** The stored key, or a new one stored for next time. Throws when IndexedDB fails. */
 async function storedPair(): Promise<CryptoKeyPair> {
@@ -1267,7 +1271,9 @@ async function withHeader(pair: CryptoKeyPair): Promise<DpopKey> {
   return { pair, header }
 }
 
-/** The DPoP key, from the key store only. A failed load is never kept: the next call tries again.
+/** The DPoP key, from the key store only. One attempt per load, bounded by IDB_TIMEOUT_MS; a failed
+ *  load is never kept, so the next call tries again. (No retries inside a load: the refresh path holds
+ *  a cross-tab lock while it waits for this, and a slow load must stay well inside that lock's wait.)
  *  The desktop/mobile client REQUIRES DPoP, and this used to remember a failure for the whole run —
  *  so after one bad load (an iOS WebView back from days in the background) every /token call went
  *  out without a proof and was refused until the app was force-quit.
@@ -1279,16 +1285,15 @@ async function dpopKey(): Promise<DpopKey | null> {
   if (typeof crypto === 'undefined' || !crypto.subtle || typeof indexedDB === 'undefined') return null
   if (!dpopPair) {
     const loading = (async () => {
-      for (let attempt = 0; attempt <= IDB_RETRY_MS.length; attempt++) {
-        if (attempt) await new Promise(r => setTimeout(r, IDB_RETRY_MS[attempt - 1]))
-        try {
-          return await withHeader(await storedPair())
-        } catch (error) {
-          console.warn(`AUTH: DPoP key store failed (attempt ${attempt + 1})`, error)
-        }
+      try {
+        return await withHeader(await storedPair())
+      } catch (error) {
+        console.warn(
+          'AUTH: no DPoP key this time — token requests go without a proof until the key store answers',
+          error
+        )
+        return null
       }
-      console.warn('AUTH: no DPoP key this time — token requests go without a proof until the key store answers')
-      return null
     })()
     dpopPair = loading
     void loading.then(key => {
@@ -1331,8 +1336,14 @@ const noteDpopNonce = (url: string, header: ReadHeader) => {
  *  server has since named a different one. */
 type DpopProof = { jwt: string; nonce?: string }
 
-async function dpopProof(htm: string, htu: string, accessToken?: string): Promise<DpopProof | null> {
-  const key = await dpopKey()
+async function dpopProof(
+  htm: string,
+  htu: string,
+  accessToken?: string,
+  loaded?: DpopKey | null
+): Promise<DpopProof | null> {
+  // A caller that already loaded the key passes it — null included — so one request loads it once.
+  const key = loaded !== undefined ? loaded : await dpopKey()
   if (!key) return null
   const { pair, header } = key
   const u = new URL(htu)
@@ -1505,8 +1516,8 @@ async function tokenRequest(
   retried: { nonce?: boolean; clock?: boolean } = {}
 ): Promise<any> {
   // Discovery and the key load are independent; the boot refresh sits on this path.
-  const [d] = await Promise.all([discover(), dpopKey()])
-  const proof = await dpopProof('POST', d.token_endpoint)
+  const [d, key] = await Promise.all([discover(), dpopKey()])
+  const proof = await dpopProof('POST', d.token_endpoint, undefined, key)
   const response = await fetch(d.token_endpoint, {
     method: 'POST',
     headers: { 'content-type': 'application/x-www-form-urlencoded', ...(proof ? { DPoP: proof.jwt } : {}) },

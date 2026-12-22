@@ -77,7 +77,9 @@ const load = async () => {
 
 /** Let the boot-time key load (and its retries) finish. */
 const settle = () =>
-  vi.waitFor(() => expect(console.warn).toHaveBeenCalledWith(expect.stringContaining('no DPoP key this time')))
+  vi.waitFor(() =>
+    expect(console.warn).toHaveBeenCalledWith(expect.stringContaining('no DPoP key this time'), expect.anything())
+  )
 
 beforeEach(async () => {
   vi.useFakeTimers({ shouldAdvanceTime: true })
@@ -108,17 +110,6 @@ afterEach(() => {
 })
 
 describe('DPoP key when IndexedDB fails', () => {
-  it('signs in with a proof when IndexedDB answers on a retry, and keeps the key', async () => {
-    keyStore()
-    storeDown = true
-    setTimeout(() => (storeDown = false), 100)
-    await load()
-
-    expect(await signIn('c1')).toMatchObject({ sub: 'a' })
-    expect(proofHeader(sent[0])).toBeTruthy()
-    expect(data.get('dpop')).toBeTruthy()
-  })
-
   it('does not remember a failed load: once the store answers, the next sign-in has a proof', async () => {
     storeDown = true
     keyStore()
@@ -133,31 +124,49 @@ describe('DPoP key when IndexedDB fails', () => {
     expect(proofHeader(sent[sent.length - 1])).toBeTruthy()
   })
 
-  it('keeps a saved session while the store is down, and refreshes it once the store answers', async () => {
+  it('keeps a saved session while the store is down, and refreshes it with its ORIGINAL key once the store answers', async () => {
     keyStore()
+    const original = (await crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, false, [
+      'sign',
+    ])) as CryptoKeyPair
+    data.set('dpop', original)
+    const originalX = ((await crypto.subtle.exportKey('jwk', original.publicKey)) as { x: string }).x
+    const proofX = (s: Sent) =>
+      JSON.parse(atob(proofHeader(s).split('.')[0].replace(/-/g, '+').replace(/_/g, '/'))).jwk.x
+    // As Permitteer: the saved refresh token is bound to the original key; any other key is invalid_grant.
+    answer = init => {
+      const sentProof = proofHeader({ url: TOKEN, init })
+      if (!sentProof) return needsProof()
+      return proofX({ url: TOKEN, init }) === originalX
+        ? tokens()
+        : json({ error: 'invalid_grant', error_description: 'this refresh token is bound to a different key' }, 400)
+    }
     storeDown = true
     signedIn()
+    const before = {
+      tokens: window.localStorage.getItem('oidc.tokens'),
+      accounts: window.localStorage.getItem('oidc.accounts'),
+    }
     await load()
     await settle()
 
     await oidc.oidcResourceRequest('https://api.test', '/x').catch(() => undefined)
     expect(proofHeader(sent[0])).toBeUndefined()
-    expect(JSON.parse(window.localStorage.getItem('oidc.accounts') || '{}')).toHaveProperty('a')
-    expect(window.localStorage.getItem('oidc.tokens')).toBeTruthy()
+    expect(window.localStorage.getItem('oidc.tokens')).toBe(before.tokens)
+    expect(window.localStorage.getItem('oidc.accounts')).toBe(before.accounts)
 
     storeDown = false
     sent = []
     await oidc.oidcResourceRequest('https://api.test', '/x').catch(() => undefined)
     expect(sent[0].url).toBe(TOKEN)
-    expect(proofHeader(sent[0])).toBeTruthy()
+    expect(proofX(sent[0])).toBe(originalX)
+    expect(JSON.parse(window.localStorage.getItem('oidc.tokens') || '{}').refresh_token).toBe('r2')
   })
 
   it('does not remember a WebCrypto failure: the boot load fails, the sign-in after it gets a key', async () => {
     keyStore()
     const generate = crypto.subtle.generateKey.bind(crypto.subtle)
     vi.spyOn(crypto.subtle, 'generateKey')
-      .mockRejectedValueOnce(new Error('busy'))
-      .mockRejectedValueOnce(new Error('busy'))
       .mockRejectedValueOnce(new Error('busy'))
       .mockImplementation(generate as typeof crypto.subtle.generateKey)
     await load()
