@@ -16,6 +16,7 @@ let oidc: typeof import('./oidc')
 let ISSUER: string
 let sent: Sent[]
 let storeDown: boolean
+let storeStalled: boolean
 let data: Map<string, unknown>
 let answer: (init?: RequestInit) => Response
 
@@ -50,7 +51,7 @@ const keyStore = () => {
     return tx
   }
   const db = { transaction, createObjectStore: () => undefined, close: () => undefined }
-  vi.stubGlobal('indexedDB', { open: () => request(db, storeDown) })
+  vi.stubGlobal('indexedDB', { open: () => (storeStalled ? {} : request(db, storeDown)) })
 }
 
 /** Start a sign-in and land on its callback, then complete it. */
@@ -88,6 +89,7 @@ beforeEach(async () => {
   window.history.replaceState({}, '', '/')
   sent = []
   storeDown = false
+  storeStalled = false
   answer = init => ((init?.headers as Record<string, string>)?.DPoP ? tokens() : needsProof())
   vi.spyOn(console, 'warn').mockImplementation(() => {})
   vi.spyOn(console, 'error').mockImplementation(() => {})
@@ -161,6 +163,28 @@ describe('DPoP key when IndexedDB fails', () => {
     expect(sent[0].url).toBe(TOKEN)
     expect(proofX(sent[0])).toBe(originalX)
     expect(JSON.parse(window.localStorage.getItem('oidc.tokens') || '{}').refresh_token).toBe('r2')
+  })
+
+  it('does not wait forever on a key store that never answers: the request goes on, and a later one gets the key', async () => {
+    keyStore()
+    storeDown = true
+    signedIn()
+    await load()
+    await settle()
+
+    storeStalled = true
+    const started = Date.now()
+    await oidc.oidcResourceRequest('https://api.test', '/x').catch(() => undefined)
+    expect(sent[0]?.url).toBe(TOKEN)
+    expect(proofHeader(sent[0])).toBeUndefined()
+    expect(Date.now() - started).toBeLessThan(10_000)
+    expect(JSON.parse(window.localStorage.getItem('oidc.accounts') || '{}')).toHaveProperty('a')
+
+    storeStalled = false
+    storeDown = false
+    sent = []
+    await oidc.oidcResourceRequest('https://api.test', '/x').catch(() => undefined)
+    expect(proofHeader(sent[0])).toBeTruthy()
   })
 
   it('does not remember a WebCrypto failure: the boot load fails, the sign-in after it gets a key', async () => {
