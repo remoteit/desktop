@@ -1,13 +1,15 @@
 import React from 'react'
 import { useTranslation } from 'react-i18next'
-import { Box, Stack, Typography } from '@mui/material'
+import { Box, List, ListItemButton, ListItemIcon, ListItemText, Stack, Typography } from '@mui/material'
 import { Container } from '../components/Container'
 import { CopyCodeBlock } from '../components/CopyCodeBlock'
 import { Gutters } from '../components/Gutters'
 import { Title } from '../components/Title'
 import { Link } from '../components/Link'
 import { Icon } from '../components/Icon'
-import { OAUTH_MCP_RESOURCE, MCP_CONNECT_DOCS_LINK } from '../constants'
+import { windowOpen } from '../services/browser'
+import { spacing } from '../styling'
+import { OAUTH_MCP_RESOURCE, MCP_CONNECT_DOCS_LINK, CLAUDE_CONNECTOR_LINK, CHATGPT_PLUGIN_LINK } from '../constants'
 
 const Step: React.FC<{ number: number; label: string; children?: React.ReactNode }> = ({ number, label, children }) => (
   <Stack component="li" direction="row" spacing={1.5} marginBottom={2}>
@@ -34,6 +36,32 @@ const Step: React.FC<{ number: number; label: string; children?: React.ReactNode
   </Stack>
 )
 
+const AssistantTile: React.FC<{ name: string; icon: string; color: string; href: string }> = ({
+  name,
+  icon,
+  color,
+  href,
+}) => (
+  <ListItemButton
+    disableGutters
+    onClick={() => windowOpen(href, '_blank', true)}
+    sx={{
+      display: 'block',
+      flexGrow: 'initial',
+      width: { xs: 110, sm: 140 },
+      minHeight: 100,
+      margin: '1px',
+      paddingTop: `${spacing.lg}px`,
+      textAlign: 'center',
+    }}
+  >
+    <ListItemIcon sx={{ display: 'flex' }}>
+      <Icon name={icon} type="brands" size="xxl" color={color} fixedWidth />
+    </ListItemIcon>
+    <ListItemText primary={name} sx={{ marginY: `${spacing.sm}px` }} />
+  </ListItemButton>
+)
+
 export const ConnectAIPage: React.FC = () => {
   const { t } = useTranslation()
   return (
@@ -54,7 +82,14 @@ export const ConnectAIPage: React.FC = () => {
             )}
           </Typography>
         </Gutters>
-        <Typography variant="subtitle1">{t('connectAiPage.howTo', 'How to connect')}</Typography>
+        <Typography variant="subtitle1">{t('connectAiPage.official', 'Official integrations')}</Typography>
+        <Gutters top={null} bottom="lg">
+          <List dense disablePadding sx={{ display: 'flex' }}>
+            <AssistantTile name="Claude" icon="claude" color="#D97757" href={CLAUDE_CONNECTOR_LINK} />
+            <AssistantTile name="ChatGPT" icon="openai" color="black" href={CHATGPT_PLUGIN_LINK} />
+          </List>
+        </Gutters>
+        <Typography variant="subtitle1">{t('connectAiPage.other', 'Other AI assistants')}</Typography>
         <Gutters top={null} inset="md">
           <Box component="ol" sx={{ listStyle: 'none', margin: 0, paddingX: 0, paddingY: 2 }}>
             <Step number={1} label={t('connectAiPage.step1', 'Copy the Remote.It MCP server URL.')}>

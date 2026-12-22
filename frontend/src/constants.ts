@@ -212,6 +212,8 @@ export const SCREEN_VIEW_APP_LINK =
 export const OEM_GUIDE_LINK = 'https://link.remote.it/docs/oem-overview'
 export const DESKTOP_HELP_LINK = 'https://link.remote.it/documentation-desktop/overview'
 export const MCP_CONNECT_DOCS_LINK = 'https://docs.remote.it/mcp-server/connect'
+export const CLAUDE_CONNECTOR_LINK = 'https://claude.ai/directory/connectors/remoteit'
+export const CHATGPT_PLUGIN_LINK = 'https://chatgpt.com/plugins/plugin_asdk_app_6af39af35efc81919dfe0d4018044dc5'
 export const DEVICE_SETUP_PATH = '/devices/setup'
 export const DEMO_SCRIPT_URL =
   'https://raw.githubusercontent.com/remoteit/code_samples/refs/heads/main/scripts/linux/script_demo.sh'

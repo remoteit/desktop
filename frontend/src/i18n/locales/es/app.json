@@ -519,8 +519,9 @@
     "resetConnection": "Restablecer conexión"
   },
   "connectAiPage": {
-    "howTo": "Cómo conectarse",
     "intro": "Conecta Claude, ChatGPT u otro asistente de IA a tu cuenta de Remote.It. Después, solo pídele que revise tus dispositivos, abra conexiones o ejecute scripts.",
+    "official": "Integraciones oficiales",
+    "other": "Otros asistentes de IA",
     "setupGuides": "Guías de configuración para Claude, ChatGPT y más",
     "step1": "Copia la URL del servidor MCP de Remote.It.",
     "step2": "En tu asistente de IA, añade un conector personalizado (o servidor MCP remoto) y pega la URL.",
