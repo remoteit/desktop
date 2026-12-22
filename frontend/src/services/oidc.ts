@@ -1190,8 +1190,6 @@ async function idbReq<T>(mode: IDBTransactionMode, fn: (store: IDBObjectStore) =
 
 const utf8 = (s: string) => new TextEncoder().encode(s)
 
-const DPOP_LOAD_TIMEOUT_MS = 3000
-
 /** The DPoP key, from the key store. A failed load is never kept: the next call tries again.
  *  The desktop/mobile client REQUIRES DPoP, and this used to remember a failure for the whole run —
  *  so after one bad load (an iOS WebView back from days in the background) every /token call went
@@ -1203,7 +1201,7 @@ const DPOP_LOAD_TIMEOUT_MS = 3000
 async function dpopKey(): Promise<DpopKey | null> {
   if (typeof crypto === 'undefined' || !crypto.subtle || typeof indexedDB === 'undefined') return null
   if (!dpopPair) {
-    const load = (async () => {
+    const loading = (async () => {
       try {
         const existing = await idbReq<CryptoKeyPair | undefined>('readonly', s => s.get('dpop'))
         const pair = existing?.privateKey
@@ -1230,21 +1228,6 @@ async function dpopKey(): Promise<DpopKey | null> {
         return null
       }
     })()
-    // One bound on the whole load (not on the IndexedDB requests, which keep running and may still
-    // land): an open that never settles must not hold this cached promise — and every refresh queued
-    // behind it — forever. Well inside the refresh lock's 10 s wait. A late result is dropped; the
-    // next call loads again.
-    let timer: ReturnType<typeof setTimeout> | undefined
-    const loading = Promise.race([
-      load,
-      new Promise<null>(resolve => {
-        timer = setTimeout(() => {
-          console.warn(`AUTH: DPoP key store did not answer within ${DPOP_LOAD_TIMEOUT_MS} ms`)
-          resolve(null)
-        }, DPOP_LOAD_TIMEOUT_MS)
-      }),
-    ])
-    void load.finally(() => clearTimeout(timer))
     dpopPair = loading
     void loading.then(key => {
       if (!key && dpopPair === loading) dpopPair = undefined
