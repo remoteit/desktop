@@ -515,8 +515,6 @@
     "resetConnection": "Reset connection"
   },
   "connectAiPage": {
-    "chatgpt": "Add Remote.It from the ChatGPT plugin directory",
-    "claude": "Add Remote.It from the Claude directory",
     "intro": "Connect Claude, ChatGPT or another AI assistant to your Remote.It account. Then just ask it to check on your devices, open connections or run scripts.",
     "official": "Official integrations",
     "other": "Other AI assistants",

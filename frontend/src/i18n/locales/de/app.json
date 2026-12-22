@@ -515,8 +515,6 @@
     "resetConnection": "Verbindung zurücksetzen"
   },
   "connectAiPage": {
-    "chatgpt": "Remote.It über das ChatGPT-Plugin-Verzeichnis hinzufügen",
-    "claude": "Remote.It über das Claude-Verzeichnis hinzufügen",
     "intro": "Verbinden Sie Claude, ChatGPT oder einen anderen KI-Assistenten mit Ihrem Remote.It-Konto. Bitten Sie ihn dann einfach, Ihre Geräte zu prüfen, Verbindungen zu öffnen oder Skripte auszuführen.",
     "official": "Offizielle Integrationen",
     "other": "Andere KI-Assistenten",
