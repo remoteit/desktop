@@ -1171,12 +1171,17 @@ const DPOP_STORE = 'keys'
 type DpopKey = { pair: CryptoKeyPair; header: string }
 let dpopPair: Promise<DpopKey | null> | undefined
 
+// An open that never settles (blocked, or a WebView whose IndexedDB server went away) must not
+// hold every /token call: past this, the open counts as failed.
+const IDB_OPEN_TIMEOUT_MS = 5000
+
 function idb(): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error('IndexedDB open timed out')), IDB_OPEN_TIMEOUT_MS)
     const open = indexedDB.open(DPOP_DB, 1)
     open.onupgradeneeded = () => open.result.createObjectStore(DPOP_STORE)
-    open.onsuccess = () => resolve(open.result)
-    open.onerror = () => reject(open.error)
+    open.onsuccess = () => (clearTimeout(timer), resolve(open.result))
+    open.onerror = () => (clearTimeout(timer), reject(open.error))
   })
 }
 async function idbReq<T>(mode: IDBTransactionMode, fn: (store: IDBObjectStore) => IDBRequest): Promise<T> {
@@ -1190,32 +1195,69 @@ async function idbReq<T>(mode: IDBTransactionMode, fn: (store: IDBObjectStore) =
 
 const utf8 = (s: string) => new TextEncoder().encode(s)
 
+const IDB_RETRY_MS = 250
+
+const newPair = () =>
+  crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, false, ['sign']) as Promise<CryptoKeyPair>
+
+/** The stored key, or a new one stored for next time. Throws when IndexedDB fails. */
+async function storedPair(): Promise<CryptoKeyPair> {
+  const existing = await idbReq<CryptoKeyPair | undefined>('readonly', s => s.get('dpop'))
+  if (existing?.privateKey) return existing
+  const pair = await newPair()
+  await idbReq('readwrite', s => s.put(pair, 'dpop'))
+  return pair
+}
+
+async function withHeader(pair: CryptoKeyPair): Promise<DpopKey> {
+  const jwk = (await crypto.subtle.exportKey('jwk', pair.publicKey)) as {
+    kty: string
+    crv?: string
+    x?: string
+    y?: string
+  }
+  const header = toBase64url(
+    utf8(JSON.stringify({ alg: 'ES256', typ: 'dpop+jwt', jwk: { kty: jwk.kty, crv: jwk.crv, x: jwk.x, y: jwk.y } }))
+  )
+  return { pair, header }
+}
+
+/** The DPoP key: the stored one, or — when IndexedDB keeps failing — one held in memory for this run.
+ *  The desktop/mobile client REQUIRES DPoP, so a run with no key can't sign in at all: every /token
+ *  call is refused, and the person sees sign-in "succeed" and then nothing. iOS WebViews lose their
+ *  IndexedDB connection after a long time in the background, and that used to mean no key until the
+ *  app was force-quit. Now IndexedDB gets a second try, and then the run uses a key of its own: tokens
+ *  already bound to the stored key can't be refreshed with it, but a new sign-in works, and lasts
+ *  until the app restarts. A failure is never cached, so the next call tries again. */
 async function dpopKey(): Promise<DpopKey | null> {
   if (typeof crypto === 'undefined' || !crypto.subtle || typeof indexedDB === 'undefined') return null
-  if (!dpopPair)
-    dpopPair = (async () => {
-      try {
-        const existing = await idbReq<CryptoKeyPair | undefined>('readonly', s => s.get('dpop'))
-        const pair = existing?.privateKey
-          ? existing
-          : await crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, false, ['sign'])
-        if (!existing?.privateKey) await idbReq('readwrite', s => s.put(pair, 'dpop'))
-        const jwk = (await crypto.subtle.exportKey('jwk', pair.publicKey)) as {
-          kty: string
-          crv?: string
-          x?: string
-          y?: string
+  if (!dpopPair) {
+    const loading = (async () => {
+      let pair: CryptoKeyPair | undefined
+      for (let attempt = 0; !pair && attempt < 2; attempt++) {
+        if (attempt) await new Promise(r => setTimeout(r, IDB_RETRY_MS))
+        try {
+          pair = await storedPair()
+        } catch (error) {
+          console.warn(`AUTH: DPoP key store failed (attempt ${attempt + 1})`, error)
         }
-        const header = toBase64url(
-          utf8(
-            JSON.stringify({ alg: 'ES256', typ: 'dpop+jwt', jwk: { kty: jwk.kty, crv: jwk.crv, x: jwk.x, y: jwk.y } })
-          )
-        )
-        return { pair, header }
-      } catch {
+      }
+      try {
+        if (!pair) {
+          pair = await newPair()
+          console.warn('AUTH: DPoP key store unavailable — using an in-memory key for this run')
+        }
+        return await withHeader(pair)
+      } catch (error) {
+        console.warn('AUTH: no DPoP key — WebCrypto failed', error)
         return null
       }
     })()
+    dpopPair = loading
+    void loading.then(key => {
+      if (!key && dpopPair === loading) dpopPair = undefined
+    })
+  }
   return dpopPair
 }
 
