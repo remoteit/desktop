@@ -86,7 +86,6 @@ class Server {
     // })
 
     this.app.use(express.static(WEB_DIR))
-    this.app.use('/v1/callback', express.static(WEB_DIR))
     this.app.get('/authCallback', this.authCallback)
     this.app.use('/authCallback', express.static(WEB_DIR))
     this.app.use('/', router)
