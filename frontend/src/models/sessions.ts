@@ -124,9 +124,9 @@ export default createModel<RootModel>()({
       else state.all.push(session)
       return state
     },
+    // One not held (parseSessions skipped it, or it is already gone) changes nothing.
     removeSession(state, sessionId: string) {
-      const index = state.all.findIndex(s => s.id === sessionId)
-      state.all.splice(index, 1)
+      state.all = state.all.filter(s => s.id !== sessionId)
       return state
     },
     reset(state: ISessionsState) {

@@ -51,3 +51,16 @@ describe('sessions — parseSessions', () => {
     expect(parsed[0].target).toMatchObject({ id: 'service-1', deviceId: 'device-1', accountId: 'user-1' })
   })
 })
+
+describe('sessions — removeSession', () => {
+  const { removeSession } = (sessionsModel as any).reducers
+  const all = () => [{ id: 'first' }, { id: 'last' }]
+
+  it('removes the session that ended', () => {
+    expect(removeSession({ all: all() }, 'first').all).toEqual([{ id: 'last' }])
+  })
+
+  it('changes nothing for a session it does not hold', () => {
+    expect(removeSession({ all: all() }, 'not-held').all).toEqual(all())
+  })
+})
