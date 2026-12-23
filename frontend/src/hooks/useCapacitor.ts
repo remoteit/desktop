@@ -2,6 +2,7 @@ import network from '../services/Network'
 import pushNotifications from '../services/pushNotifications'
 import browser, { windowClose } from '../services/browser'
 import { PROTOCOL } from '../constants'
+import { logSafeUrl } from '@common/logSafeUrl'
 import { Dispatch } from '../store'
 import { useDispatch } from 'react-redux'
 import { App, URLOpenListenerEvent, AppState } from '@capacitor/app'
@@ -47,7 +48,7 @@ function useCapacitor() {
 
   async function urlOpen(data: URLOpenListenerEvent) {
     if (!data.url.includes(PROTOCOL)) {
-      console.warn('BAD APP URL', data.url)
+      console.warn('BAD APP URL', logSafeUrl(data.url))
       return
     }
 
@@ -63,14 +64,14 @@ function useCapacitor() {
 
     if (path.includes('signoutCallback')) {
       await windowClose()
-      console.log('LOGOUT CALLBACK', path)
+      console.log('LOGOUT CALLBACK', logSafeUrl(path))
       return
     }
 
     // Back from the AS's page (an added passkey, a confirmation) or any other deep link: the in-app
     // browser that page ran in closes, and the path is the app's ROUTE — absolute, or the router would
     // resolve `account/security` against wherever the app happens to be.
-    console.log('APP URL OPENED', path)
+    console.log('APP URL OPENED', logSafeUrl(path))
     await windowClose()
     history.push(path.startsWith('/') ? path : `/${path}`)
   }
