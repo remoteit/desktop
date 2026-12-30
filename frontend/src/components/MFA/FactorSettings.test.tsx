@@ -63,6 +63,15 @@ const sms = {
   preferred: false,
   home: 'here',
 }
+const passkey = {
+  id: 'f-key',
+  kind: 'passkey',
+  name: 'Laptop',
+  createdAt: '2026-09-03',
+  lastUsedAt: null,
+  preferred: false,
+  home: 'here',
+}
 const status = (over: object = {}) =>
   ok({
     factors: [totp, sms],
@@ -217,15 +226,6 @@ describe('FactorSettings — the first factor', () => {
 
 describe('FactorSettings — passkeys', () => {
   it('are listed and removable here, and added on the AS’s own page', async () => {
-    const passkey = {
-      id: 'f-key',
-      kind: 'passkey',
-      name: 'Laptop',
-      createdAt: '2026-09-03',
-      lastUsedAt: null,
-      preferred: false,
-      home: 'here',
-    }
     api.elevationStatus.mockResolvedValue(status({ factors: [passkey] }))
     api.elevationReturnTicket.mockResolvedValue(ok({ url: 'https://login.test/elevate?r=t1', expiresInSec: 900 }))
     await render()
@@ -241,15 +241,6 @@ describe('FactorSettings — passkeys', () => {
 
   it('in the desktop and mobile apps, comes back on the app’s own scheme — and confirms with a passkey there too', async () => {
     shell.browser.isNative = true
-    const passkey = {
-      id: 'f-key',
-      kind: 'passkey',
-      name: 'Laptop',
-      createdAt: '2026-09-03',
-      lastUsedAt: null,
-      preferred: false,
-      home: 'here',
-    }
     api.elevationStatus.mockResolvedValue(status({ factors: [passkey, totp] }))
     api.elevationReturnTicket.mockResolvedValue(ok({ url: 'https://login.test/elevate?r=t2', expiresInSec: 900 }))
     await render()
@@ -287,15 +278,6 @@ describe('FactorSettings — passkeys', () => {
 })
 
 describe('FactorSettings — a change confirmed with a passkey', () => {
-  const passkey = {
-    id: 'f-key',
-    kind: 'passkey',
-    name: 'Laptop',
-    createdAt: '2026-09-03',
-    lastUsedAt: null,
-    preferred: false,
-    home: 'here',
-  }
   const elevated = { until: '2099-01-01', with: 'passkey' }
   const held = (over: object = {}) => status({ factors: [passkey], ...over })
 

@@ -7,6 +7,7 @@ import { Box, Button, Chip, TextField, Typography } from '@mui/material'
 import { Gutters } from '../Gutters'
 import { PasswordStep, CodeStep, ChoiceStep, RecoveryCodes, kindLabel } from './steps'
 import { dropChange, holdChange, takeChange } from './pendingChange'
+import { latestWins } from '../../helpers/latestWins'
 import browser, { leaveTo } from '../../services/browser'
 import { PROTOCOL } from '../../constants'
 import {
@@ -106,7 +107,6 @@ export const FactorSettings: React.FC<{ readOnly?: boolean }> = ({ readOnly }) =
   const [step, setStep] = useState<Step>({ at: 'view' })
   // A refusal with no step open to show it in — a change that needed no proof, say.
   const [notice, setNotice] = useState<{ error: string; change?: Change }>()
-  const resumeRef = useRef<() => Promise<unknown>>(async () => {})
   const stepRef = useRef(step)
   stepRef.current = step
   const [busy, setBusy] = useState(false)
@@ -120,33 +120,31 @@ export const FactorSettings: React.FC<{ readOnly?: boolean }> = ({ readOnly }) =
   const confirmed = useRef(false)
   const recoveryCode = useRef<string>()
 
-  const loads = useRef(0)
+  const [loads] = useState(latestWins)
   const load = async () => {
-    const latest = ++loads.current
+    const isNewest = loads.take()
     const r = await elevationStatus()
     // Coming back to the window reads twice (focus, visibilitychange); a slow first answer would list a
     // factor removed since.
-    if (latest === loads.current) setStatus(r.ok ? r.data : 'unavailable')
+    if (isNewest()) setStatus(r.ok ? r.data : 'unavailable')
     return r.ok ? r.data : undefined
   }
   /** Finish the change the person left to confirm with a passkey, if they did confirm. */
-  const resume = async () => {
+  const resume = async (mounting = false) => {
     const current = await load()
-    if (readOnly || !current?.elevated) return current
+    // Mounting unconfirmed means the web app came back from a cancelled confirmation: a change still held
+    // would run at the next unrelated one.
+    if (mounting && current && !current.elevated) dropChange()
+    if (readOnly || !current?.elevated) return
     const change = takeChange<Change>()
-    if (!change) return current
+    if (!change) return
     const id = factorOf(change)
     if (id && !current.factors.some(f => f.id === id)) await done()
     else await run(change)
-    return current
   }
   useEffect(() => {
-    // Mounting unconfirmed means the web app came back from a cancelled confirmation: a change still held
-    // would run at the next unrelated one.
-    resume().then(current => current && !current.elevated && dropChange())
+    resume(true)
   }, [])
-
-  resumeRef.current = resume
 
   // --- the AS's page and back ---------------------------------------------------------------
   const location = useLocation()
@@ -175,7 +173,7 @@ export const FactorSettings: React.FC<{ readOnly?: boolean }> = ({ readOnly }) =
   // what the AS holds when the person comes back to it.
   useEffect(() => {
     const refresh = () => {
-      if (document.visibilityState === 'visible') resumeRef.current()
+      if (document.visibilityState === 'visible') resume()
     }
     window.addEventListener('focus', refresh)
     document.addEventListener('visibilitychange', refresh)
@@ -183,7 +181,7 @@ export const FactorSettings: React.FC<{ readOnly?: boolean }> = ({ readOnly }) =
       window.removeEventListener('focus', refresh)
       document.removeEventListener('visibilitychange', refresh)
     }
-  }, [])
+  })
 
   const clearInputs = () => {
     setCode('')
