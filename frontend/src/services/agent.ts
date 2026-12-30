@@ -12,7 +12,7 @@
  */
 import { store } from '../store'
 import { httpsOnly } from '../helpers/utilHelper'
-import { oidcAuthorized, fetchAnswer } from './oidc'
+import { oidcAuthorized, fetchAnswer, oidcAuthorizationEndpoint, oidcTokenSubject } from './oidc'
 import { OAUTH_AGENT_RESOURCE, AGENT_URL } from '../constants'
 
 /* The override must be https — the app's CSP blocks plain http. Shared with
@@ -72,19 +72,22 @@ export class AgentNotLicensedError extends Error {
 async function agentRequest(
   method: string,
   path: string,
-  init: { body?: unknown; signal?: AbortSignal } = {}
+  init: { body?: unknown; signal?: AbortSignal; sentAs?: (subject: string | undefined) => void } = {}
 ): Promise<Response> {
   const response = await oidcAuthorized(
     method,
     `${OAUTH_AGENT_RESOURCE}${path}`,
     OAUTH_AGENT_RESOURCE,
-    auth =>
-      fetch(`${agentURL()}${path}`, {
+    auth => {
+      // Whose token this send carries (a nonce retry resends; the last send is the answer's)
+      init.sentAs?.(oidcTokenSubject(auth.authorization))
+      return fetch(`${agentURL()}${path}`, {
         method,
         headers: { ...(init.body !== undefined ? { 'Content-Type': 'application/json' } : {}), ...auth },
         ...(init.body !== undefined ? { body: JSON.stringify(init.body) } : {}),
         signal: init.signal,
-      }),
+      })
+    },
     fetchAnswer
   )
   if (response.status === 401) {
@@ -254,14 +257,65 @@ export async function fetchUsage(): Promise<Usage | null> {
 
 // Background work (permitteer docs/remoteit-ai-agent.md D6/Phase 6).
 
-/* Where the enrollment ceremony starts — a top-level navigation to the agent, which
-   redirects into the AS consent screen. Who enrolled is the AS's answer at the
-   callback, so this URL needs no token. */
-export const backgroundConnectUrl = (): string => `${agentURL()}/oauth/connect`
+/* Why background work could not be enabled. `unsupported`: the agent has no app-started
+   enrollment yet (no POST route, so 404/405) — there is deliberately no fallback to its old
+   browser-only start, which carried no identity and enrolled whichever account the browser held
+   at the AS. `forbidden`: the agent refused this user (403). `unreachable`: no answer, or the
+   agent failed (5xx). `failed`: the agent answered, but with nothing the app can use — another
+   4xx, or no consent URL on this stage's AS. A refused token is AgentAuthError, as for every
+   call. */
+export class BackgroundEnrollmentError extends Error {
+  constructor(readonly reason: 'unsupported' | 'forbidden' | 'unreachable' | 'failed') {
+    super(`Background work could not be enabled (${reason})`)
+    this.name = 'BackgroundEnrollmentError'
+  }
+}
 
-export async function backgroundStatus(): Promise<boolean> {
+/* Starts enrollment as the signed-in user: the agent verifies who is asking (the same
+   agent-audience token as every call), pins the flow to them, and answers the AS authorize URL
+   the browser must visit to consent. That URL names the user (login_hint), so it is never
+   logged. `subject` is whose token the request carried — the account the flow is pinned to,
+   which the caller must check is the one it shows. `signal` ends the request (the caller gave
+   up); an aborted request is `unreachable`. */
+export async function startBackgroundEnrollment(
+  signal?: AbortSignal
+): Promise<{ url: string; subject: string | undefined }> {
+  let response: Response
+  let subject: string | undefined
   try {
-    const response = await agentRequest('GET', '/api/enrollment')
+    response = await agentRequest('POST', '/api/enrollment', { signal, sentAs: sent => (subject = sent) })
+  } catch (error) {
+    if (error instanceof AgentAuthError) throw error
+    throw new BackgroundEnrollmentError('unreachable')
+  }
+  if (response.status === 404 || response.status === 405) throw new BackgroundEnrollmentError('unsupported')
+  if (response.status === 403) throw new BackgroundEnrollmentError('forbidden')
+  if (response.status >= 500) throw new BackgroundEnrollmentError('unreachable')
+  if (!response.ok) throw new BackgroundEnrollmentError('failed')
+  const body: unknown = await response.json().catch(() => undefined)
+  const url = body && typeof body === 'object' ? (body as { url?: unknown }).url : undefined
+  if (typeof url !== 'string' || !(await isAuthorizationURL(url))) throw new BackgroundEnrollmentError('failed')
+  return { url, subject }
+}
+
+/* The consent page must be THIS stage's authorize page. The agent is reached through a configurable
+   URL, and what it answers opens as the Remote.It sign-in carrying the user's email and the flow's
+   state: so https, and the authorization endpoint discovered from the app's own issuer (the stage
+   that issues every token the app holds) — its origin and path; only the query is the agent's. No
+   discovery means no check, so no page. */
+async function isAuthorizationURL(url: string): Promise<boolean> {
+  try {
+    const target = new URL(url)
+    const endpoint = new URL(await oidcAuthorizationEndpoint())
+    return target.protocol === 'https:' && target.origin === endpoint.origin && target.pathname === endpoint.pathname
+  } catch {
+    return false
+  }
+}
+
+export async function backgroundStatus(signal?: AbortSignal): Promise<boolean> {
+  try {
+    const response = await agentRequest('GET', '/api/enrollment', { signal })
     if (!response.ok) return false
     return ((await response.json()) as { enrolled?: boolean }).enrolled === true
   } catch {

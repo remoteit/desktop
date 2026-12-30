@@ -11,6 +11,8 @@ vi.stubGlobal(
 import {
   oidcReconcileIssuer,
   oidcSignedIn,
+  oidcSessionKey,
+  oidcTokenSubject,
   oidcAccounts,
   oidcPicture,
   oidcSetPicture,
@@ -552,5 +554,47 @@ describe('a DPoP proof refused for its time', () => {
 
     await expect(oidcCompleteFromUrl()).rejects.toMatchObject({ code: 'clock', clockOffset: -3600 })
     expect(tokenCalls).toBe(2)
+  })
+})
+
+/* The consent link is only offered, and opened, for the sign-in that asked for it: the key is that sign-in's
+   subject and AS session, read from the store every tab of this browser shares. */
+describe('oidcSessionKey', () => {
+  const token = (claims: object) => ['e30', btoa(JSON.stringify(claims)).replace(/=+$/, ''), 'sig'].join('.')
+  const signIn = (claims: object) =>
+    window.localStorage.setItem('oidc.tokens', JSON.stringify({ refresh_token: 'r', id_token: token(claims) }))
+  afterEach(() => window.localStorage.removeItem('oidc.tokens'))
+
+  it('names the subject and the AS session, and changes when either does', () => {
+    signIn({ sub: 'a', sid: 's1' })
+    const first = oidcSessionKey()
+    expect(first).toBeTruthy()
+    signIn({ sub: 'a', sid: 's1', email: 'a@x.test' })
+    expect(oidcSessionKey()).toBe(first)
+    signIn({ sub: 'a', sid: 's2' })
+    expect(oidcSessionKey()).not.toBe(first)
+    signIn({ sub: 'b', sid: 's1' })
+    expect(oidcSessionKey()).not.toBe(first)
+  })
+
+  it('is undefined when signed out', () => {
+    window.localStorage.removeItem('oidc.tokens')
+    expect(oidcSessionKey()).toBeUndefined()
+  })
+})
+
+/* Whose credential a request carried: the subject of the token in its Authorization header. */
+describe('oidcTokenSubject', () => {
+  const token = (claims: object) => ['e30', btoa(JSON.stringify(claims)).replace(/=+$/, ''), 'sig'].join('.')
+
+  it('reads the subject from a DPoP or Bearer header', () => {
+    expect(oidcTokenSubject(`DPoP ${token({ sub: 'sub-a' })}`)).toBe('sub-a')
+    expect(oidcTokenSubject(`Bearer ${token({ sub: 'sub-b' })}`)).toBe('sub-b')
+  })
+
+  it('is undefined for no header, an opaque token or a subject that is not a string', () => {
+    expect(oidcTokenSubject(undefined)).toBeUndefined()
+    expect(oidcTokenSubject('DPoP opaque')).toBeUndefined()
+    expect(oidcTokenSubject(`DPoP ${token({ sub: 7 })}`)).toBeUndefined()
   })
 })
