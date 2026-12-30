@@ -708,13 +708,18 @@ async function exchangeCallback(
     throw refused
   }
 
-  const body = await tokenRequest({
-    grant_type: 'authorization_code',
-    code: query.get('code') || '',
-    code_verifier: flow.verifier,
-    redirect_uri: flow.redirectUri,
-    resource: OAUTH_GRAPHQL_RESOURCE,
-  })
+  const temporary = (await dpopKey()) ? null : await temporaryKey()
+  const body = await tokenRequest(
+    {
+      grant_type: 'authorization_code',
+      code: query.get('code') || '',
+      code_verifier: flow.verifier,
+      redirect_uri: flow.redirectUri,
+      resource: OAUTH_GRAPHQL_RESOURCE,
+    },
+    {},
+    temporary
+  )
   const claims = decodeJwt(body.id_token)
   if (claims?.nonce !== flow.nonce) throw new OidcError('expired', 'Sign-in nonce mismatch')
   if (admit) {
@@ -747,6 +752,8 @@ async function exchangeCallback(
   } else {
     persist({ refresh_token: body.refresh_token, id_token: body.id_token })
   }
+  // The active session is now the one bound to it, so from here it is this page load's key.
+  if (temporary) dpopPair = Promise.resolve(temporary)
   clearActivationHint()
   // The authorize that just completed asked for DECLARED, and a skipConsent first-party grant
   // is merged from exactly that — so the grant now covers this build. Stamp it — active AND
@@ -1190,33 +1197,43 @@ async function idbReq<T>(mode: IDBTransactionMode, fn: (store: IDBObjectStore) =
 
 const utf8 = (s: string) => new TextEncoder().encode(s)
 
+const generatePair = () => crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, false, ['sign'])
+
+async function withProofHeader(pair: CryptoKeyPair): Promise<DpopKey> {
+  const { kty, crv, x, y } = await crypto.subtle.exportKey('jwk', pair.publicKey)
+  return { pair, header: toBase64url(utf8(JSON.stringify({ alg: 'ES256', typ: 'dpop+jwt', jwk: { kty, crv, x, y } }))) }
+}
+
+async function storedKey(): Promise<DpopKey | null> {
+  try {
+    const existing = await idbReq<CryptoKeyPair | undefined>('readonly', s => s.get('dpop'))
+    const pair = existing?.privateKey ? existing : await generatePair()
+    if (!existing?.privateKey) await idbReq('readwrite', s => s.put(pair, 'dpop'))
+    return await withProofHeader(pair)
+  } catch (error) {
+    console.warn('AUTH: DPoP key store failed', error)
+    return null
+  }
+}
+
+const dpopSupported = () => typeof crypto !== 'undefined' && !!crypto.subtle && typeof indexedDB !== 'undefined'
+
 async function dpopKey(): Promise<DpopKey | null> {
-  if (typeof crypto === 'undefined' || !crypto.subtle || typeof indexedDB === 'undefined') return null
-  if (!dpopPair)
-    dpopPair = (async () => {
-      try {
-        const existing = await idbReq<CryptoKeyPair | undefined>('readonly', s => s.get('dpop'))
-        const pair = existing?.privateKey
-          ? existing
-          : await crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, false, ['sign'])
-        if (!existing?.privateKey) await idbReq('readwrite', s => s.put(pair, 'dpop'))
-        const jwk = (await crypto.subtle.exportKey('jwk', pair.publicKey)) as {
-          kty: string
-          crv?: string
-          x?: string
-          y?: string
-        }
-        const header = toBase64url(
-          utf8(
-            JSON.stringify({ alg: 'ES256', typ: 'dpop+jwt', jwk: { kty: jwk.kty, crv: jwk.crv, x: jwk.x, y: jwk.y } })
-          )
-        )
-        return { pair, header }
-      } catch {
-        return null
-      }
-    })()
-  return dpopPair
+  return dpopSupported() ? (dpopPair ??= storedKey()) : null
+}
+
+/** For a sign-in while the key store is failing: a key held in memory, so the person can still sign in —
+ *  for this page load, since the key goes with it. Seen on an iPhone whose store failed in the app and
+ *  in Chrome alike (2026-12-20). It stays private to its code exchange until that session is stored
+ *  (exchangeCallback): any other saved token is bound to the stored key, and proving it with this one is
+ *  invalid_grant, which drops that session. */
+async function temporaryKey(): Promise<DpopKey | null> {
+  if (!dpopSupported()) return null
+  try {
+    return await withProofHeader(await generatePair())
+  } catch {
+    return null
+  }
 }
 
 /** Explicit sign-out rotates the key with the tokens (key loss ≡ session loss anyway). */
@@ -1252,8 +1269,13 @@ const noteDpopNonce = (url: string, header: ReadHeader) => {
  *  server has since named a different one. */
 type DpopProof = { jwt: string; nonce?: string }
 
-async function dpopProof(htm: string, htu: string, accessToken?: string): Promise<DpopProof | null> {
-  const key = await dpopKey()
+async function dpopProof(
+  htm: string,
+  htu: string,
+  accessToken?: string,
+  temporary?: DpopKey | null
+): Promise<DpopProof | null> {
+  const key = temporary ?? (await dpopKey())
   if (!key) return null
   const { pair, header } = key
   const u = new URL(htu)
@@ -1423,11 +1445,12 @@ function correctClock(offset: number): void {
    most once per request, so a server can cost one token call at most three round trips. */
 async function tokenRequest(
   params: { [key: string]: string },
-  retried: { nonce?: boolean; clock?: boolean } = {}
+  retried: { nonce?: boolean; clock?: boolean } = {},
+  temporary?: DpopKey | null
 ): Promise<any> {
   // Discovery and the key load are independent; the boot refresh sits on this path.
   const [d] = await Promise.all([discover(), dpopKey()])
-  const proof = await dpopProof('POST', d.token_endpoint)
+  const proof = await dpopProof('POST', d.token_endpoint, undefined, temporary)
   const response = await fetch(d.token_endpoint, {
     method: 'POST',
     headers: { 'content-type': 'application/x-www-form-urlencoded', ...(proof ? { DPoP: proof.jwt } : {}) },
@@ -1442,7 +1465,7 @@ async function tokenRequest(
     // proof didn't carry.
     const nonceRefusal = body.error === 'use_dpop_nonce'
     if (nonceRefusal && proof && !retried.nonce && dpopNonces.get(originOf(d.token_endpoint)) !== proof.nonce)
-      return tokenRequest(params, { ...retried, nonce: true })
+      return tokenRequest(params, { ...retried, nonce: true }, temporary)
     // A proof dated by a wrong clock: one retry on the server's time. An AS without nonces says so with
     // invalid_dpop_proof naming iat; one with nonces asks for a nonce only when the iat is out of its
     // window, so a nonce it still wants after the nonce retry (or whose header can't be read) is the
@@ -1451,7 +1474,7 @@ async function tokenRequest(
       const offset = retried.clock ? undefined : await serverClockOffset(response, d.token_endpoint)
       if (offset !== undefined && Math.abs(offset - clockOffsetMs) > CLOCK_SLACK_MS) {
         correctClock(offset)
-        return tokenRequest(params, { ...retried, clock: true })
+        return tokenRequest(params, { ...retried, clock: true }, temporary)
       }
       // Unmeasurable, or still refused on the server's time: the clock. Measured close to the server's
       // and refused anyway: not the clock, so it falls through to the ordinary refusal.

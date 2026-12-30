@@ -249,3 +249,90 @@ describe('DPoP server nonces', () => {
     expect(serverTimeCalls).toBe(1)
   })
 })
+
+describe('DPoP key store that fails', () => {
+  /** A fresh page load (every sign-in is one) on a device whose IndexedDB refuses to open. */
+  const loadWithBrokenStore = async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {})
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    vi.stubGlobal('indexedDB', {
+      open: () => {
+        const r: { error?: Error; onerror?: () => void } = { error: new Error('store unavailable') }
+        queueMicrotask(() => r.onerror?.())
+        return r
+      },
+    })
+    vi.resetModules()
+    oidc = await import('./oidc')
+  }
+  const proofKey = (s: Sent) => (s.init?.headers as Record<string, string>).DPoP.split('.')[0]
+
+  it('still signs in, and the session refreshes with the same key', async () => {
+    await loadWithBrokenStore()
+    const flow = await callback('c1')
+    answer = url =>
+      Promise.resolve(
+        url === TOKEN
+          ? json({
+              refresh_token: 'r1',
+              access_token: jwtWith({ exp: Math.floor(Date.now() / 1000) + 300 }),
+              token_type: 'DPoP',
+              id_token: idToken('a', ISSUER, flow.nonce),
+            })
+          : json({ ok: true })
+      )
+
+    expect(await oidc.oidcCompleteFromUrl()).toMatchObject({ sub: 'a' })
+    expect((await oidc.oidcResourceRequest('https://quiet.test', '/accounts')).status).toBe(200)
+    expect(urls()).toEqual([TOKEN, TOKEN, 'https://quiet.test/accounts'])
+    expect(new Set(sent.map(proofKey)).size).toBe(1)
+  })
+
+  it('never proves a saved session with another key, and keeps that session', async () => {
+    await loadWithBrokenStore()
+    signedIn()
+    const saved = window.localStorage.getItem('oidc.accounts')
+    answer = () => Promise.resolve(json({ error: 'invalid_dpop_proof', error_description: 'requires DPoP' }, 400))
+
+    expect((await oidc.oidcResourceRequest('https://quiet.test', '/accounts')).status).toBe(401)
+    expect(sent[0].init?.headers).not.toHaveProperty('DPoP')
+    expect(window.localStorage.getItem('oidc.accounts')).toBe(saved)
+  })
+
+  // A sign-in that leaves the saved session active must leave no key behind for it to refresh with.
+  const savedSessionIsUntouched = async () => {
+    const saved = window.localStorage.getItem('oidc.accounts')
+    sent = []
+    answer = (_, init) =>
+      Promise.resolve(
+        json({ error: (init?.headers as Record<string, string>).DPoP ? 'invalid_grant' : 'invalid_dpop_proof' }, 400)
+      )
+    await oidc.oidcResourceRequest('https://quiet.test', '/accounts')
+    expect(urls()).toEqual([TOKEN])
+    expect(sent[0].init?.headers).not.toHaveProperty('DPoP')
+    expect(saved).toContain('r1')
+    expect(window.localStorage.getItem('oidc.accounts')).toBe(saved)
+  }
+
+  it('drops the key of a sign-in that fails', async () => {
+    await loadWithBrokenStore()
+    signedIn()
+    await callback('c1')
+    answer = () => Promise.resolve(json({ error: 'invalid_grant' }, 400))
+
+    await expect(oidc.oidcCompleteFromUrl()).rejects.toThrow()
+    expect(proofKey(sent[0])).toBeTruthy()
+    await savedSessionIsUntouched()
+  })
+
+  it('drops the key of a sign-in whose account is refused', async () => {
+    await loadWithBrokenStore()
+    signedIn()
+    const flow = await callback('c1')
+    answer = () =>
+      Promise.resolve(json({ refresh_token: 'rb', access_token: 'at', id_token: idToken('b', ISSUER, flow.nonce) }))
+
+    expect(await oidc.oidcCompleteFromUrl(undefined, async () => false)).toBeUndefined()
+    await savedSessionIsUntouched()
+  })
+})
