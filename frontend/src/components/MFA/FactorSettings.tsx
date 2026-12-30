@@ -3,9 +3,29 @@ import { useTranslation } from 'react-i18next'
 import { useDispatch, useSelector } from 'react-redux'
 import { useHistory, useLocation } from 'react-router-dom'
 import { Dispatch, State } from '../../store'
-import { Box, Button, Chip, TextField, Typography } from '@mui/material'
+import {
+  Box,
+  Button,
+  Dialog,
+  DialogActions,
+  DialogContent,
+  DialogTitle,
+  List,
+  ListItem,
+  ListItemIcon,
+  ListItemText,
+  Stack,
+  TextField,
+  TextFieldProps,
+  Typography,
+} from '@mui/material'
+import { IconButton } from '../../buttons/IconButton'
+import { ColorChip } from '../ColorChip'
 import { Gutters } from '../Gutters'
-import { PasswordStep, CodeStep, ChoiceStep, RecoveryCodes, kindLabel } from './steps'
+import { Icon } from '../Icon'
+import { Notice } from '../Notice'
+import { Timestamp } from '../Timestamp'
+import { ChoiceStep, CodeStep, PasswordStep, PhoneField, RecoveryCodes, ScanStep, StepForm, kindLabel } from './steps'
 import { dropChange, heldChange, holdChange, takeChange } from './pendingChange'
 import browser, { leaveTo } from '../../services/browser'
 import { PROTOCOL } from '../../constants'
@@ -62,6 +82,7 @@ type Change =
 type Step =
   | { at: 'view' }
   | { at: 'choose'; change?: Change; error?: string }
+  | { at: 'confirm'; change: Change; error?: string }
   | { at: 'email'; change: Change; error?: string }
   | { at: 'elevate-sms'; change?: Change; phone: string; error?: string }
   | { at: 'elevate-store'; change?: Change; store?: Extract<StoreStep, { step: 'relay' }>; error?: string }
@@ -95,8 +116,10 @@ function refusal(
   }
 }
 
-/** The factor a change is about, whose row its proof and its refusal are shown under. */
-const factorOf = (change?: Change) => (change && 'factor' in change ? change.factor.id : undefined)
+const KIND_ICONS: Record<string, string> = { totp: 'mobile', sms: 'message', passkey: 'fingerprint' }
+
+/** What cannot be undone is asked about once: by the proof it needs, or else by a confirmation. */
+const isDestructive = (change: Change) => change.kind === 'remove' || change.kind === 'codes'
 
 const isElevated = (r: object): r is { elevated: { until: string } } => 'elevated' in r
 
@@ -106,7 +129,7 @@ export const FactorSettings: React.FC<{ readOnly?: boolean }> = ({ readOnly }) =
   const [status, setStatus] = useState<ElevationStatus | 'loading' | 'unavailable'>('loading')
   const [step, setStep] = useState<Step>({ at: 'view' })
   // A refusal with no step open to show it in — a change that needed no proof, say.
-  const [notice, setNotice] = useState<{ error: string; change?: Change }>()
+  const [notice, setNotice] = useState<string>()
   const stepRef = useRef(step)
   stepRef.current = step
   const [busy, setBusy] = useState(false)
@@ -268,7 +291,8 @@ export const FactorSettings: React.FC<{ readOnly?: boolean }> = ({ readOnly }) =
     const factorless = !current.factors.length
     // The store's first factor is proven by the password the store itself checks.
     if (change.kind === 'add-store' && factorless) return run(change)
-    if (current.elevated || confirmed.current || recoveryCode.current) return run(change)
+    if (current.elevated || confirmed.current || recoveryCode.current)
+      return isDestructive(change) ? setStep({ at: 'confirm', change }) : run(change)
     if (factorless) {
       const r = await requestConfirmation()
       return r.ok ? setStep({ at: 'email', change }) : failed(r)
@@ -284,7 +308,7 @@ export const FactorSettings: React.FC<{ readOnly?: boolean }> = ({ readOnly }) =
       recoveryCode.current = undefined
       return setStep({ at: 'choose', change, error })
     }
-    if (stepRef.current.at === 'view' || stepRef.current.at === 'codes') setNotice({ error, change })
+    if (stepRef.current.at === 'view' || stepRef.current.at === 'codes') setNotice(error)
     else setStep({ ...stepRef.current, error } as Step)
   }
 
@@ -398,22 +422,20 @@ export const FactorSettings: React.FC<{ readOnly?: boolean }> = ({ readOnly }) =
   const cancel = () => done()
 
   if (status === 'loading') return null
+
+  const heading = <Typography variant="subtitle1">{t('mfa.title', 'Two-Factor and Passkeys')}</Typography>
   if (status === 'unavailable')
     return (
       <>
-        <Typography variant="subtitle1" gutterBottom>
-          {t('mfa.title', 'Two-Factor Authentication')}
-        </Typography>
+        {heading}
         <Gutters bottom="xl">
-          <Typography variant="body2" color="textSecondary">
+          <Notice severity="error" fullWidth>
             {t('mfa.unavailable', 'Your sign-in methods could not be loaded. Reload the page to try again.')}
-          </Typography>
+          </Notice>
         </Gutters>
       </>
     )
 
-  const codeFactors = status.factors.filter(f => f.kind !== 'passkey')
-  const passkeys = status.factors.filter(f => f.kind === 'passkey')
   const has = (kind: FactorKind) => status.factors.some(f => f.kind === kind)
   const addsAtStore = (kind: FactorKind) => !!status.store && status.store.offers.includes(kind)
   const storeDown = !!status.store && !status.store.reachable
@@ -422,46 +444,89 @@ export const FactorSettings: React.FC<{ readOnly?: boolean }> = ({ readOnly }) =
   const canAddTotp = !has('totp') && !storeDown
   const canAddSms = !has('sms') && (addsAtStore('sms') ? !storeDown : status.smsAvailable)
   const locked = status.lockedUntil && new Date(status.lockedUntil) > new Date()
+  // Each home asks for its own default first.
+  const hasDefault = (factor: Factor) =>
+    status.factors.filter(f => (f.home === 'store') === (factor.home === 'store')).length > 1
 
-  const listed = (id?: string) => (status.factors.some(f => f.id === id) ? id : undefined)
-  const stepFactor = listed('change' in step ? factorOf(step.change) : undefined)
-  const noticeFactor = listed(factorOf(notice?.change))
-  const noticeLine = notice && (
-    <Typography variant="body2" color="error" gutterBottom>
-      {notice.error}
-    </Typography>
-  )
-
-  const row = (factor: Factor, siblings: Factor[]) => (
-    <React.Fragment key={factor.id}>
-      <Box display="flex" alignItems="center" gap={2} marginBottom={1.5} flexWrap="wrap">
-        <Box minWidth={180}>
-          <Typography variant="body2">{factor.name}</Typography>
-          <Typography variant="caption" color="textSecondary">
-            {kindLabel(t, factor.kind)}
-          </Typography>
-        </Box>
-        {factor.preferred && <Chip size="small" color="success" label={t('mfa.askedFirst', 'Asked for first')} />}
+  const row = (factor: Factor) => {
+    const kind = kindLabel(t, factor.kind)
+    return (
+      <ListItem key={factor.id} dense>
+        <ListItemIcon>
+          <Icon name={KIND_ICONS[factor.kind] ?? 'shield'} size="md" fixedWidth />
+        </ListItemIcon>
+        <ListItemText
+          primary={
+            <>
+              {factor.name}
+              {hasDefault(factor) &&
+                (factor.preferred ? (
+                  <ColorChip inline size="small" color="primary" label={t('mfa.default', 'Default')} />
+                ) : (
+                  !readOnly && (
+                    <ColorChip
+                      inline
+                      size="small"
+                      variant="outlined"
+                      color="grayDark"
+                      label={t('mfa.makeDefault', 'Make default')}
+                      disabled={busy}
+                      onClick={() => begin({ kind: 'prefer', factor })}
+                    />
+                  )
+                ))}
+            </>
+          }
+          secondary={
+            <>
+              {factor.name !== kind && `${kind} · `}
+              {t('mfa.added', 'Added')} <Timestamp date={new Date(factor.createdAt)} variant="short" />
+              {factor.lastUsedAt && (
+                <>
+                  {' · '}
+                  {t('mfa.lastUsed', 'Last used')} <Timestamp date={new Date(factor.lastUsedAt)} variant="short" />
+                </>
+              )}
+            </>
+          }
+        />
         {!readOnly && (
-          <>
-            {!factor.preferred && siblings.length > 1 && (
-              <Button size="small" disabled={busy} onClick={() => begin({ kind: 'prefer', factor })}>
-                {t('mfa.prefer', 'Ask for this first')}
-              </Button>
-            )}
-            <Button size="small" disabled={busy} onClick={() => begin({ kind: 'remove', factor })}>
-              {t('common.remove', 'Remove')}
-            </Button>
-          </>
+          <IconButton
+            name="trash"
+            size="md"
+            title={t('common.remove', 'Remove')}
+            label={t('mfa.removeName', 'Remove {{name}}', { name: factor.name })}
+            disabled={busy}
+            onClick={() => begin({ kind: 'remove', factor })}
+          />
         )}
-      </Box>
-      {noticeFactor === factor.id && noticeLine}
-      {!readOnly && stepFactor === factor.id && stepArea()}
-    </React.Fragment>
-  )
-  const sameHome = (factor: Factor) => status.factors.filter(f => (f.home === 'store') === (factor.home === 'store'))
+      </ListItem>
+    )
+  }
 
-  const stepArea = () => {
+  const addTitle = (kind: FactorKind) =>
+    kind === 'sms' ? t('mfa.addSms', 'Add a text number') : t('mfa.addTotp', 'Add an authenticator app')
+  const stepTitle = () => {
+    switch (step.at) {
+      case 'confirm':
+        return step.change.kind === 'remove'
+          ? t('mfa.removeTitle', 'Remove {{name}}?', { name: step.change.factor.name })
+          : t('mfa.replaceCodesTitle', 'Replace your recovery codes?')
+      case 'totp':
+        return addTitle('totp')
+      case 'sms-phone':
+      case 'sms-code':
+        return addTitle('sms')
+      case 'store':
+        return addTitle(step.method)
+      case 'codes':
+        return t('mfa.codesTitle', 'Save your recovery codes')
+      default:
+        return t('mfa.confirmTitle', 'Confirm it’s you')
+    }
+  }
+
+  const stepContent = () => {
     switch (step.at) {
       case 'view':
         return null
@@ -484,17 +549,29 @@ export const FactorSettings: React.FC<{ readOnly?: boolean }> = ({ readOnly }) =
             onCancel={cancel}
           />
         )
+      case 'confirm': {
+        const removing = step.change.kind === 'remove'
+        return (
+          <StepForm
+            action={removing ? t('common.remove', 'Remove') : t('mfa.replaceCodes', 'Replace')}
+            color="error"
+            disabled={busy}
+            error={step.error}
+            onSubmit={() => run(step.change)}
+            onCancel={cancel}
+          >
+            <Typography variant="body2">
+              {removing
+                ? t('mfa.removeBody', 'You will no longer be able to use it to sign in or confirm it’s you.')
+                : t('mfa.replaceCodesBody', 'Your current codes will stop working.')}
+            </Typography>
+          </StepForm>
+        )
+      }
       case 'email':
         return (
           <CodeStep
-            prompt={
-              <Typography variant="body2" gutterBottom>
-                {t(
-                  'mfa.emailSent',
-                  'We emailed you a code to confirm your first factor. It works for 10 minutes, only in this browser.'
-                )}
-              </Typography>
-            }
+            prompt={t('mfa.emailSent', 'We emailed you a 6-digit code. It works for 10 minutes, only in this browser.')}
             code={code}
             onCode={setCode}
             error={step.error}
@@ -506,11 +583,7 @@ export const FactorSettings: React.FC<{ readOnly?: boolean }> = ({ readOnly }) =
       case 'elevate-sms':
         return (
           <CodeStep
-            prompt={
-              <Typography variant="body2" gutterBottom>
-                {t('mfa.relayHint', 'Enter the code sent to {{hint}}.', { hint: step.phone })}
-              </Typography>
-            }
+            prompt={t('mfa.relayHint', 'Enter the code sent to {{hint}}.', { hint: step.phone })}
             code={code}
             onCode={setCode}
             error={step.error}
@@ -534,7 +607,7 @@ export const FactorSettings: React.FC<{ readOnly?: boolean }> = ({ readOnly }) =
           <PasswordStep
             prompt={t(
               'mfa.storeConfirm',
-              'Confirming with the code held where your password lives asks for the password too — it is the only way that service will check the code.'
+              'Enter your password. Then we’ll ask for the code from your authenticator app or phone.'
             )}
             password={password}
             onPassword={setPassword}
@@ -546,20 +619,9 @@ export const FactorSettings: React.FC<{ readOnly?: boolean }> = ({ readOnly }) =
         )
       case 'totp':
         return (
-          <CodeStep
-            prompt={
-              <>
-                <Typography variant="body2" gutterBottom>
-                  {t('mfa.scan', 'Scan with your authenticator app, then enter its 6-digit code.')}
-                </Typography>
-                <Box marginY={2} bgcolor="white" padding={1} width="fit-content" borderRadius={1}>
-                  <img src={step.qr} width={168} height={168} alt="" />
-                </Box>
-                <Typography variant="caption" color="textSecondary" gutterBottom display="block">
-                  {t('mfa.secret', 'Or enter the key manually:')} <code>{step.secret}</code>
-                </Typography>
-              </>
-            }
+          <ScanStep
+            qr={step.qr}
+            secret={step.secret}
             code={code}
             onCode={setCode}
             error={step.error}
@@ -570,38 +632,20 @@ export const FactorSettings: React.FC<{ readOnly?: boolean }> = ({ readOnly }) =
         )
       case 'sms-phone':
         return (
-          <Gutters bottom="xl" sx={{ '.MuiTextField-root': { marginBottom: 2 } }}>
-            <TextField
-              autoFocus
-              variant="filled"
-              type="tel"
-              label={t('mfa.phone', 'Mobile number (+15555550123)')}
-              value={phone}
-              onChange={e => setPhone(e.target.value.trim())}
-            />
-            {step.error && (
-              <Typography variant="body2" color="error">
-                {step.error}
-              </Typography>
-            )}
-            <Box>
-              <Button variant="contained" size="small" disabled={!phone || busy} onClick={sendSms}>
-                {t('mfa.textMe', 'Text me a code')}
-              </Button>
-              <Button size="small" onClick={cancel}>
-                {t('common.cancel', 'Cancel')}
-              </Button>
-            </Box>
-          </Gutters>
+          <StepForm
+            action={t('mfa.textMe', 'Text me a code')}
+            disabled={!phone || busy}
+            error={step.error}
+            onSubmit={sendSms}
+            onCancel={cancel}
+          >
+            <PhoneField phone={phone} onPhone={setPhone} />
+          </StepForm>
         )
       case 'sms-code':
         return (
           <CodeStep
-            prompt={
-              <Typography variant="body2" gutterBottom>
-                {t('mfa.relayHint', 'Enter the code sent to {{hint}}.', { hint: step.phone })}
-              </Typography>
-            }
+            prompt={t('mfa.relayHint', 'Enter the code sent to {{hint}}.', { hint: step.phone })}
             code={code}
             onCode={setCode}
             error={step.error}
@@ -615,10 +659,7 @@ export const FactorSettings: React.FC<{ readOnly?: boolean }> = ({ readOnly }) =
         if (!store)
           return (
             <PasswordStep
-              prompt={t(
-                'mfa.storeAdd',
-                'Adding a factor changes it where your password lives, so it asks for the password.'
-              )}
+              prompt={t('mfa.storeAdd', 'Enter your password to continue.')}
               password={password}
               onPassword={setPassword}
               error={step.error}
@@ -627,16 +668,7 @@ export const FactorSettings: React.FC<{ readOnly?: boolean }> = ({ readOnly }) =
               onSubmit={() => storeNext(method)}
               onCancel={cancel}
             >
-              {method === 'sms' && (
-                <TextField
-                  autoFocus
-                  variant="filled"
-                  type="tel"
-                  label={t('mfa.phone', 'Mobile number (+15555550123)')}
-                  value={phone}
-                  onChange={e => setPhone(e.target.value.trim())}
-                />
-              )}
+              {method === 'sms' && <PhoneField phone={phone} onPhone={setPhone} />}
             </PasswordStep>
           )
         if (store.step === 'relay')
@@ -653,20 +685,9 @@ export const FactorSettings: React.FC<{ readOnly?: boolean }> = ({ readOnly }) =
           )
         if (store.step === 'qr')
           return (
-            <CodeStep
-              prompt={
-                <>
-                  <Typography variant="body2" gutterBottom>
-                    {t('mfa.scan', 'Scan with your authenticator app, then enter its 6-digit code.')}
-                  </Typography>
-                  <Box marginY={2} bgcolor="white" padding={1} width="fit-content" borderRadius={1}>
-                    <img src={store.qr} width={168} height={168} alt="" />
-                  </Box>
-                  <Typography variant="caption" color="textSecondary" gutterBottom display="block">
-                    {t('mfa.secret', 'Or enter the key manually:')} <code>{store.secret}</code>
-                  </Typography>
-                </>
-              }
+            <ScanStep
+              qr={store.qr}
+              secret={store.secret}
               code={code}
               onCode={setCode}
               error={step.error}
@@ -679,14 +700,12 @@ export const FactorSettings: React.FC<{ readOnly?: boolean }> = ({ readOnly }) =
           return (
             <CodeStep
               prompt={
-                <Typography variant="body2" gutterBottom>
-                  {store.phone
-                    ? t('mfa.relayHint', 'Enter the code sent to {{hint}}.', { hint: store.phone })
-                    : t(
-                        'mfa.smsSent',
-                        'We texted a code to your phone — enter it to finish turning on text-message codes.'
-                      )}
-                </Typography>
+                store.phone
+                  ? t('mfa.relayHint', 'Enter the code sent to {{hint}}.', { hint: store.phone })
+                  : t(
+                      'mfa.smsSent',
+                      'We texted a code to your phone — enter it to finish turning on text-message codes.'
+                    )
               }
               code={code}
               onCode={setCode}
@@ -705,88 +724,85 @@ export const FactorSettings: React.FC<{ readOnly?: boolean }> = ({ readOnly }) =
 
   return (
     <>
-      <Typography variant="subtitle1" gutterBottom>
-        {t('mfa.title', 'Two-Factor Authentication')}
-      </Typography>
-      <Gutters bottom="xl">
+      {heading}
+      <Gutters>
         {storeDown && (
-          <Typography variant="body2" color="error" gutterBottom>
+          <Notice severity="warning" fullWidth gutterBottom>
             {t(
               'mfa.storeDown',
-              'The service that holds your password could not be reached, so any factor it holds is not shown here. Nothing has changed.'
+              'The service that holds your password could not be reached, so some sign-in methods may be missing here. Nothing has changed.'
             )}
-          </Typography>
-        )}
-        {codeFactors.map(f =>
-          row(
-            f,
-            sameHome(f).filter(g => g.kind !== 'passkey')
-          )
+          </Notice>
         )}
         {locked && (
-          <Typography variant="body2" color="error" gutterBottom>
+          <Notice severity="warning" fullWidth gutterBottom>
             {t('mfa.lockedUntil', 'Codes are locked until {{when}}.', {
               when: new Date(status.lockedUntil!).toLocaleTimeString(),
             })}
-          </Typography>
+          </Notice>
         )}
-        {!noticeFactor && noticeLine}
-        {!readOnly && step.at === 'view' && (
-          <Box display="flex" gap={1} flexWrap="wrap" marginY={1}>
-            {canAddTotp && (
-              <Button variant="contained" size="small" onClick={() => begin(addKind('totp'))}>
-                {t('mfa.addTotp', 'Add an authenticator app')}
-              </Button>
-            )}
-            {canAddSms && (
-              <Button variant="contained" size="small" onClick={() => begin(addKind('sms'))}>
-                {t('mfa.addSms', 'Add a text number')}
-              </Button>
-            )}
-            {status.factors.length > 0 && (
-              <Button size="small" onClick={() => begin({ kind: 'codes' })}>
-                {t('mfa.newCodes', 'New recovery codes')}
-              </Button>
-            )}
-          </Box>
+        {notice && (
+          <Notice severity="error" fullWidth gutterBottom onClose={() => setNotice(undefined)}>
+            {notice}
+          </Notice>
         )}
-        <Typography variant="caption" color="textSecondary" display="block">
-          {status.factors.length
-            ? t(
-                'mfa.codesLeft',
-                '{{n}} recovery codes left — each manages one change when your phone or key is gone.',
-                { n: status.recoveryCodesRemaining }
-              )
-            : t(
-                'mfa.suggest',
-                'Protect your account with an authenticator app or text messages. The first one is confirmed by a code we email you.'
-              )}
-        </Typography>
-      </Gutters>
-      {!readOnly && !stepFactor && stepArea()}
-
-      <Typography variant="subtitle1" gutterBottom>
-        {t('passkeys.title', 'Passkeys')}
-      </Typography>
-      <Gutters bottom="xl">
-        {passkeys.map(f => row(f, sameHome(f)))}
-        <Typography variant="caption" color="textSecondary" display="block" gutterBottom>
+        <Typography variant="body2">
           {t(
-            'passkeys.explainer',
-            'A passkey signs you in with a touch instead of a code. Adding one opens your Remote.It sign-in page, then brings you back here.'
+            'mfa.description',
+            'Protect your account with an authenticator app, text messages or a passkey. A passkey signs you in with a touch instead of a code, and is added on the Remote.It sign-in page.'
           )}
         </Typography>
-        {!readOnly && (
-          <Button variant="outlined" size="small" disabled={busy} onClick={addPasskey}>
-            {t('passkeys.add', 'Add a Passkey')}
-          </Button>
-        )}
       </Gutters>
+      {status.factors.length > 0 && (
+        <List>
+          {status.factors.map(row)}
+          <ListItem dense>
+            <ListItemIcon>
+              <Icon name="key" size="md" fixedWidth />
+            </ListItemIcon>
+            <ListItemText
+              primary={t('mfa.recoveryCodes', 'Recovery codes')}
+              secondary={t('mfa.codesLeft', '{{n}} left. Each works once if you lose your phone or passkey.', {
+                n: status.recoveryCodesRemaining,
+              })}
+            />
+            {!readOnly && (
+              <Button size="small" sx={{ flexShrink: 0 }} disabled={busy} onClick={() => begin({ kind: 'codes' })}>
+                {t('mfa.replaceCodes', 'Replace')}
+              </Button>
+            )}
+          </ListItem>
+        </List>
+      )}
+      {!readOnly && (
+        <Gutters bottom="xl" sx={{ display: 'flex', flexWrap: 'wrap', gap: 1 }}>
+          {canAddTotp && (
+            <Button variant="contained" size="small" disabled={busy} onClick={() => begin(addKind('totp'))}>
+              {addTitle('totp')}
+            </Button>
+          )}
+          {canAddSms && (
+            <Button variant="contained" size="small" disabled={busy} onClick={() => begin(addKind('sms'))}>
+              {addTitle('sms')}
+            </Button>
+          )}
+          <Button variant="contained" size="small" disabled={busy} onClick={addPasskey}>
+            {t('passkeys.add', 'Add a passkey')}
+          </Button>
+        </Gutters>
+      )}
+      {!readOnly && step.at !== 'view' && (
+        // Recovery codes are shown once, so a stray click outside must not close them.
+        <Dialog open maxWidth="xs" fullWidth onClose={step.at === 'codes' ? undefined : cancel}>
+          <DialogTitle>{stepTitle()}</DialogTitle>
+          {stepContent()}
+        </Dialog>
+      )}
     </>
   )
 }
 
-/** Confirm it's you with a factor the account holds — or, for a change, a recovery code. */
+/** Confirm it's you with a factor the account holds, the default first — or, for a change, a recovery code. */
 const Chooser: React.FC<{
   status: ElevationStatus
   change?: Change
@@ -804,79 +820,138 @@ const Chooser: React.FC<{
   onCancel: () => void
 }> = props => {
   const { t } = useTranslation()
+  const { change, busy } = props
+  const [recovering, setRecovering] = useState(false)
   const here = props.status.factors.filter(f => f.home !== 'store')
-  const hasHere = (kind: FactorKind) => here.some(f => f.kind === kind)
-  const hasStore = props.status.factors.some(f => f.home === 'store')
-  // The return ticket comes back to this page only on a web origin the app registered.
-  const passkeyHere = hasHere('passkey')
-  return (
-    <Gutters bottom="xl" sx={{ '.MuiTextField-root': { marginRight: 1, marginBottom: 1 } }}>
-      <Typography variant="body2" gutterBottom>
-        {props.change?.kind === 'remove'
-          ? t('mfa.chooserRemove', 'Confirm it’s you to remove {{name}}.', { name: props.change.factor.name })
-          : t('mfa.chooserIntro', 'Confirm it’s you to continue.')}
-      </Typography>
-      {hasHere('totp') && (
-        <Box display="flex" alignItems="center" flexWrap="wrap">
-          <TextField
-            autoFocus
-            size="small"
-            variant="filled"
-            label={t('mfa.authenticatorCode', 'Authenticator code')}
-            inputProps={{ inputMode: 'numeric', autoComplete: 'one-time-code' }}
-            value={props.code}
-            onChange={e => props.onCode(e.target.value.trim())}
-          />
-          <Button
-            size="small"
-            variant="contained"
-            disabled={props.code.length < 6 || props.busy}
-            onClick={props.onTotp}
-          >
-            {t('mfa.useTotp', 'Use authenticator code')}
-          </Button>
-        </Box>
-      )}
-      <Box display="flex" gap={1} flexWrap="wrap" marginY={1}>
-        {hasHere('sms') && (
-          <Button size="small" variant="outlined" disabled={props.busy} onClick={props.onText}>
-            {t('mfa.textMe', 'Text me a code')}
-          </Button>
-        )}
-        {hasStore && (
-          <Button size="small" variant="outlined" disabled={props.busy} onClick={props.onStore}>
-            {t('mfa.useStore', 'Use your password and code')}
-          </Button>
-        )}
-        {passkeyHere && (
-          <Button size="small" variant="outlined" disabled={props.busy} onClick={props.onPasskey}>
-            {t('mfa.usePasskey', 'Use a passkey')}
-          </Button>
-        )}
-      </Box>
-      {props.onRecoveryCode && (
-        <Box display="flex" alignItems="center" flexWrap="wrap">
-          <TextField
-            size="small"
-            variant="filled"
-            label={t('mfa.recoveryCode', 'Recovery code')}
-            value={props.recovery}
-            onChange={e => props.onRecovery(e.target.value)}
-          />
-          <Button size="small" disabled={!props.recovery.trim() || props.busy} onClick={props.onRecoveryCode}>
-            {t('mfa.useRecovery', 'Use a recovery code')}
-          </Button>
-        </Box>
-      )}
-      {props.error && (
-        <Typography variant="body2" color="error">
-          {props.error}
-        </Typography>
-      )}
-      <Button size="small" onClick={props.onCancel}>
-        {t('common.cancel', 'Cancel')}
+  const kinds = [...here].sort((a, b) => Number(b.preferred) - Number(a.preferred)).map(f => f.kind)
+  const ways: (FactorKind | 'store')[] = [...new Set(kinds)].filter(kind => kind in KIND_ICONS)
+  if (props.status.factors.some(f => f.home === 'store')) ways.push('store')
+
+  const intro = () => {
+    switch (change?.kind) {
+      case 'remove':
+        return t('mfa.chooserRemove', 'Use one of your sign-in methods to remove {{name}}.', {
+          name: change.factor.name,
+        })
+      case 'codes':
+        return t(
+          'mfa.chooserCodes',
+          'Use one of your sign-in methods to replace your recovery codes. Your current codes will stop working.'
+        )
+      default:
+        return t('mfa.chooserIntro', 'Use one of your sign-in methods to continue.')
+    }
+  }
+  const way = (kind: FactorKind | 'store', index: number) => {
+    const variant = index ? 'outlined' : 'contained'
+    if (kind === 'totp')
+      return (
+        <CodeWay
+          key={kind}
+          autoFocus={!index}
+          variant={variant}
+          label={t('mfa.authenticatorCode', 'Authenticator code')}
+          inputProps={{ inputMode: 'numeric', autoComplete: 'one-time-code' }}
+          value={props.code}
+          onChange={value => props.onCode(value.trim())}
+          disabled={props.code.length < 6 || busy}
+          onSubmit={props.onTotp}
+        />
+      )
+    const [label, onUse] = {
+      sms: [t('mfa.textMe', 'Text me a code'), props.onText] as const,
+      passkey: [t('mfa.usePasskey', 'Use a passkey'), props.onPasskey] as const,
+      store: [t('mfa.useStore', 'Use your password and code'), props.onStore] as const,
+    }[kind]
+    return (
+      <Button key={kind} size="small" variant={variant} disabled={busy} onClick={onUse}>
+        {label}
       </Button>
-    </Gutters>
+    )
+  }
+  return (
+    <>
+      <DialogContent>
+        {props.error && (
+          <Notice severity="error" fullWidth gutterBottom>
+            {props.error}
+          </Notice>
+        )}
+        <Typography variant="body2" gutterBottom>
+          {intro()}
+        </Typography>
+        <Stack
+          spacing={2}
+          alignItems="flex-start"
+          marginTop={2}
+          sx={{ '& .MuiButton-root': { whiteSpace: 'normal', textAlign: 'left' } }}
+        >
+          {recovering && props.onRecoveryCode ? (
+            <CodeWay
+              autoFocus
+              variant="contained"
+              label={t('mfa.recoveryCode', 'Recovery code')}
+              value={props.recovery}
+              onChange={props.onRecovery}
+              disabled={!props.recovery.trim() || busy}
+              onSubmit={props.onRecoveryCode}
+            />
+          ) : (
+            <>
+              {ways.map(way)}
+              {props.onRecoveryCode && (
+                <Button size="small" variant="outlined" disabled={busy} onClick={() => setRecovering(true)}>
+                  {t('mfa.useRecovery', 'Use a recovery code')}
+                </Button>
+              )}
+            </>
+          )}
+        </Stack>
+      </DialogContent>
+      <DialogActions>
+        <Button color="primary" onClick={props.onCancel}>
+          {t('common.cancel', 'Cancel')}
+        </Button>
+      </DialogActions>
+    </>
+  )
+}
+
+/** A code typed straight into the chooser. */
+const CodeWay: React.FC<{
+  label: string
+  variant: 'contained' | 'outlined'
+  value: string
+  onChange: (value: string) => void
+  disabled: boolean
+  onSubmit: () => void
+  autoFocus?: boolean
+  inputProps?: TextFieldProps['inputProps']
+}> = ({ label, variant, value, onChange, disabled, onSubmit, autoFocus, inputProps }) => {
+  const { t } = useTranslation()
+  return (
+    <Box
+      component="form"
+      width="100%"
+      onSubmit={(event: React.FormEvent) => {
+        event.preventDefault()
+        if (!disabled) onSubmit()
+      }}
+    >
+      <TextField
+        autoFocus={autoFocus}
+        fullWidth
+        variant="filled"
+        label={label}
+        inputProps={inputProps}
+        value={value}
+        onChange={e => onChange(e.target.value)}
+        sx={{ marginBottom: 1 }}
+      />
+      <Button size="small" type="submit" variant={variant} disabled={disabled}>
+        {t('common.verify', 'Verify')}
+      </Button>
+    </Box>
   )
 }
 
@@ -924,11 +999,9 @@ const StoreAnswer: React.FC<{
   return (
     <CodeStep
       prompt={
-        <Typography variant="body2" gutterBottom>
-          {store.hint
-            ? t('mfa.relayHint', 'Enter the code sent to {{hint}}.', { hint: store.hint })
-            : t('mfa.relay', 'Enter the 6-digit code from your current second factor.')}
-        </Typography>
+        store.hint
+          ? t('mfa.relayHint', 'Enter the code sent to {{hint}}.', { hint: store.hint })
+          : t('mfa.relay', 'Enter the 6-digit code from your authenticator app or phone.')
       }
       code={answer}
       onCode={onAnswer}

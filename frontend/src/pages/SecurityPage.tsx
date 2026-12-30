@@ -87,7 +87,7 @@ function NoPassword(): JSX.Element {
           )}
         </Typography>
         <Button variant="contained" size="small" href={setPasswordUrl()} target="_blank">
-          {t('mfa.setPassword', 'Set a Password')}
+          {t('mfa.setPassword', 'Set a password')}
         </Button>
       </Gutters>
     </>
