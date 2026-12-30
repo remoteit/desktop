@@ -341,6 +341,18 @@ describe('FactorSettings — a change confirmed with a passkey', () => {
     expect(container.textContent).not.toContain('Confirm it’s you')
   })
 
+  it('in the apps, a screen rebuilt meanwhile (the window resized) asks again and still finishes it', async () => {
+    shell.browser.isNative = true
+    await leave()
+    await reload()
+    expect(api.removeFactor).not.toHaveBeenCalled()
+    expect(container.textContent).toContain('Confirm it’s you to remove Laptop.')
+    api.elevationStatus.mockResolvedValue(held({ elevated }))
+    await focus()
+    expect(api.removeFactor).toHaveBeenCalledTimes(1)
+    expect(container.textContent).not.toContain('Confirm it’s you')
+  })
+
   it('in the apps, is dropped when the prompt is cancelled', async () => {
     shell.browser.isNative = true
     await leave()
@@ -348,6 +360,52 @@ describe('FactorSettings — a change confirmed with a passkey', () => {
     api.elevationStatus.mockResolvedValue(held({ elevated }))
     await focus()
     expect(api.removeFactor).not.toHaveBeenCalled()
+  })
+
+  it('is not held, and nobody is sent away, when the prompt is cancelled before the link arrives', async () => {
+    let answerTicket = (_: unknown) => {}
+    api.elevationStatus.mockResolvedValue(held())
+    api.elevationReturnTicket.mockReturnValue(new Promise(resolve => (answerTicket = resolve)))
+    await render()
+    await click('Remove')
+    await click('Use a passkey')
+    await click('Cancel')
+    await act(async () => answerTicket(ok({ url: 'https://login.test/elevate?r=t4', expiresInSec: 900 })))
+    expect(shell.leaveTo).not.toHaveBeenCalled()
+    api.elevationStatus.mockResolvedValue(held({ elevated }))
+    await focus()
+    expect(api.removeFactor).not.toHaveBeenCalled()
+  })
+
+  it('cancelled there, is dropped even when the first read on the way back fails', async () => {
+    await leave()
+    api.elevationStatus.mockResolvedValue(refused('failed'))
+    await reload()
+    api.elevationStatus.mockResolvedValue(held())
+    await focus()
+    api.elevationStatus.mockResolvedValue(held({ elevated }))
+    await focus()
+    expect(api.removeFactor).not.toHaveBeenCalled()
+  })
+
+  it('waits for the screen: new recovery codes are not made for a page already left', async () => {
+    api.elevationStatus.mockResolvedValue(held())
+    api.elevationReturnTicket.mockResolvedValue(ok({ url: 'https://login.test/elevate?r=t5', expiresInSec: 900 }))
+    api.replaceRecoveryCodes.mockResolvedValue(ok({ recoveryCodes: ['aaaa-1111'] }))
+    await render()
+    await click('New recovery codes')
+    await click('Use a passkey')
+    let answerStatus = (_: unknown) => {}
+    api.elevationStatus.mockReturnValueOnce(new Promise(resolve => (answerStatus = resolve)))
+    await reload()
+    act(() => root.unmount())
+    await act(async () => answerStatus(held({ elevated })))
+    expect(api.replaceRecoveryCodes).not.toHaveBeenCalled()
+    api.elevationStatus.mockResolvedValue(held({ elevated }))
+    root = createRoot(container)
+    await render()
+    expect(api.replaceRecoveryCodes).toHaveBeenCalledTimes(1)
+    expect(container.textContent).toContain('aaaa-1111')
   })
 
   it('stays gone when an older read of the factors answers last', async () => {
@@ -366,6 +424,21 @@ describe('FactorSettings — a change confirmed with a passkey', () => {
     await act(async () => answerLate(held({ elevated })))
     expect(api.removeFactor).toHaveBeenCalledTimes(1)
     expect(container.textContent).not.toContain('Laptop')
+  })
+
+  it('a newer read that never gets an answer does not blank what an earlier one found', async () => {
+    let answerFirst = (_: unknown) => {}
+    let dropSecond = (_: unknown) => {}
+    api.elevationStatus
+      .mockReturnValueOnce(new Promise(resolve => (answerFirst = resolve)))
+      .mockReturnValueOnce(new Promise((_, reject) => (dropSecond = reject)))
+    await render()
+    const lost = new Promise(resolve => process.once('unhandledRejection', resolve))
+    window.dispatchEvent(new Event('focus'))
+    dropSecond(new TypeError('Failed to fetch'))
+    await lost
+    await act(async () => answerFirst(held()))
+    expect(container.textContent).toContain('Laptop')
   })
 
   it('is not run for another account', async () => {
@@ -391,6 +464,15 @@ describe('FactorSettings — a change confirmed with a passkey', () => {
     api.elevationStatus.mockResolvedValue(status({ elevated }))
     await reload()
     expect(api.removeFactor).not.toHaveBeenCalled()
+  })
+
+  it('says so when the request never reaches the server', async () => {
+    await leave()
+    api.elevationStatus.mockResolvedValue(held({ elevated }))
+    api.removeFactor.mockRejectedValue(new TypeError('Failed to fetch'))
+    await reload()
+    expect(container.textContent).toContain('Something went wrong')
+    expect(shell.uiSet).not.toHaveBeenCalled()
   })
 
   it('asks, and says a refusal, under the passkey rather than in the two-factor section', async () => {

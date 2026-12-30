@@ -6,8 +6,7 @@ import { Dispatch } from '../../store'
 import { Box, Button, Chip, TextField, Typography } from '@mui/material'
 import { Gutters } from '../Gutters'
 import { PasswordStep, CodeStep, ChoiceStep, RecoveryCodes, kindLabel } from './steps'
-import { dropChange, holdChange, takeChange } from './pendingChange'
-import { latestWins } from '../../helpers/latestWins'
+import { dropChange, heldChange, holdChange, takeChange } from './pendingChange'
 import browser, { leaveTo } from '../../services/browser'
 import { PROTOCOL } from '../../constants'
 import {
@@ -120,22 +119,35 @@ export const FactorSettings: React.FC<{ readOnly?: boolean }> = ({ readOnly }) =
   const confirmed = useRef(false)
   const recoveryCode = useRef<string>()
 
-  const [loads] = useState(latestWins)
+  const lastRead = useRef(0)
+  const shownRead = useRef(0)
   const load = async () => {
-    const isNewest = loads.take()
+    const read = ++lastRead.current
     const r = await elevationStatus()
     // Coming back to the window reads twice (focus, visibilitychange); a slow first answer would list a
-    // factor removed since.
-    if (isNewest()) setStatus(r.ok ? r.data : 'unavailable')
+    // factor removed since. Judged by what is shown, not asked: a newer read may throw and never answer.
+    if (read > shownRead.current) {
+      shownRead.current = read
+      setStatus(r.ok ? r.data : 'unavailable')
+    }
     return r.ok ? r.data : undefined
   }
+  const mounted = useRef(true)
+  const arriving = useRef(true)
   /** Finish the change the person left to confirm with a passkey, if they did confirm. */
-  const resume = async (mounting = false) => {
+  const resume = async () => {
     const current = await load()
-    // Mounting unconfirmed means the web app came back from a cancelled confirmation: a change still held
-    // would run at the next unrelated one.
-    if (mounting && current && !current.elevated) dropChange()
-    if (readOnly || !current?.elevated) return
+    // Finished with the screen gone, new recovery codes would replace the old ones and never be shown.
+    if (!current || !mounted.current) return
+    if (arriving.current && !current.elevated) {
+      // The web app came back from a cancelled confirmation: a change still held would run at the next
+      // unrelated one. The apps never left; a resized window rebuilt this screen, so its prompt reopens.
+      const change = browser.isNative ? heldChange<Change>() : undefined
+      if (change) setStep({ at: 'choose', change })
+      else dropChange()
+    }
+    arriving.current = false
+    if (readOnly || !current.elevated) return
     const change = takeChange<Change>()
     if (!change) return
     const id = factorOf(change)
@@ -143,7 +155,11 @@ export const FactorSettings: React.FC<{ readOnly?: boolean }> = ({ readOnly }) =
     else await run(change)
   }
   useEffect(() => {
-    resume(true)
+    mounted.current = true
+    resume()
+    return () => {
+      mounted.current = false
+    }
   }, [])
 
   // --- the AS's page and back ---------------------------------------------------------------
@@ -230,6 +246,9 @@ export const FactorSettings: React.FC<{ readOnly?: boolean }> = ({ readOnly }) =
           return r.ok ? setStep({ at: 'codes', codes: r.data.recoveryCodes }) : failed(r, change)
         }
       }
+    } catch (error) {
+      console.error('FACTOR CHANGE FAILED', error)
+      failed({ ok: false, status: 0, error: 'failed' }, change)
     } finally {
       setBusy(false)
     }
@@ -319,7 +338,10 @@ export const FactorSettings: React.FC<{ readOnly?: boolean }> = ({ readOnly }) =
   }
   const elevateWithPasskey = (change?: Change) =>
     withBusy(async () => {
+      const asked = stepRef.current
       const r = await elevationReturnTicket(returnHere())
+      // Cancel works while the link is on its way: leaving then would hold, and later run, a change given up.
+      if (stepRef.current !== asked) return
       if (!r.ok) return failed(r, change)
       if (change) holdChange(change, r.data.expiresInSec)
       await leaveTo(r.data.url)

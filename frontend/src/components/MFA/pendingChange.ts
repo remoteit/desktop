@@ -15,10 +15,15 @@ export function holdChange<T>(change: T, expiresInSec: number) {
 
 export const dropChange = () => sessionStorage.removeItem(KEY)
 
-/** Reads the change once: whoever takes it runs it, so overlapping reloads cannot run it twice. */
-export function takeChange<T>(): T | undefined {
+export function heldChange<T>(): T | undefined {
   const pending: Pending<T> | null = JSON.parse(sessionStorage.getItem(KEY) || 'null')
-  dropChange()
   if (!pending || pending.sub !== oidcClaims()?.sub || pending.expires < Date.now()) return
   return pending.change
+}
+
+/** Reads the change once: whoever takes it runs it, so overlapping reloads cannot run it twice. */
+export function takeChange<T>(): T | undefined {
+  const change = heldChange<T>()
+  dropChange()
+  return change
 }
