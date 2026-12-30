@@ -86,7 +86,7 @@ export default class ConnectionPool {
 
       const cliConnection = cliData.find(c => c.id === instance.params.id)
       if (!cliConnection && !this.stopLocked(instance.params)) {
-        Logger.info('SYNC CONNECTION DESKTOP -> CLI', { connection: instance.params })
+        Logger.info('SYNC CONNECTION DESKTOP -> CLI', { id: instance.params.id })
         this.start(instance.params)
         this.updated(instance)
       }
@@ -274,7 +274,7 @@ export default class ConnectionPool {
     const certificateEnabled = preferences.get().useCertificate && instance.params.ip === IP_PRIVATE
 
     if (!instance.params.error && instance.params.host === IP_PRIVATE && certificateEnabled) {
-      Logger.warn('HOSTNAME ERROR', { connection: instance.params })
+      Logger.warn('HOSTNAME ERROR', { id: instance.params.id })
       instance.params.error = {
         message:
           'Unable to use custom hostname. If this continues turn off "Named Connections" or try "Re-install system agent" on the Application Settings page.',
@@ -341,7 +341,7 @@ export default class ConnectionPool {
     if (legacyFile.exists) {
       Logger.info('MIGRATING LEGACY CONNECTIONS FILE')
       const data = legacyFile.read()
-      Logger.info('COPYING CONNECTIONS DATA', { data })
+      Logger.info('COPYING CONNECTIONS DATA', { length: data?.length })
       this.file.write(data)
       legacyFile.remove()
     }

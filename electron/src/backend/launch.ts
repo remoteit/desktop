@@ -40,7 +40,8 @@ export default async function launch(command: string, type: 'TERMINAL' | 'SCRIPT
     } else {
       command = `${scriptPath} ${command}`
     }
-    Logger.info('SCRIPT', { script, scriptPath, command })
+    // The arguments come from the connection's launch template: a user, a host, a password.
+    Logger.info('SCRIPT', { script, scriptPath })
   }
 
   // Not reported to Airbrake: this shells out to the user's own terminal, VNC

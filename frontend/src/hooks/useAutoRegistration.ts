@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { windowOpen } from '../services/browser'
+import { logSafeUrl } from '@common/logSafeUrl'
 import { State, Dispatch } from '../store'
 import { platforms, IPlatform } from '../platforms'
 import { useSelector, useDispatch } from 'react-redux'
@@ -84,7 +85,7 @@ export function useAutoRegistration({ platform, tags, serviceTypes, redirect, on
       try {
         setRedirected(true)
         const url = getRedirect(redirect, result.registrationCode)
-        console.log('REDIRECT TO:', url)
+        console.log('REDIRECT TO:', logSafeUrl(url))
         windowOpen(url, '_blank', true)
       } catch (error) {
         console.warn('Failed to redirect to:', error)

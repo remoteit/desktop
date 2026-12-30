@@ -12,6 +12,7 @@ import headless, {
   Logger,
   brand,
   preferences,
+  withoutQuery,
 } from './backend'
 import { t, setLanguage } from './i18n'
 
@@ -166,7 +167,7 @@ export default class TrayMenu {
 
   private copy(connection: IConnection) {
     const app = getApplication(undefined, connection)
-    Logger.info('COPY', { command: app.string, connection })
+    Logger.info('COPY', { connection: connection.id })
     if (app.prompt) {
       this.handleOpen(`copy/${connection.id}`)
     } else {
@@ -176,7 +177,12 @@ export default class TrayMenu {
 
   private launch(connection: IConnection) {
     const app = getApplication(undefined, connection)
-    Logger.info('LAUNCH', { command: app.string, connection })
+    // A URL launch is logged by where it goes; any other launch type is a command line (user, host, a password).
+    Logger.info('LAUNCH', {
+      connection: connection.id,
+      launchType: app.launchType,
+      ...(app.launchType === 'URL' ? { url: withoutQuery(app.string) } : {}),
+    })
     if (app.prompt) {
       this.handleOpen(`launch/${connection.id}`)
     } else {

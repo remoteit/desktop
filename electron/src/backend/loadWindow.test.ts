@@ -79,7 +79,7 @@ describe('loadWindow', () => {
       reason: 'stalled',
       elapsedMs: 10_000,
       startedLoading: true,
-      page: 'about:blank',
+      page: 'about:',
       loading: true,
       waitingForResponse: false,
       rendererPid: 4242,
