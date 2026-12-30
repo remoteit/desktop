@@ -33,6 +33,8 @@ vi.mock('react-i18next', () => ({
 }))
 const shell = vi.hoisted(() => ({ browser: { isNative: false }, leaveTo: vi.fn(), uiSet: vi.fn() }))
 vi.mock('../../services/browser', () => ({ default: shell.browser, leaveTo: shell.leaveTo }))
+const claims = vi.hoisted(() => ({ sub: 'me' }))
+vi.mock('../../services/oidc', () => ({ oidcClaims: () => claims }))
 vi.mock('../../constants', () => ({ PROTOCOL: 'remoteit://' }))
 vi.mock('react-redux', () => ({ useDispatch: () => ({ ui: { set: shell.uiSet } }) }))
 vi.mock('../CopyCodeBlock', () => ({ CopyCodeBlock: ({ value }: { value: string }) => <pre>{value}</pre> }))
@@ -115,6 +117,8 @@ beforeEach(() => {
   shell.leaveTo.mockReset()
   shell.uiSet.mockReset()
   shell.browser.isNative = false
+  claims.sub = 'me'
+  sessionStorage.clear()
   container = document.createElement('div')
   document.body.appendChild(container)
   root = createRoot(container)
@@ -279,5 +283,141 @@ describe('FactorSettings — passkeys', () => {
     await act(async () => window.dispatchEvent(new Event('focus')))
     await flush()
     expect(api.elevationStatus).toHaveBeenCalledTimes(2)
+  })
+})
+
+describe('FactorSettings — a change confirmed with a passkey', () => {
+  const passkey = {
+    id: 'f-key',
+    kind: 'passkey',
+    name: 'Laptop',
+    createdAt: '2026-09-03',
+    lastUsedAt: null,
+    preferred: false,
+    home: 'here',
+  }
+  const elevated = { until: '2099-01-01', with: 'passkey' }
+  const held = (over: object = {}) => status({ factors: [passkey], ...over })
+
+  /** Remove the passkey, and leave for the AS's page to confirm it. */
+  const leave = async () => {
+    api.elevationStatus.mockResolvedValue(held())
+    api.elevationReturnTicket.mockResolvedValue(ok({ url: 'https://login.test/elevate?r=t3', expiresInSec: 900 }))
+    api.removeFactor.mockResolvedValue(ok({ removed: true }))
+    await render()
+    await click('Remove')
+    await click('Use a passkey')
+    expect(shell.leaveTo).toHaveBeenCalledWith('https://login.test/elevate?r=t3')
+    expect(api.removeFactor).not.toHaveBeenCalled()
+  }
+  /** The web app comes back by loading the page again. */
+  const reload = async () => {
+    act(() => root.unmount())
+    root = createRoot(container)
+    await render()
+  }
+  const focus = async () => {
+    await act(async () => window.dispatchEvent(new Event('focus')))
+    await flush()
+  }
+
+  it('is finished on the way back, once', async () => {
+    await leave()
+    api.elevationStatus.mockResolvedValue(held({ elevated }))
+    await reload()
+    expect(api.removeFactor).toHaveBeenCalledTimes(1)
+    expect(api.removeFactor).toHaveBeenCalledWith('f-key', undefined)
+    expect(shell.uiSet).toHaveBeenCalledWith({ successMessage: 'Passkey removed' })
+    await reload()
+    await focus()
+    expect(api.removeFactor).toHaveBeenCalledTimes(1)
+  })
+
+  it('never rides the return URL', async () => {
+    await leave()
+    expect(api.elevationReturnTicket.mock.calls[0][0]).not.toContain('f-key')
+  })
+
+  it('cancelled there, is dropped — a later confirmation for something else does not run it', async () => {
+    await leave()
+    await reload()
+    api.elevationStatus.mockResolvedValue(held({ elevated }))
+    await focus()
+    await reload()
+    expect(api.removeFactor).not.toHaveBeenCalled()
+  })
+
+  it('in the apps, waits under the open prompt until the person has confirmed', async () => {
+    shell.browser.isNative = true
+    await leave()
+    await focus()
+    expect(api.removeFactor).not.toHaveBeenCalled()
+    expect(container.textContent).toContain('Confirm it’s you to remove Laptop.')
+    api.elevationStatus.mockResolvedValue(held({ elevated }))
+    await focus()
+    expect(api.removeFactor).toHaveBeenCalledTimes(1)
+    expect(container.textContent).not.toContain('Confirm it’s you')
+  })
+
+  it('in the apps, is dropped when the prompt is cancelled', async () => {
+    shell.browser.isNative = true
+    await leave()
+    await click('Cancel')
+    api.elevationStatus.mockResolvedValue(held({ elevated }))
+    await focus()
+    expect(api.removeFactor).not.toHaveBeenCalled()
+  })
+
+  it('stays gone when an older read of the factors answers last', async () => {
+    shell.browser.isNative = true
+    await leave()
+    let answerLate = (_: unknown) => {}
+    api.elevationStatus
+      .mockResolvedValueOnce(held({ elevated }))
+      .mockReturnValueOnce(new Promise(resolve => (answerLate = resolve)))
+      .mockResolvedValue(status({ factors: [], elevated }))
+    await act(async () => {
+      window.dispatchEvent(new Event('focus'))
+      document.dispatchEvent(new Event('visibilitychange'))
+    })
+    await flush()
+    await act(async () => answerLate(held({ elevated })))
+    expect(api.removeFactor).toHaveBeenCalledTimes(1)
+    expect(container.textContent).not.toContain('Laptop')
+  })
+
+  it('is not run for another account', async () => {
+    await leave()
+    claims.sub = 'someone-else'
+    api.elevationStatus.mockResolvedValue(held({ elevated }))
+    await reload()
+    expect(api.removeFactor).not.toHaveBeenCalled()
+  })
+
+  it('is not run once the confirmation link would have expired', async () => {
+    await leave()
+    const now = Date.now()
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(now + 901_000)
+    api.elevationStatus.mockResolvedValue(held({ elevated }))
+    await reload()
+    clock.mockRestore()
+    expect(api.removeFactor).not.toHaveBeenCalled()
+  })
+
+  it('is not run for a factor that is already gone', async () => {
+    await leave()
+    api.elevationStatus.mockResolvedValue(status({ elevated }))
+    await reload()
+    expect(api.removeFactor).not.toHaveBeenCalled()
+  })
+
+  it('asks, and says a refusal, under the passkey rather than in the two-factor section', async () => {
+    const underPasskeys = () => container.textContent!.split('Passkeys')[1]
+    await leave()
+    expect(underPasskeys()).toContain('Confirm it’s you to remove Laptop.')
+    api.elevationStatus.mockResolvedValue(held({ elevated }))
+    api.removeFactor.mockResolvedValue(refused('failed'))
+    await reload()
+    expect(underPasskeys()).toContain('Something went wrong')
   })
 })

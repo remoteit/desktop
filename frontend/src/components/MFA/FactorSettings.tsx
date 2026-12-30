@@ -6,6 +6,7 @@ import { Dispatch } from '../../store'
 import { Box, Button, Chip, TextField, Typography } from '@mui/material'
 import { Gutters } from '../Gutters'
 import { PasswordStep, CodeStep, ChoiceStep, RecoveryCodes, kindLabel } from './steps'
+import { dropChange, holdChange, takeChange } from './pendingChange'
 import browser, { leaveTo } from '../../services/browser'
 import { PROTOCOL } from '../../constants'
 import {
@@ -45,7 +46,9 @@ import {
  * the store will not associate one without it; its first factor needs nothing more.
  *
  * A passkey's ceremony is bound to the AS's own origin, so a passkey is added — and confirms it's you —
- * on the AS's page, which comes back here: with `passkey=added` or `passkey=cancelled` for an add.
+ * on the AS's page, which comes back here: with `passkey=added` or `passkey=cancelled` for an add. A
+ * confirmation comes back the same whether it was given or cancelled, so the change held for it
+ * (pendingChange.ts) is finished only once the AS says the session is elevated.
  */
 
 type Change =
@@ -92,6 +95,9 @@ function refusal(
   }
 }
 
+/** The factor a change is about, whose row its proof and its refusal are shown under. */
+const factorOf = (change?: Change) => (change && 'factor' in change ? change.factor.id : undefined)
+
 const isElevated = (r: object): r is { elevated: { until: string } } => 'elevated' in r
 
 export const FactorSettings: React.FC<{ readOnly?: boolean }> = ({ readOnly }) => {
@@ -99,7 +105,8 @@ export const FactorSettings: React.FC<{ readOnly?: boolean }> = ({ readOnly }) =
   const [status, setStatus] = useState<ElevationStatus | 'loading' | 'unavailable'>('loading')
   const [step, setStep] = useState<Step>({ at: 'view' })
   // A refusal with no step open to show it in — a change that needed no proof, say.
-  const [notice, setNotice] = useState<string>()
+  const [notice, setNotice] = useState<{ error: string; change?: Change }>()
+  const resumeRef = useRef<() => Promise<unknown>>(async () => {})
   const stepRef = useRef(step)
   stepRef.current = step
   const [busy, setBusy] = useState(false)
@@ -113,14 +120,33 @@ export const FactorSettings: React.FC<{ readOnly?: boolean }> = ({ readOnly }) =
   const confirmed = useRef(false)
   const recoveryCode = useRef<string>()
 
+  const loads = useRef(0)
   const load = async () => {
+    const latest = ++loads.current
     const r = await elevationStatus()
-    setStatus(r.ok ? r.data : 'unavailable')
+    // Coming back to the window reads twice (focus, visibilitychange); a slow first answer would list a
+    // factor removed since.
+    if (latest === loads.current) setStatus(r.ok ? r.data : 'unavailable')
     return r.ok ? r.data : undefined
   }
+  /** Finish the change the person left to confirm with a passkey, if they did confirm. */
+  const resume = async () => {
+    const current = await load()
+    if (readOnly || !current?.elevated) return current
+    const change = takeChange<Change>()
+    if (!change) return current
+    const id = factorOf(change)
+    if (id && !current.factors.some(f => f.id === id)) await done()
+    else await run(change)
+    return current
+  }
   useEffect(() => {
-    load()
+    // Mounting unconfirmed means the web app came back from a cancelled confirmation: a change still held
+    // would run at the next unrelated one.
+    resume().then(current => current && !current.elevated && dropChange())
   }, [])
+
+  resumeRef.current = resume
 
   // --- the AS's page and back ---------------------------------------------------------------
   const location = useLocation()
@@ -149,7 +175,7 @@ export const FactorSettings: React.FC<{ readOnly?: boolean }> = ({ readOnly }) =
   // what the AS holds when the person comes back to it.
   useEffect(() => {
     const refresh = () => {
-      if (document.visibilityState === 'visible') load()
+      if (document.visibilityState === 'visible') resumeRef.current()
     }
     window.addEventListener('focus', refresh)
     document.addEventListener('visibilitychange', refresh)
@@ -166,6 +192,7 @@ export const FactorSettings: React.FC<{ readOnly?: boolean }> = ({ readOnly }) =
     setRecovery('')
   }
   const done = async () => {
+    dropChange()
     confirmed.current = false
     recoveryCode.current = undefined
     clearInputs()
@@ -176,6 +203,7 @@ export const FactorSettings: React.FC<{ readOnly?: boolean }> = ({ readOnly }) =
 
   /** Run a change the proof has already been given for. */
   const run = async (change: Change) => {
+    dropChange()
     const rc = recoveryCode.current
     setBusy(true)
     try {
@@ -190,7 +218,10 @@ export const FactorSettings: React.FC<{ readOnly?: boolean }> = ({ readOnly }) =
           return setStep({ at: 'store', method: change.method })
         case 'remove': {
           const r = await removeFactor(change.factor.id, rc)
-          return r.ok ? done() : failed(r, change)
+          if (!r.ok) return failed(r, change)
+          const kind = kindLabel(t, change.factor.kind)
+          dispatch.ui.set({ successMessage: t('mfa.removed', '{{kind}} removed', { kind }) })
+          return done()
         }
         case 'prefer': {
           const r = await preferFactor(change.factor.id, rc)
@@ -209,6 +240,7 @@ export const FactorSettings: React.FC<{ readOnly?: boolean }> = ({ readOnly }) =
   /** A change asks for proof unless the session is elevated or a proof is already in hand. */
   const begin = async (change: Change) => {
     setNotice(undefined)
+    dropChange()
     const current = (await load()) ?? (status as ElevationStatus)
     if (!current || typeof current === 'string') return
     const factorless = !current.factors.length
@@ -230,7 +262,7 @@ export const FactorSettings: React.FC<{ readOnly?: boolean }> = ({ readOnly }) =
       recoveryCode.current = undefined
       return setStep({ at: 'choose', change, error })
     }
-    if (stepRef.current.at === 'view' || stepRef.current.at === 'codes') setNotice(error)
+    if (stepRef.current.at === 'view' || stepRef.current.at === 'codes') setNotice({ error, change })
     else setStep({ ...stepRef.current, error } as Step)
   }
 
@@ -242,6 +274,7 @@ export const FactorSettings: React.FC<{ readOnly?: boolean }> = ({ readOnly }) =
 
   // --- proving it's you -------------------------------------------------------------------
   const withBusy = async (work: () => Promise<unknown>) => {
+    dropChange()
     setBusy(true)
     try {
       await work()
@@ -286,11 +319,12 @@ export const FactorSettings: React.FC<{ readOnly?: boolean }> = ({ readOnly }) =
     setRecovery('')
     run(change)
   }
-  const elevateWithPasskey = () =>
+  const elevateWithPasskey = (change?: Change) =>
     withBusy(async () => {
       const r = await elevationReturnTicket(returnHere())
-      if (r.ok) await leaveTo(r.data.url)
-      else failed(r)
+      if (!r.ok) return failed(r, change)
+      if (change) holdChange(change, r.data.expiresInSec)
+      await leaveTo(r.data.url)
     })
   const addPasskey = () =>
     withBusy(async () => {
@@ -364,28 +398,41 @@ export const FactorSettings: React.FC<{ readOnly?: boolean }> = ({ readOnly }) =
   const canAddSms = !has('sms') && (addsAtStore('sms') ? !storeDown : status.smsAvailable)
   const locked = status.lockedUntil && new Date(status.lockedUntil) > new Date()
 
+  const listed = (id?: string) => (status.factors.some(f => f.id === id) ? id : undefined)
+  const stepFactor = listed('change' in step ? factorOf(step.change) : undefined)
+  const noticeFactor = listed(factorOf(notice?.change))
+  const noticeLine = notice && (
+    <Typography variant="body2" color="error" gutterBottom>
+      {notice.error}
+    </Typography>
+  )
+
   const row = (factor: Factor, siblings: Factor[]) => (
-    <Box key={factor.id} display="flex" alignItems="center" gap={2} marginBottom={1.5} flexWrap="wrap">
-      <Box minWidth={180}>
-        <Typography variant="body2">{factor.name}</Typography>
-        <Typography variant="caption" color="textSecondary">
-          {kindLabel(t, factor.kind)}
-        </Typography>
-      </Box>
-      {factor.preferred && <Chip size="small" color="success" label={t('mfa.askedFirst', 'Asked for first')} />}
-      {!readOnly && (
-        <>
-          {!factor.preferred && siblings.length > 1 && (
-            <Button size="small" disabled={busy} onClick={() => begin({ kind: 'prefer', factor })}>
-              {t('mfa.prefer', 'Ask for this first')}
+    <React.Fragment key={factor.id}>
+      <Box display="flex" alignItems="center" gap={2} marginBottom={1.5} flexWrap="wrap">
+        <Box minWidth={180}>
+          <Typography variant="body2">{factor.name}</Typography>
+          <Typography variant="caption" color="textSecondary">
+            {kindLabel(t, factor.kind)}
+          </Typography>
+        </Box>
+        {factor.preferred && <Chip size="small" color="success" label={t('mfa.askedFirst', 'Asked for first')} />}
+        {!readOnly && (
+          <>
+            {!factor.preferred && siblings.length > 1 && (
+              <Button size="small" disabled={busy} onClick={() => begin({ kind: 'prefer', factor })}>
+                {t('mfa.prefer', 'Ask for this first')}
+              </Button>
+            )}
+            <Button size="small" disabled={busy} onClick={() => begin({ kind: 'remove', factor })}>
+              {t('common.remove', 'Remove')}
             </Button>
-          )}
-          <Button size="small" disabled={busy} onClick={() => begin({ kind: 'remove', factor })}>
-            {t('common.remove', 'Remove')}
-          </Button>
-        </>
-      )}
-    </Box>
+          </>
+        )}
+      </Box>
+      {noticeFactor === factor.id && noticeLine}
+      {!readOnly && stepFactor === factor.id && stepArea()}
+    </React.Fragment>
   )
   const sameHome = (factor: Factor) => status.factors.filter(f => (f.home === 'store') === (factor.home === 'store'))
 
@@ -407,7 +454,7 @@ export const FactorSettings: React.FC<{ readOnly?: boolean }> = ({ readOnly }) =
             onTotp={() => elevateTotp(step.change)}
             onText={() => textMe(step.change)}
             onStore={() => setStep({ at: 'elevate-store', change: step.change })}
-            onPasskey={elevateWithPasskey}
+            onPasskey={() => elevateWithPasskey(step.change)}
             onRecoveryCode={step.change ? () => spendRecovery(step.change!) : undefined}
             onCancel={cancel}
           />
@@ -658,11 +705,7 @@ export const FactorSettings: React.FC<{ readOnly?: boolean }> = ({ readOnly }) =
             })}
           </Typography>
         )}
-        {notice && (
-          <Typography variant="body2" color="error" gutterBottom>
-            {notice}
-          </Typography>
-        )}
+        {!noticeFactor && noticeLine}
         {!readOnly && step.at === 'view' && (
           <Box display="flex" gap={1} flexWrap="wrap" marginY={1}>
             {canAddTotp && (
@@ -695,7 +738,7 @@ export const FactorSettings: React.FC<{ readOnly?: boolean }> = ({ readOnly }) =
               )}
         </Typography>
       </Gutters>
-      {!readOnly && stepArea()}
+      {!readOnly && !stepFactor && stepArea()}
 
       <Typography variant="subtitle1" gutterBottom>
         {t('passkeys.title', 'Passkeys')}
@@ -744,7 +787,9 @@ const Chooser: React.FC<{
   return (
     <Gutters bottom="xl" sx={{ '.MuiTextField-root': { marginRight: 1, marginBottom: 1 } }}>
       <Typography variant="body2" gutterBottom>
-        {t('mfa.chooserIntro', 'Confirm it’s you to continue.')}
+        {props.change?.kind === 'remove'
+          ? t('mfa.chooserRemove', 'Confirm it’s you to remove {{name}}.', { name: props.change.factor.name })
+          : t('mfa.chooserIntro', 'Confirm it’s you to continue.')}
       </Typography>
       {hasHere('totp') && (
         <Box display="flex" alignItems="center" flexWrap="wrap">
