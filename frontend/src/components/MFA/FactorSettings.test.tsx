@@ -33,10 +33,14 @@ vi.mock('react-i18next', () => ({
 }))
 const shell = vi.hoisted(() => ({ browser: { isNative: false }, leaveTo: vi.fn(), uiSet: vi.fn() }))
 vi.mock('../../services/browser', () => ({ default: shell.browser, leaveTo: shell.leaveTo }))
-const claims = vi.hoisted(() => ({ sub: 'me' }))
+const auth = vi.hoisted(() => ({ user: { id: 'me' } }))
+const claims = vi.hoisted(() => ({ sub: 'my-session' }))
 vi.mock('../../services/oidc', () => ({ oidcClaims: () => claims }))
 vi.mock('../../constants', () => ({ PROTOCOL: 'remoteit://' }))
-vi.mock('react-redux', () => ({ useDispatch: () => ({ ui: { set: shell.uiSet } }) }))
+vi.mock('react-redux', () => ({
+  useDispatch: () => ({ ui: { set: shell.uiSet } }),
+  useSelector: (select: (state: object) => unknown) => select({ auth }),
+}))
 vi.mock('../CopyCodeBlock', () => ({ CopyCodeBlock: ({ value }: { value: string }) => <pre>{value}</pre> }))
 
 import { FactorSettings } from './FactorSettings'
@@ -126,7 +130,8 @@ beforeEach(() => {
   shell.leaveTo.mockReset()
   shell.uiSet.mockReset()
   shell.browser.isNative = false
-  claims.sub = 'me'
+  auth.user.id = 'me'
+  claims.sub = 'my-session'
   sessionStorage.clear()
   container = document.createElement('div')
   document.body.appendChild(container)
@@ -443,9 +448,17 @@ describe('FactorSettings — a change confirmed with a passkey', () => {
 
   it('is not run for another account', async () => {
     await leave()
-    claims.sub = 'someone-else'
+    auth.user.id = 'someone-else'
     api.elevationStatus.mockResolvedValue(held({ elevated }))
     await reload()
+    expect(api.removeFactor).not.toHaveBeenCalled()
+  })
+
+  it('is not run as another account another tab has switched to while this page stayed open', async () => {
+    await leave()
+    claims.sub = 'someone-else'
+    api.elevationStatus.mockResolvedValue(held({ elevated }))
+    await focus()
     expect(api.removeFactor).not.toHaveBeenCalled()
   })
 
@@ -457,6 +470,25 @@ describe('FactorSettings — a change confirmed with a passkey', () => {
     await reload()
     clock.mockRestore()
     expect(api.removeFactor).not.toHaveBeenCalled()
+  })
+
+  it('for a factor the store holds, says the store is down rather than taking the factor for gone', async () => {
+    const stored = { ...totp, home: 'store' }
+    const store = { offers: ['totp'], reachable: true }
+    api.elevationStatus.mockResolvedValue(status({ factors: [stored, passkey], store }))
+    api.elevationReturnTicket.mockResolvedValue(ok({ url: 'https://login.test/elevate?r=t4', expiresInSec: 900 }))
+    api.removeFactor.mockResolvedValue(refused('store_unavailable'))
+    await render()
+    await click('Remove')
+    await click('Use a passkey')
+    api.elevationStatus.mockResolvedValue(
+      status({ factors: [passkey], store: { ...store, reachable: false }, elevated })
+    )
+    await reload()
+    expect(api.removeFactor).toHaveBeenCalledWith('f-totp', undefined)
+    expect(container.textContent).toContain(
+      'The service that holds your password could not be reached. Try again soon.'
+    )
   })
 
   it('is not run for a factor that is already gone', async () => {

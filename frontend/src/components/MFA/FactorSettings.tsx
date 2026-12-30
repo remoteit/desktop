@@ -1,8 +1,8 @@
 import React, { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { useDispatch } from 'react-redux'
+import { useDispatch, useSelector } from 'react-redux'
 import { useHistory, useLocation } from 'react-router-dom'
-import { Dispatch } from '../../store'
+import { Dispatch, State } from '../../store'
 import { Box, Button, Chip, TextField, Typography } from '@mui/material'
 import { Gutters } from '../Gutters'
 import { PasswordStep, CodeStep, ChoiceStep, RecoveryCodes, kindLabel } from './steps'
@@ -102,6 +102,7 @@ const isElevated = (r: object): r is { elevated: { until: string } } => 'elevate
 
 export const FactorSettings: React.FC<{ readOnly?: boolean }> = ({ readOnly }) => {
   const { t } = useTranslation()
+  const account = useSelector((state: State) => state.auth.user?.id)
   const [status, setStatus] = useState<ElevationStatus | 'loading' | 'unavailable'>('loading')
   const [step, setStep] = useState<Step>({ at: 'view' })
   // A refusal with no step open to show it in — a change that needed no proof, say.
@@ -142,16 +143,20 @@ export const FactorSettings: React.FC<{ readOnly?: boolean }> = ({ readOnly }) =
     if (arriving.current && !current.elevated) {
       // The web app came back from a cancelled confirmation: a change still held would run at the next
       // unrelated one. The apps never left; a resized window rebuilt this screen, so its prompt reopens.
-      const change = browser.isNative ? heldChange<Change>() : undefined
+      const change = browser.isNative ? heldChange<Change>(account) : undefined
       if (change) setStep({ at: 'choose', change })
       else dropChange()
     }
     arriving.current = false
     if (readOnly || !current.elevated) return
-    const change = takeChange<Change>()
+    const change = takeChange<Change>(account)
     if (!change) return
-    const id = factorOf(change)
-    if (id && !current.factors.some(f => f.id === id)) await done()
+    // A factor the store holds is unknown, not gone, while the store is down: the AS answers for it.
+    const gone =
+      'factor' in change &&
+      !current.factors.some(f => f.id === change.factor.id) &&
+      !(change.factor.home === 'store' && current.store?.reachable === false)
+    if (gone) await done()
     else await run(change)
   }
   useEffect(() => {
@@ -343,7 +348,7 @@ export const FactorSettings: React.FC<{ readOnly?: boolean }> = ({ readOnly }) =
       // Cancel works while the link is on its way: leaving then would hold, and later run, a change given up.
       if (stepRef.current !== asked) return
       if (!r.ok) return failed(r, change)
-      if (change) holdChange(change, r.data.expiresInSec)
+      if (change && account) holdChange(account, change, r.data.expiresInSec)
       await leaveTo(r.data.url)
     })
   const addPasskey = () =>
