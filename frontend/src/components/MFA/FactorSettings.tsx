@@ -81,7 +81,7 @@ type Change =
 
 type Step =
   | { at: 'view' }
-  | { at: 'choose'; change?: Change; error?: string }
+  | { at: 'choose'; change?: Change; recovering?: boolean; error?: string }
   | { at: 'confirm'; change: Change; error?: string }
   | { at: 'email'; change: Change; error?: string }
   | { at: 'elevate-sms'; change?: Change; phone: string; error?: string }
@@ -328,53 +328,70 @@ export const FactorSettings: React.FC<{ readOnly?: boolean }> = ({ readOnly }) =
       setBusy(false)
     }
   }
+  /** Cancel works while a proof is on its way: going on then would make, or later run, a change given up. */
+  const proving = <T,>(
+    change: Change | undefined,
+    ask: () => Promise<AccountResult<T>>,
+    answered: (data: T) => unknown
+  ) =>
+    withBusy(async () => {
+      const asked = stepRef.current
+      const r = await ask()
+      if (stepRef.current !== asked) return
+      return r.ok ? answered(r.data) : failed(r, change)
+    })
   const confirmEmail = (change: Change) =>
-    withBusy(async () => {
-      const r = await verifyConfirmation(code)
-      if (!r.ok) return failed(r, change)
-      confirmed.current = true
-      await proven(change)
-    })
+    proving(
+      change,
+      () => verifyConfirmation(code),
+      () => {
+        confirmed.current = true
+        return proven(change)
+      }
+    )
   const elevateTotp = (change?: Change) =>
-    withBusy(async () => {
-      const r = await elevateWithTotp(code)
-      return r.ok ? proven(change) : failed(r, change)
-    })
+    proving(
+      change,
+      () => elevateWithTotp(code),
+      () => proven(change)
+    )
   const textMe = (change?: Change) =>
-    withBusy(async () => {
-      const r = await sendElevationText()
-      return r.ok ? setStep({ at: 'elevate-sms', change, phone: r.data.phone }) : failed(r, change)
-    })
+    proving(change, sendElevationText, ({ phone }) => setStep({ at: 'elevate-sms', change, phone }))
   const elevateSms = (change?: Change) =>
-    withBusy(async () => {
-      const r = await elevateWithSms(code)
-      return r.ok ? proven(change) : failed(r, change)
-    })
+    proving(
+      change,
+      () => elevateWithSms(code),
+      () => proven(change)
+    )
   const elevateStore = (change: Change | undefined, handle?: string) =>
-    withBusy(async () => {
-      const r = handle ? await answerElevationStore(handle, answer) : await elevateWithStore(password)
-      setAnswer('')
-      setPassword('')
-      if (!r.ok) return failed(r, change)
-      if (isElevated(r.data)) return proven(change)
-      const store = r.data as Extract<StoreStep, { step: 'relay' }>
-      setStep({ at: 'elevate-store', change, store, error: store.error })
-    })
+    proving(
+      change,
+      async () => {
+        const r = handle ? await answerElevationStore(handle, answer) : await elevateWithStore(password)
+        setAnswer('')
+        setPassword('')
+        return r
+      },
+      data => {
+        if (isElevated(data)) return proven(change)
+        const store = data as Extract<StoreStep, { step: 'relay' }>
+        setStep({ at: 'elevate-store', change, store, error: store.error })
+      }
+    )
   const spendRecovery = (change: Change) => {
     recoveryCode.current = recovery.trim()
     setRecovery('')
     run(change)
   }
   const elevateWithPasskey = (change?: Change) =>
-    withBusy(async () => {
-      const asked = stepRef.current
-      const r = await elevationReturnTicket(returnHere())
-      // Cancel works while the link is on its way: leaving then would hold, and later run, a change given up.
-      if (stepRef.current !== asked) return
-      if (!r.ok) return failed(r, change)
-      if (change && account) holdChange(account, change, r.data.expiresInSec)
-      await leaveTo(r.data.url)
-    })
+    proving(
+      change,
+      () => elevationReturnTicket(returnHere()),
+      async ({ url, expiresInSec }) => {
+        if (change && account) holdChange(account, change, expiresInSec)
+        await leaveTo(url)
+      }
+    )
   const addPasskey = () =>
     withBusy(async () => {
       setNotice(undefined)
@@ -448,61 +465,70 @@ export const FactorSettings: React.FC<{ readOnly?: boolean }> = ({ readOnly }) =
   const hasDefault = (factor: Factor) =>
     status.factors.filter(f => (f.home === 'store') === (factor.home === 'store')).length > 1
 
-  const row = (factor: Factor) => {
+  /** What tells a factor from another of the same name: a passkey added without one is just "Passkey". */
+  const details = (factor: Factor) => {
     const kind = kindLabel(t, factor.kind)
     return (
-      <ListItem key={factor.id} dense>
-        <ListItemIcon>
-          <Icon name={KIND_ICONS[factor.kind] ?? 'shield'} size="md" fixedWidth />
-        </ListItemIcon>
-        <ListItemText
-          primary={
-            <>
-              {factor.name}
-              {hasDefault(factor) &&
-                (factor.preferred ? (
-                  <ColorChip inline size="small" color="primary" label={t('mfa.default', 'Default')} />
-                ) : (
-                  !readOnly && (
-                    <ColorChip
-                      inline
-                      size="small"
-                      variant="outlined"
-                      color="grayDark"
-                      label={t('mfa.makeDefault', 'Make default')}
-                      disabled={busy}
-                      onClick={() => begin({ kind: 'prefer', factor })}
-                    />
-                  )
-                ))}
-            </>
-          }
-          secondary={
-            <>
-              {factor.name !== kind && `${kind} · `}
-              {t('mfa.added', 'Added')} <Timestamp date={new Date(factor.createdAt)} variant="short" />
-              {factor.lastUsedAt && (
-                <>
-                  {' · '}
-                  {t('mfa.lastUsed', 'Last used')} <Timestamp date={new Date(factor.lastUsedAt)} variant="short" />
-                </>
-              )}
-            </>
-          }
-        />
-        {!readOnly && (
-          <IconButton
-            name="trash"
-            size="md"
-            title={t('common.remove', 'Remove')}
-            label={t('mfa.removeName', 'Remove {{name}}', { name: factor.name })}
-            disabled={busy}
-            onClick={() => begin({ kind: 'remove', factor })}
-          />
+      <>
+        {factor.name !== kind && `${kind} · `}
+        {t('mfa.added', 'Added')} <Timestamp date={new Date(factor.createdAt)} variant="short" />
+        {factor.lastUsedAt && (
+          <>
+            {' · '}
+            {t('mfa.lastUsed', 'Last used')} <Timestamp date={new Date(factor.lastUsedAt)} variant="short" />
+          </>
         )}
-      </ListItem>
+      </>
     )
   }
+  const removed = (change?: Change) =>
+    change?.kind === 'remove' && (
+      <Typography variant="body2" color="textSecondary" gutterBottom>
+        {details(change.factor)}
+      </Typography>
+    )
+
+  const row = (factor: Factor) => (
+    <ListItem key={factor.id} dense>
+      <ListItemIcon>
+        <Icon name={KIND_ICONS[factor.kind] ?? 'shield'} size="md" fixedWidth />
+      </ListItemIcon>
+      <ListItemText
+        primary={
+          <>
+            {factor.name}
+            {hasDefault(factor) &&
+              (factor.preferred ? (
+                <ColorChip inline size="small" color="primary" label={t('mfa.default', 'Default')} />
+              ) : (
+                !readOnly && (
+                  <ColorChip
+                    inline
+                    size="small"
+                    variant="outlined"
+                    color="grayDark"
+                    label={t('mfa.makeDefault', 'Make default')}
+                    disabled={busy}
+                    onClick={() => begin({ kind: 'prefer', factor })}
+                  />
+                )
+              ))}
+          </>
+        }
+        secondary={details(factor)}
+      />
+      {!readOnly && (
+        <IconButton
+          name="trash"
+          size="md"
+          title={t('common.remove', 'Remove')}
+          label={t('mfa.removeName', 'Remove {{name}}', { name: factor.name })}
+          disabled={busy}
+          onClick={() => begin({ kind: 'remove', factor })}
+        />
+      )}
+    </ListItem>
+  )
 
   const addTitle = (kind: FactorKind) =>
     kind === 'sms' ? t('mfa.addSms', 'Add a text number') : t('mfa.addTotp', 'Add an authenticator app')
@@ -535,10 +561,13 @@ export const FactorSettings: React.FC<{ readOnly?: boolean }> = ({ readOnly }) =
           <Chooser
             status={status}
             change={step.change}
+            about={removed(step.change)}
             error={step.error}
             busy={busy}
             code={code}
             onCode={setCode}
+            recovering={!!step.recovering}
+            onRecovering={() => setStep({ ...step, recovering: true })}
             recovery={recovery}
             onRecovery={setRecovery}
             onTotp={() => elevateTotp(step.change)}
@@ -560,6 +589,7 @@ export const FactorSettings: React.FC<{ readOnly?: boolean }> = ({ readOnly }) =
             onSubmit={() => run(step.change)}
             onCancel={cancel}
           >
+            {removed(step.change)}
             <Typography variant="body2">
               {removing
                 ? t('mfa.removeBody', 'You will no longer be able to use it to sign in or confirm it’s you.')
@@ -792,8 +822,14 @@ export const FactorSettings: React.FC<{ readOnly?: boolean }> = ({ readOnly }) =
         </Gutters>
       )}
       {!readOnly && step.at !== 'view' && (
-        // Recovery codes are shown once, so a stray click outside must not close them.
-        <Dialog open maxWidth="xs" fullWidth onClose={step.at === 'codes' ? undefined : cancel}>
+        // Codes and passkeys are answered in other windows, and the click that comes back to this one can land
+        // outside the dialog: it must not cancel. Recovery codes are shown once, so only Done closes them.
+        <Dialog
+          open
+          maxWidth="xs"
+          fullWidth
+          onClose={(_, reason) => reason === 'escapeKeyDown' && step.at !== 'codes' && cancel()}
+        >
           <DialogTitle>{stepTitle()}</DialogTitle>
           {stepContent()}
         </Dialog>
@@ -806,10 +842,13 @@ export const FactorSettings: React.FC<{ readOnly?: boolean }> = ({ readOnly }) =
 const Chooser: React.FC<{
   status: ElevationStatus
   change?: Change
+  about?: React.ReactNode
   error?: string
   busy: boolean
   code: string
   onCode: (value: string) => void
+  recovering: boolean
+  onRecovering: () => void
   recovery: string
   onRecovery: (value: string) => void
   onTotp: () => void
@@ -821,7 +860,6 @@ const Chooser: React.FC<{
 }> = props => {
   const { t } = useTranslation()
   const { change, busy } = props
-  const [recovering, setRecovering] = useState(false)
   const here = props.status.factors.filter(f => f.home !== 'store')
   const kinds = [...here].sort((a, b) => Number(b.preferred) - Number(a.preferred)).map(f => f.kind)
   const ways: (FactorKind | 'store')[] = [...new Set(kinds)].filter(kind => kind in KIND_ICONS)
@@ -880,13 +918,14 @@ const Chooser: React.FC<{
         <Typography variant="body2" gutterBottom>
           {intro()}
         </Typography>
+        {props.about}
         <Stack
           spacing={2}
           alignItems="flex-start"
           marginTop={2}
           sx={{ '& .MuiButton-root': { whiteSpace: 'normal', textAlign: 'left' } }}
         >
-          {recovering && props.onRecoveryCode ? (
+          {props.recovering && props.onRecoveryCode ? (
             <CodeWay
               autoFocus
               variant="contained"
@@ -900,7 +939,7 @@ const Chooser: React.FC<{
             <>
               {ways.map(way)}
               {props.onRecoveryCode && (
-                <Button size="small" variant="outlined" disabled={busy} onClick={() => setRecovering(true)}>
+                <Button size="small" variant="outlined" disabled={busy} onClick={props.onRecovering}>
                   {t('mfa.useRecovery', 'Use a recovery code')}
                 </Button>
               )}

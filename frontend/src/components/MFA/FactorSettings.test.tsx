@@ -126,6 +126,10 @@ const click = async (label: string) => {
   await act(async () => button(label).click())
   await flush()
 }
+const press = (key: string) =>
+  act(async () => {
+    dialog()!.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true }))
+  })
 const type = async (labelText: string, value: string) => {
   const label = [...document.querySelectorAll('label')].find(l => l.textContent?.startsWith(labelText))
   if (!label) throw new Error(`no field "${labelText}" in: ${shown()}`)
@@ -212,6 +216,53 @@ describe('FactorSettings — every change is proven first', () => {
     await click('Verify')
     expect(api.replaceRecoveryCodes).toHaveBeenCalledWith('ZZZZ-9999')
     expect(shown()).toContain('AAAA-1111')
+  })
+
+  it('cancelled while its code is being checked, is not made', async () => {
+    let answerCode = (_: unknown) => {}
+    api.elevationStatus.mockResolvedValue(status())
+    api.elevateWithTotp.mockReturnValue(new Promise(resolve => (answerCode = resolve)))
+    await render()
+    await click('Remove Text')
+    await type('Authenticator code', '123456')
+    await click('Verify')
+    await press('Escape')
+    expect(dialog()).toBeNull()
+    await act(async () => answerCode(ok({ elevated: { until: '2099-01-01', with: 'totp' } })))
+    await flush()
+    expect(api.removeFactor).not.toHaveBeenCalled()
+    expect(dialog()).toBeNull()
+  })
+
+  it('a click outside does not cancel: the code is fetched in another window', async () => {
+    api.elevationStatus.mockResolvedValue(status({ factors: [] }))
+    api.requestConfirmation.mockResolvedValue(ok({ sent: true, expiresInSec: 600 }))
+    await render()
+    await click('Add an authenticator app')
+    await act(async () => {
+      const outside = document.querySelector<HTMLElement>('.MuiDialog-container')!
+      outside.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }))
+      outside.click()
+    })
+    expect(dialog()).not.toBeNull()
+    await press('Escape')
+    expect(dialog()).toBeNull()
+  })
+
+  it('a recovery code that is wrong is asked for again; one that proves nothing brings back the other ways', async () => {
+    api.elevationStatus.mockResolvedValue(status())
+    api.replaceRecoveryCodes.mockResolvedValueOnce(refused('invalid_recovery_code'))
+    api.replaceRecoveryCodes.mockResolvedValueOnce(refused('elevation_required'))
+    await render()
+    await click('Replace')
+    await click('Use a recovery code')
+    await type('Recovery code', 'ZZZZ-9999')
+    await click('Verify')
+    expect(dialog()!.textContent).not.toContain('Text me a code')
+    await type('Recovery code', 'ZZZZ-8888')
+    await click('Verify')
+    expect(dialog()!.textContent).toContain('Confirm it’s you again to continue.')
+    expect(dialog()!.textContent).toContain('Text me a code')
   })
 
   it('a stamp that lapsed mid-change asks again, saying why', async () => {
@@ -593,6 +644,26 @@ describe('FactorSettings — what is offered', () => {
     expect(ways[0]).toBe('Use a passkey')
   })
 
+  it('says which of two passkeys with the same name is being removed, however it is confirmed', async () => {
+    const factors = [
+      { ...passkey, id: 'k1', name: 'Passkey', createdAt: '2026-01-05T12:00:00Z' },
+      { ...passkey, id: 'k2', name: 'Passkey', createdAt: '2026-11-20T12:00:00Z' },
+    ]
+    const removeSecond = async () => {
+      await act(async () => container.querySelectorAll<HTMLElement>('[aria-label="Remove Passkey"]')[1].click())
+      await flush()
+    }
+    api.elevationStatus.mockResolvedValue(status({ factors }))
+    await render()
+    await removeSecond()
+    expect(dialog()!.textContent).toContain('Added Nov 20, 2026')
+    await click('Cancel')
+    api.elevationStatus.mockResolvedValue(status({ factors, elevated: { until: '2099-01-01', with: 'passkey' } }))
+    await removeSecond()
+    expect(dialog()!.textContent).toContain('Remove Passkey?')
+    expect(dialog()!.textContent).toContain('Added Nov 20, 2026')
+  })
+
   it('lists a kind this build does not know, and still asks with the ones it does', async () => {
     api.elevationStatus.mockResolvedValue(status({ factors: [{ ...totp, kind: 'hologram', name: 'New thing' }, sms] }))
     await render()
@@ -611,9 +682,7 @@ describe('FactorSettings — what is offered', () => {
     await render()
     await click('Replace')
     await click('Replace')
-    await act(async () => {
-      dialog()!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
-    })
+    await press('Escape')
     expect(shown()).toContain('AAAA-1111')
     await click('Done')
     expect(shown()).not.toContain('AAAA-1111')
